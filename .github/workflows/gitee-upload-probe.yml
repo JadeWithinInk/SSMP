@@ -10,8 +10,12 @@ permissions:
 
 jobs:
   upload-verify:
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04-arm, windows-latest]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@v7
         with:
@@ -34,13 +38,22 @@ jobs:
           $probeAsset = $probeSource.assets | Where-Object name -ceq $probeName
           gh release download $probeTag --repo $env:GITHUB_REPOSITORY --pattern $probeName --dir $env:RUNNER_TEMP
           if ($LASTEXITCODE) { throw 'Could not download the official release ZIP' }
-          $probeFile = Get-Item -LiteralPath (Join-Path $env:RUNNER_TEMP $probeName)
+          $probeOriginal = Join-Path $env:RUNNER_TEMP $probeName
+          $probeVariant = "ssmp-${{ matrix.runner }}.zip"
+          $probeFile = Move-Item -LiteralPath $probeOriginal -Destination (Join-Path $env:RUNNER_TEMP $probeVariant) -PassThru
           Assert-Installer $probeFile.FullName $probeAsset
           $probeAttachments = "$repoPath/releases/$($probeRelease.id)/attach_files"
-          $probeBefore = @(Invoke-Gitee GET $probeAttachments | Where-Object name -ceq $probeName)
+          $probeBefore = @(Invoke-Gitee GET $probeAttachments | Where-Object name -ceq $probeVariant)
           if ($probeBefore.Count) { throw 'Attachment already exists, so this run would skip the upload' }
-          Publish-GiteeAttachment $probeAttachments $probeFile
-          $probeAfter = @(Invoke-Gitee GET $probeAttachments | Where-Object name -ceq $probeName)
+          $curl = Get-Command curl -CommandType Application -ErrorAction Stop | Select-Object -First 1
+          $probeDiscard = if ($IsWindows) { 'NUL' } else { '/dev/null' }
+          $probeForm = 'file=@"{0}";type=application/zip' -f $probeFile.FullName.Replace('\', '/')
+          "Authorization: Bearer $env:GITEE_TOKEN" |
+             & $curl.Source --disable --silent --show-error --connect-timeout 15 --max-time 70 `
+                --header '@-' --header 'Expect:' --form $probeForm --output $probeDiscard `
+                --write-out '%{http_version} %{http_code} %{size_upload} %{time_total}\n' "https://gitee.com/api/v5$probeAttachments"
+          if ($LASTEXITCODE) { throw "Diagnostic upload exited with status $LASTEXITCODE" }
+          $probeAfter = @(Invoke-Gitee GET $probeAttachments | Where-Object name -ceq $probeVariant)
           if ($probeAfter.Count -ne 1 -or $probeAfter[0].size -ne $probeFile.Length) { throw 'Uploaded probe attachment is missing or has an incorrect size' }
           $probeDownload = Join-Path $env:RUNNER_TEMP 'gitee-probe-download.zip'
           Invoke-WebRequest -Uri "https://gitee.com/api/v5$probeAttachments/$($probeAfter[0].id)/download" -Headers @{ Authorization = "Bearer $env:GITEE_TOKEN" } -OutFile $probeDownload -TimeoutSec 90
