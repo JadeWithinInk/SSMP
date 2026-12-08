@@ -192,7 +192,7 @@ internal static partial class CoopEventOrderCheck {
     private static void CheckRoomQuickLoad() {
         var wire = new CapturingTransport(false);
         var sender = new ClientUpdateManager { Transport = wire, SupportsRoomTargets = true };
-        sender.SetCoopSaveUpdate(new CoopSaveUpdate { ObjectPath = "before" }, [1, 2]);
+        sender.SetCoopSaveUpdate(new CoopSaveUpdate { Kind = CoopSaveUpdateKind.WishTurnIn, ObjectPath = "reward-before" }, [1, 2]);
         sender.SetCoopHitUpdate(new CoopHitUpdate { Path = "before" }, [1, 2]);
         Flush(sender);
         var stale = Read<ServerUpdatePacket, ServerUpdatePacketId>(wire.Frames.Single()).Single();
@@ -205,6 +205,7 @@ internal static partial class CoopEventOrderCheck {
         sender.SetCoopSaveUpdate(new CoopSaveUpdate { Kind = CoopSaveUpdateKind.QuickSession, ObjectPath = "control" });
         sender.RestoringQuickWorld = false;
         sender.SetCoopHitUpdate(new CoopHitUpdate { Path = "after" }, [1, 2]);
+        sender.SetCoopSaveUpdate(new CoopSaveUpdate { Kind = CoopSaveUpdateKind.WishTurnIn, ObjectPath = "reward-after" }, [1, 2]);
         Flush(sender);
         var seen = new List<string>();
         var packets = new PacketManager();
@@ -215,6 +216,6 @@ internal static partial class CoopEventOrderCheck {
         var packet = Read<ServerUpdatePacket, ServerUpdatePacketId>(wire.Frames.Single()).Single();
         packets.HandleServerUpdatePacket(Sender, stale, sender.QuickEpoch);
         packets.HandleServerUpdatePacket(Sender, packet, sender.QuickEpoch);
-        Require(seen.SequenceEqual(["control", "after"]), "Room events crossed the quick-load epoch.");
+        Require(seen.SequenceEqual(["control", "after", "reward-after"]), "Hit or quest reward crossed the quick-load epoch.");
     }
 }

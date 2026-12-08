@@ -54,6 +54,7 @@ internal static class Program {
         ("--creature-replay-snapshot", CreatureReplaySnapshotCheck.Run),
         ("--creature-step-targets", CreatureStepTargetCheck.Run),
         ("--encounter-catchup", EncounterCatchUpCheck.Run),
+        ("--combat-health-baseline", CombatHealthBaselineCheck.Run),
         ("--first-hit-source", FirstHitSourceCheck.Run),
         ("--wound-targeting", WoundTargetingCheck.Run),
         ("--teammate-effects", TeammateEffectsCheck.Run),

@@ -38,6 +38,7 @@ internal sealed class GameManager {
 
 namespace SSMP.Logging {
     internal static class Logger {
+        internal static void Info(string message) { }
         internal static void Warn(string message) { }
     }
 }
