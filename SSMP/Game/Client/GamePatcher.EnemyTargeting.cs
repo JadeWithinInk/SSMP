@@ -546,7 +546,6 @@ internal partial class GamePatcher {
         _walkerUpdateWaitingForConditionsHook = null;
 
         DisposeTargetedFsmActionEnterHooks();
-        if (Logging.CombatSurvey.Enabled) ObserveSurveyPositions();
         DisposeMoveStartHook();
 
         UnityEngine.SceneManagement.SceneManager.activeSceneChanged -= OnActiveSceneChanged;
@@ -665,6 +664,7 @@ internal partial class GamePatcher {
     /// </summary>
     private void RegisterTargetedFsmActionEnterHooks() {
         DisposeTargetedFsmActionEnterHooks();
+        if (Logging.CombatSurvey.Enabled) ObserveSurveyPositions();
 
         foreach (var actionName in ActionRegistry.TargetedFsmActionTypes.Concat(
                      ActionRegistry.TargetedWherePlayerActionTypes

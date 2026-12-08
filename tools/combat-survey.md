@@ -12,6 +12,17 @@ python tools/summarize_combat.py "D:\captures\host-run" "D:\captures\guest-run"
 
 Steam 自动 UDP 直连的字节数取自该进程收发的游戏载荷。速率的分母是此次观测的总时长，包含大厅与中继时段。手动填写 IP 的连接应另用传输日志取证。强制结束进程可能丢失尚未落盘的批次。
 
+## 玩家位置读取抽查
+
+`metrics.csv` 的 `target_action_enter` 记录已登记 FSM 实例进入了哪个目标动作。`player_position_read` 记录取值成功的次数，通过 `instance`、`fsm` 和 `state` 可以回查模板。原版 `GetPosition.DoGetPosition` 仅在读到本机或队友角色根对象的位置后计数，`detail` 末段区分世界坐标和局部坐标。每帧取值的动作可以在一次进入后多次读取。`estimated_camera` 则是 SSMP 用队友坐标推算相机位置的一次改写。原版方法的 IL 与探针不匹配时，日志会提示该项无法观测。两种计数都不能单独证明读数参与了出招。
+
+从本机游戏的 `Assembly-CSharp.dll` 独立抽查了两个未列入 `action-registry.json` 目标重绑定表的动作。程序集 MVID 为 `d16b7df8-836a-4f56-9471-1c32983a4eee`，SHA-256 为 `70713BB2B1F1B0C4C6B7007FA6A8446CF79818CB5E308C48C094C4D1DE7114BB`。可在该程序集的 `HutongGames.PlayMaker.Actions` 命名空间核对。
+
+| 动作 | 游戏代码中的数据去向 | 仍需场景样本确认 |
+| --- | --- | --- |
+| `DamageHeroDirectly.OnEnter` | 有施害者时，比较施害者与本机角色的世界坐标 X，据此把不同的受击侧传给 `HeroController.TakeDamage`。SSMP 的 `FsmReader.PlayerActionNames` 已识别该动作。 | 哪个怪物的哪个状态实际走到这条分支。受击侧属于本机受击语义，本次未发现它改变敌人的攻击方向。 |
+| `GetPosition2dAs3d.OnEnter` | 从 `SourceXY` 取世界坐标 XY，从 `SourceZ` 取 Z，两者各自为空时用零，最后写入 `StoreVector`。 | 具体绑定是否为玩家，以及 `StoreVector` 之后流向攻击方向、伤害体还是特效。单凭这次读取不能判定漏判。 |
+
 ## 双端画面与判伤
 
 各端分别录制珊瑚塔大水母、第二幕末 Boss、壳木林投矛小怪。稳定直连和 Steam 中继分别留样，注入延时、抖动、乱序或丢包时记录注入位置和数值。地刺、蒺藜在持续生效时另做进房试验。
