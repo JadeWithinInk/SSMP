@@ -64,6 +64,9 @@ internal partial class CoopSave {
         .Where(f => f.IsNotSerialized && !f.IsInitOnly && (f.FieldType.IsPrimitive || f.FieldType == typeof(string) ||
             f.Name == "toolAmountsOverride")).ToArray();
     private static readonly FieldInfo[] QuickSceneFields = SaveFields(typeof(SceneData));
+    private static readonly Action<global::GameManager>? ResetGameTimer =
+        (Action<global::GameManager>?) typeof(global::GameManager).GetMethod("ResetGameTimer", InstanceFlags)
+            ?.CreateDelegate(typeof(Action<global::GameManager>));
 
     private static FieldInfo[] SaveFields(Type type) =>
         type.GetFields(InstanceFlags).Where(f => !f.IsInitOnly && !f.IsNotSerialized && f.DeclaringType == type)
@@ -132,12 +135,18 @@ internal partial class CoopSave {
         _quickFrozenScene = scene;
     }
 
+    private bool CanCommitQuickSave(string scene) =>
+        global::GameManager.UnsafeInstance is { } gm && gm.profileID == _sessionSlot && gm.playerData is { health: > 0 } &&
+        !gm.IsInSceneTransition && HeroController.UnsafeInstance is { cState.dead: false } && _rescue == null &&
+        SceneUtil.GetCurrentSceneName() == scene && _quickFightScene != scene && !IsInBossFight() &&
+        GetCurrentMarker() != null && GetHostSaveWait() == HostSaveWait.None &&
+        !_waitingMembers.Keys.Any(_checkedMembers.Contains);
+
     private string CaptureQuickMember(string scene) {
         var gm = global::GameManager.UnsafeInstance;
         var hero = HeroController.UnsafeInstance;
-        if (_quickFrozenScene != scene || SceneUtil.GetCurrentSceneName() != scene || gm == null ||
-            hero == null || gm.profileID != _sessionSlot || GetCurrentMarker() is not { } marker ||
-            GetHostSaveWait() != HostSaveWait.None || _rescue != null || hero.cState.dead || gm.playerData.health <= 0) {
+        if (_quickFrozenScene != scene || gm == null || hero == null || GetCurrentMarker() is not { } marker ||
+            !CanCommitQuickSave(scene)) {
             throw new InvalidOperationException(Lang.Pick("The room changed while saving. Try again.", "房间状态已变化，请重新快速存档。"));
         }
         try {
@@ -165,6 +174,10 @@ internal partial class CoopSave {
     }
 
     private void PrepareQuickRestore(string json, string scene) {
+        if (ResetGameTimer == null) {
+            throw new NotSupportedException(Lang.Pick(
+                "This game version cannot restore the save timer.", "当前游戏版本无法恢复存档时间。"));
+        }
         var gm = global::GameManager.UnsafeInstance;
         if (_quickRuntime != null || gm == null || gm.profileID != _sessionSlot || _sessionSlot <= 0 ||
             HeroController.UnsafeInstance == null || GetCurrentMarker() == null || IsSceneWithoutRoom(scene) && scene != ActOpening) {
@@ -252,6 +265,7 @@ internal partial class CoopSave {
                 foreach (var field in QuickPlayerFields) field.SetValue(gm.playerData, field.GetValue(restore.Data.playerData));
                 foreach (var field in QuickSceneFields) field.SetValue(gm.sceneData, field.GetValue(restore.Data.sceneData));
                 foreach (var field in QuickTransientFields) field.SetValue(gm.playerData, field.GetValue(restore.Data.playerData));
+                ResetGameTimer!(gm);
                 GetMarkers().Slots[GetSlotKey(member.Slot)] = member.Marker!;
                 _loadedWithCheckpoint = restore.RespawnGate != null && member.Marker?.BossScene != null;
                 if (_loadedWithCheckpoint) _checkpointMoveTime = Time.unscaledTime;
@@ -341,6 +355,7 @@ internal partial class CoopSave {
             CurrencyCounter.RefreshStartCount(CurrencyType.Money);
             CurrencyCounter.RefreshStartCount(CurrencyType.Shard);
             SaveMarkers();
+            if (restore.RespawnGate == null) _quickSavedScene = member.Scene;
             Logger.Info($"Quick load entered '{member.Scene}' and restored the screen.");
         } finally {
             gm.NextSceneWillActivate -= Install;

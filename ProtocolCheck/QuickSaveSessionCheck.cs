@@ -12,10 +12,56 @@ internal static class QuickSaveSessionCheck {
             CheckTransfer();
             CheckAuthority();
             CheckSession();
+            CheckBossSave();
         } finally {
             Directory.Delete(Application.persistentDataPath, true);
         }
         Console.WriteLine("Team quick save passed: chunk integrity, role checks, three-player capture and repeated rollback, request approval, prepare refusal, transfer timeout and commit failure.");
+    }
+
+    private static void CheckBossSave() {
+        var bossWaiting = true;
+        var host = new CoopSave(0) { State = "host checkpoint", HasPendingBossFight = _ => bossWaiting };
+        var guest = new CoopSave(1) { State = "guest checkpoint" };
+        var team = new[] { host, guest };
+        host.Connect(guest);
+        guest.Connect(host);
+
+        host.SaveBeforeBoss();
+        Pump(team);
+        Expect(team.All(player => player.QuickSavedScene == "BossGate" && !player.Frozen),
+            "The pre-fight save was not committed for the full team.");
+
+        host.State = guest.State = "later";
+        host.SaveBeforeBoss();
+        Pump(team, (sender, packet) => {
+            if (sender == guest && (QuickAction) packet.Part == QuickAction.CapturedPart)
+                bossWaiting = false;
+            return true;
+        });
+        Expect(team.All(player => !player.Frozen), "A boss that started during capture left the team frozen.");
+        bossWaiting = true;
+
+        host.SaveBeforeBoss();
+        Pump(team, (sender, packet) => {
+            if (sender == guest && (QuickAction) packet.Part == QuickAction.CapturedPart)
+                host.RoomSafeForSave = false;
+            return true;
+        });
+        Expect(team.All(player => !player.Frozen), "A changed room left the team frozen.");
+        host.RoomSafeForSave = true;
+
+        host.SaveBeforeBoss();
+        Pump(team, (sender, packet) => sender != guest || (QuickAction) packet.Part != QuickAction.Frozen);
+        Time.realtimeSinceStartup += 3;
+        Pump(team);
+        Expect(team.All(player => !player.Frozen), "An automatic save waited for the manual save timeout.");
+
+        host.QuickLoadNow();
+        Pump(team);
+        Expect(host.State == "host checkpoint" && guest.State == "guest checkpoint",
+            "A cancelled pre-fight capture overwrote a valid checkpoint.");
+        Console.WriteLine("Pre-fight co-op save passed: commit, fight start, changed room, bounded wait and retained checkpoint.");
     }
 
     private static void CheckSession() {

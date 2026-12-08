@@ -160,8 +160,10 @@ internal partial class CoopSave {
     }
 
     private void MarkUnifiedCheckpoint() {
-        if (_sessionSlot > 0 && QuickSlot == _sessionSlot && GetCurrentMarker() != null)
+        if (_sessionSlot > 0 && QuickSlot == _sessionSlot && GetCurrentMarker() != null) {
+            _quickSavedScene = null;
             WritesFor(_sessionSlot).Checkpoint();
+        }
     }
 
     private void RememberUnifiedGeneration(int slot, long generation) {

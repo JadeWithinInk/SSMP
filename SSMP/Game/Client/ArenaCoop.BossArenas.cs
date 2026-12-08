@@ -433,6 +433,19 @@ internal partial class ArenaCoop {
     /// <summary>
     /// Whether an arena counts as a boss.
     /// </summary>
+    internal bool HasPendingBossArena(string scene) {
+        if (!BossArenaScenes.Contains(scene)) return false;
+        if (!_scannedBossArenasForSave) {
+            _scannedBossArenasForSave = true;
+            foreach (var arena in UnityEngine.Object.FindObjectsByType<BattleScene>(
+                FindObjectsInactive.Include, FindObjectsSortMode.None)) {
+                if (arena.gameObject.scene.name == scene) GetState(arena);
+            }
+        }
+        return _arenas.Any(entry => entry.Key != null && entry.Key.gameObject.scene.name == scene &&
+            entry.Key.gameObject.activeInHierarchy && !entry.Value.Started && !entry.Value.Ended && !IsCompleted(entry.Key));
+    }
+
     private static bool IsBossArena(BattleScene battleScene) {
         return BossArenaScenes.Contains(battleScene.gameObject.scene.name);
     }

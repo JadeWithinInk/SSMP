@@ -79,6 +79,11 @@ internal partial class BossRoomCoop {
     /// </summary>
     private readonly Dictionary<Transform, BossRoom> _bossRooms = new();
 
+    internal bool HasPendingBossFight(string scene) => _bossRooms.Values.Any(room =>
+        room.Root != null && room.Root.gameObject.scene.name == scene && room.Root.gameObject.activeInHierarchy &&
+        !room.Started && !room.FightBegan && room.PreFightStates.Any(entry =>
+            entry.Key.ActiveState is { } state && entry.Value.Contains(state.Name)));
+
     /// <summary>
     /// The boss room of each FSM, or null for FSMs outside boss rooms.
     /// </summary>

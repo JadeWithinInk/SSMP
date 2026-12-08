@@ -461,7 +461,8 @@ internal class ClientManager : IClientManager {
             IsJoiningOriginalLobby = () => _uiManager.ConnectInterface.IsRejoiningMatchmaking,
             DisconnectQuickSession = Disconnect,
             IsLeavingOnDebugTrip = () => _bossRoomCoop.IsLeavingOnDebugTrip,
-            StartsBossFight = _bossRoomCoop.StartsFight
+            StartsBossFight = _bossRoomCoop.StartsFight,
+            HasPendingBossFight = scene => _bossRoomCoop.HasPendingBossFight(scene) || _arenaCoop.HasPendingBossArena(scene)
         };
         uiManager.BindCoopSave(_coopSave);
         _bossRoomCoop.BossFightStartedEvent += _coopSave.OnBossFightStarted;

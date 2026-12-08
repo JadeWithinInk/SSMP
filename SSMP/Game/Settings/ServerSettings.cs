@@ -342,7 +342,7 @@ public class ServerSettings : IServerSettings, IEquatable<ServerSettings> {
             field = value;
             ChangeEvent?.Invoke(nameof(AskBeforeSteelSoulDeath));
         }
-    }
+    } = true;
 
     /// <inheritdoc/>
     [SettingAlias("localclash", "clashhitstop")]

@@ -12,12 +12,17 @@ namespace SSMP.Game.Client.Save;
 internal partial class CoopSave {
     private enum QuickPhase { Freezing, Capturing, Preparing, Applying }
 
-    private sealed class QuickRound(ulong id, string scene, int slot, QuickPhase phase, ushort host, ulong steelCase = 0) {
+    private const string BeforeBossSave = "beforeBoss";
+
+    private sealed class QuickRound(ulong id, string scene, int slot, QuickPhase phase, ushort host, ulong steelCase = 0,
+        bool beforeBoss = false) {
         internal readonly ulong SteelCase = steelCase;
         internal readonly ulong Id = id;
         internal readonly string Scene = scene;
         internal readonly int Slot = slot;
         internal readonly ushort Host = host;
+        internal readonly bool BeforeBoss = beforeBoss;
+        internal bool Saving => Phase is QuickPhase.Freezing or QuickPhase.Capturing;
         internal QuickPhase Phase = phase;
         internal readonly Dictionary<ushort, string> Members = new();
         internal readonly Dictionary<string, byte[]> Snapshots = new(StringComparer.Ordinal);
@@ -27,10 +32,11 @@ internal partial class CoopSave {
         internal long Allocated;
         internal DateTime SavedUtc;
         internal bool LocalReady;
+        internal bool Writing;
         internal float Deadline = Time.realtimeSinceStartup + 90f;
         internal float NextSend;
         internal float NextHeartbeat;
-        internal readonly float Expires = Time.realtimeSinceStartup + 1200f;
+        internal readonly float Expires = Time.realtimeSinceStartup + (beforeBoss ? 8f : 1200f);
     }
 
     private sealed class QuickStream(ushort target, QuickAction action, byte[] packed) {
@@ -42,6 +48,7 @@ internal partial class CoopSave {
     }
 
     private QuickRound? _quick;
+    private string? _quickSavedScene;
     private ulong _quickLastRound;
     private ulong _quickLastCatalog;
     private int _quickCatalogSlot = -1;
@@ -52,6 +59,7 @@ internal partial class CoopSave {
     private float _quickNextCatalogRequest;
 
     internal Action? DisconnectQuickSession { get; set; }
+    internal Func<string, bool>? HasPendingBossFight { get; set; }
     internal bool QuickIsHost => IsHosting?.Invoke() == true;
     internal bool QuickBusy => _quick != null;
     internal string QuickRequester { get; private set; } = "";
@@ -119,7 +127,10 @@ internal partial class CoopSave {
     private static CoopSaveUpdate QuickPacket(QuickAction action, ushort target, ulong id) =>
         new() { Kind = CoopSaveUpdateKind.QuickSession, Key = id, TargetId = target, Part = (ushort) action };
 
-    private void StartQuickRound(bool load, ulong steelCase = 0, QuickSaveLocation? expected = null) {
+    private bool QuickTeamInScene(string scene) =>
+        _checkedMembers.SetEquals(_playerData.Keys) && _playerData.Values.All(player => player.Room == scene);
+
+    private void StartQuickRound(bool load, ulong steelCase = 0, QuickSaveLocation? expected = null, bool beforeBoss = false) {
         if (!QuickIsHost || QuickBusy || SteelPending && (steelCase == 0 || steelCase != _steel!.Id)) {
             return;
         }
@@ -144,14 +155,14 @@ internal partial class CoopSave {
                 (scene != expected.Scene || new QuickSaveLocation(scene, record.SavedUtc).UtcTicks != expected.UtcTicks))) {
                 throw new InvalidOperationException(Lang.Pick("The save or its team changed.", "存档或队伍已变更。"));
             }
-            if (!load && (!_checkedMembers.SetEquals(_playerData.Keys) || _playerData.Values.Any(p => p.Room != scene))) {
+            if (!load && !QuickTeamInScene(scene)) {
                 throw new InvalidOperationException(Lang.Pick(
                     "Everyone must be ready in the same room.", "请等全队完成同步并进入同一房间。"
                 ));
             }
 
             var round = _quick = new QuickRound(NextQuickId(_quickLastRound), scene, QuickSlot,
-                load ? QuickPhase.Preparing : QuickPhase.Freezing, CoopTargets.Everyone, steelCase);
+                load ? QuickPhase.Preparing : QuickPhase.Freezing, CoopTargets.Everyone, steelCase, beforeBoss);
             _quickLastRound = round.Id;
             foreach (var member in players) {
                 round.Members.Add(member.Id, member.SaveKey);
@@ -161,6 +172,7 @@ internal partial class CoopSave {
                 FreezeQuickMember(scene);
                 var packet = QuickPacket(QuickAction.Freeze, CoopTargets.Everyone, round.Id);
                 packet.Scene = scene;
+                if (beforeBoss) packet.ObjectPath = BeforeBossSave;
                 Send(packet);
             } else {
                 PrepareQuickRestore(QuickSaveTransfer.Unpack(record.Players[LocalKey]), scene);
@@ -242,7 +254,8 @@ internal partial class CoopSave {
             }
 
             var phase = action == QuickAction.Freeze ? QuickPhase.Freezing : QuickPhase.Preparing;
-            _quick = new QuickRound(packet.Key, packet.Scene, QuickSlot, phase, sender.Id, _steel?.Id ?? 0);
+            _quick = new QuickRound(packet.Key, packet.Scene, QuickSlot, phase, sender.Id, _steel?.Id ?? 0,
+                action == QuickAction.Freeze && packet.ObjectPath == BeforeBossSave);
             if (phase == QuickPhase.Freezing) {
                 if (!_checkedMembers.Contains(sender.Id) || SceneUtil.GetCurrentSceneName() != packet.Scene) {
                     throw new InvalidOperationException(Lang.Pick("The team changed rooms.", "队员正在换房间。"));
@@ -285,8 +298,14 @@ internal partial class CoopSave {
                 if (!round.Snapshots.ContainsKey(sender.SaveKey) && ReceiveQuickPart(round, sender.Id, packet) is { } saved) {
                     round.Snapshots.Add(sender.SaveKey, saved);
                     if (round.Snapshots.Count == round.Members.Count + 1) {
+                        if (!QuickTeamInScene(round.Scene) || !CanCommitQuickSave(round.Scene) ||
+                            round.BeforeBoss && HasPendingBossFight?.Invoke(round.Scene) != true) {
+                            FailQuick(Lang.Pick("The room or fight changed while saving.", "存档期间房间或战斗状态已变化。"));
+                            return;
+                        }
                         round.SavedUtc = DateTime.UtcNow;
                         var record = new QuickSaveRecord(round.Scene, round.SavedUtc, round.Snapshots);
+                        round.Writing = true;
                         CommitUnifiedSave(round.Slot, record, success => {
                             if (_quick != round) return;
                             if (!success) {
@@ -397,6 +416,9 @@ internal partial class CoopSave {
 
     private void ReleaseQuickRound(QuickRound round) {
         _quick = null;
+        if (round.Phase == QuickPhase.Capturing && round.Scene == SceneUtil.GetCurrentSceneName()) {
+            _quickSavedScene = round.Scene;
+        }
         ReleaseQuickRuntime();
         if (SteelPending) HoldSteelRuntime();
         if (round.Phase == QuickPhase.Applying) {
@@ -475,6 +497,12 @@ internal partial class CoopSave {
         }
     }
 
+    private void CancelUnwrittenQuickSave(string reason, bool keepCapturedMember = false) {
+        if (_quick is not { Saving: true, Writing: false } round) return;
+        if (keepCapturedMember && !QuickIsHost && round.Phase == QuickPhase.Capturing && round.Streams.Count == 0) return;
+        FailQuick(reason);
+    }
+
     private void FailQuick(string reason) {
         var round = _quick;
         if (round != null && _netClient.IsConnected) {
@@ -506,6 +534,7 @@ internal partial class CoopSave {
 
     private void QuickPlayerLeft(ushort id) {
         _quickSendCatalog = true;
+        _quickSavedScene = null;
         if (_steel is { } s && QuickIsHost &&
             !s.Members.IsSubsetOf(_playerData.Values.Select(p => p.SaveKey))) {
             s.LostPeer = true;

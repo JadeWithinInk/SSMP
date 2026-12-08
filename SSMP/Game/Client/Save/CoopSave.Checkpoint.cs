@@ -46,6 +46,7 @@ internal partial class CoopSave {
     /// the player pause again, or null.
     /// </summary>
     private string? _fightSaveScene;
+    private bool _triedBossQuickSave;
 
     /// <summary>
     /// Whether a member dropped out of the boss fight of the loaded save, so the local player leaves it.
@@ -125,7 +126,7 @@ internal partial class CoopSave {
     /// </summary>
     public void OnBossFightStarted() {
         var scene = SceneUtil.GetCurrentSceneName();
-        _quickFightScene = scene;
+        NoteBossFightForQuickSave(scene);
         if (GetFightMembers(scene, out var marker) is null || marker == null) {
             return;
         }
@@ -156,7 +157,7 @@ internal partial class CoopSave {
             return;
         }
 
-        _quickFightScene = scene;
+        NoteBossFightForQuickSave(scene);
         _fightStartedScene = scene;
         StartCheckpoint(marker, scene);
     }
@@ -192,6 +193,22 @@ internal partial class CoopSave {
     private bool IsInBossFight() {
         return _fightStartedScene != null && _fightStartedScene == SceneUtil.GetCurrentSceneName() &&
                GetCurrentMarker() is { BossScene: { } bossScene } && bossScene == _fightStartedScene;
+    }
+
+    private void NoteBossFightForQuickSave(string scene) {
+        _quickFightScene = scene;
+        CancelUnwrittenQuickSave(Lang.Pick("The boss fight started before the save was ready.", "快存完成前 Boss 战已开始。"),
+            keepCapturedMember: true);
+    }
+
+    private void TrySaveBeforeBoss(HeroController hero, string scene) {
+        if (_triedBossQuickSave || _quickSavedScene == scene || !QuickIsHost || QuickBusy || SteelPending ||
+            _playerData.Count == 0 || !QuickTeamInScene(scene) || _held || hero.controlReqlinquished ||
+            !hero.CanInspect() || PlayerData.instance.disablePause || IsGameSaving() ||
+            !CanCommitQuickSave(scene) || HasPendingBossFight?.Invoke(scene) != true) return;
+
+        _triedBossQuickSave = true;
+        StartQuickRound(false, beforeBoss: true);
     }
 
     /// <summary>
@@ -296,12 +313,16 @@ internal partial class CoopSave {
         }
 
         var playerData = PlayerData.instance;
-        if (_fightSaveScene == scene && !playerData.disablePause && !playerData.isInvincible) {
+        if (allIn && !gameManager.IsMemoryScene()) TrySaveBeforeBoss(hero, scene);
+        if (_fightSaveScene == scene && _quick is not { Saving: true } && !playerData.disablePause &&
+            !playerData.isInvincible) {
             _fightSaveScene = null;
-            MarkUnifiedCheckpoint();
-            Logger.Info($"Saving the two-player save for the boss fight in '{scene}'");
-            gameManager.SaveGame(success => Logger.Info($"Saved the two-player save for the boss fight: {success}"));
-            Chat(Lang.Pick("Saved your game at the start of the boss fight.", "已经在这场 Boss 战开始的地方存了档。"));
+            if (_quickSavedScene != scene) {
+                MarkUnifiedCheckpoint();
+                Logger.Info($"Saving the two-player save for the boss fight in '{scene}'");
+                gameManager.SaveGame(success => Logger.Info($"Saved the two-player save for the boss fight: {success}"));
+                Chat(Lang.Pick("Saved your game at the start of the boss fight.", "已经在这场 Boss 战开始的地方存了档。"));
+            }
         }
 
         if (bossScene == null || !_loadedWithCheckpoint || !allIn) {
@@ -511,6 +532,8 @@ internal partial class CoopSave {
     /// </summary>
     private void ResetCheckpointSession() {
         _quickFightScene = null;
+        _quickSavedScene = null;
+        _triedBossQuickSave = false;
         _fightStartedScene = null;
         _fightSaveScene = null;
         _interruptPending = false;
@@ -526,7 +549,10 @@ internal partial class CoopSave {
     /// than a move for the checkpoint, like by walking out or dying. Going to the menu keeps it.
     /// </summary>
     private void OnCheckpointSceneChanged(string sceneName) {
+        CancelUnwrittenQuickSave(Lang.Pick("The team changed rooms while saving.", "快存期间队伍切换了房间。"));
         _quickFightScene = null;
+        _quickSavedScene = null;
+        _triedBossQuickSave = false;
         _fightStartedScene = null;
         _fightSaveScene = null;
         _membersWereInScene.Clear();
