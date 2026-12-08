@@ -17,7 +17,7 @@ if ([string]::IsNullOrWhiteSpace($env:GITEE_TOKEN)) {
     throw 'GITEE_TOKEN is required.'
 }
 
-function Invoke-Gitee([string] $Method, [string] $Path, [hashtable] $Data, [switch] $Multipart, [switch] $AllowMissing) {
+function Invoke-Gitee([string] $Method, [string] $Path, [hashtable] $Data, [switch] $AllowMissing) {
     $options = @{
         Uri = "https://gitee.com/api/v5$Path"
         Method = $Method
@@ -27,18 +27,52 @@ function Invoke-Gitee([string] $Method, [string] $Path, [hashtable] $Data, [swit
         SkipHttpErrorCheck = $true
         StatusCodeVariable = 'requestStatus'
     }
-    if ($Multipart) {
-        $options.Form = $Data
-    } elseif ($Data) {
+    if ($Data) {
         $options.ContentType = 'application/json; charset=utf-8'
         $options.Body = $Data | ConvertTo-Json -Depth 6 -Compress
     }
-    $response = Invoke-RestMethod @options
+    try {
+        $response = Invoke-RestMethod @options
+    } catch {
+        throw "Gitee $Method ${Path}: $($_.Exception.Message)"
+    }
     if ($AllowMissing -and $requestStatus -eq 404) { return $null }
     if ($requestStatus -lt 200 -or $requestStatus -ge 300) {
         throw "Gitee $Method $Path returned HTTP $requestStatus."
     }
     return $response
+}
+
+function Send-GiteeAttachment([string] $Path, [IO.FileInfo] $File) {
+    $curl = Get-Command curl -CommandType Application -ErrorAction Stop | Select-Object -First 1
+    $discard = if ($IsWindows) { 'NUL' } else { '/dev/null' }
+    $form = 'file=@"{0}";type=application/zip' -f $File.FullName.Replace('\', '/')
+    $PSNativeCommandUseErrorActionPreference = $false
+    $response = "Authorization: Bearer $env:GITEE_TOKEN" |
+        & $curl.Source --disable --silent --show-error --http1.1 --connect-timeout 20 --max-time 180 `
+            --header '@-' --header 'Expect:' --form $form --output $discard `
+            --write-out '%{http_code} %{size_upload} %{time_total}' "https://gitee.com/api/v5$Path"
+    $curlExit = $LASTEXITCODE
+    Write-Host "Gitee upload (HTTP bytes seconds): $response (curl exit $curlExit)"
+    if ($curlExit -eq 0 -and $response -match '^2\d\d ') { return $true }
+    if ($curlExit -eq 0 -and $response -notmatch '^(408|409|429|5\d\d) ') {
+        throw "Gitee rejected the installer upload (HTTP bytes seconds): $response."
+    }
+    return $false
+}
+
+function Publish-GiteeAttachment([string] $Path, [IO.FileInfo] $File) {
+    $retryDelays = @(5, 15, 30)
+    for ($attempt = 0; $attempt -le $retryDelays.Count; $attempt++) {
+        $attachments = @(Invoke-Gitee GET $Path | Where-Object { $_.name -ceq $File.Name })
+        if ($attachments.Count -gt 1) { throw "Gitee lists multiple attachments named $($File.Name)." }
+        if ($attachments.Count -eq 1) { return }
+        if ($attempt -eq $retryDelays.Count) { throw "Gitee did not store $($File.Name) after $attempt upload attempts." }
+
+        Write-Host "Uploading $($File.Name) to Gitee ($($File.Length) bytes), attempt $($attempt + 1)."
+        if (Send-GiteeAttachment $Path $File) { return }
+        Start-Sleep -Seconds $retryDelays[$attempt]
+    }
 }
 
 function Assert-Installer([string] $Path, $Asset) {
@@ -71,6 +105,8 @@ function Push-ReleaseSource([string] $Tag) {
         $env:GIT_TERMINAL_PROMPT = $previousPrompt
     }
 }
+
+if ($MyInvocation.InvocationName -eq '.') { return }
 
 $releaseJson = gh api "repos/$githubRepo/releases/latest"
 if ($LASTEXITCODE -ne 0) { throw 'Unable to read the latest GitHub release.' }
@@ -106,11 +142,7 @@ try {
     }
 
     $releasePath = "$repoPath/releases/$($giteeRelease.id)"
-    $attachments = @(Invoke-Gitee GET "$releasePath/attach_files" | Where-Object { $_.name -ceq $name })
-    if ($attachments.Count -gt 1) { throw "Gitee lists more than one attachment named $name." }
-    if ($attachments.Count -eq 0) {
-        Invoke-Gitee POST "$releasePath/attach_files" @{ file = Get-Item -LiteralPath $zip } -Multipart | Out-Null
-    }
+    Publish-GiteeAttachment "$releasePath/attach_files" (Get-Item -LiteralPath $zip)
 
     $mirror = Join-Path $transfer.FullName 'gitee.zip'
     $downloadUrl = "$giteeUrl/releases/download/$tag/$name"

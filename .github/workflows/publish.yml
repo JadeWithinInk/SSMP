@@ -58,7 +58,8 @@ jobs:
     if: >-
       ${{ !cancelled() && github.repository == 'JadeWithinInk/SSMP' &&
       (needs.publish.result == 'success' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')) }}
-    runs-on: windows-latest
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
     permissions:
       contents: read
 
@@ -70,6 +71,7 @@ jobs:
           persist-credentials: false
 
       - name: Mirror the latest GitHub release to Gitee
+        shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
           GITEE_TOKEN: ${{ secrets.GITEE_TOKEN }}
