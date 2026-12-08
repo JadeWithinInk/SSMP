@@ -41,3 +41,30 @@ topology,object,action,attempt,role,warning_ms,first_damageable_ms,damage_eviden
 ```
 
 同一轮出招在两端使用相同的前四列，每端一行，角色填 `host`（场景主机）或 `guest`。时间列使用各端自己的录像时间轴，单位毫秒。`damage_evidence` 填碰撞调试记录或受控探针对应的帧号；仅看到掉血时留空。输出分别给出本端前摇和客机相比主机的差值，按拓扑、对象和招式列出配对数量、P50、P95。负的本端间隔表示采样中伤害先于预警，负的差值表示客机窗口较短。缺一端或缺判伤标记的轮次列为未定。
+
+## 锁定点到玩家的距离
+
+运行 `python tools/compare_combat_locks.py locks.json`。每个样本对应同一轮出招。记录场景主机锁定时的点，以及目标玩家在自己录像里经过的位置。两端都换算到同一场景坐标系。按 `steady`（匀速）、`stop`（急停）、`reverse`（折返）分别采样。下面的虚构数据仅用于演示文件格式。
+
+```json
+{
+  "samples": [{
+    "scene": "arena", "object": "jelly", "action": "charge", "attempt": "1",
+    "topology": "direct", "motion": "reverse", "unit": "world_units",
+    "coordinate_evidence": "两端逐帧读同一场景世界坐标",
+    "clock_drift_ppm": 100, "track_time_error_ms": 2,
+    "speed_limit_per_s": 20, "speed_evidence": "示例受控移动整个片段限速 20",
+    "lock": {"host_ms": 1020, "time_error_ms": 2, "x": 5, "y": 1,
+             "position_error": 0.05, "evidence": "主机锁定调试标记，第 61 帧"},
+    "anchors": [{"id": "flash-1", "host_ms": 1000, "guest_ms": 5000,
+                 "host_error_ms": 2, "guest_error_ms": 2, "evidence": "同一外部闪光进入两路采集画面"}],
+    "trajectory": [{"guest_ms": 5000, "x": 5.8, "y": 1, "position_error": 0.05},
+                   {"guest_ms": 5020, "x": 6.0, "y": 1, "position_error": 0.05},
+                   {"guest_ms": 5040, "x": 5.8, "y": 1, "position_error": 0.05}]
+  }]
+}
+```
+
+锚点要标出同一物理瞬间在两端各自的时间，并把采集和识别延迟计入误差。经网络转发的动作在两端可以先后出现，只有动作编号时应留空锚点。时钟漂移填写两路采集时钟在片段内的相对速率误差上限。位置误差填写二维欧氏距离上限；视频像素需先校准尺度和镜头移动。速度单位为每秒客机录像时间经过的场景单位。先换算游戏时间倍率和录像变速，再取能覆盖两帧之间冲刺、急停和折返的上限。仅从相邻样本计算出的平均速度无法证明这个上限。
+
+结果里的 `guest_time_ms` 是锁定时刻在玩家录像上的可能时间区间，`distance` 是锁定点到玩家位置的距离界。这两个界限以标注、速度上限和误差依据成立为前提。先看每组的有效轮次和未定轮次，再看上下界各自的分位数。区间宽度反映当前证据能分辨的精度。要判断玩家是否被前摇误导，还需同一轮的预警、碰撞体和实际攻击轨迹。
