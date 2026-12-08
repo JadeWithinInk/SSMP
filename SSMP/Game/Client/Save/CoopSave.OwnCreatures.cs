@@ -715,6 +715,7 @@ internal partial class CoopSave {
 
         // The creature, or the part of it that takes its steps as it does
         var creature = machine.gameObject;
+        var judgeBackHop = toState.Name == LastJudgeBackHop.Antic && LastJudgeBackHop.IsControl(self);
 
         // What the checks of a move found in the game of the player whose thing set it off, as it goes out of the move
         // (see CoopSave.OwnToolChecks)
@@ -1031,7 +1032,7 @@ internal partial class CoopSave {
 
         if (follows && !dies && !dances && !PlaysOwnLeap(machine, toState) &&
             !GoesByItselfBeforeFight(self, toState) &&
-            (WaitsAfterOwnTalk(self) ||
+            (judgeBackHop && PlayerTargetRegistry.GetTrackedPlayers().Count == 2 || WaitsAfterOwnTalk(self) ||
                 (waitedFor && !endsRun && !byItself && !byBeat && !byWave || otherwise || places) &&
                 !setOffByStrike && !setOffHere || picks)) {
             MachineSwitchToStateField?.SetValue(self, null);
@@ -1075,6 +1076,10 @@ internal partial class CoopSave {
 
         // What a thing of this game's player sets off, it answers at them, as a blow of theirs, from the step on (see
         // CoopSave.OwnTells)
+        if (judgeBackHop && !follows && IsSceneHost?.Invoke() == true) {
+            toState = LastJudgeBackHop.TryPrepare(self, AimedAtHere(creature)) ?? toState;
+        }
+
         var kind = new StepKind(waitedFor, hit, picks, places, byBeat, setOffHere, byLocalThing);
         if (byLocalThing && HeroController.SilentInstance is { } player) {
             TakeStepAt(player.gameObject, orig, machine, toState, kind);
@@ -2940,7 +2945,9 @@ internal partial class CoopSave {
     private static PlayMakerFSM? MachineOfStep(GameObject creature, CoopSaveUpdate step) {
         return PlayMakerFSM.FsmList.Find(
             machine => machine.gameObject == creature && machine.FsmName == step.FsmName &&
-                       machine.Fsm.GetState(step.StateName) != null
+                       (machine.Fsm.GetState(step.StateName) != null ||
+                        step.StateName is LastJudgeBackHop.CoopAntic or LastJudgeBackHop.CoopHop &&
+                        LastJudgeBackHop.IsControl(machine.Fsm) && LastJudgeBackHop.EnsureStates(machine.Fsm) != null)
         );
     }
 
@@ -3045,6 +3052,11 @@ internal partial class CoopSave {
                               Catches.WouldTouchTheLocalPlayer(creature, position, rotation, scale);
                 if (blocked) {
                     stays = true;
+                    if (update.StateName is LastJudgeBackHop.CoopAntic or LastJudgeBackHop.CoopHop &&
+                        LastJudgeBackHop.IsControl(fsm)) {
+                        transform.localScale = scale;
+                    }
+
                     Logger.Info(
                         $"[Own creatures] '{OwnCreatures.PlaceOf(creature)}' stays in its current pose for " +
                         $"'{update.StateName}' of '{fsm.Name}': the scene host's pose would touch the local player"
