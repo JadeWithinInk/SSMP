@@ -195,13 +195,17 @@ internal partial class CoopSave {
     /// it picked by where a player is (see <see cref="PickOf"/>), or a child that it picked at random (see
     /// <see cref="ChildPicksIn"/>).
     /// </summary>
-    private bool PicksAPart(FsmState state) {
+    private bool PicksAPart(FsmState state) => PicksAPart(state, out _);
+
+    private bool PicksAPart(FsmState state, out bool picksByPlayer) {
         foreach (var action in state.Actions) {
             if (PickOf(action) != null) {
+                picksByPlayer = true;
                 return true;
             }
         }
 
+        picksByPlayer = false;
         return ChildPicksIn(state).Any();
     }
 

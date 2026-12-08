@@ -1,3 +1,4 @@
+using System.Collections;
 using BepInEx;
 using SSMP.Hooks;
 using SSMP.Logging;
@@ -41,6 +42,9 @@ public partial class SSMPPlugin : BaseUnityPlugin {
         // The game's own version and build: two players' logs then tell whether they run the same game
         Logging.Logger.Info(GameVersion.Describe());
 
+        CombatSurvey.Start(Config.Bind("Diagnostics", "CombatSurvey", false,
+            "Record OwnCreatures states, transitions and combat metrics for this game session.").Value);
+        if (CombatSurvey.Enabled) StartCoroutine(FlushCombatSurvey());
         SteamDirectSettings.Bind(Config);
         PluginBackups.Tidy();
         StackOverflowRecovery.Apply();
@@ -78,7 +82,15 @@ public partial class SSMPPlugin : BaseUnityPlugin {
         _gameManager.Initialize();
     }
 
+    private static IEnumerator FlushCombatSurvey() {
+        while (CombatSurvey.Enabled) {
+            yield return new UnityEngine.WaitForSecondsRealtime(5f);
+            CombatSurvey.Flush();
+        }
+    }
+
     private void OnApplicationQuit() {
         _gameManager?.Shutdown();
+        CombatSurvey.Flush();
     }
 }

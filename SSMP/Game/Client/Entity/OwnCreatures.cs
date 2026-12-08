@@ -951,6 +951,8 @@ internal static class OwnCreatures {
                 parts++;
             }
 
+            if (Logging.CombatSurvey.Enabled) Logging.CombatSurvey.Register(machine, PlaceOf(part));
+
             if (EntityRegistry.IsEachGameFsm(type, machine.FsmName)) {
                 EachGame.Add(machine);
             } else if (part == creature && EntityRegistry.TryGetEachGameFrom(type, machine.FsmName, out var from)) {
@@ -1433,6 +1435,7 @@ internal static class OwnCreatures {
     /// Forgets the creatures, as the room is left, with what is known of what the third act does to them.
     /// </summary>
     public static void Clear() {
+        if (Logging.CombatSurvey.Enabled) Logging.CombatSurvey.ClearScene();
         Creatures.Clear();
         Parts.Clear();
         Pieces.Clear();

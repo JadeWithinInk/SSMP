@@ -9,8 +9,10 @@ using SSMP.Game.Client.Entity;
 using SSMP.Networking.Packet.Data;
 using SSMP.Util;
 using UnityEngine;
+using CombatMetrics = SSMP.Logging.CombatMetrics;
 using Logger = SSMP.Logging.Logger;
 using Diag = SSMP.Logging.Diag;
+using CombatSurvey = SSMP.Logging.CombatSurvey;
 
 namespace SSMP.Game.Client.Save;
 
@@ -795,6 +797,7 @@ internal partial class CoopSave {
                 _atLastStep.Add(self);
             }
 
+            if (CombatSurvey.Enabled) FinishSurveyWait(self, "host_step");
             _heldOwnSteps.Remove(self);
             _ownWays.Remove(self);
 
@@ -862,6 +865,7 @@ internal partial class CoopSave {
                 $"[Own creatures] '{OwnCreatures.PlaceOf(creature)}' gets from '{self.ActiveStateName}' to " +
                 $"'{toState.Name}' of '{self.Name}', the step of the scene host's that it went on its way into"
             );
+            if (CombatSurvey.Enabled) FinishSurveyWait(self, "host_step");
             _heldOwnSteps.Remove(self);
             _ownWays.Remove(self);
             ReachKeptStep(self, toState.Name);
@@ -918,7 +922,8 @@ internal partial class CoopSave {
         // Nor is anything of a creature that dances to a machine of the room that every game runs to a beat of its own:
         // each game's goes by that game's dance (see CoopSave.BeatMachines)
         var dances = DancesTo(creature) != null;
-        var waitedFor = !dances && IsWaitedFor(self);
+        var goesByPlayers = false;
+        var waitedFor = !dances && IsWaitedFor(self, out goesByPlayers);
         var teller = Fsm.EventData?.SentByFsm;
 
         // The end of a run at the player it goes after, as it gets past them or near enough, and a way on that the
@@ -934,9 +939,9 @@ internal partial class CoopSave {
             ? last.EventName
             : null;
         var endsRun = waitedFor && way != null && EndsRun(self, way);
-        var byItself = waitedFor && !endsRun && way != null &&
-                       !(_heldOwnSteps.TryGetValue(self, out var heldIn) && heldIn == current!.Name) &&
-                       GoesOnByItself(current!, way);
+        var checksItself = waitedFor && !endsRun && way != null &&
+                           !(_heldOwnSteps.TryGetValue(self, out var heldIn) && heldIn == current!.Name);
+        var byItself = checksItself && GoesOnByItself(current!, way!);
 
         // Out of a check of a blow that the creature repeats by itself, the scene host's step is the one where it came
         // here before the check and goes the other way: it is taken at once, as one that a held state machine kept (see
@@ -967,8 +972,15 @@ internal partial class CoopSave {
         // which it died in their game too, before that game had the word of this one's death, does not begin it anew
         // (both logs of 11-29, 21:09:37.799 and 20:05:49.339)
         var dies = IsStepOfDeath(self, creature);
+        void SurveyDecision(string outcome, bool? hitWay) {
+            CombatSurvey.Decision(self, toState, outcome, dances ? null : waitedFor,
+                waitedFor && way != null ? endsRun : null, checksItself ? byItself : null, byBeat, byWave,
+                setOffByStrike ? true : hitWay);
+        }
+
         if (dies && CoopHits.ReplayFoundNoHealth &&
             Array.IndexOf(self.GlobalTransitions, self.LastTransition) >= 0) {
+            if (CombatSurvey.Enabled) SurveyDecision("suppressed", null);
             MachineSwitchToStateField?.SetValue(self, null);
             Logger.Info(
                 $"[Own creatures] '{OwnCreatures.PlaceOf(creature)}' dies in '{self.ActiveStateName}' of " +
@@ -984,12 +996,13 @@ internal partial class CoopSave {
                           !(CoopHits.IsMakingLocalStrike && CoopHits.IsLocalPlayers(teller)) ||
                           felt && !CoopHits.IsMakingLocalStrike);
         var follows = OwnCreatures.FollowsSceneHost(creature);
-        var picks = PicksAPart(toState);
+        var picks = PicksAPart(toState, out var picksByPlayer);
         var places = PlacesByPlayer(toState);
 
         // A blow of another player whose steps there it took as they came does not set it off (see
         // CoopSave.OwnBlowSteps)
         if (follows && !dies && TookBlowAsThere(self)) {
+            if (CombatSurvey.Enabled) SurveyDecision("suppressed", null);
             MachineSwitchToStateField?.SetValue(self, null);
             Logger.Info(
                 $"[Own creatures] '{OwnCreatures.PlaceOf(creature)}' is not set off from '{self.ActiveStateName}' to " +
@@ -1013,6 +1026,7 @@ internal partial class CoopSave {
         if (setOffHere && !byLocalThing &&
             (IsSceneHost?.Invoke() == true && TellTakenAlready(self, self.LastTransition!.EventName, false) ||
              follows && !felt && ToldAsThereAlready(self, self.LastTransition!.EventName))) {
+            if (CombatSurvey.Enabled) SurveyDecision("suppressed", null);
             MachineSwitchToStateField?.SetValue(self, null);
             Logger.Info(
                 $"[Own creatures] '{OwnCreatures.PlaceOf(creature)}' is told to go from '{self.ActiveStateName}' to " +
@@ -1035,10 +1049,12 @@ internal partial class CoopSave {
             (judgeBackHop && PlayerTargetRegistry.GetTrackedPlayers().Count == 2 || WaitsAfterOwnTalk(self) ||
                 (waitedFor && !endsRun && !byItself && !byBeat && !byWave || otherwise || places) &&
                 !setOffByStrike && !setOffHere || picks)) {
+            if (CombatSurvey.Enabled) SurveyDecision("held", hit);
             MachineSwitchToStateField?.SetValue(self, null);
             _ownWays.Remove(self);
             if (!_heldOwnSteps.TryGetValue(self, out var waits) || waits != self.ActiveStateName) {
                 _heldOwnSteps[self] = self.ActiveStateName;
+                if (CombatSurvey.Enabled && (goesByPlayers || picksByPlayer || places)) SurveyWaitDecision(self, true);
                 var still = HoldStillAtCheck(self)
                     ? $", held still at a speed of {_heldStill[self].Speed.x:F1}, {_heldStill[self].Speed.y:F1}"
                     : "";
@@ -1051,6 +1067,10 @@ internal partial class CoopSave {
             return;
         }
 
+        if (CombatSurvey.Enabled) {
+            SurveyDecision("passed", hit);
+            if (follows && (goesByPlayers || picksByPlayer || places)) SurveyWaitDecision(self, false);
+        }
         if (endsRun && follows) {
             Logger.Info(
                 $"[Own creatures] '{OwnCreatures.PlaceOf(creature)}' ends its run at the player it goes after here, " +
@@ -1851,16 +1871,26 @@ internal partial class CoopSave {
                 foreach (var action in state.Actions) {
                     if (action.Enabled && (IsPlayerLook(action) || WorksOutItself(action) &&
                             Entity.Action.FsmReader.ValueVariablesOf(action).Any(names.Contains))) {
-                        names.UnionWith(Entity.Action.FsmReader.ValueVariablesStoredBy(action));
+                        var written = Entity.Action.FsmReader.ValueVariablesStoredBy(action);
+                        if (CombatSurvey.Enabled) {
+                            var variables = written.ToArray();
+                            CombatSurvey.LookupSource(state, action.GetType().Name, variables);
+                            names.UnionWith(variables);
+                        } else {
+                            names.UnionWith(written);
+                        }
                     }
                 }
 
-                names.UnionWith(ToldValues.PlayerTargetsIn(state, LooksAtPlayersAtTimes));
+                var targets = ToldValues.PlayerTargetsIn(state, LooksAtPlayersAtTimes);
+                if (CombatSurvey.Enabled) CombatSurvey.LookupSource(state, "PlayerTargetsIn", targets);
+                names.UnionWith(targets);
             }
 
             _lookedUpBy[state] = names;
         }
 
+        if (CombatSurvey.Enabled) CombatSurvey.SawLookup(state, names);
         return names;
     }
 
@@ -2338,6 +2368,10 @@ internal partial class CoopSave {
                     : "")
             );
             if (isPut) {
+                if (CombatSurvey.Enabled) {
+                    CombatMetrics.Sample("position_correction_units", new CombatMetrics.Location(creature.scene.name, "", "", ""),
+                        lay ? "entry_corpse" : "death", Vector2.Distance(dying.position, diedAt));
+                }
                 dying.position = diedAt;
                 dying.rotation = Quaternion.Euler(0f, 0f, update.Values[3]);
             }
@@ -2728,6 +2762,10 @@ internal partial class CoopSave {
                     "by that"
                 );
                 transform.position += off;
+                if (CombatSurvey.Enabled) {
+                    CombatMetrics.Sample("position_correction_units", SurveyLocation(fsm, update.StateName),
+                        "entry", off.magnitude);
+                }
                 MoveOwnSteps(creature, off);
             } else if (off.magnitude > OwnCreatureDrift) {
                 Logger.Info(
@@ -3080,6 +3118,10 @@ internal partial class CoopSave {
                         }
 
                         transform.SetPositionAndRotation(position, rotation);
+                        if (CombatSurvey.Enabled) {
+                            CombatMetrics.Sample("position_correction_units", SurveyLocation(fsm, update.StateName),
+                                update.PartCount == OwnToldPart ? "entry" : "step", snap);
+                        }
                     }
 
                     transform.localScale = scale;
@@ -3653,6 +3695,7 @@ internal partial class CoopSave {
     /// </summary>
     private bool ChecksRepeat(FsmState state) {
         if (_checksRepeat.TryGetValue(state, out var checks)) {
+            if (CombatSurvey.Enabled) CombatSurvey.SawRepeat(state, checks);
             return checks;
         }
 
@@ -3684,6 +3727,7 @@ internal partial class CoopSave {
             );
         }
 
+        if (CombatSurvey.Enabled) CombatSurvey.SawRepeat(state, checks);
         _checksRepeat[state] = checks;
         return checks;
 
@@ -3905,7 +3949,9 @@ internal partial class CoopSave {
     /// for the check of a blow that the creature repeats by itself (see <see cref="ChecksRepeat"/>).
     /// </summary>
     private static bool KeepsAfterAPlayer(FsmState state) {
-        return Array.Exists(state.Actions, action => action.Enabled && GamePatcher.MovesAfterAPlayer(action));
+        var follows = Array.Exists(state.Actions, action => action.Enabled && GamePatcher.MovesAfterAPlayer(action));
+        if (CombatSurvey.Enabled) CombatSurvey.SawFollow(state, follows);
+        return follows;
     }
 
     /// <summary>
@@ -3920,10 +3966,12 @@ internal partial class CoopSave {
     /// then, where it does (see <see cref="LooksAtPlayersAtTimes"/>).
     /// </summary>
     private static bool LooksAtPlayers(FsmStateAction action) {
-        return PlayerWayActionTypes.Contains(action.GetType().Name) &&
+        var looks = PlayerWayActionTypes.Contains(action.GetType().Name) &&
                (Entity.Action.FsmReader.ChoosesWhereItGoes(action) ||
                 !Entity.Action.FsmReader.LooksOnlyAtItsCreature(action)) ||
                LooksAtPlayersAtTimes(action);
+        if (CombatSurvey.Enabled) CombatSurvey.SawLook(action, looks, false);
+        return looks;
     }
 
     /// <summary>
@@ -3943,12 +3991,14 @@ internal partial class CoopSave {
     /// only keeps an object, like a player in a variable, works out nothing to tell.
     /// </summary>
     private static bool LooksAtPlayersAtTimes(FsmStateAction action) {
-        return Entity.Action.ActionRegistry.TargetedWherePlayerActionTypes.Contains(action.GetType().Name) &&
+        var looks = Entity.Action.ActionRegistry.TargetedWherePlayerActionTypes.Contains(action.GetType().Name) &&
                (Entity.Action.FsmReader.ChoosesWhereItGoes(action) ||
                 Entity.Action.FsmReader.ValueVariablesOf(action).Any() ||
                 ToldValues.ObjectsStoredBy(action).Any()) &&
                GamePatcher.LooksAtAPlayerByMake(action) &&
                !Entity.Action.FsmReader.DealsWithThePlayerIn(action.State);
+        if (CombatSurvey.Enabled) CombatSurvey.SawLook(action, looks, true);
+        return looks;
     }
 
     /// <summary>
@@ -3971,6 +4021,7 @@ internal partial class CoopSave {
             _placesByPlayer[state] = places;
         }
 
+        if (CombatSurvey.Enabled) CombatSurvey.SawPlace(state, places);
         return places;
     }
 
@@ -4018,8 +4069,10 @@ internal partial class CoopSave {
     /// in the games that follow the scene host's: one out of a state that goes by where the players are or by a value
     /// that each game has for itself (see <see cref="ChoosesByOwnValue"/>), or one that another state machine told it.
     /// </summary>
-    private bool IsWaitedFor(Fsm fsm) {
-        return fsm.ActiveState is { } from && (GoesByPlayers(from) || ChoosesByOwnValue(from)) ||
+    private bool IsWaitedFor(Fsm fsm, out bool goesByPlayers) {
+        var from = fsm.ActiveState;
+        goesByPlayers = from != null && GoesByPlayers(from);
+        return goesByPlayers || from != null && ChoosesByOwnValue(from) ||
                Fsm.EventData?.SentByFsm is { } sender && sender != fsm;
     }
 

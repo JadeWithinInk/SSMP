@@ -546,6 +546,7 @@ internal partial class GamePatcher {
         _walkerUpdateWaitingForConditionsHook = null;
 
         DisposeTargetedFsmActionEnterHooks();
+        if (Logging.CombatSurvey.Enabled) ObserveSurveyPositions();
         DisposeMoveStartHook();
 
         UnityEngine.SceneManagement.SceneManager.activeSceneChanged -= OnActiveSceneChanged;
@@ -831,6 +832,8 @@ internal partial class GamePatcher {
     /// Disposes target-consuming FSM action <c>OnEnter</c> hooks.
     /// </summary>
     private void DisposeTargetedFsmActionEnterHooks() {
+        _surveyPositionHook?.Dispose();
+        _surveyPositionHook = null;
         foreach (var hook in _targetedFsmActionEnterHooks) {
             hook.Dispose();
         }
@@ -844,6 +847,7 @@ internal partial class GamePatcher {
     /// <param name="orig">The original action enter method.</param>
     /// <param name="self">The FSM action instance.</param>
     private static void OnTargetedFsmActionEnter(Action<FsmStateAction> orig, FsmStateAction self) {
+        if (Logging.CombatSurvey.Enabled) SurveyAction(self, "target_action_enter", self.GetType().Name);
         if (LooksAtOwnPlayer(self)) {
             orig(self);
             return;
@@ -1019,6 +1023,7 @@ internal partial class GamePatcher {
         action.x.Value = position.x;
         action.y.Value = position.y;
         action.z.Value = position.z;
+        if (Logging.CombatSurvey.Enabled) SurveyAction(action, "player_position_read", "GetPosition/remote_player/estimated_camera");
     }
 
     /// <summary>

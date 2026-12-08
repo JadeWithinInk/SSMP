@@ -132,6 +132,7 @@ internal sealed class SteamDirectLink(
                 return;
             }
         }
+        if (CombatSurvey.Enabled) CombatMetrics.Received(length);
         receiveGame(data, length);
     }
 
@@ -149,7 +150,10 @@ internal sealed class SteamDirectLink(
 
     public bool TrySend(byte[] data, int offset, int length) {
         lock (_gate) {
-            return Ready && length <= UdpMessageFraming.SingleDatagramPayloadLimit && TrySendLocked(data, offset, length);
+            if (!Ready || length > UdpMessageFraming.SingleDatagramPayloadLimit || !TrySendLocked(data, offset, length))
+                return false;
+            if (CombatSurvey.Enabled) CombatMetrics.Sent(length);
+            return true;
         }
     }
 

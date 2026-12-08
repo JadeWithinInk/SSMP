@@ -1798,6 +1798,9 @@ internal class ClientManager : IClientManager {
     }
 
     private void ApplySceneRole(bool host, long order, bool transfer = false) {
+        if (Logging.CombatSurvey.Enabled && (transfer || _entityManager.SceneRole != host)) {
+            _coopSave.ResetSurveyWaits("role_changed");
+        }
         if (host) _coopSave.RevealRoomCreatureLooks();
         if (_entityManager.ApplySceneRole(host, order, transfer)) {
             _arenaCoop.OnBecomeSceneHost();
