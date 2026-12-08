@@ -1176,6 +1176,7 @@ internal abstract class ServerManager : IServerManager {
 
         if (update.Kind == CoopSaveUpdateKind.HostSave && !IsRoomHost(playerData)) return;
 
+        SceneHandoffTrace.Record("server-received", update, id, playerData.IsSceneHost);
         switch (update.Kind) {
             case CoopSaveUpdateKind.RescueOffer:
                 if (update.Key != 0 && update.Key <= playerData.RescueKey) break;

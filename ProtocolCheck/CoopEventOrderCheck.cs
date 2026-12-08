@@ -346,7 +346,11 @@ internal static partial class CoopEventOrderCheck {
         }
     }
 
-    internal sealed class CapturingTransport(bool legacy) : IReliableTransport, IDirectDatagramTransport {
+    internal sealed class CapturingTransport(bool legacy) : IReliableTransport, IDirectDatagramTransport, IEncryptedTransportClient {
+        public System.Net.IPEndPoint? EndPoint => null;
+        public bool IsLocal => false;
+        public string ToDisplayString() => "capture";
+        public string GetUniqueIdentifier() => "capture";
         public int ActiveDatagramLimit { get; set; }
         public List<bool> ReliableWrites { get; } = [];
         public Action? AfterWrite { get; set; }

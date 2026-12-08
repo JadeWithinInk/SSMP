@@ -7,6 +7,10 @@
     -->
     <Import Condition="Exists('LocalBuildProperties.props')" Project="LocalBuildProperties.props"/>
 
+    <PropertyGroup Condition="'$(TraceSceneHandoff)' == 'true'">
+        <DefineConstants>$(DefineConstants);SSMP_TRACE_SCENE_HANDOFF</DefineConstants>
+    </PropertyGroup>
+
     <PropertyGroup>
         <TargetFramework>netstandard2.1</TargetFramework>
         <LangVersion>latest</LangVersion>
