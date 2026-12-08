@@ -64,6 +64,9 @@ internal partial class CoopSave {
         .Where(f => f.IsNotSerialized && !f.IsInitOnly && (f.FieldType.IsPrimitive || f.FieldType == typeof(string) ||
             f.Name == "toolAmountsOverride")).ToArray();
     private static readonly FieldInfo[] QuickSceneFields = SaveFields(typeof(SceneData));
+    private static readonly Action<global::GameManager>? ResetGameTimer =
+        (Action<global::GameManager>?) typeof(global::GameManager).GetMethod("ResetGameTimer", InstanceFlags)
+            ?.CreateDelegate(typeof(Action<global::GameManager>));
 
     private static FieldInfo[] SaveFields(Type type) =>
         type.GetFields(InstanceFlags).Where(f => !f.IsInitOnly && !f.IsNotSerialized && f.DeclaringType == type)
@@ -171,6 +174,10 @@ internal partial class CoopSave {
     }
 
     private void PrepareQuickRestore(string json, string scene) {
+        if (ResetGameTimer == null) {
+            throw new NotSupportedException(Lang.Pick(
+                "This game version cannot restore the save timer.", "当前游戏版本无法恢复存档时间。"));
+        }
         var gm = global::GameManager.UnsafeInstance;
         if (_quickRuntime != null || gm == null || gm.profileID != _sessionSlot || _sessionSlot <= 0 ||
             HeroController.UnsafeInstance == null || GetCurrentMarker() == null || IsSceneWithoutRoom(scene) && scene != ActOpening) {
@@ -258,6 +265,7 @@ internal partial class CoopSave {
                 foreach (var field in QuickPlayerFields) field.SetValue(gm.playerData, field.GetValue(restore.Data.playerData));
                 foreach (var field in QuickSceneFields) field.SetValue(gm.sceneData, field.GetValue(restore.Data.sceneData));
                 foreach (var field in QuickTransientFields) field.SetValue(gm.playerData, field.GetValue(restore.Data.playerData));
+                ResetGameTimer!(gm);
                 GetMarkers().Slots[GetSlotKey(member.Slot)] = member.Marker!;
                 _loadedWithCheckpoint = restore.RespawnGate != null && member.Marker?.BossScene != null;
                 if (_loadedWithCheckpoint) _checkpointMoveTime = Time.unscaledTime;
