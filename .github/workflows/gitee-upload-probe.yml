@@ -1,0 +1,48 @@
+name: Gitee upload probe
+
+on:
+  push:
+    branches:
+      - codex/gitee-upload-probe-a9c776e4
+
+permissions:
+  contents: read
+
+jobs:
+  upload-verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Upload and download the official ZIP in the private test repository
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GITEE_TOKEN: ${{ secrets.GITEE_TOKEN }}
+        run: |
+          . ./installer/sync-gitee-release.ps1 -GiteeRepo 'dachui512/ssmp-sync-probe-a9c776e4'
+          $probeRepo = Invoke-Gitee GET $repoPath
+          if ($probeRepo.id -ne 52040640 -or $probeRepo.private -ne $true) { throw 'Expected the private probe repository' }
+          $probeRelease = Invoke-Gitee GET "$repoPath/releases/tags/upload-probe"
+          if ($probeRelease.id -ne 1424615 -or -not $probeRelease.prerelease) { throw 'Expected the probe prerelease' }
+          $probeTag = 'v0.5.39'
+          $probeName = 'silksong-coop-mod-0.5.39.zip'
+          $probeSource = gh api "$('repos/' + $env:GITHUB_REPOSITORY)/releases/tags/$probeTag" | ConvertFrom-Json
+          if ($LASTEXITCODE) { throw 'Could not read the official release metadata' }
+          $probeAsset = $probeSource.assets | Where-Object name -ceq $probeName
+          gh release download $probeTag --repo $env:GITHUB_REPOSITORY --pattern $probeName --dir $env:RUNNER_TEMP
+          if ($LASTEXITCODE) { throw 'Could not download the official release ZIP' }
+          $probeFile = Get-Item -LiteralPath (Join-Path $env:RUNNER_TEMP $probeName)
+          Assert-Installer $probeFile.FullName $probeAsset
+          $probeAttachments = "$repoPath/releases/$($probeRelease.id)/attach_files"
+          $probeBefore = @(Invoke-Gitee GET $probeAttachments | Where-Object name -ceq $probeName)
+          if ($probeBefore.Count) { throw 'Attachment already exists, so this run would skip the upload' }
+          Publish-GiteeAttachment $probeAttachments $probeFile
+          $probeAfter = @(Invoke-Gitee GET $probeAttachments | Where-Object name -ceq $probeName)
+          if ($probeAfter.Count -ne 1 -or $probeAfter[0].size -ne $probeFile.Length) { throw 'Uploaded probe attachment is missing or has an incorrect size' }
+          $probeDownload = Join-Path $env:RUNNER_TEMP 'gitee-probe-download.zip'
+          Invoke-WebRequest -Uri "https://gitee.com/api/v5$probeAttachments/$($probeAfter[0].id)/download" -Headers @{ Authorization = "Bearer $env:GITEE_TOKEN" } -OutFile $probeDownload -TimeoutSec 90
+          Assert-Installer $probeDownload $probeAsset
+          Write-Host "Verified upload and download: $($probeFile.Length) bytes, $($probeAsset.digest)"
