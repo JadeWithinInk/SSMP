@@ -350,6 +350,7 @@ internal partial class GamePatcher {
     /// <param name="orig">The original method.</param>
     /// <param name="self">The state.</param>
     private static void OnStateEnter(Action<FsmState> orig, FsmState self) {
+        if (Logging.CombatSurvey.Enabled) Logging.CombatSurvey.Enter(self);
         FollowMoves(self);
 
         // Where a wound that is played takes an FSM of the creature (see AnswerWound)

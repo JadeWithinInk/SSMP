@@ -499,6 +499,7 @@ internal partial class CoopSave {
     /// game's player (see <see cref="KeepOut"/>; review: put into the slash of that boss, they were cut by it).
     /// </summary>
     private void EnterOwnState(Action<Fsm, FsmState> orig, Fsm fsm, FsmState toState) {
+        if (Logging.CombatSurvey.Enabled) FinishSurveyWait(fsm, "local_transition");
         GoOnFromCheck(fsm);
         if (_ownLeaps.TryGetValue(fsm, out var leap)) {
             leap.Played.Add(toState.Name);

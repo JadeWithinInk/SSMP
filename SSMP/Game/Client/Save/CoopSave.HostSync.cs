@@ -374,6 +374,7 @@ internal partial class CoopSave {
     /// it won't come.
     /// </summary>
     private void OnHostSaveUpdate() {
+        if (Logging.CombatSurvey.Enabled) SurveyCombatFrame();
         try {
             UpdateHostSaveRequests();
         } catch (Exception e) {

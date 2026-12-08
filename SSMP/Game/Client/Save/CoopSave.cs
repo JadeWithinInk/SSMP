@@ -868,6 +868,7 @@ internal partial class CoopSave {
     /// when the local player leaves the scene of its fight.
     /// </summary>
     private void OnActiveSceneChanged(Scene oldScene, Scene newScene) {
+        if (Logging.CombatSurvey.Enabled) ResetSurveyWaits("scene_exit");
         ResetCreatureScene();
         _heldOwnSteps.Clear();
         _activeSceneName = newScene.name;
@@ -1123,6 +1124,7 @@ internal partial class CoopSave {
     /// Called when the local player disconnects from the server.
     /// </summary>
     public void OnLocalDisconnect() {
+        if (Logging.CombatSurvey.Enabled) ResetSurveyWaits("disconnect");
         ResetQuickConnection();
         ForgetPartLooks(finishLocally: true);
         ResetCreatureConnection();
