@@ -65,7 +65,8 @@ internal partial class CoopSave {
     /// a move of its own here (see <see cref="PlaysOwnMove"/>).
     /// </summary>
     private void CatchUpBehind(Fsm fsm, CoopSaveUpdate step) {
-        if (fsm.ActiveState is not { } state || PlaysOwnMove(fsm) || OwnWayOut(state, step.StateName) is not { } way) {
+        if (fsm.ActiveState is not { } state || state.Name == LastJudgeBackHop.CoopAntic ||
+            PlaysOwnMove(fsm) || OwnWayOut(state, step.StateName) is not { } way) {
             return;
         }
 

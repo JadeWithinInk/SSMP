@@ -25,7 +25,7 @@ internal static class ModVersion {
     /// </summary>
     public static readonly string Short = ReadShort();
 
-    private const int WireRevision = 2;
+    private const int WireRevision = 3;
 
     public static readonly string HandshakeVersion = $"{Short}-{WireRevision}";
 
