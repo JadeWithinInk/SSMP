@@ -42,7 +42,7 @@ When everyone is on the ground in the same room, the host can press `F5` to save
 
 During play, the host can hold `F9` for 0.8 seconds to load the current co-op save for everyone, including during combat or while downed. Release early to cancel. **Pause → Co-op save** shows the save's location and time and lets you change keyboard and controller bindings. Guests can request a load for the host to confirm.
 
-For Steel Soul, the host can enable **Ask before permanent Steel Soul death** in **Pause → Options → Room settings**. It is off by default. The prompt shows the affected players and the location and time of the co-op save. The host can choose **Load co-op save**, retry a failed load, or confirm twice to allow permanent death.
+**Ask before permanent Steel Soul death** is on by default. The host can turn it off in **Pause → Options → Room settings**. The prompt shows the affected players and the location and time of the co-op save. The host can choose **Load co-op save**, retry a failed load, or confirm twice to allow permanent death.
 
 A clash or a parry pauses only the game of the player who made it, for half as long, and teammates do not pause with it. That game then runs slightly faster for about a second to make up the paused time, so everyone keeps seeing enemies at the same point of their moves. The host can turn off **Clash hitstop only for the striker** in **Pause → Options → Room settings** to have the whole team pause together for the full length again.
 
