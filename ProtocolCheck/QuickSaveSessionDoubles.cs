@@ -147,6 +147,10 @@ namespace SSMP.Game.Client.Save {
         internal bool DelaySlotWrite { get; set; }
         internal Action? CompleteSlotWrite { get; private set; }
         internal long Generation { get; private set; }
+        internal bool RoomSafeForSave { get; set; } = true;
+        internal string? QuickSavedScene => _quickSavedScene;
+        internal void SaveBeforeBoss() => StartQuickRound(false, beforeBoss: true);
+        private bool CanCommitQuickSave(string _) => RoomSafeForSave;
         private (long, long) GetUnifiedStamp(int slot) => (_slotRecord?.SavedUtc.Ticks ?? 0, 0);
         private QuickSaveRecord? PrepareUnifiedLoad(int slot, IReadOnlyCollection<string> keys) =>
             _slotRecord != null && keys.ToHashSet().SetEquals(_slotRecord.Players.Keys) ? _slotRecord : null;

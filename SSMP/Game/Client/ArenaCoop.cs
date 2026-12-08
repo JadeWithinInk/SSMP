@@ -234,6 +234,7 @@ internal partial class ArenaCoop {
     /// The co-op state of the arenas in the current scene.
     /// </summary>
     private readonly Dictionary<BattleScene, ArenaState> _arenas = new();
+    private bool _scannedBossArenasForSave;
 
     /// <summary>
     /// The hooks on arenas and waves.
@@ -366,6 +367,7 @@ internal partial class ArenaCoop {
 
         SceneManager.activeSceneChanged -= OnActiveSceneChanged;
         _arenas.Clear();
+        _scannedBossArenasForSave = false;
         _remoteTarget = null;
     }
 
@@ -1664,6 +1666,7 @@ internal partial class ArenaCoop {
     /// </summary>
     private void OnActiveSceneChanged(Scene oldScene, Scene newScene) {
         _arenas.Clear();
+        _scannedBossArenasForSave = false;
         CalledOutWaves.Clear();
         _lockingHatches.Clear();
         _heldBossEvents.Clear();

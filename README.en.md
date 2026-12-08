@@ -40,6 +40,8 @@ A red-threaded needle at the screen edge helps you regroup. A solid needle point
 
 When everyone is on the ground in the same room, the host can press `F5` to save the current co-op slot, including each player's position. For example, save outside a boss room and quit. The next time everyone selects their original slots, the team resumes outside that room. Saving at a bench or another checkpoint sets a new starting location. Background and quit saves update progress while keeping that location.
 
+In supported boss rooms and boss arenas, the host automatically quick-saves once before the fight when the full team is together, synchronized and ready to save. When there is no safe time to quick-save, the fight uses its usual entrance checkpoint.
+
 During play, the host can hold `F9` for 0.8 seconds to load the current co-op save for everyone, including during combat or while downed. Release early to cancel. **Pause → Co-op save** shows the save's location and time and lets you change keyboard and controller bindings. Guests can request a load for the host to confirm.
 
 **Ask before permanent Steel Soul death** is on by default. The host can turn it off in **Pause → Options → Room settings**. The prompt shows the affected players and the location and time of the co-op save. The host can choose **Load co-op save**, retry a failed load, or confirm twice to allow permanent death.

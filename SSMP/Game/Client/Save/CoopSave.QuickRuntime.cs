@@ -132,12 +132,18 @@ internal partial class CoopSave {
         _quickFrozenScene = scene;
     }
 
+    private bool CanCommitQuickSave(string scene) =>
+        global::GameManager.UnsafeInstance is { } gm && gm.profileID == _sessionSlot && gm.playerData is { health: > 0 } &&
+        !gm.IsInSceneTransition && HeroController.UnsafeInstance is { cState.dead: false } && _rescue == null &&
+        SceneUtil.GetCurrentSceneName() == scene && _quickFightScene != scene && !IsInBossFight() &&
+        GetCurrentMarker() != null && GetHostSaveWait() == HostSaveWait.None &&
+        !_waitingMembers.Keys.Any(_checkedMembers.Contains);
+
     private string CaptureQuickMember(string scene) {
         var gm = global::GameManager.UnsafeInstance;
         var hero = HeroController.UnsafeInstance;
-        if (_quickFrozenScene != scene || SceneUtil.GetCurrentSceneName() != scene || gm == null ||
-            hero == null || gm.profileID != _sessionSlot || GetCurrentMarker() is not { } marker ||
-            GetHostSaveWait() != HostSaveWait.None || _rescue != null || hero.cState.dead || gm.playerData.health <= 0) {
+        if (_quickFrozenScene != scene || gm == null || hero == null || GetCurrentMarker() is not { } marker ||
+            !CanCommitQuickSave(scene)) {
             throw new InvalidOperationException(Lang.Pick("The room changed while saving. Try again.", "房间状态已变化，请重新快速存档。"));
         }
         try {
@@ -341,6 +347,7 @@ internal partial class CoopSave {
             CurrencyCounter.RefreshStartCount(CurrencyType.Money);
             CurrencyCounter.RefreshStartCount(CurrencyType.Shard);
             SaveMarkers();
+            if (restore.RespawnGate == null) _quickSavedScene = member.Scene;
             Logger.Info($"Quick load entered '{member.Scene}' and restored the screen.");
         } finally {
             gm.NextSceneWillActivate -= Install;
