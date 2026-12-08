@@ -2453,6 +2453,7 @@ internal partial class CoopSave {
             (PlayMakerFSM.FindFsmOnGameObject(creature, update.FsmName) is not { } its || !AwaitsLocalBlow(its.Fsm))) {
             var afterMove = _stepsAfterMove[waiting];
             afterMove.Add((player, update));
+            Logging.SceneHandoffTrace.Record("after-move", update, player.Id);
             Logger.Info(
                 $"[Own creatures] '{place}' went to '{update.StateName}' of '{update.FsmName}' in " +
                 $"{player.Username}'s game (part {update.PartCount}), which waits behind " +
@@ -2922,6 +2923,10 @@ internal partial class CoopSave {
             );
         }
 
+        Logging.SceneHandoffTrace.Record(
+            _takingKeptSteps || _takingStepsAfterMove ? "replay-result" : "step-result",
+            update, player.Id, before: from, after: fsm.ActiveStateName
+        );
         if (update.PartCount == OwnToldPart && moves) FinishInitialCreatureLook(creature, update);
 
         var how = way != null ? $"by '{way.Name}'" + (through ? $", on its way through '{fsm.ActiveStateName}'" : "")

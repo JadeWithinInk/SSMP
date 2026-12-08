@@ -528,6 +528,7 @@ internal partial class CoopSave {
         }
 
         kept.Add((player, update, Reaches(fsm, update.StateName, [])));
+        Logging.SceneHandoffTrace.Record("kept-step", update, player.Id);
     }
 
     /// <summary>
@@ -638,6 +639,7 @@ internal partial class CoopSave {
             }
 
             _stepsAfterMove[fsm] = [(player, update)];
+            Logging.SceneHandoffTrace.Record("after-move", update, player.Id);
             Logger.Info(
                 $"[Own creatures] '{update.ObjectPath}' went to '{update.StateName}' of '{fsm.Name}' in " +
                 $"{player.Username}'s game, {update.StayedThere:F2}s after it went to '{update.LeftThere}' there, " +
@@ -671,6 +673,7 @@ internal partial class CoopSave {
         }
 
         _stepsAfterMove[fsm] = [(player, update)];
+        Logging.SceneHandoffTrace.Record("after-move", update, player.Id);
         Logger.Info(
             $"[Own creatures] '{update.ObjectPath}' went to '{update.StateName}' of '{fsm.Name}' in " +
             $"{player.Username}'s game, which it does not get to by itself, while it is still on its way here to " +

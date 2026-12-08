@@ -352,6 +352,7 @@ internal class ClientUpdateManager : UpdateManager<ServerUpdatePacket, ServerUpd
             }
             CoopSaveUpdatesSet += QueueCoopEvent(ServerUpdatePacketId.CoopSaveUpdate, update, roomTargets);
         }
+        Logging.SceneHandoffTrace.Enqueued(update, roomTargets);
     }
 
     /// <summary>

@@ -32,6 +32,7 @@ internal static class Program {
         ("--needle-layout", NeedleLayoutCheck.Run),
         ("--speedrun-time", SpeedrunTimeCheck.Run),
         ("--scene-reentry", SceneReentryCheck.Run),
+        ("--scene-handoff", CoopEventOrderCheck.RunSceneHandoff),
         ("--mechanism-holds", MechanismHoldsCheck.Run),
         ("--udp-framing", UdpFramingCheck.Run),
         ("--stun-discovery", StunEndpointDiscoveryCheck.Run),
