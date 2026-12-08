@@ -1,5 +1,7 @@
 # Contributing to this repository
 
+For this fork, target `main` for 0.6 development. Base fixes specific to 0.5 on `release/0.5` and open pull requests against that branch. If both series need a fix, port it separately and run the regression suite on each branch.
+
 > This is the original project's contributing guide, kept because the code in this copy follows the same style, and
 > the style guide below is worth keeping. Its links point at the original author's repositories, and the issue and
 > pull request process it describes is theirs, not this copy's.
