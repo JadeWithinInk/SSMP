@@ -62,7 +62,7 @@ internal static class Program {
         ("--teammate-effects", TeammateEffectsCheck.Run),
         ("--player-relay", PlayerRelayCheck.Run),
         ("--position-sync", PositionSyncCheck.Run),
-        ("--room-menu-pause", RoomMenuPauseCheck.Run),
+        ("--room-pause", CoopEventOrderCheck.RunRoomPause),
         ("--hitstop-debt", HitstopDebtCheck.Run),
     ];
 

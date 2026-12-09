@@ -47,6 +47,8 @@ internal abstract class ServerManager : IServerManager {
     /// The net server instance.
     /// </summary>
     private readonly NetServer _netServer;
+    private readonly object _roomPauseLock = new();
+    private RoomPauseState _roomPause;
 
     internal void BeginQuickEpoch(ulong epoch, IEnumerable<ushort> guests) {
         var host = _playerData.Values.FirstOrDefault(IsRoomHost);
@@ -351,6 +353,10 @@ internal abstract class ServerManager : IServerManager {
             ServerUpdatePacketId.CoopSaveUpdate,
             OnCoopSaveUpdate
         );
+        _packetManager.RegisterServerUpdatePacketHandler<RoomPauseRequest>(
+            ServerUpdatePacketId.RoomPauseRequest,
+            OnRoomPauseRequest
+        );
         _packetManager.RegisterServerUpdatePacketHandler<CoopHitUpdate>(
             ServerUpdatePacketId.CoopHitUpdate,
             OnCoopHitUpdate
@@ -389,6 +395,7 @@ internal abstract class ServerManager : IServerManager {
         _packetManager.DeregisterServerUpdatePacketHandler(ServerUpdatePacketId.BattleSceneUpdate);
         _packetManager.DeregisterServerUpdatePacketHandler(ServerUpdatePacketId.BossRoomUpdate);
         _packetManager.DeregisterServerUpdatePacketHandler(ServerUpdatePacketId.CoopSaveUpdate);
+        _packetManager.DeregisterServerUpdatePacketHandler(ServerUpdatePacketId.RoomPauseRequest);
         _packetManager.DeregisterServerUpdatePacketHandler(ServerUpdatePacketId.CoopHitUpdate);
         _packetManager.DeregisterServerUpdatePacketHandler(ServerUpdatePacketId.CoopCheckUpdate);
         _packetManager.DeregisterServerUpdatePacketHandler(ServerUpdatePacketId.ChatMessage);
@@ -441,7 +448,14 @@ internal abstract class ServerManager : IServerManager {
         DeregisterCommands();
         DeregisterPacketHandlers();
 
-        _playerData.Clear();
+        ClearRoom();
+    }
+
+    private void ClearRoom() {
+        lock (_roomPauseLock) {
+            _playerData.Clear();
+            _roomPause = default;
+        }
     }
 
     /// <summary>
@@ -1215,6 +1229,20 @@ internal abstract class ServerManager : IServerManager {
         }
     }
 
+    private void OnRoomPauseRequest(ushort id, RoomPauseRequest request) {
+        lock (_roomPauseLock) {
+            if (!_playerData.ContainsKey(id)) return;
+
+            var next = _roomPause.Toggle(request.ObservedRevision);
+            if (next == _roomPause) return;
+
+            _roomPause = next;
+            foreach (var recipient in _playerData.Keys) {
+                _netServer.GetUpdateManagerForClient(recipient)?.SetRoomPause(next);
+            }
+        }
+    }
+
     /// <summary>
     /// Callback method for when a player sends a hit in a two-player save, which goes to the player it names, or to
     /// every other player.
@@ -1362,8 +1390,7 @@ internal abstract class ServerManager : IServerManager {
     /// Callback method for when the server is shut down.
     /// </summary>
     private void OnServerShutdown() {
-        // Clear all existing player data
-        _playerData.Clear();
+        ClearRoom();
 
         try {
             ServerShutdownEvent?.Invoke();
@@ -1581,7 +1608,10 @@ internal abstract class ServerManager : IServerManager {
             clientInfo.AuthKey,
             _authorizedList
         );
-        _playerData[netServerClient.Id] = playerData;
+        lock (_roomPauseLock) {
+            _playerData[netServerClient.Id] = playerData;
+            netServerClient.UpdateManager.SetRoomPause(_roomPause);
+        }
 
         SendMapIconsToJoiner(netServerClient.Id);
 

@@ -104,5 +104,8 @@ public enum ServerUpdatePacketId {
     /// A comparison of the state of the room between the games of the two players of a two-player save, for the other
     /// player.
     /// </summary>
-    CoopCheckUpdate = 21
+    CoopCheckUpdate = 21,
+
+    /// <summary>Request to switch the shared room pause state.</summary>
+    RoomPauseRequest = 22
 }

@@ -120,4 +120,6 @@ internal enum ClientUpdatePacketId {
     /// The room another player is in now, or none while they are between rooms.
     /// </summary>
     PlayerRoom = 25,
+
+    RoomPause = 26
 }
