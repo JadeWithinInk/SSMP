@@ -7,6 +7,7 @@ using production::SSMP.Game.Client.Entity;
 using production::SSMP.Game.Server;
 using production::SSMP.Game.Server.Auth;
 using production::SSMP.Game.Settings;
+using production::SSMP.Networking;
 using production::SSMP.Networking.Client;
 using production::SSMP.Networking.Packet;
 using production::SSMP.Networking.Packet.Data;
@@ -17,9 +18,43 @@ namespace ProtocolCheck;
 
 internal static partial class CoopEventOrderCheck {
     public static void RunSceneHandoff() {
+        CheckRepeatedSceneEntries();
         CheckSceneHandoff(permanentDeath: false);
         CheckSceneHandoff(permanentDeath: true);
         Console.WriteLine("Scene handoff passed: room departure and permanent-death dispatch, successor and observer notifications.");
+    }
+
+    private static void CheckRepeatedSceneEntries() {
+        var earlier = new ClientPlayerEnterScene { Id = 1, SceneName = "hall" };
+        var otherScene = new ClientPlayerEnterScene { Id = 1, SceneName = "cave" };
+        var reentry = new ClientPlayerEnterScene { Id = 1, SceneName = "hall" };
+        var otherPlayer = new ClientPlayerEnterScene { Id = 2, SceneName = "hall" };
+        var firstLeave = new ClientPlayerLeaveScene { Id = 1, SceneName = "hall" };
+        var lastLeave = new ClientPlayerLeaveScene { Id = 1, SceneName = "hall" };
+        var unrelatedLeave = new ClientPlayerLeaveScene { Id = 1, SceneName = "cave" };
+        var otherLeave = new ClientPlayerLeaveScene { Id = 2, SceneName = "hall" };
+        var packet = new ClientUpdatePacket();
+        packet.SetSendingPacketData(ClientUpdatePacketId.PlayerEnterScene, new PacketDataCollection<ClientPlayerEnterScene> {
+            DataInstances = { earlier, reentry, otherScene, otherPlayer }
+        });
+        packet.SetSendingPacketData(ClientUpdatePacketId.PlayerLeaveScene, new PacketDataCollection<ClientPlayerLeaveScene> {
+            DataInstances = { firstLeave, lastLeave, unrelatedLeave, otherLeave }
+        });
+        packet.SetSendingPacketData(ClientUpdatePacketId.PlayerRoom, new PacketDataCollection<ClientPlayerRoom> {
+            DataInstances = {
+                new ClientPlayerRoom { Id = 1, SceneName = "cave" }, new ClientPlayerRoom { Id = 2, SceneName = "hall" },
+                new ClientPlayerRoom { Id = 1, SceneName = "hall" }, new ClientPlayerRoom { Id = 2, SceneName = "" }
+            }
+        });
+        var dispatcher = new PendingDispatcher();
+        var packets = new PacketManager(dispatcher);
+        var seen = new List<GenericClientData>();
+        packets.RegisterClientUpdatePacketHandler<ClientPlayerEnterScene>(ClientUpdatePacketId.PlayerEnterScene, seen.Add);
+        packets.RegisterClientUpdatePacketHandler<ClientPlayerLeaveScene>(ClientUpdatePacketId.PlayerLeaveScene, seen.Add);
+        packets.HandleClientUpdatePacket(packet, new QuickEpochFence());
+        dispatcher.Drain();
+        Require(seen.SequenceEqual([earlier, otherScene, otherPlayer, firstLeave, lastLeave, reentry, unrelatedLeave, otherLeave]),
+            "Only the latest matching entry should move after the latest matching departure in the declared room.");
     }
 
     private sealed class HandoffServer(NetServer network, PacketManager packets)
