@@ -120,6 +120,7 @@ internal class ClientManager : IClientManager {
     /// The enemy health co-op instance.
     /// </summary>
     private readonly EnemyHealthCoop _enemyHealthCoop;
+    private readonly EnemyDropCoop _enemyDropCoop;
 
     /// <summary>
     /// The outline around this player's own hero in a fight.
@@ -423,6 +424,8 @@ internal class ClientManager : IClientManager {
         _enemyHealthCoop = new EnemyHealthCoop(
             _playerData, _serverSettings, health => _coopHits!.WorksOutLoss(health)
         );
+        _enemyDropCoop = new EnemyDropCoop(() => !_netClient.IsConnected ? null :
+            _isHostingServer ? _modSettings.ServerSettings : _serverSettings);
         _fightOutline = new FightOutline(modSettings, _playerData);
         _bindCoop = new BindCoop();
         _arenaCoop = new ArenaCoop(
@@ -586,6 +589,7 @@ internal class ClientManager : IClientManager {
         _gamePatcher.RegisterHooks();
         _benchCoop.RegisterHooks();
         _enemyHealthCoop.RegisterHooks();
+        _enemyDropCoop.RegisterHooks();
         _fightOutline.RegisterHooks();
         _bindCoop.RegisterHooks();
         _arenaCoop.RegisterHooks();
@@ -625,6 +629,7 @@ internal class ClientManager : IClientManager {
         _gamePatcher.DeregisterHooks();
         _benchCoop.DeregisterHooks();
         _enemyHealthCoop.DeregisterHooks();
+        _enemyDropCoop.DeregisterHooks();
         _fightOutline.DeregisterHooks();
         _bindCoop.DeregisterHooks();
         _arenaCoop.DeregisterHooks();

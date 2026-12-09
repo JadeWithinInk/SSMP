@@ -355,6 +355,36 @@ public class ServerSettings : IServerSettings, IEquatable<ServerSettings> {
         }
     } = true;
 
+    /// <inheritdoc />
+    public byte EnemyRosaryDropMultiplier {
+        get;
+        set {
+            value = NormalizeDropMultiplier(value);
+            if (field == value) return;
+            field = value;
+            ChangeEvent?.Invoke(nameof(EnemyRosaryDropMultiplier));
+        }
+    }
+
+    /// <inheritdoc />
+    public byte EnemyShellShardDropMultiplier {
+        get;
+        set {
+            value = NormalizeDropMultiplier(value);
+            if (field == value) return;
+            field = value;
+            ChangeEvent?.Invoke(nameof(EnemyShellShardDropMultiplier));
+        }
+    }
+
+    internal static byte NormalizeDropMultiplier(byte value) =>
+        value <= (byte) EnemyDropMultiplier.Double ? value : (byte) EnemyDropMultiplier.Original;
+
+    internal static bool IsEnemyDropRule(string name) =>
+        name is nameof(EnemyRosaryDropMultiplier) or nameof(EnemyShellShardDropMultiplier);
+
+    internal static bool IsHostRule(string name) => name == nameof(AskBeforeSteelSoulDeath) || IsEnemyDropRule(name);
+
     /// <summary>
     /// Set all properties in this <see cref="ServerSettings"/> instance to the values from the given
     /// <see cref="ServerSettings"/> instance.
@@ -365,7 +395,7 @@ public class ServerSettings : IServerSettings, IEquatable<ServerSettings> {
     internal void SetAllProperties(ServerSettings serverSettings, bool includeHostRules) {
         // Use reflection to copy over all properties into this object
         foreach (var prop in GetType().GetProperties()) {
-            if (!prop.CanRead || !prop.CanWrite || (!includeHostRules && prop.Name == nameof(AskBeforeSteelSoulDeath))) {
+            if (!prop.CanRead || !prop.CanWrite || (!includeHostRules && IsHostRule(prop.Name))) {
                 continue;
             }
 
