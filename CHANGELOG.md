@@ -4,6 +4,23 @@
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-09
+
+### 联机存档
+
+- 客机重新加入原房间并选回原槽位时，如果本地槽位已空，且房主保留了匹配的检查点，可以恢复该客机的个人进度和位置。 [#93](https://github.com/JadeWithinInk/SSMP/pull/93)
+- 联机回档会一并恢复游戏计时。支持的 Boss 房在全队到齐后默认尝试战前快存；钢魂回档询问默认开启，已保存的选择继续生效。 [#94](https://github.com/JadeWithinInk/SSMP/pull/94)
+
+### 战斗与诊断
+
+- 双人同场时，若末代裁决者的贴地后撤会扫到另一名玩家，屈膝前摇延长到 0.30 秒，方便背后的玩家看到后撤并躲避。 [#95](https://github.com/JadeWithinInk/SSMP/pull/95)
+- 新增可选战斗采样，记录实际观察到的怪物状态、客机等待场景主机的时长和位置纠正幅度。默认关闭。 [采样说明](https://github.com/JadeWithinInk/SSMP/blob/v0.6.0/tools/combat-survey.md)
+- 三人同时在场时，并发致死后的奖励次数、场景换主后旧步骤是否仍会改变怪物动作，以及 Steam 中继下玩家实际看到的躲避窗口，仍待实机验证。 [测试进展](https://github.com/JadeWithinInk/SSMP/issues/91)
+
+### 版本兼容
+
+- 房主与所有客机需要一起升级到 0.6.0。0.5 系列后续修复在独立的 [release/0.5 分支](https://github.com/JadeWithinInk/SSMP/tree/release/0.5) 维护。
+
 ## [0.5.40] - 2026-12-08
 
 ### 联机与战斗同步
