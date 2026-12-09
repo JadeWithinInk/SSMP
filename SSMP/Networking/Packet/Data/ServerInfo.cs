@@ -21,6 +21,7 @@ internal class ServerInfo : IPacketData {
     /// </summary>
     public ServerConnectionResult ConnectionResult { get; set; }
 
+    internal bool WaitingForBoss { get; set; }
     internal bool SupportsRoomTargets { get; set; }
     internal bool AuthoritativeHostSaves { get; set; }
 

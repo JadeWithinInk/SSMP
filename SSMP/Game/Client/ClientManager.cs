@@ -468,6 +468,9 @@ internal class ClientManager : IClientManager {
             StartsBossFight = _bossRoomCoop.StartsFight,
             HasPendingBossFight = scene => _bossRoomCoop.HasPendingBossFight(scene) || _arenaCoop.HasPendingBossArena(scene)
         };
+        _arenaCoop.HasParty = path => _bossRoomCoop.HasParty(BossRoomCoop.ArenaPartyPath(path));
+        _arenaCoop.StartParty = path => _bossRoomCoop.StartParty(BossRoomCoop.ArenaPartyPath(path));
+        _arenaCoop.BossArenaFinished += path => _bossRoomCoop.FinishParty(BossRoomCoop.ArenaPartyPath(path));
         uiManager.BindCoopSave(_coopSave);
         _bossRoomCoop.BossFightStartedEvent += _coopSave.OnBossFightStarted;
 
@@ -567,6 +570,12 @@ internal class ClientManager : IClientManager {
 
         UiManager.ChatInputEvent += OnChatInput;
 
+        _netClient.WaitingForBoss += () => {
+            _bossLobbyMessage = CoopMessageBox.ShowWait(Lang.Pick(
+                "You joined the room. Waiting for the current boss fight to finish.",
+                "已进入联机房间。队友正在打 Boss，战斗结束后就能加入。"), Lang.Pick("Leave room", "离开房间"), Disconnect);
+        };
+        _netClient.ConnectEvent += _ => CloseBossLobbyMessage();
         _netClient.ConnectEvent += _ => _uiManager.OnSuccessfulConnect(_netClient.DirectJoin?.Describe());
         _netClient.ConnectFailedEvent += OnConnectFailed;
 
@@ -941,7 +950,17 @@ internal class ClientManager : IClientManager {
     /// <summary>
     /// Internal logic for disconnecting from the server.
     /// </summary>
+    private int? _bossLobbyMessage;
+
+    private void CloseBossLobbyMessage() {
+        if (_bossLobbyMessage is { } message) {
+            CoopMessageBox.Close(message);
+        }
+        _bossLobbyMessage = null;
+    }
+
     private void InternalDisconnect(bool lost = false) {
+        CloseBossLobbyMessage();
         if (_joinedRoom?.ShouldForget(_modSettings.LastRoom, lost && !_coopSave.SteelPending) == true) {
             _modSettings.LastRoom = null;
             _modSettings.Save();
@@ -1391,6 +1410,7 @@ internal class ClientManager : IClientManager {
 
         // Clear the player from the player data mapping
         _playerData.Remove(id);
+        _bossRoomCoop.OnPlayerLeaveScene(id);
         _settingsBeforeArrival.Remove(id);
         _playerLinkStallsTold.Remove(id);
         _playerManager.OnPlayerLeftSkins(id);
@@ -1622,7 +1642,7 @@ internal class ClientManager : IClientManager {
         HeroRoomFigure.SayAgainSoon();
 
         _arenaCoop.OnPlayerEnterScene();
-        _bossRoomCoop.OnPlayerEnterScene();
+        _bossRoomCoop.OnPlayerEnterScene(id);
         _entityManager.OnPlayerEnterScene();
         _coopSave.OnPlayerEnterScene(playerData, cameIn);
 
@@ -2120,7 +2140,8 @@ internal class ClientManager : IClientManager {
             SceneUtil.GetCurrentSceneName(),
             position,
             scale.x > 0,
-            animationClipId
+            animationClipId,
+            RoomsEntered
         );
 
         // With the visit of the room that this game started, which the members take with the server's word of the room

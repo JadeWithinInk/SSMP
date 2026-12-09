@@ -30,7 +30,7 @@ namespace SSMP.Game.Server;
 /// Class that manages the server state (similar to ClientManager). For example the current scene of
 /// each player, to prevent sending redundant traffic.
 /// </summary>
-internal abstract class ServerManager : IServerManager {
+internal abstract partial class ServerManager : IServerManager {
     #region Internal server manager variables and properties
 
     /// <summary>
@@ -267,6 +267,8 @@ internal abstract class ServerManager : IServerManager {
 
         // Register a handler for when a client wants to connect
         _netServer.ConnectionRequestEvent += OnConnectionRequest;
+        _netServer.WaitingClientReady += OnWaitingReady;
+        _netServer.WaitingClientLeft += OnPlayerDisconnect;
 
         // And one for when something arrives from a client after a stretch in which nothing did
         _netServer.ClientReceiveResumedEvent += OnClientReceiveResumed;
@@ -452,6 +454,10 @@ internal abstract class ServerManager : IServerManager {
     }
 
     private void ClearRoom() {
+        lock (_bossParty) {
+            _waitingForBoss.Clear();
+            _bossParty.Clear();
+        }
         lock (_roomPauseLock) {
             _playerData.Clear();
             _roomPause = default;
@@ -509,7 +515,22 @@ internal abstract class ServerManager : IServerManager {
             return;
         }
 
-        if (!playerData.EnterScene(playerEnterScene, out var superseded)) return;
+        PlayerUpdateType superseded;
+        lock (_bossParty) {
+            if (!playerData.EnterScene(playerEnterScene, out superseded)) {
+                return;
+            }
+            if (_bossParty.TracksVisits) {
+                _bossParty.Leave(id, _playerData.Values.Select(SeatOf).ToArray(), false);
+            }
+            foreach (var (path, number) in _bossParty.Resume(SeatOf(playerData))) {
+                _netServer.GetUpdateManagerForClient(id)?.AddBossRoomUpdateData(new BossRoomUpdate {
+                    Kind = BossRoomUpdateKind.PartyStarted, Visit = playerData.RoomsEntered, Path = path,
+                    SceneName = playerData.CurrentScene, Fight = number
+                });
+            }
+            ReleaseWaitingPlayers();
+        }
         var newSceneName = playerEnterScene.NewSceneName;
 
         Logger.Info($"Received EnterScene data from ({id}, {playerData.Username}), new scene: {newSceneName}");
@@ -715,13 +736,6 @@ internal abstract class ServerManager : IServerManager {
     /// </summary>
     /// <param name="id">The ID of the player.</param>
     private void OnPlayerDisconnect(ushort id) {
-        if (!_playerData.TryGetValue(id, out var playerData)) {
-            Logger.Warn($"Received PlayerDisconnect data, but player with ID {id} is not in mapping");
-            return;
-        }
-
-        Logger.Info($"Received PlayerDisconnect data from ({id}, {playerData.Username})");
-
         ProcessPlayerDisconnect(id);
     }
 
@@ -811,6 +825,12 @@ internal abstract class ServerManager : IServerManager {
             // Now remove the client from the player data mapping
             _playerData.TryRemove(id, out _);
         }
+        lock (_bossParty) {
+            if (_bossParty.TracksVisits) {
+                _bossParty.Leave(id, _playerData.Values.Select(SeatOf).ToArray(), disconnected);
+            }
+            ReleaseWaitingPlayers();
+        }
     }
 
     /// <summary>
@@ -882,6 +902,12 @@ internal abstract class ServerManager : IServerManager {
             }
         }
 
+        lock (_bossParty) {
+            if (_bossParty.Waiting) {
+                _bossParty.Prune(_playerData.Values.Select(SeatOf).ToArray());
+                ReleaseWaitingPlayers();
+            }
+        }
         Logger.Info(
             $"Nobody alive is in '{sceneName}' any more, so the room is over: whoever comes in next runs it anew, " +
             $"and {string.Join(", ", names)} go(es) on in it as '{ended}' until they leave"
@@ -938,6 +964,14 @@ internal abstract class ServerManager : IServerManager {
     /// <param name="id">The ID of the player.</param>
     /// <param name="timeout">Whether this player timed out or disconnected normally.</param>
     private void ProcessPlayerDisconnect(ushort id, bool timeout = false) {
+        lock (_bossParty) {
+            if (_waitingForBoss.Remove(id)) {
+                if (!timeout) {
+                    _netServer.OnClientDisconnect(id);
+                }
+                return;
+            }
+        }
         if (!timeout) {
             // If this isn't a timeout, then we need to propagate this packet to the NetServer
             _netServer.OnClientDisconnect(id);
@@ -1138,12 +1172,26 @@ internal abstract class ServerManager : IServerManager {
     /// <param name="id">The ID of the player.</param>
     /// <param name="update">The BossRoomUpdate packet data.</param>
     private void OnBossRoomUpdate(ushort id, BossRoomUpdate update) {
+        if (HandlePartyUpdate(id, update)) {
+            return;
+        }
         if (!_playerData.TryGetValue(id, out var playerData)) {
             Logger.Warn($"Received BossRoomUpdate data, but player with ID {id} is not in mapping");
             return;
         }
 
         update.PlayerId = id;
+
+        if (update.Kind == BossRoomUpdateKind.BossEvents) {
+            lock (_bossParty) {
+                if (update.Visit != playerData.RoomsEntered || update.SceneName != playerData.CurrentScene ||
+                    !_playerData.TryGetValue(update.TargetId, out var target) || target.CurrentScene != playerData.CurrentScene ||
+                    !_bossParty.CanReplay(update.Fight, SeatOf(playerData)) || !_bossParty.CanReplay(update.Fight, SeatOf(target))) return;
+                update.Visit = target.RoomsEntered;
+                _netServer.GetUpdateManagerForClient(target.Id)?.AddBossRoomUpdateData(update);
+            }
+            return;
+        }
 
         if (update.Kind is BossRoomUpdateKind.Waiting or BossRoomUpdateKind.WaitingAtStory or
             BossRoomUpdateKind.StartedStory or BossRoomUpdateKind.LeftStory or BossRoomUpdateKind.HeartEndRecord or
@@ -1500,7 +1548,7 @@ internal abstract class ServerManager : IServerManager {
         ReplaceExistingSessionIfPresent(netServerClient, clientInfo, uniqueIdentifier);
 
         // Check whether the username is not already in use
-        foreach (var existingPlayerData in _playerData.Values) {
+        foreach (var existingPlayerData in ConnectedPlayers()) {
             if (existingPlayerData.Username.ToLower().Equals(clientInfo.Username.ToLower())) {
                 Logger.Debug("  Client username is already in use, rejected connection");
 
@@ -1568,12 +1616,32 @@ internal abstract class ServerManager : IServerManager {
             ServerSettings = InternalServerSettings
         };
 
+        var playerData = new ServerPlayerData(
+            netServerClient.Id,
+            uniqueIdentifier,
+            clientInfo.Username,
+            clientInfo.AuthKey,
+            _authorizedList
+        );
+        lock (_bossParty) {
+            if (_bossParty.Waiting) {
+                serverInfo.WaitingForBoss = true;
+                serverInfo.PlayerInfos = [];
+                netServerClient.WaitingForBoss = true;
+                _waitingForBoss[playerData.Id] = new WaitingPlayer(playerData, netServerClient, serverInfo);
+                return;
+            }
+            AdmitPlayer(playerData, serverInfo);
+        }
+    }
+
+    private void AdmitPlayer(ServerPlayerData playerData, ServerInfo serverInfo) {
         // Construct the player info to send to the new client in the server info
         var playerInfo = new List<ServerInfo.PlayerInfo>();
 
         foreach (var idPlayerDataPair in _playerData) {
             var otherId = idPlayerDataPair.Key;
-            if (otherId == netServerClient.Id) {
+            if (otherId == playerData.Id) {
                 continue;
             }
 
@@ -1593,28 +1661,20 @@ internal abstract class ServerManager : IServerManager {
 
             // Send to the other players that this client has just connected
             _netServer.GetUpdateManagerForClient(otherId)?.AddPlayerConnectData(
-                netServerClient.Id,
-                clientInfo.Username,
-                AuthUtil.GetSaveKey(clientInfo.AuthKey)
+                playerData.Id,
+                playerData.Username,
+                AuthUtil.GetSaveKey(playerData.AuthKey)
             );
         }
 
         serverInfo.PlayerInfos = playerInfo;
 
-        // Create new player data and store it
-        var playerData = new ServerPlayerData(
-            netServerClient.Id,
-            uniqueIdentifier,
-            clientInfo.Username,
-            clientInfo.AuthKey,
-            _authorizedList
-        );
         lock (_roomPauseLock) {
-            _playerData[netServerClient.Id] = playerData;
-            netServerClient.UpdateManager.SetRoomPause(_roomPause);
+            _playerData[playerData.Id] = playerData;
+            _netServer.GetUpdateManagerForClient(playerData.Id)?.SetRoomPause(_roomPause);
         }
 
-        SendMapIconsToJoiner(netServerClient.Id);
+        SendMapIconsToJoiner(playerData.Id);
 
         try {
             PlayerConnectEvent?.Invoke(playerData);
@@ -1635,7 +1695,7 @@ internal abstract class ServerManager : IServerManager {
         ClientInfo clientInfo,
         string uniqueIdentifier
     ) {
-        var existingPlayer = _playerData.Values.FirstOrDefault(playerData =>
+        var existingPlayer = ConnectedPlayers().FirstOrDefault(playerData =>
             playerData.Id != netServerClient.Id
             && (string.Equals(playerData.UniqueClientIdentifier, uniqueIdentifier, StringComparison.OrdinalIgnoreCase)
                 || string.Equals(playerData.AuthKey, clientInfo.AuthKey, StringComparison.OrdinalIgnoreCase))
@@ -1657,11 +1717,6 @@ internal abstract class ServerManager : IServerManager {
     /// </summary>
     /// <param name="id">The ID of the client.</param>
     private void OnClientTimeout(ushort id) {
-        if (!_playerData.TryGetValue(id, out _)) {
-            Logger.Debug($"Received timeout from unknown player with ID: {id}");
-            return;
-        }
-
         // Since the client has timed out, we can formally disconnect them
         ProcessPlayerDisconnect(id, true);
     }

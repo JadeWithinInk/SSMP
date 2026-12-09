@@ -1,0 +1,83 @@
+using System.Collections.Generic;
+using System.Linq;
+using SSMP.Networking.Packet.Data;
+using SSMP.Networking.Server;
+
+namespace SSMP.Game.Server;
+
+internal abstract partial class ServerManager {
+    private sealed record WaitingPlayer(ServerPlayerData Player, NetServerClient Client, ServerInfo Info) {
+        internal bool Ready;
+    }
+    private readonly BossParty _bossParty = new();
+    private readonly Dictionary<ushort, WaitingPlayer> _waitingForBoss = new();
+
+    private ServerPlayerData[] ConnectedPlayers() {
+        lock (_bossParty) {
+            return _playerData.Values.Concat(_waitingForBoss.Values.Select(w => w.Player)).ToArray();
+        }
+    }
+
+    private static BossParty.Seat SeatOf(ServerPlayerData player) =>
+        new(player.Id, player.RoomsEntered, player.CurrentScene);
+
+    // The lobby acknowledges its first handshake before we send the second, even when the fight has already ended.
+    private void OnWaitingReady(ushort id) {
+        lock (_bossParty) {
+            if (_waitingForBoss.TryGetValue(id, out var waiting)) {
+                waiting.Ready = true;
+            }
+            ReleaseWaitingPlayers();
+        }
+    }
+
+    private void ReleaseWaitingPlayers() {
+        if (_bossParty.Waiting) {
+            return;
+        }
+        foreach (var waiting in _waitingForBoss.Values.Where(w => w.Ready).ToArray()) {
+            _waitingForBoss.Remove(waiting.Player.Id);
+            waiting.Info.WaitingForBoss = false;
+            waiting.Client.WaitingForBoss = false;
+            waiting.Client.ConnectionManager.AllowAddonChunks = true;
+            waiting.Info.ServerSettingsUpdate = new ServerSettingsUpdate { ServerSettings = InternalServerSettings };
+            AdmitPlayer(waiting.Player, waiting.Info);
+            waiting.Client.ConnectionManager.SendServerInfo(waiting.Info);
+        }
+    }
+
+    private bool HandlePartyUpdate(ushort id, BossRoomUpdate update) {
+        if (update.Kind == BossRoomUpdateKind.LobbyReady) {
+            return true;
+        }
+        if (update.Kind is not (BossRoomUpdateKind.RequestParty or BossRoomUpdateKind.PartyFinished or BossRoomUpdateKind.PartyStarted)) {
+            return false;
+        }
+        lock (_bossParty) {
+            if (!_playerData.TryGetValue(id, out var sender) || sender.CurrentScene != update.SceneName ||
+                sender.RoomsEntered != update.Visit) return true;
+            var seat = SeatOf(sender);
+            if (update.Kind == BossRoomUpdateKind.PartyFinished) {
+                _bossParty.Finish(seat, update.Fight, _playerData.Values.Select(SeatOf).ToArray());
+                ReleaseWaitingPlayers();
+            } else if (update.Kind == BossRoomUpdateKind.RequestParty) {
+                var number = _bossParty.Request(seat, update.Path, update.Peers, _playerData.Values.Select(SeatOf).ToArray());
+                if (number != 0) {
+                    SendPartyStart(sender, update.Path, number);
+                }
+            }
+        }
+        return true;
+    }
+
+    private void SendPartyStart(ServerPlayerData sender, string path, ulong number) {
+        foreach (var member in _playerData.Values) {
+            if (member.CurrentScene == sender.CurrentScene && (member == sender || _bossParty.Includes(number, SeatOf(member)))) {
+                _netServer.GetUpdateManagerForClient(member.Id)?.AddBossRoomUpdateData(new BossRoomUpdate {
+                    Kind = BossRoomUpdateKind.PartyStarted, SceneName = member.CurrentScene, Visit = member.RoomsEntered,
+                    Path = path, Fight = number
+                });
+            }
+        }
+    }
+}

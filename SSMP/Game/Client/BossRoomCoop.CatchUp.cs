@@ -3,6 +3,7 @@ using System.Linq;
 using HutongGames.PlayMaker;
 using HutongGames.PlayMaker.Actions;
 using SSMP.Networking.Packet.Data;
+using SSMP.Util;
 using UnityEngine;
 using Logger = SSMP.Logging.Logger;
 
@@ -33,6 +34,8 @@ internal partial class BossRoomCoop {
     /// How long, in seconds, an object of a room that fell behind its boss is told again what the boss told it before.
     /// </summary>
     private const float CatchUpTime = 5f;
+
+    private readonly BossIntroReplay _earlyBossEvents = new();
 
     /// <summary>
     /// What separates the names of the events that a boss told its room, when a player who comes in is told them.
@@ -147,6 +150,9 @@ internal partial class BossRoomCoop {
 
         if (!taken.Contains(eventName)) {
             taken.Add(eventName);
+            if (GetBossRoom(fsm) is { } room && _partyStarts.ContainsKey(GetRoomPath(room))) {
+                ShareBossEvents(fsm, taken);
+            }
         }
     }
 
@@ -207,6 +213,9 @@ internal partial class BossRoomCoop {
     /// boss was doing. Objects of rooms that were told late what their boss said catch up as well.
     /// </summary>
     private void UpdateCatchUps() {
+        if (_earlyBossEvents.HasPending) {
+            _earlyBossEvents.Retry(ClientManager.RoomsEntered, Time.unscaledTime, ApplyBossEvents);
+        }
         UpdateLateCatchUps();
         if (_pendingCatchUps.Count == 0) {
             return;
@@ -508,7 +517,7 @@ internal partial class BossRoomCoop {
     /// Tells a player who came into the scene what the bosses of its rooms told the rooms in this visit, since the
     /// bosses won't say it again.
     /// </summary>
-    private void TellBossEventsToNewPlayer() {
+    private void TellBossEventsToNewPlayer(ushort id) {
         foreach (var pair in _bossEventsTaken) {
             if (pair.Key.GameObject == null || pair.Value.Count == 0) {
                 continue;
@@ -518,18 +527,40 @@ internal partial class BossRoomCoop {
                 $"Telling the player who came in what the boss of '{GetPath(pair.Key)}' said in this fight: " +
                 string.Join(", ", pair.Value)
             );
-            Send(BossRoomUpdateKind.BossEvents, pair.Key, "", "", string.Join(BossEventSeparator.ToString(), pair.Value));
+            SendBossEvents(id, pair.Key, pair.Value);
         }
+    }
+
+    private void ShareBossEvents(Fsm fsm, List<string> events) {
+        foreach (var peer in _playerData.Values) {
+            if (peer.IsInLocalScene) {
+                SendBossEvents(peer.Id, fsm, events);
+            }
+        }
+    }
+
+    private void SendBossEvents(ushort id, Fsm fsm, List<string> events) {
+        var room = GetBossRoom(fsm);
+        _netClient.UpdateManager.SetBossRoomUpdate(new BossRoomUpdate {
+            Kind = BossRoomUpdateKind.BossEvents, TargetId = id, Visit = ClientManager.RoomsEntered,
+            Fight = room != null && _partyStarts.TryGetValue(GetRoomPath(room), out var fight) ? fight : 0,
+            SceneName = UnityEngine.SceneManagement.SceneManager.GetActiveScene().name,
+            Path = ScenePath.Get(fsm.GameObject.transform), FsmName = fsm.Name,
+            EventName = string.Join(BossEventSeparator.ToString(), events)
+        });
     }
 
     /// <summary>
     /// Takes what the boss of a room told the room in the game of another player before the local player came into
     /// the scene, so that the room catches up with its boss once the local player is in the room.
     /// </summary>
-    private void OnBossEvents(BossRoomUpdate update) {
-        if (FindFsm(update.Path, update.FsmName) is not { } fsm || !GetInfo(fsm).IsController ||
+    private void OnBossEvents(BossRoomUpdate update) =>
+        _earlyBossEvents.Receive(update, ClientManager.RoomsEntered, ApplyBossEvents);
+
+    private bool ApplyBossEvents(BossRoomUpdate update) {
+        if (FindFsm(update.Path, update.FsmName) is not { } fsm || !IsReadable(fsm) || !GetInfo(fsm).IsController ||
             GetBossRoom(fsm) is not { HasBossStarts: true }) {
-            return;
+            return false;
         }
 
         _bossEventsTaken.TryGetValue(fsm, out var taken);
@@ -543,7 +574,7 @@ internal partial class BossRoomCoop {
         }
 
         if (!isNew) {
-            return;
+            return true;
         }
 
         Logger.Info(
@@ -551,6 +582,7 @@ internal partial class BossRoomCoop {
             string.Join(", ", missed)
         );
         _lateCatchUps.Add(fsm);
+        return true;
     }
 
     /// <summary>
@@ -614,6 +646,7 @@ internal partial class BossRoomCoop {
     /// and the steps and gates of the rooms.
     /// </summary>
     private void ClearCatchUps() {
+        _earlyBossEvents.Clear();
         _missedBossEvents.Clear();
         _catchUpEnds.Clear();
         _pendingCatchUps.Clear();

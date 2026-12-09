@@ -294,7 +294,8 @@ internal partial class CoopSave {
             return;
         }
 
-        if (_interruptPending && (scene != bossScene || allIn)) {
+        // A fast rejoin does not cancel a checkpoint exit that the disconnect already triggered.
+        if (_interruptPending && scene != bossScene) {
             _interruptPending = false;
         }
 

@@ -324,7 +324,8 @@ internal partial class BossRoomCoop {
             }
 
             // An event that the local player passed on waits at the scene host until everyone is in the room
-            var isForwardDone = room.ForwardPending && (room.FightBegan || AreAllInRoom(wait.Shape));
+            var isForwardDone = room.ForwardPending && (room.FightBegan || HasParty(GetRoomPath(room)) ||
+                (AreAllInRoom(wait.Shape) && StartParty(GetRoomPath(room))));
             if (isForwardDone) {
                 room.ForwardPending = false;
                 room.Started = true;

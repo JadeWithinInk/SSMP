@@ -270,11 +270,14 @@ internal partial class BossRoomCoop {
         // A sign of a player, or what one sets off, is never held for later, and leaves what waits as it is: one that
         // comes before every player is in the room never reached the boss (see ShutsOutSign)
         if (Entity.PlayerSigns.IsGivingOne || Entity.PlayerSigns.Contains(eventName)) {
-            if (!AreAllInRoom(SignShape(room, fsm))) {
+            if (!HasParty(GetRoomPath(room)) && !AreAllInRoom(SignShape(room, fsm))) {
                 Logger.Info($"'{GetPath(fsm)}' does not hear '{eventName}': not every player is in the room yet");
                 return true;
             }
 
+            if (WaitForPartyReply(fsm, state, eventName)) {
+                return true;
+            }
             room.Started = true;
             OnBossFightStarting(room);
             return false;
@@ -289,7 +292,7 @@ internal partial class BossRoomCoop {
         }
 
         var shape = held?.Shape ?? GetRoomShape(room, _forwardedAnchor ?? GetLocalAnchor(room, fsm));
-        if (AreAllInRoom(shape)) {
+        if (HasParty(GetRoomPath(room)) || (AreAllInRoom(shape) && StartParty(fsm))) {
             if (held != null) {
                 _heldEventStarts.Remove(fsm);
                 RestoreHero(held);
@@ -340,7 +343,7 @@ internal partial class BossRoomCoop {
             return false;
         }
 
-        return !AreAllInRoom(SignShape(room, fsm));
+        return !HasParty(GetRoomPath(room)) && !AreAllInRoom(SignShape(room, fsm));
     }
 
     /// <summary>
@@ -368,7 +371,8 @@ internal partial class BossRoomCoop {
                 continue;
             }
 
-            if (!AreAllInRoom(held.Shape)) {
+            if (GetBossRoom(fsm) is { } room && !HasParty(GetRoomPath(room)) &&
+                (!AreAllInRoom(held.Shape) || !StartParty(fsm))) {
                 NotifyWaitingInRoom(held);
                 continue;
             }
@@ -441,27 +445,10 @@ internal partial class BossRoomCoop {
             return true;
         }
 
-        // The partner of a two-player save counts as not there while they aren't on the server
-        if (_isPartnerMissing()) {
-            return false;
-        }
-
-        var heroController = HeroController.instance;
-        if (heroController == null || !shape.Contains(heroController.transform.position)) {
-            return false;
-        }
-
-        // A player in a film of the game, or still arriving, is not there yet, wherever their character stands (see
-        // TellCutscene)
-        foreach (var playerData in _playerData.Values) {
-            var container = playerData.PlayerContainer;
-            if (!playerData.IsInLocalScene || container == null || !shape.Contains(container.transform.position) ||
-                _playersInCutscene.Contains(playerData.Id)) {
-                return false;
-            }
-        }
-
-        return true;
+        var hero = HeroController.instance;
+        return BossTrigger.AllReady(_isPartnerMissing(), hero != null && shape.Contains(hero.transform.position),
+            _playerData.Values, player => player.IsInLocalScene && player.PlayerContainer is { } body && body &&
+                !_playersInCutscene.Contains(player.Id) && shape.Contains(body.transform.position));
     }
 
     /// <summary>

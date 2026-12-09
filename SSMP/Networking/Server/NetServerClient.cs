@@ -41,6 +41,8 @@ internal class NetServerClient : IDisposable {
     /// </summary>
     public ushort Id { get; }
 
+    internal volatile bool WaitingForBoss;
+
     /// <summary>
     /// Whether the client is registered.
     /// </summary>

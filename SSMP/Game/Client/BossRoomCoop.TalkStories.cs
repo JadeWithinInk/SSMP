@@ -403,6 +403,13 @@ internal partial class BossRoomCoop {
     /// as they come back in, from the save they play then.
     /// </summary>
     public void OnPlayerLeaveScene(ushort id) {
+        _remotePositions.Remove(id);
+        foreach (var arrival in _arrivals.Values) {
+            arrival.Remote.Remove(id);
+        }
+        foreach (var ready in _fightReadiness.Values) {
+            ready.Remote.Remove(id);
+        }
         foreach (var visit in _talkStoryVisits.Values) {
             visit.Payers.Remove(id);
         }

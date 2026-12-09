@@ -58,19 +58,8 @@ internal static partial class CoopEventOrderCheck {
         var network = new NetServer(packets);
         var players = new ConcurrentDictionary<ushort, ServerPlayerData>();
         var links = (ConcurrentDictionary<ushort, NetServerClient>) FindField(network, "_clientsById").GetValue(network)!;
-        var server = (PauseTestServer) RuntimeHelpers.GetUninitializedObject(typeof(PauseTestServer));
         var whitelist = new WhiteList();
-        SetField(server, "_playerData", players);
-        SetField(server, "_netServer", network);
-        SetField(server, "_packetManager", packets);
-        SetField(server, "_roomPauseLock", new object());
-        SetField(server, "_heldUpTold", new ConcurrentDictionary<ushort, byte>());
-        typeof(ServerManager).GetField(nameof(ServerManager.InternalServerSettings))!.SetValue(server, new ServerSettings());
-        SetField(server, "AddonManager", new ServerAddonManager(null!));
-        SetField(server, "_banList", new EmptyBanList());
-        SetField(server, "_whiteList", whitelist);
-        SetField(server, "_authorizedList", whitelist);
-        InvokeServer("RegisterPacketHandlers");
+        var server = CreateTestServer(network, packets, players, whitelist);
 
         using var host = AddPeer();
         using var guest = AddPeer();
@@ -154,6 +143,24 @@ internal static partial class CoopEventOrderCheck {
         }
     }
 
+    private static PauseTestServer CreateTestServer(NetServer network, PacketManager packets,
+        ConcurrentDictionary<ushort, ServerPlayerData> players, WhiteList whitelist) {
+        var server = (PauseTestServer) RuntimeHelpers.GetUninitializedObject(typeof(PauseTestServer));
+        SetField(server, "_playerData", players);
+        SetField(server, "_netServer", network);
+        SetField(server, "_packetManager", packets);
+        SetField(server, "_roomPauseLock", new object());
+        SetField(server, "_heldUpTold", new ConcurrentDictionary<ushort, byte>());
+        typeof(ServerManager).GetField(nameof(ServerManager.InternalServerSettings))!.SetValue(server, new ServerSettings());
+        SetField(server, "AddonManager", new ServerAddonManager(null!));
+        SetField(server, "_banList", new EmptyBanList());
+        SetField(server, "_whiteList", whitelist);
+        SetField(server, "_authorizedList", whitelist);
+        InitializeBossParty(server);
+        typeof(ServerManager).GetMethod("RegisterPacketHandlers", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(server, null);
+        return server;
+    }
+
     private sealed class EmptyBanList : BanList { }
 
     private sealed class PauseTestServer(NetServer network, PacketManager packets)
@@ -172,13 +179,25 @@ internal static partial class CoopEventOrderCheck {
         internal RoomPauseState State { get; private set; }
         internal RoomPauseState? LastReceived { get; private set; }
 
-        internal PausePeer(bool legacy, PacketManager serverPackets) {
+        internal readonly List<BossRoomUpdate> Boss = [];
+        internal int CombatMessages;
+        internal int Victories;
+
+        internal PausePeer(bool legacy, PacketManager serverPackets, string identity = "capture") {
             var limit = legacy ? 0 : DirectLimit;
             Uplink = new CapturingTransport(legacy) { ActiveDatagramLimit = limit };
-            _downlink = new CapturingTransport(legacy) { ActiveDatagramLimit = limit };
+            _downlink = new CapturingTransport(legacy) { ActiveDatagramLimit = limit, Identity = identity };
             Link = new NetServerClient(_downlink, serverPackets);
             Client = new ClientUpdateManager { Transport = Uplink };
             _packets = new PacketManager(_dispatcher);
+            _packets.RegisterClientUpdatePacketHandler<BattleSceneUpdate>(ClientUpdatePacketId.BattleSceneUpdate, update => {
+                if (update.Status == BattleSceneStatus.Won) {
+                    Victories++;
+                }
+            });
+            _packets.RegisterClientUpdatePacketHandler<BossRoomUpdate>(ClientUpdatePacketId.BossRoomUpdate, Boss.Add);
+            _packets.RegisterClientUpdatePacketHandler<CoopHitUpdate>(ClientUpdatePacketId.CoopHitUpdate, _ => CombatMessages++);
+            _packets.RegisterClientUpdatePacketHandler<CoopSaveUpdate>(ClientUpdatePacketId.CoopSaveUpdate, _ => CombatMessages++);
             _packets.RegisterClientUpdatePacketHandler<RoomPauseUpdate>(ClientUpdatePacketId.RoomPause, update => {
                 LastReceived = update.State;
                 State = State.Accept(update.State);

@@ -517,7 +517,7 @@ internal partial class BossRoomCoop {
         // Only a room whose dialogue the local player went through waits. Without dialogue, like in a room that was won
         // before, the room goes on like it does alone, and only tells the other players that it got there
         _heldFights.TryGetValue(fsm, out var held);
-        if (!isAfterDialogue || HaveAllReached(readiness)) {
+        if (!isAfterDialogue || DialoguePartyReady(fsm, readiness)) {
             if (held != null) {
                 _heldFights.Remove(fsm);
                 RestoreHero(held);
@@ -815,6 +815,10 @@ internal partial class BossRoomCoop {
         return readiness;
     }
 
+    private bool DialoguePartyReady(Fsm fsm, RoomArrivals progress) => HaveAllReached(progress) &&
+        (GetBossRoom(fsm) is not { } room || HasParty(GetRoomPath(room)) ||
+         (AreAllInRoom(SignShape(room, fsm)) && StartParty(fsm)));
+
     /// <summary>
     /// Whether the local player and every other connected player got somewhere. Players in other scenes haven't.
     /// </summary>
@@ -997,7 +1001,7 @@ internal partial class BossRoomCoop {
                 Send(BossRoomUpdateKind.Ready, fsm, "", "", "");
             }
 
-            if (!HaveAllReached(readiness)) {
+            if (!DialoguePartyReady(fsm, readiness)) {
                 NotifyWaiting(readiness);
                 continue;
             }

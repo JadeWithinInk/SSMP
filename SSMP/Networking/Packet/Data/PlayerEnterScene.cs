@@ -132,6 +132,7 @@ internal class ClientPlayerAlreadyInScene : IOrderedStateUpdate {
 /// Packet data for the server-bound player enter scene data.
 /// </summary>
 internal class ServerPlayerEnterScene : IOrderedStateUpdate {
+    internal uint Visit { get; set; }
     public long OriginalOrder { get; set; }
 
     /// <inheritdoc />
@@ -163,6 +164,7 @@ internal class ServerPlayerEnterScene : IOrderedStateUpdate {
     /// <inheritdoc />
     public void WriteData(IPacket packet) {
         packet.Write(NewSceneName);
+        packet.Write(Visit);
 
         packet.Write(Position);
         packet.Write(Scale);
@@ -173,6 +175,7 @@ internal class ServerPlayerEnterScene : IOrderedStateUpdate {
     /// <inheritdoc />
     public void ReadData(IPacket packet) {
         NewSceneName = packet.ReadString();
+        Visit = packet.ReadUInt();
 
         Position = packet.ReadVector2();
         Scale = packet.ReadBool();

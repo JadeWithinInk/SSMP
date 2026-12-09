@@ -46,6 +46,7 @@ internal class NetClient : INetClient {
     /// Event that is called when the client connects to a server.
     /// </summary>
     public event Action<ServerInfo>? ConnectEvent;
+    internal event Action? WaitingForBoss;
 
     /// <summary>
     /// Event that is called when the client fails to connect to a server.
@@ -86,6 +87,7 @@ internal class NetClient : INetClient {
         public readonly IEncryptedTransport Transport = transport;
         public int Generation;
         public bool Ready;
+        public bool WaitingForBoss;
         public void Receive(byte[] buffer, int length) => client.OnReceiveData(this, buffer, length);
         public void ReceiveServerInfo(ServerInfo info) => client.OnServerInfoReceived(this, info);
         public void ConnectTimedOut() => client.HandleConnectFailed(
@@ -439,7 +441,9 @@ internal class NetClient : INetClient {
         }
 
         if (!connection.Ready) {
-            _cameBeforeAccepted.Add(clientUpdatePacket);
+            if (packetData.Count > 0 || clientUpdatePacket.GetAddonPacketData().Count > 0) {
+                _cameBeforeAccepted.Add(clientUpdatePacket);
+            }
             return;
         }
 
@@ -449,25 +453,38 @@ internal class NetClient : INetClient {
     private void OnServerInfoReceived(TransportConnection connection, ServerInfo serverInfo) {
         if (serverInfo.ConnectionResult == ServerConnectionResult.Accepted) {
             lock (_connectionLock) {
-                if (!ReferenceEquals(_connection, connection) || ConnectionStatus != ClientConnectionStatus.Connecting) {
+                if (!ReferenceEquals(_connection, connection) || (ConnectionStatus != ClientConnectionStatus.Connecting &&
+                    !(connection.WaitingForBoss && !serverInfo.WaitingForBoss))) {
                     return;
                 }
 
                 Logger.Debug("Connection to server accepted");
-                UpdateManager.TimeoutEvent -= connection.ConnectTimedOut;
-                UpdateManager.TimeoutEvent += connection.UpdateTimedOut;
-                UpdateManager.SupportsRoomTargets = serverInfo.SupportsRoomTargets;
-                AuthoritativeHostSaves = serverInfo.AuthoritativeHostSaves;
-                UpdateManager.MarkAccepted();
-                ConnectionStatus = ClientConnectionStatus.Connected;
-                EnterPostAuthChunkMode();
-                if (connection.Transport is SteamRelayTransport relay) {
-                    relay.AllowDirect(UpdateManager.ReplayUnacknowledgedOnNextAck);
+                if (!connection.WaitingForBoss) {
+                    UpdateManager.TimeoutEvent -= connection.ConnectTimedOut;
+                    UpdateManager.TimeoutEvent += connection.UpdateTimedOut;
+                    UpdateManager.SupportsRoomTargets = serverInfo.SupportsRoomTargets;
+                    AuthoritativeHostSaves = serverInfo.AuthoritativeHostSaves;
+                    UpdateManager.MarkAccepted();
+                    ConnectionStatus = ClientConnectionStatus.Connected;
+                    EnterPostAuthChunkMode();
+                    if (connection.Transport is SteamRelayTransport relay) {
+                        relay.AllowDirect(UpdateManager.ReplayUnacknowledgedOnNextAck);
+                    }
+                }
+                connection.WaitingForBoss = serverInfo.WaitingForBoss;
+                if (serverInfo.WaitingForBoss) {
+                    _cameBeforeAccepted.Clear();
                 }
             }
 
             ThreadUtil.RunActionOnMainThread(() => {
                 if (!ReferenceEquals(Volatile.Read(ref _connection), connection)) {
+                    return;
+                }
+
+                if (serverInfo.WaitingForBoss) {
+                    UpdateManager.SetBossRoomUpdate(new BossRoomUpdate { Kind = BossRoomUpdateKind.LobbyReady });
+                    WaitingForBoss?.Invoke();
                     return;
                 }
 

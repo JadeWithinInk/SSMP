@@ -249,6 +249,9 @@ internal partial class BossRoomCoop {
         }
 
         if (DescribeWhoKeepsChallengeWaiting(fsm, room) is not { } reason) {
+            if (WaitForPartyReply(fsm, state, eventName)) {
+                return true;
+            }
             Logger.Info($"Challenge '{eventName}' at '{GetPath(fsm)}' in '{state.Name}' goes on: every player is in the room");
             OnBossFightStarting(room);
             return false;

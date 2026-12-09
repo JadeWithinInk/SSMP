@@ -129,6 +129,8 @@ internal class NetServer : INetServer {
     /// Event that is called when a new client wants to connect.
     /// </summary>
     public event Action<NetServerClient, ClientInfo, ServerInfo>? ConnectionRequestEvent;
+    internal event Action<ushort>? WaitingClientReady;
+    internal event Action<ushort>? WaitingClientLeft;
 
     /// <inheritdoc />
     public bool IsStarted { get; private set; }
@@ -320,7 +322,7 @@ internal class NetServer : INetServer {
         var id = client.Id;
 
         // Only execute the client timeout callback if the client is registered and thus has an ID
-        if (client.IsRegistered) {
+        if (client.IsRegistered || client.WaitingForBoss) {
             ClientTimeoutEvent?.Invoke(id);
         }
 
@@ -380,6 +382,16 @@ internal class NetServer : INetServer {
                     client.ChunkSender.ProcessReceivedData((SliceAckData) sliceAckData);
                 }
 
+                if (client.WaitingForBoss) {
+                    if (packetData.ContainsKey(ServerUpdatePacketId.PlayerDisconnect)) {
+                        WaitingClientLeft?.Invoke(id);
+                    } else if (packetData.GetValueOrDefault(ServerUpdatePacketId.BossRoomUpdate) is
+                               PacketDataCollection<BossRoomUpdate> updates &&
+                               updates.DataInstances.Exists(update => update is BossRoomUpdate { Kind: BossRoomUpdateKind.LobbyReady })) {
+                        WaitingClientReady?.Invoke(id);
+                    }
+                    continue;
+                }
                 if (client.IsRegistered) {
                     // Counted for the smoothing of positions in the game that hosts: what the other players send
                     // comes to it here, while the packets from this server on to that game never stop
@@ -425,7 +437,7 @@ internal class NetServer : INetServer {
                 client.IsRegistered = true;
                 client.UpdateManager.MarkAccepted();
                 client.ChunkReceiver.MaxAllowedChunkSize = ConnectionManager.MaxChunkSize;
-                client.ConnectionManager.AllowAddonChunks = true;
+                client.ConnectionManager.AllowAddonChunks = !client.WaitingForBoss;
                 client.ConnectionManager.StopAcceptingConnection();
                 if (client.TransportClient is SteamRelayTransportClient relay) {
                     relay.AllowDirect(client.UpdateManager.ReplayUnacknowledgedOnNextAck);
@@ -563,7 +575,7 @@ internal class NetServer : INetServer {
             return null;
         }
 
-        return netServerClient.UpdateManager;
+        return netServerClient.WaitingForBoss ? null : netServerClient.UpdateManager;
     }
 
     /// <summary>
@@ -585,7 +597,9 @@ internal class NetServer : INetServer {
     /// <param name="dataAction">The action to execute with each update manager.</param>
     public void SetDataForAllClients(Action<ServerUpdateManager> dataAction) {
         foreach (var netServerClient in _clientsById.Values) {
-            dataAction(netServerClient.UpdateManager);
+            if (!netServerClient.WaitingForBoss) {
+                dataAction(netServerClient.UpdateManager);
+            }
         }
     }
 

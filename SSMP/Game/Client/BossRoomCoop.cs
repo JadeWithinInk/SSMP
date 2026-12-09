@@ -431,6 +431,19 @@ internal partial class BossRoomCoop {
         }
 
         switch (update.Kind) {
+            case BossRoomUpdateKind.PartyStarted:
+                if (update.Visit == ClientManager.RoomsEntered && !_partyStarts.ContainsKey(update.Path)) {
+                    if (_partyStarts.Count == _partyFinished.Count) {
+                        _partyDefeats = Save.CoopSave.GetDefeatRecords().Count;
+                    }
+                    _partyStarts[update.Path] = update.Fight;
+                    foreach (var (fsm, events) in _bossEventsTaken) {
+                        if (fsm.GameObject != null && GetBossRoom(fsm) is { } room && GetRoomPath(room) == update.Path) {
+                            ShareBossEvents(fsm, events);
+                        }
+                    }
+                }
+                break;
             case BossRoomUpdateKind.Arrived:
                 OnArrived(update);
                 break;
@@ -484,7 +497,7 @@ internal partial class BossRoomCoop {
     /// of a film of theirs before they came in is kept off the list of whom creatures go after (see
     /// KeepInCutsceneOffTargets).
     /// </summary>
-    public void OnPlayerEnterScene() {
+    public void OnPlayerEnterScene(ushort id) {
         KeepInCutsceneOffTargets();
         foreach (var pair in _arrivals) {
             if (pair.Value.Local && pair.Key.GameObject != null) {
@@ -492,7 +505,7 @@ internal partial class BossRoomCoop {
             }
         }
 
-        TellBossEventsToNewPlayer();
+        TellBossEventsToNewPlayer(id);
         TellUsedChallengeSpotsToNewPlayer();
         TellTalkStoriesPaid();
         TellFightsReachedToNewPlayer();
@@ -611,7 +624,7 @@ internal partial class BossRoomCoop {
             MarkLocalArrival(fsm, arrivals);
         }
 
-        if (HaveAllArrived(fsm, arrivals)) {
+        if (HaveAllArrived(fsm, arrivals) && StartParty(fsm)) {
             _heldStarts.Remove(fsm);
             OnBossFightStarting(fsm);
             return false;
@@ -671,7 +684,12 @@ internal partial class BossRoomCoop {
     /// scenes haven't.
     /// </summary>
     private bool HaveAllArrived(Fsm fsm, RoomArrivals arrivals) {
-        if (!arrivals.Local) {
+        var room = GetBossRoom(fsm);
+        if (room != null && HasParty(GetRoomPath(room))) {
+            return true;
+        }
+        if (!arrivals.Local || (room != null && !AreAllInRoom(room.Wait?.Shape ??
+            GetRoomShape(room, GetRegionsCenter(GetRegions(fsm)) ?? GetLocalAnchor(room, fsm))))) {
             return false;
         }
 
@@ -962,6 +980,7 @@ internal partial class BossRoomCoop {
             (() => UpdateArrivals(_stepFrom, _stepTo), nameof(UpdateArrivals))
         ];
         _frameSteps ??= [
+            (UpdateParty, nameof(UpdateParty)),
             (ReleaseHeldStarts, nameof(ReleaseHeldStarts)),
             (ReleaseHeldStories, nameof(ReleaseHeldStories)),
             (UpdateTalkStories, nameof(UpdateTalkStories)),
@@ -1214,7 +1233,7 @@ internal partial class BossRoomCoop {
                 continue;
             }
 
-            if (!HaveAllArrived(fsm, GetArrivals(fsm))) {
+            if (!HaveAllArrived(fsm, GetArrivals(fsm)) || !StartParty(fsm)) {
                 continue;
             }
 
@@ -1933,6 +1952,10 @@ internal partial class BossRoomCoop {
     /// Forgets everything about the rooms of the current scene.
     /// </summary>
     private void ClearScene() {
+        _partyStarts.Clear();
+        _partyRequested.Clear();
+        _partyFinished.Clear();
+        _partyEvents.Clear();
         ClearRoomWaits();
         _fsmInfos.Clear();
         _scannedFsms.Clear();

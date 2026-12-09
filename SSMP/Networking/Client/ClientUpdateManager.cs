@@ -245,14 +245,17 @@ internal class ClientUpdateManager : UpdateManager<ServerUpdatePacket, ServerUpd
     /// <param name="position">The position of the player.</param>
     /// <param name="scale">The scale of the player.</param>
     /// <param name="animationClipId">The animation clip ID of the player.</param>
+    /// <param name="visit">The local visit number, including entries superseded before the network tick.</param>
     public void SetEnterSceneData(
         string sceneName,
         Vector2 position,
         bool scale,
-        ushort animationClipId
+        ushort animationClipId,
+        uint visit
     ) {
         var enterSceneData = new ServerPlayerEnterScene {
             NewSceneName = sceneName,
+            Visit = visit,
             Position = position,
             Scale = scale,
             AnimationClipId = animationClipId
@@ -323,7 +326,7 @@ internal class ClientUpdateManager : UpdateManager<ServerUpdatePacket, ServerUpd
     /// <param name="update">What happened in the room.</param>
     public void SetBossRoomUpdate(BossRoomUpdate update) {
         lock (Lock) {
-            if (RestoringQuickWorld) {
+            if (RestoringQuickWorld && update.Kind != BossRoomUpdateKind.LobbyReady) {
                 return;
             }
             var bossRoomUpdateCollection = GetOrCreateCollection<BossRoomUpdate>(ServerUpdatePacketId.BossRoomUpdate);

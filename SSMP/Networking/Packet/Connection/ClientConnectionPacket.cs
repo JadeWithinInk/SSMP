@@ -9,6 +9,9 @@ internal class ClientConnectionPacket : BasePacket<ClientConnectionPacketId> {
     internal void SetServerInfo(ServerInfo info) {
         SetSendingPacketData(ClientConnectionPacketId.ServerInfo, info);
         if (info.ConnectionResult == ServerConnectionResult.Accepted) {
+            if (info.WaitingForBoss) {
+                SetSendingPacketData(ClientConnectionPacketId.WaitingForBoss, new EmptyData());
+            }
             SetSendingPacketData(ClientConnectionPacketId.RoomTargets, new EmptyData());
             SetSendingPacketData(ClientConnectionPacketId.AuthoritativeHostSaves, new EmptyData());
         }
@@ -21,6 +24,7 @@ internal class ClientConnectionPacket : BasePacket<ClientConnectionPacketId> {
 
         var data = GetPacketData();
         if (data.TryGetValue(ClientConnectionPacketId.ServerInfo, out var raw)) {
+            ((ServerInfo) raw).WaitingForBoss = data.Remove(ClientConnectionPacketId.WaitingForBoss);
             ((ServerInfo) raw).SupportsRoomTargets = data.Remove(ClientConnectionPacketId.RoomTargets);
             ((ServerInfo) raw).AuthoritativeHostSaves = data.Remove(ClientConnectionPacketId.AuthoritativeHostSaves);
         }
