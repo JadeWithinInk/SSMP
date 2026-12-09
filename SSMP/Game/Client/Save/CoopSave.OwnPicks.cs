@@ -22,7 +22,7 @@ using Fsm = HutongGames.PlayMaker.Fsm;
 /// picked by where it has that player, a little behind where they are in another game, and would lift another floor
 /// where the player stood between two. What looks at a player is the scene host's move (USER 11-16 "看人的就房主传过来
 /// 招式"; USER 11-17 "我现在很怀疑你丝线和手之类的怎么写的（"): the scene host's game picks the part and tells it, and
-/// tells the others which part it told, with how many things the creature had told before, so that the part rolls
+/// tells the others which part it told, with how many things its state machine had told before, so that the part rolls
 /// under the same name there (see SharedDice.NextTellName). A game that follows it goes into the state that picks as
 /// the scene host's step comes, right before which part comes (see CoopSave.OnOwnCreatureStep), tells none of the
 /// parts it picks so itself, and tells the one that the scene host's game picked as it is told (review: it went into
@@ -61,11 +61,6 @@ internal partial class CoopSave {
     /// </summary>
     private readonly Dictionary<FsmStateAction, string?> _picks = new();
 
-    /// <summary>
-    /// How many things the creature had told before the action that tells a part that it picked, in the scene host's
-    /// game, from just before the action tells it to just after (see <see cref="OwnPickOf"/>).
-    /// </summary>
-    private int _pickTells;
     private int _nextRoomPick;
 
     /// <summary>
@@ -112,7 +107,6 @@ internal partial class CoopSave {
         }
 
         SharedDice.RollByName(teller, OwnCreatures.RollName(teller));
-        _pickTells = SharedDice.TellsOf(teller);
         return true;
     }
 
@@ -121,7 +115,7 @@ internal partial class CoopSave {
     /// the scene host's game, which it picked by where a player is, and how many things it had told before (see
     /// <see cref="OwnPickOf"/>), for theirs to tell the same part (see <see cref="TakeOwnPick"/>).
     /// </summary>
-    private void TellOwnPick(FsmStateAction action) {
+    private void TellOwnPick(FsmStateAction action, int tells) {
         var fsm = action.Fsm;
         var teller = fsm.GameObject;
         var variable = PickOf(action)!;
@@ -143,7 +137,7 @@ internal partial class CoopSave {
             StateName = action.State.Name,
             PartCount = OwnPickPart,
             FlagValues = [unchecked(++_nextRoomPick)],
-            Amounts = [_pickTells],
+            Amounts = [tells],
             Names = [path, variable],
             Values = [Array.IndexOf(action.State.Actions, action)]
         });
@@ -168,7 +162,7 @@ internal partial class CoopSave {
 
         fsm.Variables.GetFsmGameObject(update.Names[1]).Value = told;
         SharedDice.RollByName(teller, OwnCreatures.RollName(teller));
-        SharedDice.SetTells(teller, update.Amounts[0]);
+        SharedDice.SetTells(fsm, update.Amounts[0]);
         Logger.Info(
             $"[Own creatures] '{update.ObjectPath}' tells '{update.Names[0]}' from '{update.StateName}' of " +
             $"'{fsm.Name}' here, the part that it picked by where a player is in {player.Username}'s game"
