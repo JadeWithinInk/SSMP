@@ -29,7 +29,11 @@ jobs:
       - name: Verify the tag matches the project version
         run: |
           $project = [xml](Get-Content -LiteralPath SSMP/SSMP.csproj -Raw)
-          $version = $project.Project.PropertyGroup.Version
+          $nodes = $project.SelectNodes('/Project/PropertyGroup/Version')
+          if ($nodes.Count -ne 1) {
+            throw "Expected one project Version element, found $($nodes.Count)."
+          }
+          $version = $nodes[0].InnerText.Trim()
           $expected = "$($env:GITHUB_REF_NAME.Substring(1)).0"
           if ($version -ne $expected) {
             throw "Tag $env:GITHUB_REF_NAME requires project version $expected, found $version."
