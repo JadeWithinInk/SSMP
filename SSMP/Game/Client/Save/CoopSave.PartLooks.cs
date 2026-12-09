@@ -60,7 +60,7 @@ internal partial class CoopSave {
             return false;
         }
 
-        var key = new PartLookKey(part.scene.name, ScenePath.Get(part.transform), fsm.Name, next.Name);
+        var key = new PartLookKey(part.scene.name, ScenePath.Get(part.transform), MachineKeys.Of(fsm), next.Name);
         var position = player.transform.position;
         if (!_netClient.IsConnected || !IsMemberInRoom()) {
             return false;

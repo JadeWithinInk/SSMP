@@ -1826,7 +1826,7 @@ internal partial class CoopSave {
             Records = switches == null ? [] : [switches],
             Scene = machine.gameObject.scene.name,
             ObjectPath = OwnCreatures.PlaceOf(machine.gameObject),
-            FsmName = machine.FsmName,
+            FsmName = MachineKeys.Of(machine),
             StateName = step.State,
             Amounts = step.Counts,
             Part = ThrownThings.CodeOf?.Invoke(AimedAtHere(machine.gameObject)) ?? ThrownThings.NoPlayer,
@@ -2493,7 +2493,7 @@ internal partial class CoopSave {
         if (!_takingStepsAfterMove &&
             update.PartCount is not (OwnEmptiedPart or OwnStrikeDonePart or OwnStruckFreePart) &&
             PlaysMoveThrough(creature) is { } waiting &&
-            (PlayMakerFSM.FindFsmOnGameObject(creature, update.FsmName) is not { } its || !AwaitsLocalBlow(its.Fsm))) {
+            (MachineKeys.FindOn(creature, update.FsmName) is not { } its || !AwaitsLocalBlow(its.Fsm))) {
             var afterMove = _stepsAfterMove[waiting];
             afterMove.Add((player, update));
             Logging.SceneHandoffTrace.Record("after-move", update, player.Id);
@@ -3006,17 +3006,21 @@ internal partial class CoopSave {
     }
 
     /// <summary>
-    /// The state machine of a creature that every game runs by itself, or of a part of one, that a step of another
-    /// game's is of: the one of its name that has the state, as a child of the hunters has two of one name, and the
-    /// step of one, taken for the other's, threw (the user's log of 11-29, 20:28:44.516).
+    /// Resolves the exact active component before checking its state, including the Last Judge's co-op-only hop.
     /// </summary>
     private static PlayMakerFSM? MachineOfStep(GameObject creature, CoopSaveUpdate step) {
-        return PlayMakerFSM.FsmList.Find(
-            machine => machine.gameObject == creature && machine.FsmName == step.FsmName &&
-                       (machine.Fsm.GetState(step.StateName) != null ||
-                        step.StateName is LastJudgeBackHop.CoopAntic or LastJudgeBackHop.CoopHop &&
-                        LastJudgeBackHop.IsControl(machine.Fsm) && LastJudgeBackHop.EnsureStates(machine.Fsm) != null)
-        );
+        var machine = MachineKeys.FindOn(creature, step.FsmName);
+        if (machine?.Fsm is not { } fsm) {
+            return null;
+        }
+
+        if (fsm.GetState(step.StateName) != null ||
+            step.StateName is LastJudgeBackHop.CoopAntic or LastJudgeBackHop.CoopHop &&
+            LastJudgeBackHop.IsControl(fsm) && LastJudgeBackHop.EnsureStates(fsm) != null) {
+            return machine;
+        }
+
+        return null;
     }
 
     /// <summary>

@@ -77,9 +77,9 @@ internal partial class CoopSave {
     /// </summary>
     private static bool HasStarted(GameObject thing, CoopSaveUpdate update) {
         var machine = update.FsmName.Length > 0
-            ? PlayMakerFSM.FindFsmOnGameObject(thing, update.FsmName)
+            ? MachineKeys.FindOn(thing, update.FsmName)
             : thing.GetComponent<PlayMakerFSM>();
-        return machine == null || machine.Fsm.ActiveState != null;
+        return machine == null || machine.Fsm?.ActiveState != null;
     }
 
     /// <summary>

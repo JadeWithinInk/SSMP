@@ -322,10 +322,11 @@ internal partial class CoopSave {
         CoopSaveUpdate? word = null;
         Transform? part = null;
         try {
+            var exact = eventTarget?.target == FsmEventTarget.EventTarget.FSMComponent;
             if (fsmEvent?.Name is { Length: > 0 } eventName && eventTarget != null &&
                 self.GameObject is { } controller && controller != null &&
                 FindToldPart(self, eventTarget, controller.transform, out var fsmName, out var children) is { } told &&
-                TellsShownParts() && FindTaker(told, eventName, fsmName, children) is { } taker) {
+                TellsShownParts() && FindTaker(told, eventName, fsmName, children, exact) is { } taker) {
                 part = told;
                 var place = part.position;
                 var controllerPlace = controller.transform.position;
@@ -339,9 +340,13 @@ internal partial class CoopSave {
                     Part = (ushort) PartChange.Told,
                     Sequence = ++_machineRoundCount,
                     Values = [
-                        Time.time, place.x, place.y, children ? 1f : 0f, controllerPlace.x, controllerPlace.y
+                        Time.time, place.x, place.y, children ? 1f : 0f, controllerPlace.x, controllerPlace.y,
+                        exact ? 1f : 0f
                     ],
-                    Names = [eventName, fsmName, taker.FsmName, taker.Fsm?.ActiveState?.Name ?? ""]
+                    Names = [
+                        eventName, fsmName, MachineKeys.Of(taker), taker.Fsm?.ActiveState?.Name ?? "",
+                        ScenePath.Get(taker.transform)
+                    ]
                 };
                 var seeds = new NamedSeeds();
                 SharedDice.RollByName(part.gameObject, PartRollName(word), seeds);
@@ -387,7 +392,7 @@ internal partial class CoopSave {
                 break;
             case FsmEventTarget.EventTarget.FSMComponent when eventTarget.fsmComponent != null:
                 target = eventTarget.fsmComponent.gameObject;
-                fsmName = eventTarget.fsmComponent.FsmName;
+                fsmName = MachineKeys.Of(eventTarget.fsmComponent);
                 break;
             default:
                 return null;
@@ -405,10 +410,9 @@ internal partial class CoopSave {
     /// The state machine of a part, or under it, that takes an event where it is, or null for none: one that is busy
     /// with something else, like a ball still in flight that the controller picks again, lets it go by, and isn't told.
     /// </summary>
-    private static PlayMakerFSM? FindTaker(Transform part, string eventName, string fsmName, bool children) {
-        var machines = children ? part.GetComponentsInChildren<PlayMakerFSM>() : part.GetComponents<PlayMakerFSM>();
-        foreach (var machine in machines) {
-            if (machine == null || fsmName.Length > 0 && machine.FsmName != fsmName || machine.Fsm is not { } fsm) {
+    private static PlayMakerFSM? FindTaker(Transform part, string eventName, string fsmName, bool children, bool exact) {
+        foreach (var machine in PartRecipients(part, fsmName, children, exact)) {
+            if (machine.Fsm is not { } fsm) {
                 continue;
             }
 
@@ -551,8 +555,9 @@ internal partial class CoopSave {
     /// </summary>
     private static void TellFlags(CoopSaveUpdate word, Transform part) {
         foreach (var machine in part.GetComponents<PlayMakerFSM>()) {
+            var key = MachineKeys.Of(machine);
             foreach (var flag in machine.FsmVariables.BoolVariables) {
-                word.Names.Add(machine.FsmName + "\n" + flag.Name);
+                word.Names.Add(key + "\n" + flag.Name);
                 word.Amounts.Add(flag.Value ? 1 : 0);
             }
         }
@@ -705,15 +710,16 @@ internal partial class CoopSave {
     /// </summary>
     private static void TellPartHere(Transform controller, Transform part, CoopSaveUpdate word) {
         var values = word.Values;
-        if (values.Count < 6 || word.Names.Count < 4 || word.Names[0] is not { Length: > 0 } eventName) {
+        if (values.Count < 7 || word.Names.Count < 5 || word.Names[0] is not { Length: > 0 } eventName) {
             return;
         }
 
         var fsmName = word.Names[1];
         var children = values[3] > 0.5f;
-        if (FindTaker(part, eventName, fsmName, children) == null &&
-            (!PutBackToTake(part, word.Names[2], word.Names[3], eventName) ||
-             FindTaker(part, eventName, fsmName, children) == null)) {
+        var exact = values[6] > 0.5f;
+        if (FindTaker(part, eventName, fsmName, children, exact) == null &&
+            (!PutBackToTake(part, word.Names[4], word.Names[2], word.Names[3], eventName) ||
+             FindTaker(part, eventName, fsmName, children, exact) == null)) {
             Logger.Info($"The part '{part.name}' can't take '{eventName}' of the scene host where it is");
             return;
         }
@@ -722,10 +728,24 @@ internal partial class CoopSave {
         SharedDice.RollByName(part.gameObject, PartRollName(word));
         controller.position = new Vector3(values[4], values[5], controller.position.z);
         part.position = new Vector3(values[1], values[2], part.position.z);
+        foreach (var machine in PartRecipients(part, fsmName, children, exact)) {
+            machine.Fsm?.Event(eventName);
+        }
+    }
+
+    private static IEnumerable<PlayMakerFSM> PartRecipients(Transform part, string name, bool children, bool exact) {
+        if (exact) {
+            if (MachineKeys.FindOn(part.gameObject, name) is { } component) {
+                yield return component;
+            }
+
+            yield break;
+        }
+
         var machines = children ? part.GetComponentsInChildren<PlayMakerFSM>() : part.GetComponents<PlayMakerFSM>();
         foreach (var machine in machines) {
-            if (machine != null && (fsmName.Length == 0 || machine.FsmName == fsmName)) {
-                machine.Fsm?.Event(eventName);
+            if (machine != null && (name.Length == 0 || machine.FsmName == name)) {
+                yield return machine;
             }
         }
     }
@@ -735,26 +755,19 @@ internal partial class CoopSave {
     /// was in as it took it.
     /// </summary>
     /// <returns>Whether it was put there.</returns>
-    private static bool PutBackToTake(Transform part, string takerName, string stateName, string eventName) {
-        if (stateName.Length == 0) {
+    private static bool PutBackToTake(Transform part, string path, string key, string stateName, string eventName) {
+        if (stateName.Length == 0 || ScenePath.Find(path, part.gameObject.scene.name) is not { } owner ||
+            !owner.transform.IsChildOf(part) || MachineKeys.FindOn(owner, key)?.Fsm is not { } fsm ||
+            fsm.GetState(stateName) == null || fsm.ActiveState?.Name == stateName) {
             return false;
         }
 
-        foreach (var machine in part.GetComponentsInChildren<PlayMakerFSM>()) {
-            if (machine == null || machine.FsmName != takerName || machine.Fsm is not { } fsm ||
-                fsm.GetState(stateName) == null || fsm.ActiveState?.Name == stateName) {
-                continue;
-            }
-
-            Logger.Info(
-                $"The part '{part.name}' goes back to '{stateName}' from '{fsm.ActiveState?.Name}' to take " +
-                $"'{eventName}' of the scene host, as the host's did"
-            );
-            fsm.SetStateAsItRuns(stateName);
-            return true;
-        }
-
-        return false;
+        Logger.Info(
+            $"The part '{part.name}' goes back to '{stateName}' from '{fsm.ActiveState?.Name}' to take " +
+            $"'{eventName}' of the scene host, as the host's did"
+        );
+        fsm.SetStateAsItRuns(stateName);
+        return true;
     }
 
     /// <summary>
@@ -807,10 +820,8 @@ internal partial class CoopSave {
 
             var machineName = name[..split];
             var flagName = name[(split + 1)..];
-            foreach (var machine in part.GetComponents<PlayMakerFSM>()) {
-                if (machine.FsmName == machineName && machine.FsmVariables.FindFsmBool(flagName) is { } flag) {
-                    flag.Value = word.Amounts[i] != 0;
-                }
+            if (MachineKeys.Find(part.gameObject, machineName)?.FsmVariables.FindFsmBool(flagName) is { } flag) {
+                flag.Value = word.Amounts[i] != 0;
             }
         }
     }

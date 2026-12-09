@@ -1293,7 +1293,10 @@ internal partial class CoopSave {
             return;
         }
 
-        var fsm = PlayMakerFSM.FindFsmOnGameObject(creature, update.FsmName).Fsm;
+        if (MachineKeys.FindOn(creature, update.FsmName)?.Fsm is not { } fsm) {
+            return;
+        }
+
         var into = CatchInto(update);
         var way = CatchWay(fsm.ActiveState, into);
         if (way == null && !WasAt(fsm, update) &&

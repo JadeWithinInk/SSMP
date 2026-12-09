@@ -56,6 +56,7 @@ internal static class Program {
         ("--creature-first-display", CreatureFirstDisplayCheck.Run),
         ("--creature-recovery", CreatureRecoveryCheck.Run),
         ("--rescue-cocoon", RescueCocoonCheck.Run),
+        ("--machine-keys", MachineKeyCheck.Run),
         ("--creature-replay-snapshot", CreatureReplaySnapshotCheck.Run),
         ("--creature-step-targets", CreatureStepTargetCheck.Run),
         ("--encounter-catchup", EncounterCatchUpCheck.Run),
