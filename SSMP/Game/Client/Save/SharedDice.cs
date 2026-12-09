@@ -452,8 +452,8 @@ internal static partial class SharedDice {
     /// <summary>
     /// A synthetic action slot for this component's outgoing events. Real actions have nonnegative indices.
     /// </summary>
-    private static int TellRoller(PlayMakerFSM machine) {
-        return Identify(WithoutClone(machine.gameObject.name), machine.FsmName, TellsState, -1);
+    private static int TellRoller(PlayMakerFSM machine, string? key = null) {
+        return Identify(WithoutClone(machine.gameObject.name), key ?? MachineKeys.Of(machine), TellsState, -1);
     }
 
     /// <summary>
@@ -818,7 +818,8 @@ internal static partial class SharedDice {
             return null;
         }
 
-        return FsmRollCounts.NextTellName(named.Times, TellRoller(machine), named.Name, machine.FsmName);
+        var key = MachineKeys.Of(machine);
+        return FsmRollCounts.NextTellName(named.Times, TellRoller(machine, key), named.Name, key);
     }
 
     /// <summary>
@@ -1258,14 +1259,15 @@ internal static partial class SharedDice {
     }
 
     /// <summary>
-    /// A number for an action that is the same in both games: from the name of its object, of its state machine, of its
-    /// state and its place in the state. The "(Clone)" that the game puts on the end of the name of what it makes is
-    /// left out, as many times as it is there: what is made of something made has it twice.
+    /// A number for an action that is the same in both games: from the name of its object, the name by which every game
+    /// knows its state machine (see MachineKeys), the name of its state and its place in the state. The "(Clone)" that
+    /// the game puts on the end of the name of what it makes is left out, as many times as it is there: what is made of
+    /// something made has it twice.
     /// </summary>
     private static int Identify(FsmStateAction action, PlayMakerFSM fsm) {
         var state = action.State;
         var place = state == null ? -1 : Array.IndexOf(state.Actions, action);
-        return Identify(WithoutClone(fsm.gameObject.name), fsm.FsmName, state?.Name ?? "", place);
+        return Identify(WithoutClone(fsm.gameObject.name), MachineKeys.Of(fsm), state?.Name ?? "", place);
     }
 
     /// <summary>
