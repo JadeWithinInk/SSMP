@@ -27,6 +27,7 @@ internal static partial class CoopEventOrderCheck {
         foreach (var legacy in new[] { false, true }) {
             CheckBossLobby(legacy);
             CheckBossLobby(legacy, mixedProgress: true);
+            CheckBossLobby(legacy, mixedProgress: true, priorArenaWin: true);
         }
         Console.WriteLine("Boss party passed: three players, trigger roster, deferred login, combat isolation, targeted intro, scene handoff and checkpoint regroup.");
     }
@@ -68,9 +69,9 @@ internal static partial class CoopEventOrderCheck {
         Require(!replay.HasPending && applied.Count == 1, "An earlier visit replayed its camera into a new fight.");
     }
 
-    private static void CheckBossLobby(bool legacy, bool mixedProgress = false) {
+    private static void CheckBossLobby(bool legacy, bool mixedProgress = false, bool priorArenaWin = false) {
         const string scene = "arena";
-        const string path = "Boss Scene";
+        var path = priorArenaWin ? "BattleScene:Boss Arena" : "Boss Scene";
         var packets = new PacketManager();
         var network = new NetServer(packets);
         var players = new ConcurrentDictionary<ushort, ServerPlayerData>();
@@ -130,20 +131,28 @@ internal static partial class CoopEventOrderCheck {
         a.ReceiveState();
         Require(a.CombatMessages == 0 && a.Victories == 0 && !players.ContainsKey(late.Link.Id), "Scene, hit or save traffic escaped the waiting lobby.");
         if (mixedProgress) {
-            const string defeat = "defeatedBoss";
+            var defeat = priorArenaWin ? BossPartyCompletion.ArenaWin : "defeatedBoss";
             Boss(a, new BossRoomUpdate {
                 Kind = BossRoomUpdateKind.PartyFinished, SceneName = scene, Visit = 1, Fight = number,
                 Path = path, VariableName = defeat
             });
             c.ReceiveState();
             var witness = c.Boss.Last();
+            var expected = priorArenaWin ? BossWinConfirmation.CheckArena : BossWinConfirmation.Finish;
+            BossWinConfirmation Result(uint visit, ulong fight, HashSet<string> recorded) =>
+                BossPartyCompletion.Confirm(visit, fight, recorded, witness.Visit, witness.Fight, witness.VariableName, priorArenaWin);
             Require(witness.Kind == BossRoomUpdateKind.PartyFinished && witness.Path == path &&
-                BossPartyCompletion.CanConfirm(3, number, [defeat], witness.Visit, witness.Fight, witness.VariableName),
+                Result(3, number, priorArenaWin ? [] : [defeat]) == expected,
                 "A teammate who already defeated this boss must be able to acknowledge this fight.");
-            Require(!BossPartyCompletion.CanConfirm(4, number, [defeat], witness.Visit, witness.Fight, defeat) &&
-                !BossPartyCompletion.CanConfirm(3, number + 1, [defeat], witness.Visit, witness.Fight, defeat) &&
-                !BossPartyCompletion.CanConfirm(3, number, [], witness.Visit, witness.Fight, defeat),
+            Require(Result(4, number, [defeat]) == BossWinConfirmation.Ignore &&
+                Result(3, number + 1, [defeat]) == BossWinConfirmation.Ignore &&
+                (priorArenaWin || Result(3, number, []) == BossWinConfirmation.Ignore),
                 "Another visit, another fight or an unfinished teammate cannot reuse the victory.");
+            if (priorArenaWin) {
+                Require(ArenaCatchUpOrder.IsCompletedOnArrival(BattleSceneStatus.Won, false, false) &&
+                    BossPartyCompletion.SkippedArena(true, false) && !BossPartyCompletion.SkippedArena(false, false) &&
+                    !BossPartyCompletion.SkippedArena(true, true), "Only a locally completed arena skipped at start may acknowledge early.");
+            }
             witness.VariableName = "";
             Boss(c, witness);
             Require(!players.ContainsKey(late.Link.Id), "A teammate is still finishing the fight.");

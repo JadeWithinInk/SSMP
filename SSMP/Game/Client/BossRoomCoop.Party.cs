@@ -13,6 +13,8 @@ internal partial class BossRoomCoop {
     private readonly Dictionary<string, ulong> _partyStarts = new();
     private readonly Dictionary<string, float> _partyRequested = new();
     private readonly HashSet<ulong> _partyFinished = [];
+    private readonly HashSet<string> _confirmedArenaWins = [];
+    internal System.Func<string, bool> SkippedCompletedArena = _ => false;
     private readonly Dictionary<Fsm, HeldStart> _partyEvents = new();
     private const string ArenaPrefix = "BattleScene:";
     internal static string ArenaPartyPath(string path) => ArenaPrefix + path;
@@ -43,6 +45,9 @@ internal partial class BossRoomCoop {
             return;
         }
         _checkPartyDefeats = Time.unscaledTime + 1f;
+        foreach (var path in _confirmedArenaWins.Where(path => SkippedCompletedArena(path[ArenaPrefix.Length..])).ToArray()) {
+            FinishParty(path);
+        }
         var defeats = Save.CoopSave.GetDefeatRecords();
         var newDefeat = defeats.FirstOrDefault(name => !_partyDefeats.Contains(name));
         if (newDefeat == null) {
@@ -78,6 +83,7 @@ internal partial class BossRoomCoop {
         if (!_partyStarts.TryGetValue(path, out var fight) || !_partyFinished.Add(fight)) {
             return;
         }
+        _confirmedArenaWins.Remove(path);
         _netClient.UpdateManager.SetBossRoomUpdate(new BossRoomUpdate {
             Kind = BossRoomUpdateKind.PartyFinished, SceneName = SceneManager.GetActiveScene().name, Path = path,
             Visit = ClientManager.RoomsEntered, Fight = fight, VariableName = defeat

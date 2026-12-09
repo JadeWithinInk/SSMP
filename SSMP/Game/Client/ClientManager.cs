@@ -470,7 +470,9 @@ internal class ClientManager : IClientManager {
         };
         _arenaCoop.HasParty = path => _bossRoomCoop.HasParty(BossRoomCoop.ArenaPartyPath(path));
         _arenaCoop.StartParty = path => _bossRoomCoop.StartParty(BossRoomCoop.ArenaPartyPath(path));
-        _arenaCoop.BossArenaFinished += path => _bossRoomCoop.FinishParty(BossRoomCoop.ArenaPartyPath(path));
+        _bossRoomCoop.SkippedCompletedArena = _arenaCoop.SkippedCompletedArena;
+        _arenaCoop.BossArenaFinished += path =>
+            _bossRoomCoop.FinishParty(BossRoomCoop.ArenaPartyPath(path), BossPartyCompletion.ArenaWin);
         uiManager.BindCoopSave(_coopSave);
         _bossRoomCoop.BossFightStartedEvent += _coopSave.OnBossFightStarted;
 

@@ -446,10 +446,14 @@ internal partial class BossRoomCoop {
                 }
                 break;
             case BossRoomUpdateKind.PartyFinished:
-                if (_partyStarts.TryGetValue(update.Path, out var fight) &&
-                    BossPartyCompletion.CanConfirm(ClientManager.RoomsEntered, fight, _partyDefeats,
-                        update.Visit, update.Fight, update.VariableName)) {
-                    FinishParty(update.Path);
+                if (_partyStarts.TryGetValue(update.Path, out var fight) && !_partyFinished.Contains(fight)) {
+                    var confirmation = BossPartyCompletion.Confirm(ClientManager.RoomsEntered, fight, _partyDefeats,
+                        update.Visit, update.Fight, update.VariableName, update.Path.StartsWith(ArenaPrefix, StringComparison.Ordinal));
+                    if (confirmation == BossWinConfirmation.CheckArena) {
+                        _confirmedArenaWins.Add(update.Path);
+                    } else if (confirmation == BossWinConfirmation.Finish) {
+                        FinishParty(update.Path);
+                    }
                 }
                 break;
             case BossRoomUpdateKind.Arrived:
@@ -1966,6 +1970,7 @@ internal partial class BossRoomCoop {
         _partyStarts.Clear();
         _partyRequested.Clear();
         _partyFinished.Clear();
+        _confirmedArenaWins.Clear();
         _partyEvents.Clear();
         ClearRoomWaits();
         _fsmInfos.Clear();

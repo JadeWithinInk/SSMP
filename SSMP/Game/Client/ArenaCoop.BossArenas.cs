@@ -464,6 +464,10 @@ internal partial class ArenaCoop {
     public event Action? BossArenaWonEvent;
     internal event Action<string>? BossArenaFinished;
 
+    internal bool SkippedCompletedArena(string path) =>
+        FindBattleScene(path) is { } arena && IsBossArena(arena) &&
+        BossPartyCompletion.SkippedArena(IsCompleted(arena), GetState(arena).Started);
+
     /// <summary>
     /// Tells the two-player save that the fight of an arena started, if the arena counts as a boss. The save ignores
     /// a report that comes too early, like one without every member in the room.
