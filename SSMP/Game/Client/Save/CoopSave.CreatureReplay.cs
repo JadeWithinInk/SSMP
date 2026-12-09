@@ -38,8 +38,8 @@ internal partial class CoopSave {
     /// <summary>
     /// The steps of the scene host's, with whose game they came from, that a state machine of a creature that every
     /// game runs by itself gets to here by itself from where it is, or is told to go to once another one of its
-    /// creature gets to a step of its own (see <see cref="ToldOnTheWay"/>), the first first, as long as it has not got
-    /// to them (see <see cref="KeepOwnStep"/>), with whether it got to each by itself from where it was as it came.
+    /// creature gets to a step of its own (see <see cref="ToldOnTheWay"/>), or holds behind an earlier step of a
+    /// sibling machine. Entries retain the sender and whether the step was reachable locally when it arrived.
     /// </summary>
     private readonly Dictionary<Fsm, Queue<(ClientPlayerData Player, CoopSaveUpdate Step, bool ByItself)>>
         _keptOwnSteps = new();
@@ -582,7 +582,7 @@ internal partial class CoopSave {
     /// </summary>
     /// <param name="fsm">The state machine.</param>
     /// <param name="takes">Which of them to take, up to the first that it does not, or null for all of them.</param>
-    private void TakeKeptSteps(Fsm fsm, Func<CoopSaveUpdate, bool>? takes = null) {
+    private void TakeKeptSteps(Fsm fsm, Func<ClientPlayerData, CoopSaveUpdate, bool>? takes = null) {
         if (_takingKeptSteps || !_keptOwnSteps.TryGetValue(fsm, out var kept)) {
             return;
         }
@@ -601,7 +601,7 @@ internal partial class CoopSave {
             // One that is taken may take the state machine on by itself into the state of the next, which then goes
             // (see ReachKeptStep; review of a0d1558: it was taken again)
             while (generation == _creatureReplayGeneration && _keptOwnSteps.TryGetValue(fsm, out kept) &&
-                   takes?.Invoke(kept.Peek().Step) != false) {
+                   takes?.Invoke(kept.Peek().Player, kept.Peek().Step) != false) {
                 var (player, step, _) = kept.Dequeue();
                 if (kept.Count == 0) {
                     _keptOwnSteps.Remove(fsm);
@@ -616,8 +616,8 @@ internal partial class CoopSave {
 
     /// <summary>
     /// Whether a step of the scene host's that a blow set off there leads straight out of the state that a state
-    /// machine is in here: the blow cut that state short there, and the step is taken at once, also where the state
-    /// machine would get to it by itself in its time. A boss that a blow of the scene host's player woke from its rest
+    /// machine is in here: the blow cut that state short there, so once earlier sibling steps clear it can be taken
+    /// immediately, even if the machine would get to it by itself. A boss that a blow of the scene host's player woke from its rest
     /// rested on here to the end of the rest, 0.3 s behind from there on, and was put into the air of its next jump as
     /// it left the ground; others rested on for up to a second (the user's log of 11-29, 20:58:45.754: 25 of the steps
     /// at blows there were kept so for longer than a tenth of a second).
@@ -625,6 +625,27 @@ internal partial class CoopSave {
     private static bool CutShortThere(Fsm fsm, CoopSaveUpdate update) {
         return update.PartCount is OwnStruckPart or OwnHostStruckPart && fsm.ActiveState is { } at &&
                Array.Exists(at.Transitions, each => each.ToState == update.StateName);
+    }
+
+    private bool WaitsForSiblingStep(Fsm fsm, ClientPlayerData player, CoopSaveUpdate step) {
+        if (Time.unscaledTime - step.CameAt >= CreatureStepOrder.SiblingWaitSeconds ||
+            _keptOwnSteps.Count == 0 || _ownWays.Contains(fsm) || _ledMoves.ContainsKey(fsm)) {
+            return false;
+        }
+
+        foreach (var (other, steps) in _keptOwnSteps) {
+            if (other == fsm || other.FsmComponent == null || other.GameObject != fsm.GameObject) {
+                continue;
+            }
+
+            var first = steps.Peek();
+            if (CreatureStepOrder.IsEarlierFromSameHost(first.Player.Id, first.Step.Order, player.Id, step.Order) &&
+                !_ownWays.Contains(other) && !_ledMoves.ContainsKey(other) && !PlaysOwnMove(other)) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /// <summary>
@@ -804,7 +825,7 @@ internal partial class CoopSave {
             // ReachesByItself). Nor does one that another one was to tell the first of them, which is past that here
             // and told it where it did not hear it, or was taken elsewhere, nor one whose next step came behind one
             // that it was told (see KeepsForAfterMove)
-            var (_, firstStep, byItself) = kept.Peek();
+            var (sender, firstStep, byItself) = kept.Peek();
             var holds = _heldOwnSteps.TryGetValue(fsm, out var heldIn);
             var cutShort = CutShortThere(fsm, firstStep);
             var toldNoMore = !byItself && !holds && !ReachesQueuedStep(fsm, firstStep);
@@ -816,7 +837,7 @@ internal partial class CoopSave {
                 continue;
             }
 
-            if (PlaysOwnMove(fsm) ||
+            if (WaitsForSiblingStep(fsm, sender, firstStep) || PlaysOwnMove(fsm) ||
                 decision == KeptCreatureStep.CatchUp && FinishingWindUp(fsm, firstStep)) {
                 continue;
             }
@@ -845,8 +866,9 @@ internal partial class CoopSave {
                 try {
                     TakeKeptSteps(
                         fsm,
-                        step => _heldOwnSteps.ContainsKey(fsm) || CutShortThere(fsm, step) ||
-                                (holds || toldNoMore) && !ReachesQueuedStep(fsm, step)
+                        (player, step) => (_heldOwnSteps.ContainsKey(fsm) || CutShortThere(fsm, step) ||
+                                           (holds || toldNoMore) && !ReachesQueuedStep(fsm, step)) &&
+                                          !WaitsForSiblingStep(fsm, player, step)
                     );
                 } finally {
                     _takingStepsAfterMove = false;

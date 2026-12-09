@@ -65,7 +65,8 @@ internal partial class CoopSave {
     /// took here already, as the replay came first, nor one that the replay left it waiting for.
     /// </summary>
     private bool WaitsForReplayedBlow(ClientPlayerData player, Fsm fsm, CoopSaveUpdate update) {
-        if (_takingStepsForBlow == fsm) {
+        if (_takingStepsForBlow == fsm || _takingKeptSteps && IsAtOthersBlow(player, update) &&
+            _blowsAsThere.HasAppliedThrough(fsm, BlowOf(player, update))) {
             return false;
         }
 
