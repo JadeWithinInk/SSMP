@@ -1767,9 +1767,9 @@ internal partial class CoopSave {
 
             MakeNormalSave(slot);
             Chat(Lang.Pick(
-                "Your save is a normal save again. Joining someone's game with it makes it a co-op save again.",
-                "你的存档变回普通存档了。以后用它加入别人的游戏时，会重新变成联机存档。"
-            ));
+                "Your save is a normal save again.",
+                "你的存档已转回普通存档。"
+            ) + "\n" + FutureCoopProgress);
             return;
         }
 
@@ -1787,8 +1787,16 @@ internal partial class CoopSave {
             $"Your current save is a co-op save, played with {names} this time. Type /coopsave off to make it a " +
             "normal save again.",
             $"你当前的存档是联机存档，这次一起玩的是 {names}。打 /coopsave off 可以把它变回普通存档。"
-        ));
+        ) + "\n" + FutureCoopProgress);
     }
+
+    private static string FutureCoopProgress => Lang.Pick(
+        "When you join another host, you follow their story. Bosses you beat alone return if the host hasn't beaten them. " +
+        "You keep your money and materials. Keys and story items used in their world count as used in yours. " +
+        "If you host, others follow your world instead.",
+        "以后加入别人的房间，剧情跟房主走。你单人打过、房主还没打的 Boss 要重打。钱和材料保留，房主用掉的钥匙和剧情道具也算用掉。" +
+        "如果你开房，队友跟你的进度走。"
+    );
 
     /// <summary>
     /// Makes a local save a normal save again, and lets the player move if it is the loaded save. It doesn't become a
@@ -1959,11 +1967,10 @@ internal partial class CoopSave {
 
         _soloWarnedSlot = slot;
         ShowMessage(Lang.Pick(
-            "This is a co-op save, which is played with at least two players: host a game and wait for someone to " +
-            "join, or join someone's game with it. Choose it again to make it a normal save and play it alone.",
-            "这是联机存档，要至少两个人一起玩：开房等人加入，或者用它加入别人的游戏。" +
-            "再选一次这个存档，就把它变回普通存档一个人玩。"
-        ));
+            "Host or join a room to play this co-op save together. Select it again to turn it into a normal save " +
+            "and play alone.",
+            "要一起玩，请开房或加入房间。再选一次这个联机存档，会把它转回普通存档，进入单人游戏。"
+        ) + "\n\n" + FutureCoopProgress);
         return false;
     }
 
