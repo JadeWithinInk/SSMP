@@ -84,7 +84,7 @@ internal partial class BossRoomCoop {
     /// <summary>
     /// The words of the ends of memories that the local player missed, still to be shown once they are free to move.
     /// </summary>
-    private readonly Queue<BossRoomUpdate> _heartEndTexts = new();
+    private readonly List<BossRoomUpdate> _heartEndTexts = [];
 
     /// <summary>
     /// Whether the local player rested on a bench since the words of a missed end came.
@@ -107,11 +107,9 @@ internal partial class BossRoomCoop {
 
             // The local player sees this end themselves
             var wasMissed = _missedHeartEnds.Remove(scene);
-            if (wasMissed || _heartEndTexts.Any(words => words.SceneName == scene)) {
+            if (wasMissed || _heartEndTexts.Exists(words => words.SceneName == scene)) {
                 Logger.Info($"The local player sees the end of '{scene}' themselves, so its words aren't shown again");
-                var others = _heartEndTexts.Where(words => words.SceneName != scene).ToList();
-                _heartEndTexts.Clear();
-                others.ForEach(_heartEndTexts.Enqueue);
+                _heartEndTexts.RemoveAll(words => words.SceneName == scene);
             }
 
             return;
@@ -161,7 +159,7 @@ internal partial class BossRoomCoop {
         }
 
         Logger.Info($"Keeping the words of the end of the memory '{update.SceneName}' to show to the local player");
-        _heartEndTexts.Enqueue(update);
+        _heartEndTexts.Add(update);
         ShowHeartEndTexts();
     }
 
@@ -187,16 +185,26 @@ internal partial class BossRoomCoop {
         }
 
         var scene = SceneManager.GetActiveScene().name;
-        var due = _heartEndTexts
-            .Where(words => words.SceneName != scene && (_restedSinceHeartEndText || words.EventName == scene))
-            .ToList();
-        if (due.Count == 0) {
+        List<BossRoomUpdate>? due = null;
+        var kept = 0;
+        for (var i = 0; i < _heartEndTexts.Count; i++) {
+            var words = _heartEndTexts[i];
+            if (words.SceneName != scene && (_restedSinceHeartEndText || words.EventName == scene)) {
+                (due ??= []).Add(words);
+                continue;
+            }
+
+            if (kept != i) {
+                _heartEndTexts[kept] = words;
+            }
+            kept++;
+        }
+
+        if (due == null) {
             return;
         }
 
-        var kept = _heartEndTexts.Where(words => !due.Contains(words)).ToList();
-        _heartEndTexts.Clear();
-        kept.ForEach(_heartEndTexts.Enqueue);
+        _heartEndTexts.RemoveRange(kept, _heartEndTexts.Count - kept);
         _restedSinceHeartEndText = false;
 
         foreach (var words in due) {
