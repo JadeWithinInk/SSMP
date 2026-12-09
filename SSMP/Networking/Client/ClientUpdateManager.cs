@@ -447,6 +447,14 @@ internal class ClientUpdateManager : UpdateManager<ServerUpdatePacket, ServerUpd
         }
     }
 
+    internal void RequestRoomPause(ulong observedRevision) {
+        lock (Lock) {
+            CurrentUpdatePacket.SetSendingPacketData(
+                ServerUpdatePacketId.RoomPauseRequest, new RoomPauseRequest { ObservedRevision = observedRevision }
+            );
+        }
+    }
+
     /// <summary>
     /// Set server settings update.
     /// </summary>

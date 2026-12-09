@@ -15,7 +15,8 @@ internal class ServerUpdatePacket : UpdatePacket<ServerUpdatePacketId> {
         ServerUpdatePacketId.ChatMessage or
         ServerUpdatePacketId.PlayerDisconnect or
         ServerUpdatePacketId.PlayerSetting or
-        ServerUpdatePacketId.ServerSettings;
+        ServerUpdatePacketId.ServerSettings or
+        ServerUpdatePacketId.RoomPauseRequest;
 
     /// <inheritdoc />
     protected override IPacketData InstantiatePacketDataFromId(ServerUpdatePacketId packetId) {
@@ -48,6 +49,8 @@ internal class ServerUpdatePacket : UpdatePacket<ServerUpdatePacketId> {
                 return new PacketDataCollection<CoopHitUpdate>();
             case ServerUpdatePacketId.CoopCheckUpdate:
                 return new PacketDataCollection<CoopCheckUpdate>();
+            case ServerUpdatePacketId.RoomPauseRequest:
+                return new RoomPauseRequest();
             default:
                 return new EmptyData();
         }

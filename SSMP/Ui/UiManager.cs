@@ -5,6 +5,7 @@ using System.Net.Sockets;
 using GlobalEnums;
 using MonoMod.RuntimeDetour;
 using SSMP.Api.Client;
+using SSMP.Game.Client;
 using SSMP.Game.Client.Save;
 using SSMP.Game.Settings;
 using SSMP.Hooks;
@@ -232,6 +233,7 @@ internal class UiManager : IUiManager {
     /// Only visible when connected to a server.
     /// </summary>
     private PingInterface _pingInterface = null!;
+    private Text? _roomPauseLabel;
 
     /// <summary>
     /// Has the ping display of the player who hosts show what the client that loses the most of what it sends to their
@@ -1068,6 +1070,34 @@ internal class UiManager : IUiManager {
         _coopPromptInterface.Hide();
         _isSlotSelectionActive = false;
         EndHostBeforeSave();
+    }
+
+    internal void SetRoomPauseVisible(bool visible) {
+        if (!visible) {
+            if (_roomPauseLabel != null && _roomPauseLabel.gameObject.activeSelf) {
+                _roomPauseLabel.gameObject.SetActive(false);
+            }
+            return;
+        }
+
+        if (_roomPauseLabel == null) {
+            if (UiGameObject == null) return;
+
+            var top = new Vector2(.5f, 1f);
+            _roomPauseLabel = WaitingRoomPanel.CreateLabel(UiGameObject.transform, "Room Pause", "", top, top,
+                new Vector2(480f, 42f), new Vector2(0f, -32f), 27, Color.white, TextAnchor.MiddleCenter);
+            _roomPauseLabel.raycastTarget = false;
+            var shadow = _roomPauseLabel.gameObject.AddComponent<Shadow>();
+            shadow.effectColor = new Color32(0, 0, 0, 200);
+            shadow.effectDistance = new Vector2(1f, -1f);
+        } else if (_roomPauseLabel.gameObject.activeSelf) {
+            return;
+        }
+
+        var key = PauseManager.RoomPauseKey;
+        _roomPauseLabel.font = Resources.FontManager.UIFontRegular;
+        _roomPauseLabel.text = Lang.Pick($"Room paused · {key} to resume", $"联机已暂停 · 按 {key} 恢复");
+        _roomPauseLabel.gameObject.SetActive(true);
     }
 
     /// <summary>

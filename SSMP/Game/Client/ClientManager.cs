@@ -416,7 +416,7 @@ internal class ClientManager : IClientManager {
         _entityManager = new EntityManager(netClient);
         OwnCreatures.SceneRole = () => _entityManager.SceneRole;
 
-        _pauseManager = new PauseManager(netClient);
+        _pauseManager = new PauseManager(netClient, uiManager);
         _gamePatcher = new GamePatcher(netClient);
         _benchCoop = new BenchCoop(
             netClient, _playerData, () => _isHostingServer, () => AuthUtil.GetSaveKey(_modSettings.AuthKey)
@@ -745,13 +745,11 @@ internal class ClientManager : IClientManager {
         );
         _packetManager.RegisterClientUpdatePacketHandler<CoopSaveUpdate>(
             ClientUpdatePacketId.CoopSaveUpdate,
-            update => {
-                if (update.Kind == CoopSaveUpdateKind.MenuPause) {
-                    _pauseManager.OnMenuUpdate(update);
-                } else {
-                    _coopSave.OnCoopSaveUpdate(update);
-                }
-            }
+            _coopSave.OnCoopSaveUpdate
+        );
+        _packetManager.RegisterClientUpdatePacketHandler<RoomPauseUpdate>(
+            ClientUpdatePacketId.RoomPause,
+            _pauseManager.OnRoomPauseUpdate
         );
         _packetManager.RegisterClientUpdatePacketHandler<CoopHitUpdate>(
             ClientUpdatePacketId.CoopHitUpdate,
@@ -794,6 +792,7 @@ internal class ClientManager : IClientManager {
         _packetManager.DeregisterClientUpdatePacketHandler(ClientUpdatePacketId.BattleSceneUpdate);
         _packetManager.DeregisterClientUpdatePacketHandler(ClientUpdatePacketId.BossRoomUpdate);
         _packetManager.DeregisterClientUpdatePacketHandler(ClientUpdatePacketId.CoopSaveUpdate);
+        _packetManager.DeregisterClientUpdatePacketHandler(ClientUpdatePacketId.RoomPause);
         _packetManager.DeregisterClientUpdatePacketHandler(ClientUpdatePacketId.CoopHitUpdate);
         _packetManager.DeregisterClientUpdatePacketHandler(ClientUpdatePacketId.CoopCheckUpdate);
         _packetManager.DeregisterClientUpdatePacketHandler(ClientUpdatePacketId.SceneHostTransfer);
@@ -952,11 +951,6 @@ internal class ClientManager : IClientManager {
 
         _addonManager.ClearNetworkedAddonIds();
 
-        // Check whether the game is in the pause menu and reset timescale to 0 in that case
-        if (UIManager.instance.uiState.Equals(UIState.PAUSED)) {
-            PauseManager.SetTimeScale(0);
-        }
-
         // Deregister the hooks and handlers
         DeregisterHooks();
         DeregisterPacketHandlers();
@@ -1085,7 +1079,6 @@ internal class ClientManager : IClientManager {
                 SaveKey = playerInfo.SaveKey,
                 Room = playerInfo.Room
             };
-            _pauseManager.OnPlayerConnected(playerInfo.Id);
             _mapManager.SetPlayerCloakColour(playerInfo.Id, Skin.SkinLook.Parse(playerInfo.Skin).MapCloakColour);
         }
 
@@ -1293,7 +1286,6 @@ internal class ClientManager : IClientManager {
             SaveKey = playerConnect.SaveKey
         };
         _playerData[playerConnect.Id] = playerData;
-        _pauseManager.OnPlayerConnected(playerConnect.Id);
 
         UiManager.InternalChatBox.AddMessage(Lang.Pick(
             $"Player '{playerConnect.Username}' connected to the server",
@@ -1356,7 +1348,6 @@ internal class ClientManager : IClientManager {
 
         // Clear the player from the player data mapping
         _playerData.Remove(id);
-        _pauseManager.OnPlayerDisconnected(id);
         _settingsBeforeArrival.Remove(id);
         _playerLinkStallsTold.Remove(id);
         _playerManager.OnPlayerLeftSkins(id);

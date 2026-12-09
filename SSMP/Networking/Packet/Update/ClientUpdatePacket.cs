@@ -18,7 +18,8 @@ internal class ClientUpdatePacket : UpdatePacket<ClientUpdatePacketId> {
         ClientUpdatePacketId.PlayerSetting or
         ClientUpdatePacketId.PlayerConnect or
         ClientUpdatePacketId.ServerClientDisconnect or
-        ClientUpdatePacketId.ServerSettingsUpdated;
+        ClientUpdatePacketId.ServerSettingsUpdated or
+        ClientUpdatePacketId.RoomPause;
 
     /// <inheritdoc />
     protected override bool MayHoldReliableData(ClientUpdatePacketId packetId) =>
@@ -84,6 +85,8 @@ internal class ClientUpdatePacket : UpdatePacket<ClientUpdatePacketId> {
                 return new PacketDataCollection<CoopHitUpdate>();
             case ClientUpdatePacketId.CoopCheckUpdate:
                 return new PacketDataCollection<CoopCheckUpdate>();
+            case ClientUpdatePacketId.RoomPause:
+                return new RoomPauseUpdate();
             default:
                 return new EmptyData();
         }

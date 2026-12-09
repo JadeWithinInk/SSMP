@@ -488,6 +488,12 @@ internal class ServerUpdateManager : UpdateManager<ClientUpdatePacket, ClientUpd
         }
     }
 
+    internal void SetRoomPause(RoomPauseState state) {
+        lock (Lock) {
+            CurrentUpdatePacket.SetSendingPacketData(ClientUpdatePacketId.RoomPause, new RoomPauseUpdate { State = state });
+        }
+    }
+
     /// <summary>
     /// Set that the client is disconnected from the server with the given reason.
     /// </summary>

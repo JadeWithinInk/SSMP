@@ -6,12 +6,15 @@ using MonoMod.RuntimeDetour;
 using SSMP.Hooks;
 using SSMP.Networking.Client;
 using SSMP.Networking.Packet.Data;
+using SSMP.Ui;
 using SSMP.Util;
 using UnityEngine;
 
 namespace SSMP.Game.Client;
 
-internal sealed class PauseManager(NetClient netClient) {
+internal sealed class PauseManager(NetClient netClient, UiManager uiManager) {
+    internal const KeyCode RoomPauseKey = KeyCode.F8;
+
     private const BindingFlags InstanceMembers = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
     private static readonly Action<global::GameManager, bool> SetVanillaPausedState =
         (Action<global::GameManager, bool>) typeof(global::GameManager).GetMethod("SetPausedState", InstanceMembers)!
@@ -20,21 +23,33 @@ internal sealed class PauseManager(NetClient netClient) {
     public static bool IsMultiplayerPauseMenuOpen => UIManager.instance != null &&
                                                       UIManager.instance.uiState == UIState.PAUSED;
 
-    private readonly RoomMenuPause _remoteMenus = new();
-    private readonly object _remoteInputBlocker = new();
+    private readonly object _roomInputBlocker = new();
     private Hook? _togglePauseHook;
+    private Hook? _inventoryHook;
+    private Hook? _pausedStateHook;
+    private Hook? _timeScaleHook;
     private Hook? _heroUpdateHook;
     private Hook? _transitionHook;
     private Hook? _dieFromHazardHook;
-    private TimeManager.TimeControlInstance? _remoteTime;
+    private TimeManager.TimeControlInstance? _roomTime;
     private static TimeManager.TimeControlInstance? _quickTime;
-    private bool _sentMenuOpen;
-    private ulong _sentEpoch;
-    private ulong _sequence;
+    private RoomPauseState _roomPause;
+    private bool _changingInventory;
+    private bool _keepTimeRunning;
 
     public void RegisterHooks() {
         _togglePauseHook = new Hook(
             typeof(UIManager).GetMethod("TogglePauseGame", InstanceMembers)!, TogglePauseGame
+        );
+        _inventoryHook = new Hook(
+            typeof(global::GameManager).GetMethod("SetIsInventoryOpen", InstanceMembers)!, SetInventoryOpen
+        );
+        _pausedStateHook = new Hook(
+            typeof(global::GameManager).GetMethod("SetPausedState", InstanceMembers)!, SetPausedState
+        );
+        _timeScaleHook = new Hook(
+            typeof(global::GameManager).GetMethod("SetTimeScale", InstanceMembers, null, [typeof(float)], null)!,
+            SetGameTimeScale
         );
         _heroUpdateHook = new Hook(
             typeof(HeroController).GetMethod("Update", InstanceMembers)!, HeroUpdate
@@ -48,6 +63,10 @@ internal sealed class PauseManager(NetClient netClient) {
 
         EventHooks.HeroControllerDie += HeroDied;
         MonoBehaviourUtil.Instance.OnUpdateEvent += Update;
+
+        if (HasLocalPauseMenu && TimeManager.TimeScale <= 0f) {
+            TimeManager.TimeScale = 1f;
+        }
     }
 
     public void DeregisterHooks() {
@@ -56,74 +75,83 @@ internal sealed class PauseManager(NetClient netClient) {
 
         _togglePauseHook?.Dispose();
         _togglePauseHook = null;
+        _inventoryHook?.Dispose();
+        _inventoryHook = null;
+        _pausedStateHook?.Dispose();
+        _pausedStateHook = null;
+        _timeScaleHook?.Dispose();
+        _timeScaleHook = null;
         _heroUpdateHook?.Dispose();
         _heroUpdateHook = null;
         _transitionHook?.Dispose();
         _transitionHook = null;
         _dieFromHazardHook?.Dispose();
         _dieFromHazardHook = null;
-        _remoteMenus.Clear();
-        _remoteTime?.Release();
-        _remoteTime = null;
-        _sentMenuOpen = false;
-        _sentEpoch = 0;
-        _sequence = 0;
-    }
+        _roomTime?.Release();
+        _roomTime = null;
+        _roomPause = default;
+        uiManager.SetRoomPauseVisible(false);
 
-    public void OnPlayerConnected(ushort id) {
-        _remoteMenus.Connect(id);
-        if (_sentMenuOpen && !netClient.UpdateManager.RestoringQuickWorld) {
-            SendMenuState(id);
+        if (HasLocalPauseMenu) {
+            TimeManager.TimeScale = 0f;
         }
     }
 
-    public void OnPlayerDisconnected(ushort id) {
-        _remoteMenus.Disconnect(id);
-    }
+    private static bool HasLocalPauseMenu => IsMultiplayerPauseMenuOpen ||
+                                            global::GameManager.SilentInstance?.playerData is { isInventoryOpen: true };
 
-    public void OnMenuUpdate(CoopSaveUpdate update) {
-        if (update.Part is 0 or 1) {
-            _remoteMenus.Receive(update.PlayerId, update.Sequence, update.Part == 1);
-        }
-    }
+    internal void OnRoomPauseUpdate(RoomPauseUpdate update) => _roomPause = _roomPause.Accept(update.State);
 
     private void Update() {
         var game = global::GameManager.UnsafeInstance;
         var hero = HeroController.UnsafeInstance;
         var restoring = netClient.UpdateManager.RestoringQuickWorld;
-        var playing = netClient.IsConnected && !restoring && game != null && hero != null &&
+        var connected = netClient.IsConnected;
+        var playing = connected && !restoring && game != null && hero != null &&
                       game.GameState is GameState.PLAYING or GameState.PAUSED && !game.IsInSceneTransition &&
                       !game.RespawningHero && !hero.cState.dead && !hero.cState.hazardDeath &&
                       !hero.cState.hazardRespawning;
 
-        if (playing && _remoteMenus.AnyOpen) {
-            _remoteTime ??= TimeManager.CreateTimeControl(0f, TimeManager.TimeControlInstance.Type.MinValue);
-        } else if (_remoteTime != null) {
-            _remoteTime.Release();
-            _remoteTime = null;
+        if (playing && _roomPause.IsPaused) {
+            _roomTime ??= TimeManager.CreateTimeControl(0f, TimeManager.TimeControlInstance.Type.MinValue);
+        } else if (_roomTime != null) {
+            _roomTime.Release();
+            _roomTime = null;
         }
 
-        if (Time.timeScale > 0f && (_quickTime ?? _remoteTime) is { } hold) {
+        if (Time.timeScale > 0f && (_quickTime ?? _roomTime) is { } hold) {
             hold.TimeScale = 0f;
         }
 
-        if (!netClient.IsConnected || restoring) return;
-        var menuOpen = playing && (IsMultiplayerPauseMenuOpen || PlayerData.instance is { isInventoryOpen: true });
-        var epoch = netClient.UpdateManager.QuickEpoch.Value;
-        if (menuOpen != _sentMenuOpen || epoch != _sentEpoch) {
-            _sentMenuOpen = menuOpen;
-            _sentEpoch = epoch;
-            SendMenuState(CoopTargets.Everyone);
+        uiManager.SetRoomPauseVisible(connected && _roomPause.IsPaused);
+        if (connected && (playing || _roomPause.IsPaused) && Input.GetKeyDown(RoomPauseKey)) {
+            netClient.UpdateManager.RequestRoomPause(_roomPause.Revision);
         }
     }
 
-    private void SendMenuState(ushort target) {
-        netClient.UpdateManager.SetCoopSaveUpdate(new CoopSaveUpdate {
-            Kind = CoopSaveUpdateKind.MenuPause,
-            TargetId = target,
-            Part = _sentMenuOpen ? (ushort) 1 : (ushort) 0,
-            Sequence = ++_sequence
-        });
+    private void SetInventoryOpen(Action<global::GameManager, bool> orig, global::GameManager self, bool open) {
+        var wasChangingInventory = _changingInventory;
+        _changingInventory = true;
+        try {
+            orig(self, open);
+        } finally {
+            _changingInventory = wasChangingInventory;
+        }
+    }
+
+    private void SetPausedState(Action<global::GameManager, bool> orig, global::GameManager self, bool paused) {
+        var wasKeepingTimeRunning = _keepTimeRunning;
+        _keepTimeRunning = netClient.IsConnected && (_changingInventory || IsMultiplayerPauseMenuOpen ||
+                                                     self.GameState == GameState.PAUSED);
+        try {
+            orig(self, paused);
+        } finally {
+            _keepTimeRunning = wasKeepingTimeRunning;
+        }
+    }
+
+    private void SetGameTimeScale(Action<global::GameManager, float> orig, global::GameManager self, float timeScale) {
+        if (!_keepTimeRunning) orig(self, timeScale);
     }
 
     private static void TogglePauseGame(Action<UIManager> orig, UIManager self) {
@@ -131,16 +159,16 @@ internal sealed class PauseManager(NetClient netClient) {
     }
 
     private void HeroUpdate(Action<HeroController> orig, HeroController self) {
-        if (_remoteTime == null) {
+        if (_roomTime == null) {
             orig(self);
             return;
         }
 
-        self.AddInputBlocker(_remoteInputBlocker);
+        self.AddInputBlocker(_roomInputBlocker);
         try {
             orig(self);
         } finally {
-            self.RemoveInputBlocker(_remoteInputBlocker);
+            self.RemoveInputBlocker(_roomInputBlocker);
         }
     }
 
@@ -179,10 +207,6 @@ internal sealed class PauseManager(NetClient netClient) {
 
         MenuButtonList.ClearAllLastSelected();
         game.inputHandler.AllowPause();
-    }
-
-    public static void SetTimeScale(float timeScale) {
-        TimeManager.TimeScale = timeScale > 0.01f ? timeScale : 0f;
     }
 
     internal static void HoldQuickTime() {
