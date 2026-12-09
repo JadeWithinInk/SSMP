@@ -24,6 +24,7 @@ internal static partial class CoopEventOrderCheck {
             ForwardHitHitDeath(legacy, splitAtSource: true);
         }
         CheckRoomDelivery();
+        CheckRepeatedSceneEntries();
         DispatchMixedSenders();
         RetransmitLegacyGap();
         CheckSearchRoundVariables();
@@ -326,6 +327,39 @@ internal static partial class CoopEventOrderCheck {
         const BindingFlags Flags = BindingFlags.Instance | BindingFlags.NonPublic;
         var type = target.GetType();
         return type.GetField(name, Flags) ?? type.BaseType!.GetField(name, Flags)!;
+    }
+
+    private static void CheckRepeatedSceneEntries() {
+        var earlier = new ClientPlayerEnterScene { Id = 1, SceneName = "hall" };
+        var otherScene = new ClientPlayerEnterScene { Id = 1, SceneName = "cave" };
+        var reentry = new ClientPlayerEnterScene { Id = 1, SceneName = "hall" };
+        var otherPlayer = new ClientPlayerEnterScene { Id = 2, SceneName = "hall" };
+        var firstLeave = new ClientPlayerLeaveScene { Id = 1, SceneName = "hall" };
+        var lastLeave = new ClientPlayerLeaveScene { Id = 1, SceneName = "hall" };
+        var unrelatedLeave = new ClientPlayerLeaveScene { Id = 1, SceneName = "cave" };
+        var otherLeave = new ClientPlayerLeaveScene { Id = 2, SceneName = "hall" };
+        var packet = new ClientUpdatePacket();
+        packet.SetSendingPacketData(ClientUpdatePacketId.PlayerEnterScene, new PacketDataCollection<ClientPlayerEnterScene> {
+            DataInstances = { earlier, reentry, otherScene, otherPlayer }
+        });
+        packet.SetSendingPacketData(ClientUpdatePacketId.PlayerLeaveScene, new PacketDataCollection<ClientPlayerLeaveScene> {
+            DataInstances = { firstLeave, lastLeave, unrelatedLeave, otherLeave }
+        });
+        packet.SetSendingPacketData(ClientUpdatePacketId.PlayerRoom, new PacketDataCollection<ClientPlayerRoom> {
+            DataInstances = {
+                new ClientPlayerRoom { Id = 1, SceneName = "cave" }, new ClientPlayerRoom { Id = 2, SceneName = "hall" },
+                new ClientPlayerRoom { Id = 1, SceneName = "hall" }, new ClientPlayerRoom { Id = 2, SceneName = "" }
+            }
+        });
+        var dispatcher = new PendingDispatcher();
+        var packets = new PacketManager(dispatcher);
+        var seen = new List<GenericClientData>();
+        packets.RegisterClientUpdatePacketHandler<ClientPlayerEnterScene>(ClientUpdatePacketId.PlayerEnterScene, seen.Add);
+        packets.RegisterClientUpdatePacketHandler<ClientPlayerLeaveScene>(ClientUpdatePacketId.PlayerLeaveScene, seen.Add);
+        packets.HandleClientUpdatePacket(packet, new QuickEpochFence());
+        dispatcher.Drain();
+        Require(seen.SequenceEqual([earlier, otherScene, otherPlayer, firstLeave, lastLeave, reentry, unrelatedLeave, otherLeave]),
+            "Only the latest matching entry should move after the latest matching departure in the declared room.");
     }
 
     private static void Require(bool condition, string message) {
