@@ -468,6 +468,13 @@ internal partial class CoopSave {
         // server where they went by an unchecked partner
         var checkedPartner = FirstCheckedMember(members);
 
+        try {
+            UpdateQuickReturn(hero);
+        } catch (Exception e) {
+            Logger.Error($"Could not return the hero to the quick save position:\n{e}");
+            ForgetQuickReturn();
+        }
+
         // A boss checkpoint that throws must not keep the hold below from working either
         try {
             UpdateCheckpoint(hero, marker, members);
