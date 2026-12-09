@@ -566,6 +566,7 @@ internal partial class CoopSave {
 
         // Their game has the creatures that every game runs by itself where the room starts them, and let out of
         // their groups as their game picked, before what the creatures here do comes
+        SendShellwoodAmbushTo(player);
         SendOwnRoomTo(player);
 
         // The heat lamps are whole in their game, which just loaded the room (see CoopSave.HeatLamps)
@@ -667,6 +668,17 @@ internal partial class CoopSave {
     private void OnWorldTrigger(ClientPlayerData player, CoopSaveUpdate update) {
         if (GetCurrentMarker() is not { } marker || !IsMember(player, marker) ||
             !_checkedMembers.Contains(player.Id)) {
+            return;
+        }
+
+        if (ShellwoodAmbush.Matches(update.Scene, update.ObjectPath, update.FsmName)) {
+            if (player.IsInLocalScene && _activeSceneName == ShellwoodAmbush.Room) {
+                if (update.StateName == "Idle") {
+                    SendShellwoodAmbushTo(player);
+                } else if (update.StateName is ShellwoodAmbush.Start or ShellwoodAmbush.Return) {
+                    MonoBehaviourUtil.Instance.StartCoroutine(ReplayShellwoodAmbush(player, marker, update.StateName));
+                }
+            }
             return;
         }
 

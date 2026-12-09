@@ -617,6 +617,16 @@ internal partial class CoopSave {
             _captureFsm = previousCapture;
         }
 
+        if (toState.Name == ShellwoodAmbush.Start && !_replayingWorldTrigger &&
+            self.ActiveStateName == ShellwoodAmbush.Start && IsShellwoodController(self.GameObject, self.Name)) {
+            Logger.Info($"[Shellwood ambush] Local controller entered '{ShellwoodAmbush.Start}'");
+            try {
+                SendToRoomMembers(ShellwoodUpdate(ShellwoodAmbush.Start));
+            } catch (Exception e) {
+                LogInteractionError(e);
+            }
+        }
+
         if (mechanism == null) {
             return;
         }
