@@ -64,6 +64,7 @@ internal partial class CoopSave {
     internal bool QuickBusy => _quick != null;
     internal string QuickRequester { get; private set; } = "";
     internal event Action<string>? QuickNotice;
+    internal event Action<string, string>? RoomHostAnnounced;
     internal string QuickSlotLabel() => _quickCurrent?.Label ?? "";
 
     private static int QuickSlot => global::GameManager.instance != null ? global::GameManager.instance.profileID : -1;
@@ -210,6 +211,7 @@ internal partial class CoopSave {
             _quickHostKey = sender.SaveKey;
             _quickLastCatalog = packet.Key;
             _quickCurrent = QuickSaveLocation.FromWire(packet.Names[0], packet.Names[1]);
+            RoomHostAnnounced?.Invoke(sender.SaveKey, sender.Username);
             return;
         }
         if (action == QuickAction.RequestCatalog && QuickIsHost) {

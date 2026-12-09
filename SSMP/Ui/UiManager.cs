@@ -66,6 +66,7 @@ internal class UiManager : IUiManager {
     private const string RosaryLoansButtonKey = "SSMPRosaryLoans";
     private const string PersonalSettingsButtonKey = "SSMPPersonalSettings";
     private const string RoomSettingsButtonKey = "SSMPRoomSettings";
+    private const string ReturnRoomButtonKey = "SSMPReturnRoom";
     private const string QuickSaveButtonKey = "SSMPQuickSave";
     
     /// <summary>
@@ -346,6 +347,8 @@ internal class UiManager : IUiManager {
     private PauseSettingsMenu? _pauseSettings;
     private QuickSaveInterface? _quickSave;
     private MenuButton? _quickEntry;
+    private LastRoom? _returnAfterSave;
+    private bool _pauseEntryReturns;
     private BugReportMenu? _bugReportMenu;
     private (TransportType Transport, bool Host)? _lastConnectionAttempt;
     private string? _lastGameplayScene;
@@ -631,7 +634,7 @@ internal class UiManager : IUiManager {
     /// Handles language system queries for custom text keys.
     /// </summary>
     private bool? OnLanguageHas(string key, string sheet) =>
-        sheet == MainMenuSheet && key is MultiplayerButtonKey or RosaryLoansButtonKey or RoomSettingsButtonKey or PersonalSettingsButtonKey or QuickSaveButtonKey ? true : null;
+        sheet == MainMenuSheet && key is MultiplayerButtonKey or RosaryLoansButtonKey or RoomSettingsButtonKey or PersonalSettingsButtonKey or QuickSaveButtonKey or ReturnRoomButtonKey ? true : null;
 
     /// <summary>
     /// Provides localized text for custom UI elements.
@@ -641,6 +644,7 @@ internal class UiManager : IUiManager {
         RosaryLoansButtonKey => Lang.Pick("Rosary loans", "念珠往来"),
         PersonalSettingsButtonKey => Lang.Pick("Personal settings", "个人设置"),
         RoomSettingsButtonKey => Lang.Pick("Room settings", "房间设置"),
+        ReturnRoomButtonKey => Lang.Pick("Save and rejoin room", "保存并回到房间"),
         QuickSaveButtonKey => Lang.Pick("Co-op save", "联机存档"),
         _ => null
     };
@@ -746,7 +750,8 @@ internal class UiManager : IUiManager {
     /// </summary>
     private void CreateConnectionInterface(ComponentGroup parent) {
         _connectGroup = new ComponentGroup(false, parent);
-        _connectInterface = new ConnectInterface(_modSettings, _connectGroup, OpenBugReport, HandlePauseKey);
+        _connectInterface = new ConnectInterface(_modSettings, _connectGroup, OpenBugReport, HandlePauseKey,
+            () => _netClient.ConnectionStatus == ClientConnectionStatus.NotConnected && _coopSave?.SteelPending != true);
     }
 
     /// <summary>
@@ -1065,6 +1070,10 @@ internal class UiManager : IUiManager {
     /// Updates UI to show disconnected state and disables ping display.
     /// </summary>
     public void OnClientDisconnect() {
+        if (_saveMenuAwaitingChoice && UM != null) RestoreSaveMenuBackButton();
+        _saveMenuAwaitingChoice = false;
+        _saveSlotSelectedAction = null;
+        UnregisterSaveSlotHooks();
         _connectInterface.OnClientDisconnect();
         _pingInterface.SetEnabled(false);
         _coopPromptInterface.Hide();
@@ -1126,7 +1135,8 @@ internal class UiManager : IUiManager {
     /// Action executed when save selection finishes.
     /// Boolean parameter: true if save selected, false if back pressed.
     /// </param>
-    public void OpenSaveSlotSelection(Action<bool>? callback = null) {
+    /// <param name="join">The guest join allowed to choose a remembered slot.</param>
+    public void OpenSaveSlotSelection(Action<bool>? callback = null, RoomJoin? join = null) {
         if (_isSlotSelectionActive) {
             Logger.Info("Save slot selection already active, ignoring request");
             return;
@@ -1139,7 +1149,7 @@ internal class UiManager : IUiManager {
         UnregisterSaveSlotHooks();
         RegisterSaveSlotHooks();
         
-        UM.StartCoroutine(GoToSaveMenu());
+        UM.StartCoroutine(GoToSaveMenu(_saveSlotSelectedAction, join));
     }
 
     /// <summary>
@@ -1429,26 +1439,40 @@ internal class UiManager : IUiManager {
         if (manager == null || manager.uiState != UIState.PAUSED || manager.menuState != MainMenuState.PAUSE_MENU) return;
         if (manager.pauseMenuScreen?.defaultHighlight is not Selectable resume ||
             resume.transform.parent.Find("OptionsButton")?.GetComponent<Selectable>() is not { } options) return;
+        var online = _netClient.IsConnected;
+        var canReturn = CanReturnFromPause;
+        var visible = online || canReturn;
         if (_quickEntry == null) {
-            if (!_netClient.IsConnected || manager.optionsMenuScreen.transform.Find("Content/GameOptions/GameOptionsButton")
+            if (!visible || manager.optionsMenuScreen.transform.Find("Content/GameOptions/GameOptionsButton")
                     ?.GetComponent<MenuButton>() is not { } template) return;
             var entry = Object.Instantiate(template, options.transform.parent);
             entry.gameObject.name = QuickSaveButtonKey;
             entry.transform.SetSiblingIndex(options.transform.GetSiblingIndex());
             ((RectTransform) entry.transform).sizeDelta = ((RectTransform) options.transform).sizeDelta;
-            _quickEntry = ConfigureOptionsEntry(entry, QuickSaveButtonKey, () => _quickSave?.Open(entry));
+            _pauseEntryReturns = canReturn;
+            _quickEntry = ConfigureOptionsEntry(entry, canReturn ? ReturnRoomButtonKey : QuickSaveButtonKey, () => {
+                if (_netClient.IsConnected) {
+                    _quickSave?.Open(entry);
+                } else if (CanReturnFromPause) {
+                    _returnAfterSave = _modSettings.LastRoom;
+                    GM.StartCoroutine(SaveBeforeRejoin());
+                }
+            });
             var nav = entry.navigation;
             nav.mode = Navigation.Mode.Explicit;
             nav.selectOnUp = resume;
             nav.selectOnDown = options;
             entry.navigation = nav;
         }
-        var online = _netClient.IsConnected;
-        if (_quickEntry.gameObject.activeSelf != online) _quickEntry.gameObject.SetActive(online);
+        if (visible && _pauseEntryReturns != canReturn) {
+            _pauseEntryReturns = canReturn;
+            ConfigureButtonLocalization(_quickEntry.gameObject, canReturn ? ReturnRoomButtonKey : QuickSaveButtonKey);
+        }
+        if (_quickEntry.gameObject.activeSelf != visible) _quickEntry.gameObject.SetActive(visible);
         var resumeNav = resume.navigation;
         var optionsNav = options.navigation;
-        Selectable next = online ? _quickEntry : options;
-        Selectable previous = online ? _quickEntry : resume;
+        Selectable next = visible ? _quickEntry : options;
+        Selectable previous = visible ? _quickEntry : resume;
         if (resumeNav.selectOnDown != next) {
             resumeNav.selectOnDown = next;
             resume.navigation = resumeNav;
@@ -1472,24 +1496,55 @@ internal class UiManager : IUiManager {
         _multiplayerMenuChain.Invoke();
     }
 
+    private bool CanReturnFromPause => _netClient.ConnectionStatus == ClientConnectionStatus.NotConnected &&
+        _coopSave?.SteelPending != true && _modSettings.LastRoom is { CanReturn: true } &&
+        _returnAfterSave == null && _returningManager == null && CheatManager.AllowSaving &&
+        !GM.IsInSceneTransition && !ScenePreloader.HasPendingOperations;
+
+    private IEnumerator SaveBeforeRejoin() {
+        var input = GM.inputHandler;
+        var allowedPause = input.PauseAllowed;
+        input.StopUIInput();
+        try {
+            yield return GM.ReturnToMainMenu(true, saved => {
+                if (!saved) _returnAfterSave = null;
+            });
+        } finally {
+            if (SceneUtil.GetCurrentSceneName() is not ("Menu_Title" or "Quit_To_Menu")) {
+                _returnAfterSave = null;
+                if (input != null) {
+                    if (allowedPause) input.AllowPause();
+                    input.StartUIInput();
+                }
+            }
+        }
+    }
+
     private void OnSteamLobbyJoinRequested(CSteamID lobbyId) {
+        _returnAfterSave = null;
         var scene = SceneUtil.GetCurrentSceneName();
         if (scene != "Quit_To_Menu" && !SceneUtil.IsNonGameplayScene(scene)) {
-            SteamManager.JoinLobby(lobbyId);
+            _connectInterface.StartSteamJoin(lobbyId);
             return;
         }
 
         _requestedSteamLobby = lobbyId;
     }
 
-    private void JoinInvitedLobbyWhenReady() {
-        if (_requestedSteamLobby is not { } lobbyId || SceneUtil.GetCurrentSceneName() != "Menu_Title" ||
+    private void JoinRequestedRoomWhenReady() {
+        if ((_requestedSteamLobby == null && _returnAfterSave == null) || SceneUtil.GetCurrentSceneName() != "Menu_Title" ||
             _openingMultiplayerMenu || _isSlotSelectionActive) return;
 
         if (_connectGroup.IsActive()) {
-            _requestedSteamLobby = null;
-            if (SteamManager.Lobby != lobbyId || _netClient.ConnectionStatus == ClientConnectionStatus.NotConnected) {
-                _connectInterface.JoinInvitedSteamLobby(lobbyId);
+            if (_requestedSteamLobby is { } lobbyId) {
+                _requestedSteamLobby = null;
+                if (SteamManager.Lobby != lobbyId || _netClient.ConnectionStatus == ClientConnectionStatus.NotConnected) {
+                    _connectInterface.JoinInvitedSteamLobby(lobbyId);
+                }
+            } else {
+                var room = _returnAfterSave;
+                _returnAfterSave = null;
+                if (room == _modSettings.LastRoom) _connectInterface.RejoinLastRoom();
             }
             return;
         }
@@ -1566,7 +1621,7 @@ internal class UiManager : IUiManager {
     /// <summary>
     /// Coroutine to transition from multiplayer menu to save selection screen.
     /// </summary>
-    private IEnumerator GoToSaveMenu() {
+    private IEnumerator GoToSaveMenu(Action<bool> selection, RoomJoin? join) {
         HideMultiplayerMenu();
 
         // No HideCurrentMenu first - that was why a gamepad could move between the saves and never open one. It only
@@ -1579,6 +1634,7 @@ internal class UiManager : IUiManager {
         // Safety check before verifying game UI state
         if (UM != null) {
              yield return UM.GoToProfileMenu();
+             if (selection != _saveSlotSelectedAction || !_isSlotSelectionActive) yield break;
              OverrideSaveMenuBackButton();
 
              // Only now, because the game takes input away for the whole of the way in and gives it back at the end
@@ -1609,10 +1665,40 @@ internal class UiManager : IUiManager {
                  $"MenuSubmit is {(submit == null ? "unreadable" : submit.Enabled ? "enabled" : "disabled")}, " +
                  $"menus marked as fading: {UM.IsFadingMenu}"
              );
+             if (join != null && join == _connectInterface.CurrentJoin) {
+                 var slot = join.TakeSlot();
+                 if (slot > 0) yield return ChooseReturnSlot(join, slot);
+             }
         } else {
              Logger.Error("UIManager instance is null, cannot go to profile menu");
              _isSlotSelectionActive = false;
         }
+    }
+
+    private IEnumerator ChooseReturnSlot(RoomJoin join, int slot) {
+        SaveSlotButton[] buttons = [UM.slotOne, UM.slotTwo, UM.slotThree, UM.slotFour];
+        var button = Array.Find(buttons, item => item != null && item.SaveSlotIndex == slot);
+        while (button != null && button.isActiveAndEnabled && button.IsInteractable() &&
+               _saveMenuAwaitingChoice && _isSlotSelectionActive && _netClient.IsConnected &&
+               _coopSave?.SteelPending != true && !CoopMessageBox.IsOpen && join == _connectInterface.CurrentJoin &&
+               join.CanSubmit && UM.menuState == MainMenuState.SAVE_PROFILES && EventSystem.current != null) {
+            var threads = button.saveStats?.IsBlackThreadInfected == true ? button.blackThreadImpactsLeft : 0;
+            _submittingReturnSlot = true;
+            try {
+                button.OnSubmit(new BaseEventData(EventSystem.current));
+            } finally {
+                _submittingReturnSlot = false;
+            }
+            // Only repeat native black-thread impacts. A save warning always needs the player's next press.
+            if (threads <= 0 || button.blackThreadImpactsLeft >= threads) yield break;
+            yield return new WaitForSeconds(.55f);
+        }
+    }
+
+    private bool _submittingReturnSlot;
+
+    internal void OnSlotInput() {
+        if (!_submittingReturnSlot) _connectInterface?.CurrentJoin?.CancelAutomation();
     }
 
     /// <summary>
@@ -1692,7 +1778,7 @@ internal class UiManager : IUiManager {
     /// Called every frame by Unity's update system.
     /// </summary>
     private void CheckKeyBinds() {
-        JoinInvitedLobbyWhenReady();
+        JoinRequestedRoomWhenReady();
         if (_quickSave != null && (_coopSave?.SteelPending == true || _quickSave.ShowsSteel)) {
             if (!_quickSave.ShowsSteel) {
                 _bugReportMenu?.Close();
@@ -1752,6 +1838,7 @@ internal class UiManager : IUiManager {
         // UIGoToMainMenu hides the menu it is leaving by itself. Hiding it here as well did nothing for the main menu,
         // which is what the game believes is behind this one, except leave the menus marked as fading for good - and
         // with that mark up, the main menu took no confirm from a gamepad or a keyboard at all.
+        _connectInterface.CancelReturnAttempt();
         UM.UIGoToMainMenu();
         HideMultiplayerMenu();
     }
