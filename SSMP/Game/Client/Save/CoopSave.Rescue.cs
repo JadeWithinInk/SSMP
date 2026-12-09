@@ -288,6 +288,8 @@ internal partial class CoopSave {
         /// </summary>
         public bool ScreenBack { get; set; }
 
+        public bool RoomAudioRestored { get; set; }
+
         /// <summary>
         /// What was playing in the room when the player died, so that it can be put back on if they are pulled up.
         /// A death changes the music to its own, and what normally changes it back is the loading of the room the
@@ -2288,14 +2290,19 @@ internal partial class CoopSave {
     /// the room as it is now, not as it loaded: an arena that started has music and settings of its own (see
     /// CoopSave.RoomMix).
     /// </summary>
-    /// <param name="rescue">The wait that is ending, which holds what was playing before the death.</param>
-    private void RestoreMusic(PendingRescue rescue) {
+    /// <param name="rescue">The rescue that holds what was playing before the death.</param>
+    private void RestoreRoomAudio(PendingRescue rescue) {
         var gameManager = global::GameManager.instance;
-        if (gameManager == null) {
+        if (rescue.RoomAudioRestored || gameManager == null) {
             return;
         }
 
-        RestoreRoomMix(gameManager, rescue.Music, RescueFadeTime);
+        try {
+            RestoreRoomMix(gameManager, rescue.Music, RescueFadeTime);
+            rescue.RoomAudioRestored = true;
+        } catch (Exception e) {
+            LogRescueError(e);
+        }
     }
 
     /// <summary>
@@ -2332,6 +2339,14 @@ internal partial class CoopSave {
             }
         } catch (Exception e) {
             LogRescueError(e);
+        }
+
+        while (rescue.Outcome == RescueOutcome.Waiting && rescue.Effect != null && rescue.Effect.activeInHierarchy) {
+            yield return null;
+        }
+
+        if (rescue.Outcome == RescueOutcome.Waiting) {
+            RestoreRoomAudio(rescue);
         }
     }
 
@@ -2391,7 +2406,7 @@ internal partial class CoopSave {
 
             // After the rumble is let go of, since a camera that stops shaking goes back to whatever it is still told
             StopTheScreenShaking();
-            RestoreMusic(rescue);
+            RestoreRoomAudio(rescue);
 
             hero.renderer.enabled = true;
             hero.heroBox.HeroBoxNormal();
