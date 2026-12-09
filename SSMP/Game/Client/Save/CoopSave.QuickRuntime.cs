@@ -289,6 +289,7 @@ internal partial class CoopSave {
         void Place(bool _) {
             if (restore.RespawnGate != null || !SameSlot() || HeroController.UnsafeInstance != hero || gm.GetEntryGateName() != "dreamGate" ||
                 SceneUtil.GetCurrentSceneName() != member.Scene) return;
+            ResetHeroAsAtBench(hero);
             PlaceAtAnchor(hero, member);
             positioned = true;
         }
@@ -374,7 +375,42 @@ internal partial class CoopSave {
         hero.RemoveUnlockRequest(HeroLockStates.All);
     }
 
+    private static void ResetHeroAsAtBench(HeroController hero) {
+        var body = hero.rb2d;
+        if (body.bodyType != RigidbodyType2D.Dynamic || HeroBox.Inactive || hero.cState.dead) {
+            Logger.Info($"Quick load resets the hero as a bench does: body {body.bodyType}, hit box " +
+                $"{(HeroBox.Inactive ? "off" : "on")}, dead {hero.cState.dead}, layer {hero.gameObject.layer}");
+        }
+        hero.gameObject.layer = PlayerLayer;
+        hero.renderer.enabled = true;
+        HeroBox.Inactive = false;
+        hero.heroBox.HeroBoxNormal();
+        body.bodyType = RigidbodyType2D.Dynamic;
+        body.linearVelocity = Vector2.zero;
+        hero.RemoveInvulnerabilitySource(RescueInvulnerability);
+        hero.ResetLook();
+        var state = hero.cState;
+        state.dead = false;
+        state.isFrostDeath = false;
+        state.hazardDeath = false;
+        state.recoiling = false;
+        state.falling = false;
+        hero.airDashed = false;
+        hero.doubleJumped = false;
+        hero.ResetHardLandingTimer();
+        hero.ResetAttacks(true);
+        hero.ResetInput();
+        hero.ResetLavaBell();
+        hero.SetFrostAmount(0f);
+        StatusVignette.SetFrostVignetteAmount(0f);
+        if (PlayerData.instance is { } data) data.isInvincible = false;
+    }
+
     private static void RestoreHeroGravity(HeroController hero) {
+        if (hero.rb2d.bodyType != RigidbodyType2D.Dynamic && !hero.cState.dead) {
+            Logger.Warn("Quick load found the hero body kinematic after entering, making it dynamic.");
+            hero.rb2d.bodyType = RigidbodyType2D.Dynamic;
+        }
         if (hero.controlReqlinquished || hero.cState.dead || hero.IsGravityApplied && hero.rb2d.gravityScale > Mathf.Epsilon) {
             return;
         }
