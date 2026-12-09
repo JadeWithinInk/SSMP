@@ -601,7 +601,7 @@ internal partial class CoopSave {
         }
 
         var index = shown.Due.Count;
-        while (index > 0 && shown.Due[index - 1].HostTime > hostTime) {
+        while (index > shown.FirstDueIndex && shown.Due[index - 1].HostTime > hostTime) {
             index--;
         }
 
@@ -616,9 +616,9 @@ internal partial class CoopSave {
     private void ShowDueParts(Fsm fsm, ShownController shown) {
         var now = Time.time;
         while (shown.Due.Count > 0) {
-            var (hostTime, word) = shown.Due[0];
+            var (hostTime, word) = shown.Due[shown.FirstDueIndex];
             if ((PartChange) word.Part != PartChange.WentOut && shown.NewestHostTime - hostTime > ShownPartLateLimit) {
-                shown.Due.RemoveAt(0);
+                shown.RemoveFirstDue();
                 continue;
             }
 
@@ -629,7 +629,7 @@ internal partial class CoopSave {
                 }
             }
 
-            shown.Due.RemoveAt(0);
+            shown.RemoveFirstDue();
             shown.HasShown = true;
             shown.LastShownHostTime = hostTime;
             shown.LastShownAt = now;
@@ -880,6 +880,7 @@ internal partial class CoopSave {
         /// The scene host's words that wait here, in the order of the time in the host's game, with that time.
         /// </summary>
         public readonly List<(float HostTime, CoopSaveUpdate Word)> Due = [];
+        public int FirstDueIndex { get; private set; }
 
         /// <summary>
         /// The numbers of the host's words that came, to know one that comes again.
@@ -938,12 +939,21 @@ internal partial class CoopSave {
         /// </summary>
         public float LastShownAt;
 
+        public void RemoveFirstDue() {
+            Due[FirstDueIndex] = default;
+            FirstDueIndex++;
+            if (FirstDueIndex >= Due.Count - FirstDueIndex) {
+                Due.RemoveRange(0, FirstDueIndex);
+                FirstDueIndex = 0;
+            }
+        }
 
         /// <summary>
         /// Forgets the words of the host and what they did here.
         /// </summary>
         public void ForgetWords() {
             Due.Clear();
+            FirstDueIndex = 0;
             Seen.Clear();
             SeenOrder.Clear();
             UpHere.Clear();

@@ -470,7 +470,7 @@ internal class EnemyHealthBars(ModSettings modSettings) {
             var bar = pair.Value;
             if (healthManager == null) {
                 _gone.Add(healthManager!);
-                bossBarsChanged |= _bossBars.Remove(bar);
+                bossBarsChanged |= RemoveBossBar(bar);
                 bar.Destroy();
                 continue;
             }
@@ -515,7 +515,7 @@ internal class EnemyHealthBars(ModSettings modSettings) {
         bar.Update(bar.SeenFrame == Time.frameCount, blowLanded);
         if (!bar.IsShown || killRecorded) {
             bar.Hide();
-            return _bossBars.Remove(bar);
+            return RemoveBossBar(bar);
         }
 
         if (!bar.HasView) {
@@ -523,7 +523,7 @@ internal class EnemyHealthBars(ModSettings modSettings) {
         }
 
         var bossBarsChanged = false;
-        if (bar.IsBoss && !_bossBars.Contains(bar)) {
+        if (bar.IsBoss && !bar.InBossList) {
             AddBossBar(bar);
             bossBarsChanged = true;
         }
@@ -551,7 +551,7 @@ internal class EnemyHealthBars(ModSettings modSettings) {
             // One that the game no longer counts as active is gone even before its bar is taken down in this frame
             var gone = _numberedBosses.FindIndex(other =>
                 other.BossName == bar.BossName &&
-                (other.SeenFrame != Time.frameCount || !_bossBars.Contains(other))
+                (other.SeenFrame != Time.frameCount || !other.InBossList)
             );
             if (gone >= 0) {
                 _numberedBosses[gone] = bar;
@@ -566,7 +566,18 @@ internal class EnemyHealthBars(ModSettings modSettings) {
         }
 
         _bossBars.Add(bar);
+        bar.InBossList = true;
         _bossBars.Sort((a, b) => a.Number.CompareTo(b.Number));
+    }
+
+    private bool RemoveBossBar(Bar bar) {
+        if (!bar.InBossList) {
+            return false;
+        }
+
+        _bossBars.Remove(bar);
+        bar.InBossList = false;
+        return true;
     }
 
     /// <summary>
@@ -857,6 +868,8 @@ internal class EnemyHealthBars(ModSettings modSettings) {
         /// The number of a boss among the bosses that fight together, or 0 before it had one.
         /// </summary>
         public int Number;
+
+        public bool InBossList;
 
         /// <summary>
         /// The name of the room's own creature, which its copy in the other game has with "(Clone)" after it.

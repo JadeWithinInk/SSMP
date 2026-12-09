@@ -7,7 +7,7 @@ namespace SSMP.Networking.Packet.Data;
 /// of a save that the other players add to theirs, and mechanisms that a player used, which the games of the other
 /// players replay. It goes to one other player or to every other player.
 /// </summary>
-internal class CoopSaveUpdate : CoopEvent {
+internal sealed class CoopSaveUpdate : CoopEvent {
     /// <summary>
     /// What the update is about.
     /// </summary>
@@ -49,33 +49,33 @@ internal class CoopSaveUpdate : CoopEvent {
     /// For world progress, the records of beaten bosses in the save of the sender, and for a boss fight, its scene. For
     /// bringing the other player to a delivery, the door of its scene to come in through.
     /// </summary>
-    public List<string> Records { get; set; } = [];
+    public List<string> Records { get; set; } = null!;
 
     /// <summary>
     /// For world progress, the scenes of the saved objects of the world that are set, in the order of
     /// <see cref="ItemIds"/>.
     /// </summary>
-    public List<string> ItemScenes { get; set; } = [];
+    public List<string> ItemScenes { get; set; } = null!;
 
     /// <summary>
     /// For world progress, the IDs of the saved objects of the world that are set, in the order of
     /// <see cref="ItemScenes"/>. For dialogue that accepted or completed wishes, what it took and gave, each after the
     /// index of its wish in <see cref="WishNames"/> or -1 for all of them, in the order of <see cref="Amounts"/>.
     /// </summary>
-    public List<string> ItemIds { get; set; } = [];
+    public List<string> ItemIds { get; set; } = null!;
 
     /// <summary>
     /// For changes of the world, interactions and world progress, the names of flags of the player data: booleans,
     /// integers and enums. In the order of <see cref="FlagValues"/>.
     /// </summary>
-    public List<string> FlagNames { get; set; } = [];
+    public List<string> FlagNames { get; set; } = null!;
 
     /// <summary>
     /// The values of the flags of the player data in <see cref="FlagNames"/>, with 1 and 0 for booleans and the numbers
     /// of enum values. For a creature state step or a picked room part, the sender's step or pick number respectively.
     /// The two counters are independent. Older senders may omit the number.
     /// </summary>
-    public List<int> FlagValues { get; set; } = [];
+    public List<int> FlagValues { get; set; } = null!;
 
     /// <summary>
     /// For changes of the wish log and world progress, the names of wishes and rumours, in the order of
@@ -83,13 +83,13 @@ internal class CoopSaveUpdate : CoopEvent {
     /// wishes, a wish for each of its targets. For a question about what the other player carries for wishes, the
     /// wishes, and for its answer, or for a refused turn-in, a wish for each of its targets.
     /// </summary>
-    public List<string> WishNames { get; set; } = [];
+    public List<string> WishNames { get; set; } = null!;
 
     /// <summary>
     /// The packed states of the wishes and rumours in <see cref="WishNames"/>. For the progress of wishes and for what
     /// the sender carries for them, the index of each target.
     /// </summary>
-    public List<int> WishValues { get; set; } = [];
+    public List<int> WishValues { get; set; } = null!;
 
     /// <summary>
     /// For world progress, the play time of the save of the sender in seconds. For the state of a lift, how long the
@@ -113,7 +113,7 @@ internal class CoopSaveUpdate : CoopEvent {
     /// the progress of the targets in <see cref="WishNames"/>. For what the sender carries for wishes, how much of each
     /// target. For a trap going off, the dice of the sender's game as it went off (see <c>SharedDice</c>).
     /// </summary>
-    public List<int> Amounts { get; set; } = [];
+    public List<int> Amounts { get; set; } = null!;
 
     /// <summary>
     /// For an interaction, the scene of the object that the sender used. For a lift, the scene of the lift. For a
@@ -143,14 +143,14 @@ internal class CoopSaveUpdate : CoopEvent {
     /// speed and the direction that it speeds up to. For bringing the other player to a delivery, where the sender
     /// stands. For a hatch that the sender keeps open, which way it opened.
     /// </summary>
-    public List<float> Values { get; set; } = [];
+    public List<float> Values { get; set; } = null!;
 
     /// <summary>
     /// Names that a kind of update carries as a set, like the boss scenes that the save of the sender has
     /// unlocked. They only ever get added, so both games take the union of them. For a hatch over a way out of the
     /// room, the scene that the way leads to and the door of that scene that it comes in at, in that order.
     /// </summary>
-    public List<string> Names { get; set; } = [];
+    public List<string> Names { get; set; } = null!;
 
     /// <summary>
     /// For a part of the host's save, its bytes.
@@ -174,6 +174,23 @@ internal class CoopSaveUpdate : CoopEvent {
     /// it came here, in seconds of real time. It is not sent.
     /// </summary>
     public float StayedThere { get; set; }
+
+    public CoopSaveUpdate() {
+        Records = [];
+        ItemScenes = [];
+        ItemIds = [];
+        FlagNames = [];
+        FlagValues = [];
+        WishNames = [];
+        WishValues = [];
+        Amounts = [];
+        Values = [];
+        Names = [];
+    }
+
+    internal CoopSaveUpdate(IPacket packet) {
+        ReadData(packet);
+    }
 
     /// <summary>
     /// A copy of this update with lists of its own, for sending the same update to one more player.
@@ -324,6 +341,10 @@ internal class CoopSaveUpdate : CoopEvent {
 
         return strings;
     }
+}
+
+internal sealed class CoopSaveUpdateCollection : PacketDataCollection<CoopSaveUpdate> {
+    internal override CoopSaveUpdate ReadInstance(IPacket packet) => new(packet);
 }
 
 /// <summary>

@@ -44,7 +44,7 @@ internal class ServerUpdatePacket : UpdatePacket<ServerUpdatePacketId> {
             case ServerUpdatePacketId.BossRoomUpdate:
                 return new PacketDataCollection<BossRoomUpdate>();
             case ServerUpdatePacketId.CoopSaveUpdate:
-                return new PacketDataCollection<CoopSaveUpdate>();
+                return new CoopSaveUpdateCollection();
             case ServerUpdatePacketId.CoopHitUpdate:
                 return new PacketDataCollection<CoopHitUpdate>();
             case ServerUpdatePacketId.CoopCheckUpdate:

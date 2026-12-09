@@ -80,7 +80,7 @@ internal class ClientUpdatePacket : UpdatePacket<ClientUpdatePacketId> {
             case ClientUpdatePacketId.BossRoomUpdate:
                 return new PacketDataCollection<BossRoomUpdate>();
             case ClientUpdatePacketId.CoopSaveUpdate:
-                return new PacketDataCollection<CoopSaveUpdate>();
+                return new CoopSaveUpdateCollection();
             case ClientUpdatePacketId.CoopHitUpdate:
                 return new PacketDataCollection<CoopHitUpdate>();
             case ClientUpdatePacketId.CoopCheckUpdate:
