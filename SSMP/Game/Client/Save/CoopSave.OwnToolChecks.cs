@@ -61,7 +61,10 @@ internal partial class CoopSave {
             return;
         }
 
-        var fsm = PlayMakerFSM.FindFsmOnGameObject(creature, update.FsmName).Fsm;
+        if (MachineKeys.FindOn(creature, update.FsmName)?.Fsm is not { } fsm) {
+            return;
+        }
+
         var found = new Dictionary<CheckIfToolEquipped, bool>();
         for (var i = from; i < update.Names.Count; i++) {
             var word = update.Names[i].Split([':'], 3);

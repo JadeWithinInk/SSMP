@@ -58,6 +58,16 @@ internal abstract partial class ServerManager {
                 sender.RoomsEntered != update.Visit) return true;
             var seat = SeatOf(sender);
             if (update.Kind == BossRoomUpdateKind.PartyFinished) {
+                if (update.VariableName.Length > 0 && _bossParty.Includes(update.Fight, seat)) {
+                    foreach (var peer in _playerData.Values) {
+                        if (peer.Id != id && _bossParty.Includes(update.Fight, SeatOf(peer))) {
+                            _netServer.GetUpdateManagerForClient(peer.Id)?.AddBossRoomUpdateData(new BossRoomUpdate {
+                                Kind = BossRoomUpdateKind.PartyFinished, SceneName = peer.CurrentScene, Visit = peer.RoomsEntered,
+                                Path = update.Path, Fight = update.Fight, VariableName = update.VariableName
+                            });
+                        }
+                    }
+                }
                 _bossParty.Finish(seat, update.Fight, _playerData.Values.Select(SeatOf).ToArray());
                 ReleaseWaitingPlayers();
             } else if (update.Kind == BossRoomUpdateKind.RequestParty) {

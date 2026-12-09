@@ -85,6 +85,11 @@ internal enum KeptCreatureStep {
 }
 
 internal static class CreatureStepOrder {
+    public const float SiblingWaitSeconds = 0.5f;
+
+    public static bool IsEarlierFromSameHost(ushort queuedHost, uint queuedOrder, ushort host, uint order) =>
+        queuedHost == host && unchecked((int) (order - queuedOrder)) > 0;
+
     public static bool HasDifferentBranch(string? hostFrom, string hostTo, string? localFrom, string localTo) {
         return !string.IsNullOrEmpty(hostFrom) && hostFrom == localFrom && hostTo != localTo;
     }

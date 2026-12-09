@@ -90,6 +90,9 @@ internal class BossRoomUpdate : IPacketData {
         packet.Write(DialogueSheet);
         packet.Write(DialogueKey);
         packet.Write(DialogueText);
+        if (Kind == BossRoomUpdateKind.RoomDone) {
+            packet.Write(Fight);
+        }
         if (Kind == BossRoomUpdateKind.BossEvents) {
             packet.Write(TargetId);
             packet.Write(Visit);
@@ -119,6 +122,9 @@ internal class BossRoomUpdate : IPacketData {
         DialogueSheet = packet.ReadString();
         DialogueKey = packet.ReadString();
         DialogueText = packet.ReadString();
+        if (Kind == BossRoomUpdateKind.RoomDone) {
+            Fight = packet.ReadULong();
+        }
         if (Kind == BossRoomUpdateKind.BossEvents) {
             TargetId = packet.ReadUShort();
             Visit = packet.ReadUInt();

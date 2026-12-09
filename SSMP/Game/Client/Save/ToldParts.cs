@@ -77,7 +77,7 @@ internal static class ToldParts {
     /// Tells the others which part of the room an action told just now, which its creature picked by where a player is
     /// (see <see cref="OwnPick"/>).
     /// </summary>
-    public static Action<FsmStateAction>? ToldOwnPick { get; set; }
+    public static Action<FsmStateAction, int>? ToldOwnPick { get; set; }
 
     /// <summary>
     /// Registers the hooks on the actions with which a creature tells something (see <see cref="OwnPick"/>).
@@ -115,8 +115,12 @@ internal static class ToldParts {
     /// </summary>
     private static void OnTell(Action<FsmStateAction> orig, FsmStateAction self) {
         bool? ownPick = null;
+        var tells = 0;
         try {
             ownPick = OwnPick?.Invoke(self);
+            if (ownPick == true) {
+                tells = SharedDice.TellsOf(self.Fsm);
+            }
         } catch (Exception e) {
             SayFailed(e);
         }
@@ -133,7 +137,7 @@ internal static class ToldParts {
         }
 
         try {
-            ToldOwnPick?.Invoke(self);
+            ToldOwnPick?.Invoke(self, tells);
         } catch (Exception e) {
             SayFailed(e);
         }
@@ -165,7 +169,7 @@ internal static class ToldParts {
 
             // What the sender tells itself rolls under its own name already
             told.Machines.RemoveAll(machine => machine.gameObject == senderObject);
-            if (!NamesAny(told.Machines) || SharedDice.NextTellName(senderObject) is not { } name) {
+            if (!NamesAny(told.Machines) || SharedDice.NextTellName(sender) is not { } name) {
                 return;
             }
 
@@ -187,6 +191,7 @@ internal static class ToldParts {
         GameObject? target;
         var children = false;
         string? fsmName = null;
+        PlayMakerFSM? component = null;
         switch (eventTarget.target) {
             case FsmEventTarget.EventTarget.GameObject:
                 target = sender.GetOwnerDefaultTarget(eventTarget.gameObject);
@@ -198,7 +203,7 @@ internal static class ToldParts {
                 break;
             case FsmEventTarget.EventTarget.FSMComponent when eventTarget.fsmComponent != null:
                 target = eventTarget.fsmComponent.gameObject;
-                fsmName = eventTarget.fsmComponent.FsmName;
+                component = eventTarget.fsmComponent;
                 break;
             default:
                 return null;
@@ -212,7 +217,7 @@ internal static class ToldParts {
         foreach (var machine in children
                      ? target.GetComponentsInChildren<PlayMakerFSM>()
                      : target.GetComponents<PlayMakerFSM>()) {
-            if (machine == null || fsmName != null && machine.FsmName != fsmName) {
+            if (machine == null || component != null && machine != component || fsmName != null && machine.FsmName != fsmName) {
                 continue;
             }
 

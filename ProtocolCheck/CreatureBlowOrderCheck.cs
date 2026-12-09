@@ -19,6 +19,7 @@ internal static class CreatureBlowOrderCheck {
         CheckLocalStepWindow();
         CheckForcedStepStartsNewHistory();
         CheckKeptStepDecision();
+        CheckSiblingStepOrder();
         CheckBranchEvidence();
         CheckWaitingSteps();
         CheckReplaysBeforeTheirTurn();
@@ -26,6 +27,24 @@ internal static class CreatureBlowOrderCheck {
         CheckReplayDuringDrain();
         Console.WriteLine("Creature blow order passed: both delivery orders, delayed messages, " +
                           "interleaved strikers, local-step matching, diverged branches, waiting-step groups and early replays.");
+    }
+
+    private static void CheckSiblingStepOrder() {
+        const ushort host = 3;
+        const ushort nextHost = 4;
+        const uint dive = uint.MaxValue;
+        const uint spikes = 0;
+        const uint counter = 1;
+        Expect(CreatureStepOrder.IsEarlierFromSameHost(host, dive, host, spikes),
+            "A queued dive still precedes the spike summon when the host counter wraps.");
+        Expect(!CreatureStepOrder.IsEarlierFromSameHost(host, spikes, host, dive),
+            "A later spike summon must not block the dive.");
+        Expect(CreatureStepOrder.IsEarlierFromSameHost(host, spikes, host, counter),
+            "Draining more than one counter step must respect the intervening summon.");
+        Expect(!CreatureStepOrder.IsEarlierFromSameHost(host, spikes, host, spikes),
+            "A duplicate order must not block itself.");
+        Expect(!CreatureStepOrder.IsEarlierFromSameHost(host, spikes, nextHost, counter),
+            "A scene-host transfer starts an independent sequence.");
     }
 
     private static void CheckBranchEvidence() {

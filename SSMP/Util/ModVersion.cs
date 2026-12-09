@@ -25,9 +25,10 @@ internal static class ModVersion {
     /// </summary>
     public static readonly string Short = ReadShort();
 
-    private const int WireRevision = 5;
+    private const string MachineKeyRevision = "m";
+    private const string WireRevision = "5" + MachineKeyRevision;
 
-    public static readonly string HandshakeVersion = $"{Short}-{WireRevision}";
+    public static readonly string HandshakeVersion = $"{Short}-{WireRevision}r";
 
     /// <summary>
     /// The name that the version goes by among the addons of a joining game. Within the 20 characters that every

@@ -765,11 +765,12 @@ internal enum CoopSaveUpdateKind : byte {
     /// <see cref="CoopSaveUpdate.Values"/> holds the time in the sender's game and the x and y of the part, and then:
     /// for one that went up with a state machine of its own, its size and the place and size of each of its pieces;
     /// for particles, how many were let out at once and whether they start over; for one that went out, how long it
-    /// was up; for one told something, whether the state machines under it were told too.
+    /// was up; for one told something, whether descendants were included, the controller position and whether the
+    /// event targeted one component.
     /// <see cref="CoopSaveUpdate.Names"/> and <see cref="CoopSaveUpdate.Amounts"/> hold the flags of a part with a
     /// state machine that went up or moved; for one told something, <see cref="CoopSaveUpdate.Names"/> holds the event
-    /// and the state machine it went to. <see cref="CoopSaveUpdate.Sequence"/> tells a word that comes again, and names
-    /// what a part told something rolls from then on.
+    /// and its target selector, followed by the responding component's key, previous state and object path.
+    /// <see cref="CoopSaveUpdate.Sequence"/> identifies repeats and supplies the part's roll name.
     /// </summary>
     MachinePart,
 
@@ -980,8 +981,9 @@ internal enum CoopSaveUpdateKind : byte {
     /// A machine of the room that every game runs to a beat of its own went into a state by its beat in the scene host's
     /// game (see CoopSave.BeatMachines): <see cref="CoopSaveUpdate.Scene"/> and <see cref="CoopSaveUpdate.ObjectPath"/>
     /// name it, <see cref="CoopSaveUpdate.FsmName"/> and <see cref="CoopSaveUpdate.StateName"/> its state machine and
-    /// the state, <see cref="CoopSaveUpdate.Amounts"/> holds how many times its actions had rolled as it went there
-    /// (SharedDice.MachineRollCounts), and <see cref="CoopSaveUpdate.Sequence"/> counts the steps that game told.
+    /// the state, <see cref="CoopSaveUpdate.Amounts"/> holds how many times its actions had rolled, and it had told, as
+    /// it went there (SharedDice.OwnRollCounts), and <see cref="CoopSaveUpdate.Sequence"/> counts the steps that game
+    /// told.
     /// </summary>
     MachineBeat,
 

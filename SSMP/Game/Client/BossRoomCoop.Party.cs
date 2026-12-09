@@ -16,7 +16,7 @@ internal partial class BossRoomCoop {
     private readonly Dictionary<Fsm, HeldStart> _partyEvents = new();
     private const string ArenaPrefix = "BattleScene:";
     internal static string ArenaPartyPath(string path) => ArenaPrefix + path;
-    private int _partyDefeats;
+    private HashSet<string> _partyDefeats = [];
     private float _checkPartyDefeats;
 
     private bool WaitForPartyReply(Fsm fsm, FsmState state, string eventName) {
@@ -43,16 +43,17 @@ internal partial class BossRoomCoop {
             return;
         }
         _checkPartyDefeats = Time.unscaledTime + 1f;
-        var defeats = Save.CoopSave.GetDefeatRecords().Count;
-        if (defeats <= _partyDefeats) {
+        var defeats = Save.CoopSave.GetDefeatRecords();
+        var newDefeat = defeats.FirstOrDefault(name => !_partyDefeats.Contains(name));
+        if (newDefeat == null) {
             return;
         }
-        _partyDefeats = defeats;
+        _partyDefeats.UnionWith(defeats);
         // A save flag identifies a defeat, not which of two overlapping boss controllers it belongs to.
         var rooms = _partyStarts.Where(pair => !_partyFinished.Contains(pair.Value) &&
             !pair.Key.StartsWith(ArenaPrefix, System.StringComparison.Ordinal)).Take(2).ToArray();
         if (rooms.Length == 1) {
-            FinishParty(rooms[0].Key);
+            FinishParty(rooms[0].Key, newDefeat);
         }
     }
 
@@ -73,15 +74,19 @@ internal partial class BossRoomCoop {
         return false;
     }
 
-    internal void FinishParty(string path) {
+    internal void FinishParty(string path, string defeat = "") {
         if (!_partyStarts.TryGetValue(path, out var fight) || !_partyFinished.Add(fight)) {
             return;
         }
         _netClient.UpdateManager.SetBossRoomUpdate(new BossRoomUpdate {
             Kind = BossRoomUpdateKind.PartyFinished, SceneName = SceneManager.GetActiveScene().name, Path = path,
-            Visit = ClientManager.RoomsEntered, Fight = fight
+            Visit = ClientManager.RoomsEntered, Fight = fight, VariableName = defeat
         });
     }
+
+    private string? PartyForController(string controller) =>
+        _partyStarts.Keys.Where(path => controller == path || controller.StartsWith(path + "/", System.StringComparison.Ordinal))
+            .OrderByDescending(path => path.Length).FirstOrDefault();
 
     private bool StartParty(Fsm fsm) => GetBossRoom(fsm) is not { } room || StartParty(GetRoomPath(room));
 }

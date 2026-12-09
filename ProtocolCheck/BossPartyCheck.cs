@@ -26,6 +26,7 @@ internal static partial class CoopEventOrderCheck {
         CheckTriggerAndIntro();
         foreach (var legacy in new[] { false, true }) {
             CheckBossLobby(legacy);
+            CheckBossLobby(legacy, mixedProgress: true);
         }
         Console.WriteLine("Boss party passed: three players, trigger roster, deferred login, combat isolation, targeted intro, scene handoff and checkpoint regroup.");
     }
@@ -67,7 +68,7 @@ internal static partial class CoopEventOrderCheck {
         Require(!replay.HasPending && applied.Count == 1, "An earlier visit replayed its camera into a new fight.");
     }
 
-    private static void CheckBossLobby(bool legacy) {
+    private static void CheckBossLobby(bool legacy, bool mixedProgress = false) {
         const string scene = "arena";
         const string path = "Boss Scene";
         var packets = new PacketManager();
@@ -128,6 +129,30 @@ internal static partial class CoopEventOrderCheck {
         Send(late);
         a.ReceiveState();
         Require(a.CombatMessages == 0 && a.Victories == 0 && !players.ContainsKey(late.Link.Id), "Scene, hit or save traffic escaped the waiting lobby.");
+        if (mixedProgress) {
+            const string defeat = "defeatedBoss";
+            Boss(a, new BossRoomUpdate {
+                Kind = BossRoomUpdateKind.PartyFinished, SceneName = scene, Visit = 1, Fight = number,
+                Path = path, VariableName = defeat
+            });
+            c.ReceiveState();
+            var witness = c.Boss.Last();
+            Require(witness.Kind == BossRoomUpdateKind.PartyFinished && witness.Path == path &&
+                BossPartyCompletion.CanConfirm(3, number, [defeat], witness.Visit, witness.Fight, witness.VariableName),
+                "A teammate who already defeated this boss must be able to acknowledge this fight.");
+            Require(!BossPartyCompletion.CanConfirm(4, number, [defeat], witness.Visit, witness.Fight, defeat) &&
+                !BossPartyCompletion.CanConfirm(3, number + 1, [defeat], witness.Visit, witness.Fight, defeat) &&
+                !BossPartyCompletion.CanConfirm(3, number, [], witness.Visit, witness.Fight, defeat),
+                "Another visit, another fight or an unfinished teammate cannot reuse the victory.");
+            witness.VariableName = "";
+            Boss(c, witness);
+            Require(!players.ContainsKey(late.Link.Id), "A teammate is still finishing the fight.");
+            Boss(b, new BossRoomUpdate {
+                Kind = BossRoomUpdateKind.PartyFinished, SceneName = scene, Visit = 1, Fight = number, Path = path
+            });
+            Require(players.ContainsKey(late.Link.Id), "The next player should be admitted without anyone leaving.");
+            return;
+        }
         a.Client.SetBattleSceneUpdate(new BattleSceneUpdate { SceneName = scene, Path = path, Status = BattleSceneStatus.Won });
         a.Client.SetCoopHitUpdate(new CoopHitUpdate { TargetId = late.Link.Id });
         a.Client.SetCoopSaveUpdate(new CoopSaveUpdate { TargetId = late.Link.Id, Kind = CoopSaveUpdateKind.BossFight });
