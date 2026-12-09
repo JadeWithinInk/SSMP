@@ -1082,18 +1082,12 @@ internal class AnimationManager {
         NeedolinCoop.OnRemoteAnimation(playerObject!, animationClip);
         PlayerFacts.OnRemoteAnimation(playerObject!, animationClip);
 
-        if (!ClipEnumNames.ContainsSecond(animationClip)) {
+        if (!ClipEnumNames.TryGetValue(animationClip, out var clipName)) {
             // This happens when we send custom clips, that can't be played by the sprite animator, so for now we
             // don't log it. This warning might be useful if we seem to be missing animations from the player's
             // sprite animator.
 
             if (_debugLogAnimations) Logger.Warn($"Tried to update animation, but there was no entry for clip ID: {clipId}, enum: {animationClip}");
-            return false;
-        }
-
-        var clipName = ClipEnumNames[animationClip];
-        if (clipName == null) {
-            Logger.Warn($"Clip name was null after lookup in {nameof(ClipEnumNames)}");
             return false;
         }
 
@@ -1350,14 +1344,14 @@ internal class AnimationManager {
         _clipChangesHeard[id] = clipChanges;
 
         var animationClip = (AnimationClip) clipId;
-        if (!ClipEnumNames.ContainsSecond(animationClip)) {
+        if (!ClipEnumNames.TryGetValue(animationClip, out var clipName)) {
             return;
         }
 
         var spriteAnimator = playerObject.GetComponent<tk2dSpriteAnimator>();
         var shown = spriteAnimator.CurrentClip;
         var startTime = clipTime / 1000f;
-        if (shown != null && shown.name == ClipEnumNames[animationClip] &&
+        if (shown != null && shown.name == clipName &&
             (shown.wrapMode != tk2dSpriteAnimationClip.WrapMode.Once ||
              spriteAnimator.ClipTimeSeconds - startTime < ClipRestartedAfter)) {
             return;
@@ -1537,12 +1531,10 @@ internal class AnimationManager {
             _dashHasEnded = false;
         }
 
-        if (!ClipEnumNames.ContainsFirst(clip.name)) {
+        if (!ClipEnumNames.TryGetValue(clip.name, out var animationClip)) {
             Logger.Warn($"Player sprite animator played unknown clip, name: {clip.name}");
             return;
         }
-
-        var animationClip = ClipEnumNames[clip.name];
 
         if (startFrame != 0) {
             _startsFurtherIn.TryGetValue((clip.name, startFrame), out var starts);
@@ -2230,10 +2222,6 @@ internal class AnimationManager {
     public static AnimationClip GetCurrentAnimationClip() {
         var currentClipName = HeroController.instance.GetComponent<tk2dSpriteAnimator>().CurrentClip.name;
 
-        if (ClipEnumNames.ContainsFirst(currentClipName)) {
-            return ClipEnumNames[currentClipName];
-        }
-
-        return 0;
+        return ClipEnumNames.TryGetValue(currentClipName, out var clip) ? clip : 0;
     }
 }

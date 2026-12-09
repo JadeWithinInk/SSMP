@@ -85,13 +85,7 @@ public class BiLookup<TFirst, TSecond> : IEnumerable<KeyValuePair<TFirst, TSecon
     /// <param name="value">Will contain the value for the given index if found. Default otherwise.</param>
     /// <returns>True if the value for the index was found, false otherwise.</returns>
     public bool TryGetValue(TFirst index, [MaybeNullWhen(false)][NotNullWhen(true)] out TSecond value) {
-        if (!ContainsFirst(index)) {
-            value = default;
-            return false;
-        }
-
-        value = GetByFirst(index);
-        return value != null;
+        return _normal.TryGetValue(index, out value) && value != null;
     }
 
     /// <summary>
@@ -101,13 +95,7 @@ public class BiLookup<TFirst, TSecond> : IEnumerable<KeyValuePair<TFirst, TSecon
     /// <param name="value">Will contain the value for the given index if found. Default otherwise.</param>
     /// <returns>True if the value for the index was found, false otherwise.</returns>
     public bool TryGetValue(TSecond index, [MaybeNullWhen(false)][NotNullWhen(true)] out TFirst value) {
-        if (!ContainsSecond(index)) {
-            value = default;
-            return false;
-        }
-
-        value = GetBySecond(index);
-        return value != null;
+        return _inverse.TryGetValue(index, out value) && value != null;
     }
 
     /// <summary>
