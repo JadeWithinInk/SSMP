@@ -2698,6 +2698,15 @@ internal partial class CoopSave {
                 return;
             }
 
+            if (!_takingKeptSteps && !_settingOntoLatest && update.PartCount != OwnToldPart &&
+                WaitsForSiblingStep(fsm, player, update)) {
+                if (IsAtOthersBlow(player, update)) {
+                    _blowsAsThere.Record(fsm, BlowOf(player, update));
+                }
+                KeepOwnStep(fsm, player, update);
+                return;
+            }
+
             TakeKeptSteps(fsm);
         }
 
