@@ -64,6 +64,7 @@ internal class ClientManager : IClientManager {
     /// client is not waiting to choose a save.
     /// </summary>
     private Action? _openSaveAfterReady;
+    private RoomJoin? _joinedRoom;
 
     /// <summary>
     /// The current server settings.
@@ -544,8 +545,19 @@ internal class ClientManager : IClientManager {
                 }
                 _pendingRoomRetry = CreateRoomRetry(address, port, username, transportType, autoConnect, fallbackAddress != null);
                 _autoConnect = autoConnect;
-                Connect(address, port, username, transportType, fallbackAddress, socket);
+                Connect(address, port, username, transportType, fallbackAddress, socket,
+                    autoConnect ? null : _uiManager.ConnectInterface.CurrentJoin);
             };
+        _coopSave.RoomHostAnnounced += (key, name) => {
+            if (_joinedRoom is not { } join || string.IsNullOrEmpty(key)) return;
+            if (!string.IsNullOrEmpty(join.Room.HostKey) && join.Room.HostKey != key) join.CancelAutomation();
+            if (join.Room.HostKey != key) {
+                join.Room.HostKey = key;
+                join.Room.HostName = name;
+                if (join.Room == _modSettings.LastRoom) _modSettings.Save();
+            }
+            if (!_coopSave.SteelPending) _uiManager.ConnectInterface.ReadyForReturn(join);
+        };
         _uiManager.RequestClientDisconnectEvent += Disconnect;
         _uiManager.RequestServerStartHostEvent += (_, _, _, _, _) => { _isHostingServer = true; };
         _uiManager.RequestServerStopHostEvent += () => { _isHostingServer = false; };
@@ -832,13 +844,15 @@ internal class ClientManager : IClientManager {
     /// <param name="transportType">The transport type to use.</param>
     /// <param name="fallbackAddress">Optional fallback address for hole punching.</param>
     /// <param name="coordinatedSocket">The bound UDP socket used for this matchmaking join.</param>
+    /// <param name="join">The guest join that owns this connection.</param>
     private void Connect(
         string address,
         int port,
         string username,
         TransportType transportType,
         string? fallbackAddress = null,
-        Socket? coordinatedSocket = null
+        Socket? coordinatedSocket = null,
+        RoomJoin? join = null
     ) {
         // Kept only for the transport it belongs to. A fallback address is a hole punch address, but it was stored
         // for every connection and handed to the failure handler whichever transport had just failed - which then
@@ -878,6 +892,7 @@ internal class ClientManager : IClientManager {
             _hostSteamId = hostSteamId;
         }
 
+        _joinedRoom = join;
         // Store username, so we know what to send the server if we are connected
         _username = username;
 
@@ -906,6 +921,14 @@ internal class ClientManager : IClientManager {
 
     /// <inheritdoc />
     public void Disconnect() {
+        if (_netClient.ConnectionStatus == ClientConnectionStatus.Connecting && _joinedRoom is { IsReturn: true }) {
+            _joinedRoom.CancelAutomation();
+            _joinedRoom = null;
+            _netClient.Disconnect();
+            SteamManager.LeaveLobby(_connectionLobby);
+            _connectionLobby = CSteamID.Nil;
+            return;
+        }
         if (_netClient.IsConnected) {
             // Send the server that we are disconnecting
             Logger.Info("Sending PlayerDisconnect packet");
@@ -918,7 +941,14 @@ internal class ClientManager : IClientManager {
     /// <summary>
     /// Internal logic for disconnecting from the server.
     /// </summary>
-    private void InternalDisconnect() {
+    private void InternalDisconnect(bool lost = false) {
+        if (_joinedRoom?.ShouldForget(_modSettings.LastRoom, lost && !_coopSave.SteelPending) == true) {
+            _modSettings.LastRoom = null;
+            _modSettings.Save();
+        }
+        _joinedRoom?.CancelAutomation();
+        _joinedRoom = null;
+        _openSaveAfterReady = null;
         Logger.Info("Disconnecting from server");
 
         _autoConnect = false;
@@ -926,6 +956,7 @@ internal class ClientManager : IClientManager {
         _sentCrestType = null;
 
         _connectionGeneration++;
+        _watchingHostLeft = false;
         _netClient.Disconnect();
         _lastScene = null;
         _sceneResyncDueAt = -1f;
@@ -971,7 +1002,11 @@ internal class ClientManager : IClientManager {
     /// </summary>
     /// <param name="result">The result of the failed connection.</param>
     private void OnConnectFailed(ConnectionFailedResult result) {
-        _uiManager.OnFailedConnect(result, _lastFallbackAddress);
+        var attempt = _joinedRoom;
+        _joinedRoom = null;
+        if (attempt == null || attempt == _uiManager.ConnectInterface.CurrentJoin) {
+            _uiManager.OnFailedConnect(result, _lastFallbackAddress);
+        }
 
         if (result.Reason == ConnectionFailedReason.InvalidAddons) {
             // Inform the user of the correct addons that the server needs
@@ -1091,23 +1126,21 @@ internal class ClientManager : IClientManager {
         var resumesLoadedSave = HeroController.SilentInstance is { isHeroInPosition: true } &&
                                 global::GameManager.instance is { IsInSceneTransition: false } &&
                                 (_coopSave.SteelPending || _coopSave.CanResumeLoadedSaveIn(activeScene.name));
+        var join = _joinedRoom;
         if (!_autoConnect && !resumesLoadedSave && !_coopSave.SteelPending) {
             // Held back until both players say they are ready in the waiting room. Joining used to open this at
             // once, which dropped one player into the save menu while the other was still waiting for them - the
             // lopsidedness that made the whole flow so hard to follow.
             _openSaveAfterReady = () => _uiManager.OpenSaveSlotSelection(saveSelected => {
-                    // If this callback executes, but we have not selected a save (by pressing the back button on
-                    // the save selection screen, we need to disconnect from the server again, because we are not
-                    // entering the world
-                    if (saveSelected) {
-                        SendCrest();
-                        return;
-                    }
-
+                if (saveSelected) {
+                    RememberPlayedRoom(join);
+                    SendCrest();
+                } else {
                     Disconnect();
                 }
-            );
+            }, join);
         } else {
+            if (resumesLoadedSave && !_coopSave.SteelPending) RememberPlayedRoom(join);
             SendCrest();
         }
 
@@ -1151,6 +1184,14 @@ internal class ClientManager : IClientManager {
                 $"Exception thrown while invoking Connect event:\n{e}"
             );
         }
+    }
+
+    private void RememberPlayedRoom(RoomJoin? join) {
+        if (join == null || join != _joinedRoom || !_netClient.IsConnected || _isHostingServer ||
+            _coopSave.SteelPending || global::GameManager.instance == null) return;
+        if (join.PlayedSlot(global::GameManager.instance.profileID) is not { } played) return;
+        _modSettings.LastRoom = played;
+        _modSettings.Save();
     }
 
     /// <summary>
@@ -1344,6 +1385,7 @@ internal class ClientManager : IClientManager {
         
         // Tell the animation manager that the player left the scene (because they disconnected)
         if (playerData != null) {
+            if (_joinedRoom is { } join && join.Room.HostKey == playerData.SaveKey) join.CancelAutomation();
             _animationManager.OnPlayerLeaveScene(playerData);
         }
 
@@ -2214,7 +2256,7 @@ internal class ClientManager : IClientManager {
             $"over if nothing comes from them for {HostLeftQuietSeconds:F0}s"
         );
         _watchingHostLeft = true;
-        MonoBehaviourUtil.Instance.StartCoroutine(WatchHostAfterLeaving(lobby, _hostSteamId));
+        MonoBehaviourUtil.Instance.StartCoroutine(WatchHostAfterLeaving(lobby, _hostSteamId, _connectionGeneration));
     }
 
     /// <summary>
@@ -2223,12 +2265,13 @@ internal class ClientManager : IClientManager {
     /// </summary>
     /// <param name="lobby">The lobby.</param>
     /// <param name="host">The Steam ID of its host.</param>
-    private System.Collections.IEnumerator WatchHostAfterLeaving(CSteamID lobby, ulong host) {
+    /// <param name="generation">The connection in which Steam reported the departure.</param>
+    private System.Collections.IEnumerator WatchHostAfterLeaving(CSteamID lobby, ulong host, int generation) {
         var watchUntil = Time.realtimeSinceStartup + HostLeftWatchSeconds;
         try {
             while (Time.realtimeSinceStartup < watchUntil) {
                 // Ended some other way meanwhile, like by the goodbye of the host's server
-                if (!_netClient.IsConnected || _hostSteamId != host || _connectionLobby != lobby) {
+                if (generation != _connectionGeneration || !_netClient.IsConnected || _hostSteamId != host || _connectionLobby != lobby) {
                     yield break;
                 }
 
@@ -2246,7 +2289,7 @@ internal class ClientManager : IClientManager {
                     _uiManager.ReturnToMainMenuFromGame();
 
                     // As for a server that closes: the host's game knows already
-                    InternalDisconnect();
+                    InternalDisconnect(lost: true);
                     yield break;
                 }
 
@@ -2258,7 +2301,7 @@ internal class ClientManager : IClientManager {
                 $"{HostLeftWatchSeconds:F0}s, so this game goes on with it"
             );
         } finally {
-            _watchingHostLeft = false;
+            if (generation == _connectionGeneration) _watchingHostLeft = false;
         }
     }
 
@@ -2279,7 +2322,7 @@ internal class ClientManager : IClientManager {
             "你和服务器断开了（服务器超时）"
         ));
 
-        Disconnect();
+        InternalDisconnect(lost: true);
     }
 
     /// <summary>

@@ -1839,6 +1839,7 @@ internal partial class CoopSave {
         UnityEngine.UI.SaveSlotButton self,
         BaseEventData eventData
     ) {
+        _uiManager.OnSlotInput();
         if (_checkingLegacySave) return;
         if (!_bypassSubmit) {
             var joining = false;

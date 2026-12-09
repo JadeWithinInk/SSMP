@@ -219,6 +219,8 @@ internal class ModSettings : IModSettings {
     /// The settings for the MatchMaking Server (MMS).
     /// </summary>
     public MmsSettings MmsSettings { get; set; } = new();
+
+    public LastRoom? LastRoom { get; set; }
     
     /// <summary>
     /// Load the mod settings from file or create a new instance.

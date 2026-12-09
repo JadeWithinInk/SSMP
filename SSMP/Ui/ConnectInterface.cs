@@ -25,7 +25,7 @@ namespace SSMP.Ui;
 /// <summary>
 /// Manages the multiplayer connection interface with tabbed navigation for Matchmaking, Steam, and Direct IP connections.
 /// </summary>
-internal class ConnectInterface {
+internal partial class ConnectInterface {
     #region Layout Constants
 
     /// <summary>
@@ -565,6 +565,7 @@ internal class ConnectInterface {
         if (ShowsWaitingRoom) return true;
         if (_activeTab == Tab.Settings && _settingsPanel.TryGoBack()) return true;
         if (_activeTab == Tab.Home) return false;
+        if (!_waitingRoomActive && CurrentJoin is { IsReturn: true }) CancelReturnAttempt();
         SwitchTab(_waitingRoomActive ? _lastConnectTab : Tab.Home);
         return true;
     }
@@ -797,9 +798,11 @@ internal class ConnectInterface {
     /// <param name="connectGroup">Parent component group for the interface.</param>
     /// <param name="reportBug">Opens the bug report dialog from the connection menu.</param>
     /// <param name="back">Returns to the game's main menu.</param>
+    /// <param name="canJoin">Whether an ordinary room can be joined now.</param>
     public ConnectInterface(
-        ModSettings modSettings, ComponentGroup connectGroup, Action<GameObject> reportBug, Action back
+        ModSettings modSettings, ComponentGroup connectGroup, Action<GameObject> reportBug, Action back, Func<bool> canJoin
     ) {
+        _canJoin = canJoin;
         _modSettings = modSettings;
         MmsClient = new MmsClient(modSettings.MmsSettings.MmsUrl, modSettings.MmsSettings.UdpDiscoveryPort);
 
@@ -829,6 +832,7 @@ internal class ConnectInterface {
 
         _usernameInput = CreateUsernameSection();
         CreateHomeButtons();
+        CreateRecoveryButtons();
         var currentY = MenuStartY;
         var panelY = currentY + PanelRaise;
 
@@ -895,11 +899,11 @@ internal class ConnectInterface {
             }
         );
         _waitingRoomPanel.SetOnReady(() => {
-                _waitingRoomLocalReady = !_waitingRoomLocalReady;
-                WaitingRoomReadyToggled?.Invoke(_waitingRoomLocalReady);
-                RefreshWaitingRoom();
-            }
-        );
+            CurrentJoin?.CancelAutomation();
+            _waitingRoomLocalReady = !_waitingRoomLocalReady;
+            WaitingRoomReadyToggled?.Invoke(_waitingRoomLocalReady);
+            RefreshWaitingRoom();
+        });
         _waitingRoomPanel.SetOnLeave(() => {
                 var hosting = WaitingRoomHosting;
                 HideWaitingRoom();
@@ -1444,6 +1448,14 @@ internal class ConnectInterface {
         var waiting = ShowsWaitingRoom;
         var headingWasHidden = !_menuHeading.gameObject.activeSelf;
         _homeGroup.SetActive(_activeTab == Tab.Home && !waiting);
+        var offer = CanOfferLastRoom;
+        _returnButton.SetActive(offer);
+        _forgetButton.SetActive(offer);
+        _returnDetail.SetActive(offer);
+        if (offer && _modSettings.LastRoom is { } room) {
+            var host = string.IsNullOrEmpty(room.HostName) ? room.Destination : room.HostName;
+            _returnDetail.SetText(Lang.Pick($"{host} · Slot {room.Slot}", $"{host} · 存档 {room.Slot}"));
+        }
         _identityGroup.SetActive(!waiting && _activeTab != Tab.Settings);
         _menuHeading.gameObject.SetActive(!waiting);
         _menuHeader.text = _activeTab switch {
@@ -1497,6 +1509,7 @@ internal class ConnectInterface {
     /// <param name="entry">How teammates get in.</param>
     /// <param name="entryDetail">The lobby ID or the port that they get in with, shown in the room.</param>
     private void ShowHostWaitingRoom(WaitingRoomEntry entry, string entryDetail) {
+        ClearJoinAttempt();
         OpenWaitingRoom(entry, entryDetail, [_usernameInput.GetInput()]);
     }
 
@@ -1702,6 +1715,7 @@ internal class ConnectInterface {
         _backgroundPanel.SetActive(active);
         UpdateMenuChrome();
         if (active) {
+            if (CanOfferLastRoom) SwitchTab(Tab.Home);
             _bugReportButton.SetText(BugReportMenu.ButtonText);
             ShowMenuFleur();
         }
@@ -1719,7 +1733,9 @@ internal class ConnectInterface {
     /// Handles the Matchmaking tab's "Connect to Lobby" button press.
     /// Looks up lobby via MMS and connects to the host.
     /// </summary>
-    private void OnLobbyConnectButtonPressed() {
+    private void OnLobbyConnectButtonPressed() => JoinByCode();
+
+    private void JoinByCode(LastRoom? returning = null) {
         if (_isMatchmakingVersionBlocked) {
             return;
         }
@@ -1739,6 +1755,7 @@ internal class ConnectInterface {
             return;
         }
 
+        BeginJoin(new LastRoom { Entry = RoomEntry.RoomCode, Destination = lobbyId }, returning);
         // Arm the one-time retry for a hole-punch failure
         _pendingHolePunchRetryLobbyId = lobbyId;
 
@@ -1768,6 +1785,7 @@ internal class ConnectInterface {
     /// </summary>
     private IEnumerator JoinLobbyCoroutine(string lobbyId, string username, bool? preferLan = null,
         Action<string, int, Socket>? reconnect = null) {
+        var attempt = CurrentJoin;
         ShowFeedback(Color.yellow, Lang.Pick("Joining lobby...", "正在加入房间……"), stays: true);
 
         // Create hole-punch socket for non-Steam lobbies
@@ -1780,6 +1798,7 @@ internal class ConnectInterface {
             var task = MmsClient.JoinLobbyAsync(lobbyId, clientPort);
             yield return new WaitUntil(() => task.IsCompleted);
 
+            if (reconnect == null && attempt != CurrentJoin) yield break;
             if (!task.IsCompletedSuccessfully) {
                 ResetConnectionButtons();
                 Logger.Error(
@@ -1809,7 +1828,7 @@ internal class ConnectInterface {
 
             // Handle connection based on lobby type
             if (lobbyType == PublicLobbyType.Steam) {
-                if (reconnect == null) ConnectToSteamLobby(connectionData);
+                if (reconnect == null) ConnectToSteamLobby(connectionData, attempt);
             } else {
                 if (string.IsNullOrEmpty(joinId)) {
                     ResetConnectionButtons();
@@ -1824,6 +1843,7 @@ internal class ConnectInterface {
 
                 yield return new WaitUntil(() => joinTask.IsCompleted);
 
+                if (reconnect == null && attempt != CurrentJoin) yield break;
                 if (!joinTask.IsCompletedSuccessfully) {
                     ResetConnectionButtons();
                     Logger.Error(
@@ -1892,6 +1912,7 @@ internal class ConnectInterface {
             return;
         }
 
+        ClearJoinAttempt();
         ShowFeedback(Color.yellow, Lang.Pick("Creating lobby...", "正在创建房间……"));
         Logger.Info($"Host lobby requested: ({visibility}) - HolePunch transport");
 
@@ -1909,6 +1930,7 @@ internal class ConnectInterface {
             return;
         }
 
+        ClearJoinAttempt();
         ShowFeedback(Color.yellow, Lang.Pick("Creating Steam lobby...", "正在创建 Steam 房间……"));
         Logger.Info($"Steam lobby requested: ({visibility})");
 
@@ -2186,7 +2208,7 @@ internal class ConnectInterface {
         }
 
         ShowFeedback(Color.yellow, Lang.Pick("Joining Steam lobby...", "正在加入 Steam 房间……"), stays: true);
-        SteamManager.JoinLobby(new CSteamID(steamLobbyId));
+        StartSteamJoin(new CSteamID(steamLobbyId));
     }
 
     internal void JoinInvitedSteamLobby(CSteamID lobbyId) {
@@ -2227,7 +2249,9 @@ internal class ConnectInterface {
     /// Handles the Direct IP tab's "Connect" button press.
     /// Validates inputs and initiates a direct IP connection to a server.
     /// </summary>
-    private void OnDirectConnectButtonPressed() {
+    private void OnDirectConnectButtonPressed() => JoinDirect();
+
+    private void JoinDirect(LastRoom? returning = null) {
         var address = _addressInput.GetInput();
         if (string.IsNullOrEmpty(address)) {
             ShowFeedback(Color.red, ErrorEnterAddress);
@@ -2243,6 +2267,7 @@ internal class ConnectInterface {
             return;
         }
 
+        BeginJoin(new LastRoom { Entry = RoomEntry.Direct, Destination = address, Port = port }, returning);
         SaveConnectionSettings(address, port, username);
 
         _directConnectButton.SetText(ConnectingText);
@@ -2295,7 +2320,7 @@ internal class ConnectInterface {
             $"找到 {lobbyIds.Length} 个房间。正在加入第一个……"
         ));
 
-        SteamManager.JoinLobby(lobbyIds[0]);
+        StartSteamJoin(lobbyIds[0]);
     }
 
     /// <summary>
@@ -2304,6 +2329,11 @@ internal class ConnectInterface {
     /// </summary>
     /// <param name="lobbyId">The Steam ID of the joined lobby.</param>
     private void OnLobbyJoined(CSteamID lobbyId) {
+        if (_joiningSteamLobby != lobbyId || CurrentJoin == null) {
+            SteamManager.LeaveLobby(lobbyId);
+            return;
+        }
+        _joiningSteamLobby = CSteamID.Nil;
         Logger.Info($"Joined lobby: {lobbyId}");
 
         // Both games have to be the same build. Picking a lobby out of the list already filters on this, but an
@@ -2344,6 +2374,15 @@ internal class ConnectInterface {
             return;
         }
 
+        if (!CurrentJoin.AcceptsSteamOwner(hostId.m_SteamID)) {
+            SteamManager.LeaveLobby(lobbyId);
+            ClearJoinAttempt();
+            ShowFeedback(Color.red, Lang.Pick("The lobby now belongs to another host.", "这个房间已经换了房主。"));
+            return;
+        }
+        CurrentJoin.Room.SteamLobby = lobbyId.m_SteamID;
+        CurrentJoin.Room.SteamHost = hostId.m_SteamID;
+        CurrentJoin.Room.HostName = SteamFriends.GetFriendPersonaName(hostId);
         // Connect using Steam ID as address, over the relay network
         _waitingForHost = true;
         ConnectButtonPressed?.Invoke(hostId.ToString(), 0, username, TransportType.SteamRelay, null, null);
@@ -2352,7 +2391,7 @@ internal class ConnectInterface {
     /// <summary>
     /// Handles connection to a Steam lobby.
     /// </summary>
-    private void ConnectToSteamLobby(string connectionData) {
+    private void ConnectToSteamLobby(string connectionData, RoomJoin? attempt = null) {
         // Both of these ends the join, so the buttons have to come back with them. Without that the connect button
         // stays on "Connecting..." and refuses every further press, and the only way out is restarting the game.
         if (!SteamManager.IsInitialized) {
@@ -2369,13 +2408,14 @@ internal class ConnectInterface {
         }
 
         ShowFeedback(Color.yellow, Lang.Pick("Joining Steam lobby...", "正在加入 Steam 房间……"), stays: true);
-        SteamManager.JoinLobby(new CSteamID(steamLobbyId));
+        StartSteamJoin(new CSteamID(steamLobbyId), attempt);
     }
 
     /// <summary>
     /// Called when joining a Steam lobby failed, with what Steam answered, or null when it did not answer at all.
     /// </summary>
     private void OnLobbyJoinFailed(EChatRoomEnterResponse? response) {
+        _joiningSteamLobby = CSteamID.Nil;
         _waitingForHost = false;
         ResetConnectionButtons();
         ShowFeedback(Color.red, response switch {
@@ -2434,6 +2474,7 @@ internal class ConnectInterface {
         }
 
         ResetConnectionButtons();
+        UpdateMenuChrome();
     }
 
     /// <summary>
@@ -2490,6 +2531,7 @@ internal class ConnectInterface {
 
         ResetConnectionButtons();
         _pendingHolePunchRetryLobbyId = null;
+        CurrentJoin?.CancelAutomation();
 
         // The lobby of a host that never answered is left: the player joins it again by accepting the invite again
         if (waitedForHost && SteamManager.IsInLobby && !SteamManager.IsHostingLobby) {
