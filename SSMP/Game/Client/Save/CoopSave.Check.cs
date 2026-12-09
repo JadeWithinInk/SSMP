@@ -536,6 +536,9 @@ internal partial class CoopSave {
         AskAboutWishesRead(members);
         TellRoomLayoutAfterCheck(members);
         TellQuestShopPicksAfterCheck(members);
+        foreach (var member in members) {
+            SendShellwoodAmbushTo(member, askIfIdle: true);
+        }
         TellComersBeforeCheck(members);
 
         foreach (var member in members) {

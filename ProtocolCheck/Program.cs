@@ -28,6 +28,7 @@ internal static class Program {
         ("--combat-survey-waits", CombatSurveyWaitCheck.Run),
         ("--needle-navigation", NeedleNavigationCheck.Run),
         ("--room-picks", RoomHazardCastCheck.Run),
+        ("--shellwood-ambush", ShellwoodAmbushCheck.Run),
         ("--quick-save-session", QuickSaveSessionCheck.Run),
         ("--rosary-loans", RosaryLoanCheck.Run),
         ("--needle-layout", NeedleLayoutCheck.Run),
