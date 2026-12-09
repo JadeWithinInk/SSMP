@@ -4661,7 +4661,7 @@ internal partial class CoopSave {
     private static bool OnlyWatches(Fsm fsm) {
         return fsm.States.All(
             state => state.Actions.All(
-                action => WatchingActionTypes.Contains(action.GetType().Name) || ActsOnAnotherObject(action) ||
+                action => WatchingActionTypes.Contains(action.GetType().Name) || ActsOnAnotherObject(fsm, action) ||
                           action is HutongGames.PlayMaker.Actions.SendMessage {
                               functionCall.FunctionName: NailImmunityMessage
                           }
@@ -4673,7 +4673,7 @@ internal partial class CoopSave {
     /// Whether an action does what it does to another object than its creature and the object of its state machine,
     /// as one of the kinds that do it to the object they are given alone (see <see cref="ObjectActionTypes"/>).
     /// </summary>
-    private static bool ActsOnAnotherObject(FsmStateAction action) {
+    private static bool ActsOnAnotherObject(Fsm fsm, FsmStateAction action) {
         var type = action.GetType();
         if (!ObjectActionTypes.Contains(type.Name)) {
             return false;
@@ -4686,9 +4686,10 @@ internal partial class CoopSave {
             ObjectFields[type] = field;
         }
 
-        var owner = action.Fsm.GameObject;
+        var owner = fsm.GameObject;
+        if (owner == null) return false;
         var thing = field?.GetValue(action) switch {
-            FsmOwnerDefault each => action.Fsm.GetOwnerDefaultTarget(each),
+            FsmOwnerDefault each => fsm.GetOwnerDefaultTarget(each),
             FsmGameObject each => each.Value,
             _ => owner
         };
