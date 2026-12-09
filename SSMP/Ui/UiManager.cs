@@ -1633,45 +1633,45 @@ internal class UiManager : IUiManager {
 
         // Safety check before verifying game UI state
         if (UM != null) {
-             yield return UM.GoToProfileMenu();
-             if (selection != _saveSlotSelectedAction || !_isSlotSelectionActive) yield break;
-             OverrideSaveMenuBackButton();
+            yield return UM.GoToProfileMenu();
+            if (selection != _saveSlotSelectedAction || !_isSlotSelectionActive) yield break;
+            OverrideSaveMenuBackButton();
 
-             // Only now, because the game takes input away for the whole of the way in and gives it back at the end
-             _saveMenuAwaitingChoice = true;
+            // Only now, because the game takes input away for the whole of the way in and gives it back at the end
+            _saveMenuAwaitingChoice = true;
 
-             // Which event system drives this screen decides whether a gamepad can open a save at all. The game's own
-             // one asks the gamepad properly; a plain Unity one does not treat the confirm the same way, and this is
-             // the screen where a gamepad could move between saves but not open one. Which of the two ends up in
-             // charge cannot be told from the code alone, so it is written into the log rather than guessed at.
-             var eventSystem = EventSystem.current;
-             Logger.Info(
-                 "Save selection is driven by " +
-                 (eventSystem == null
-                     ? "no event system at all"
-                     : $"'{eventSystem.gameObject.name}' using " +
-                       $"{eventSystem.currentInputModule?.GetType().Name ?? "no input module"}")
-             );
+            // Which event system drives this screen decides whether a gamepad can open a save at all. The game's own
+            // one asks the gamepad properly; a plain Unity one does not treat the confirm the same way, and this is
+            // the screen where a gamepad could move between saves but not open one. Which of the two ends up in
+            // charge cannot be told from the code alone, so it is written into the log rather than guessed at.
+            var eventSystem = EventSystem.current;
+            Logger.Info(
+                "Save selection is driven by " +
+                (eventSystem == null
+                    ? "no event system at all"
+                    : $"'{eventSystem.gameObject.name}' using " +
+                      $"{eventSystem.currentInputModule?.GetType().Name ?? "no input module"}")
+            );
 
-             // That answered which event system is in charge, and the gamepad still cannot open a save with it. The
-             // game's own menu ends this screen by highlighting a slot and turning UI input back on, so the next
-             // thing to know is whether either actually took: a gamepad confirm needs something selected to send to,
-             // and the action it sends. Both are read here rather than reasoned about from the code, which has now
-             // been wrong about this three times.
-             var selected = eventSystem == null ? null : eventSystem.currentSelectedGameObject;
-             var submit = IH.inputActions?.MenuSubmit;
-             Logger.Info(
-                 $"Save selection has '{selected?.name ?? "nothing"}' selected, " +
-                 $"MenuSubmit is {(submit == null ? "unreadable" : submit.Enabled ? "enabled" : "disabled")}, " +
-                 $"menus marked as fading: {UM.IsFadingMenu}"
-             );
-             if (join != null && join == _connectInterface.CurrentJoin) {
-                 var slot = join.TakeSlot();
-                 if (slot > 0) yield return ChooseReturnSlot(join, slot);
-             }
+            // That answered which event system is in charge, and the gamepad still cannot open a save with it. The
+            // game's own menu ends this screen by highlighting a slot and turning UI input back on, so the next
+            // thing to know is whether either actually took: a gamepad confirm needs something selected to send to,
+            // and the action it sends. Both are read here rather than reasoned about from the code, which has now
+            // been wrong about this three times.
+            var selected = eventSystem == null ? null : eventSystem.currentSelectedGameObject;
+            var submit = IH.inputActions?.MenuSubmit;
+            Logger.Info(
+                $"Save selection has '{selected?.name ?? "nothing"}' selected, " +
+                $"MenuSubmit is {(submit == null ? "unreadable" : submit.Enabled ? "enabled" : "disabled")}, " +
+                $"menus marked as fading: {UM.IsFadingMenu}"
+            );
+            if (join != null && join == _connectInterface.CurrentJoin) {
+                var slot = join.TakeSlot();
+                if (slot > 0) yield return ChooseReturnSlot(join, slot);
+            }
         } else {
-             Logger.Error("UIManager instance is null, cannot go to profile menu");
-             _isSlotSelectionActive = false;
+            Logger.Error("UIManager instance is null, cannot go to profile menu");
+            _isSlotSelectionActive = false;
         }
     }
 

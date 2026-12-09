@@ -1132,18 +1132,13 @@ internal class ClientManager : IClientManager {
             // once, which dropped one player into the save menu while the other was still waiting for them - the
             // lopsidedness that made the whole flow so hard to follow.
             _openSaveAfterReady = () => _uiManager.OpenSaveSlotSelection(saveSelected => {
-                    // If this callback executes, but we have not selected a save (by pressing the back button on
-                    // the save selection screen, we need to disconnect from the server again, because we are not
-                    // entering the world
-                    if (saveSelected) {
-                        RememberPlayedRoom(join);
-                        SendCrest();
-                        return;
-                    }
-
+                if (saveSelected) {
+                    RememberPlayedRoom(join);
+                    SendCrest();
+                } else {
                     Disconnect();
-                }, join
-            );
+                }
+            }, join);
         } else {
             if (resumesLoadedSave && !_coopSave.SteelPending) RememberPlayedRoom(join);
             SendCrest();

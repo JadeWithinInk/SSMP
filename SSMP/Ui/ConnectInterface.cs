@@ -899,12 +899,11 @@ internal partial class ConnectInterface {
             }
         );
         _waitingRoomPanel.SetOnReady(() => {
-                CurrentJoin?.CancelAutomation();
-                _waitingRoomLocalReady = !_waitingRoomLocalReady;
-                WaitingRoomReadyToggled?.Invoke(_waitingRoomLocalReady);
-                RefreshWaitingRoom();
-            }
-        );
+            CurrentJoin?.CancelAutomation();
+            _waitingRoomLocalReady = !_waitingRoomLocalReady;
+            WaitingRoomReadyToggled?.Invoke(_waitingRoomLocalReady);
+            RefreshWaitingRoom();
+        });
         _waitingRoomPanel.SetOnLeave(() => {
                 var hosting = WaitingRoomHosting;
                 HideWaitingRoom();
