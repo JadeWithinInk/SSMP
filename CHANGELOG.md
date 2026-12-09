@@ -4,6 +4,15 @@
 
 ## [Unreleased]
 
+## [0.6.2] - 2026-12-09
+
+### 联机房间
+
+- 壳木林 `Shellwood_14` 中，一人救出跳蚤或取得心之碎片后，同房队友也能看到伏击起手。出怪后才进房的队友按原版重进房流程加入。 [#111](https://github.com/JadeWithinInk/SSMP/pull/111)
+- 修复换房时部分怪物动作尚未就绪导致后续怪物入场处理被中断的问题。 [#110](https://github.com/JadeWithinInk/SSMP/pull/110)
+- 减少进房时重复扫描怪物和计算部件路径的开销。房间日志保留候选数和总耗时，新增扫描准备耗时、状态机数和扩池数，便于对照相同房间的表现。 [#109](https://github.com/JadeWithinInk/SSMP/pull/109)
+- 修复死亡演出结束后，倒地等待救援的玩家可能一直听不到房间声音的问题。 [#108](https://github.com/JadeWithinInk/SSMP/pull/108)
+
 ## [0.6.1] - 2026-12-09
 
 ### 联机战斗
