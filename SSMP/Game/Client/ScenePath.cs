@@ -13,9 +13,15 @@ internal static class ScenePath {
     /// <summary>
     /// Gets the path of an object in its scene.
     /// </summary>
-    public static string Get(Transform transform) {
+    public static string Get(Transform transform) => GetFromAncestor(transform, null, "");
+
+    internal static string GetFromAncestor(Transform transform, Transform? ancestor, string ancestorPath) {
         var names = new List<string>();
         for (var current = transform; current != null; current = current.parent) {
+            if (current == ancestor) {
+                names.Add(ancestorPath);
+                break;
+            }
             names.Add(GetIndexedName(current));
         }
 
@@ -89,10 +95,12 @@ internal static class ScenePath {
     /// </summary>
     internal static string GetIndexedName(Transform transform) {
         var index = 0;
+        var name = transform.name;
         var parent = transform.parent;
         if (parent != null) {
-            for (var i = 0; i < transform.GetSiblingIndex(); i++) {
-                if (parent.GetChild(i).name == transform.name) {
+            var sibling = transform.GetSiblingIndex();
+            for (var i = 0; i < sibling; i++) {
+                if (parent.GetChild(i).name == name) {
                     index++;
                 }
             }
@@ -102,13 +110,13 @@ internal static class ScenePath {
                     break;
                 }
 
-                if (root.name == transform.name) {
+                if (root.name == name) {
                     index++;
                 }
             }
         }
 
-        return index == 0 ? transform.name : $"{transform.name} [{index}]";
+        return index == 0 ? name : $"{name} [{index}]";
     }
 
     /// <summary>

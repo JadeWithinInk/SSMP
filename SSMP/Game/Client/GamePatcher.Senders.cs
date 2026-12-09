@@ -7,7 +7,6 @@ using HutongGames.PlayMaker.Actions;
 using SSMP.Game.Client.Entity;
 using SSMP.Game.Client.Save;
 using UnityEngine;
-using UnityEngine.SceneManagement;
 using Logger = SSMP.Logging.Logger;
 using Object = UnityEngine.Object;
 using Random = UnityEngine.Random;
@@ -519,12 +518,12 @@ internal partial class GamePatcher {
     /// starts, before its creatures are taken as those that every game runs by itself, so that each game has the same
     /// creatures under the same names.
     /// </summary>
-    /// <param name="scene">The room.</param>
-    internal static void GrowSenderPools(Scene scene) {
+    /// <param name="fsms">The FSMs in the room, including inactive objects.</param>
+    internal static int GrowSenderPools(PlayMakerFSM[] fsms) {
         var grown = new HashSet<SenderPool>();
-        foreach (var fsm in Object.FindObjectsByType<PlayMakerFSM>(FindObjectsSortMode.None)) {
-            if (fsm.gameObject.scene != scene || SenderOf(fsm.gameObject) is not { } sender ||
-                !grown.Add(sender.Pool)) {
+        var active = fsms.Where(fsm => fsm.gameObject.activeInHierarchy).ToArray();
+        foreach (var fsm in active) {
+            if (SenderOf(fsm.gameObject) is not { } sender || !grown.Add(sender.Pool)) {
                 continue;
             }
 
@@ -540,5 +539,7 @@ internal partial class GamePatcher {
                 $"each of {SenderPoolPlayers} players"
             );
         }
+
+        return grown.Count;
     }
 }
