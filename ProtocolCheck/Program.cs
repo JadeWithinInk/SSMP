@@ -59,6 +59,7 @@ internal static class Program {
         ("--machine-keys", MachineKeyCheck.Run),
         ("--creature-replay-snapshot", CreatureReplaySnapshotCheck.Run),
         ("--creature-step-targets", CreatureStepTargetCheck.Run),
+        ("--boss-party", CoopEventOrderCheck.RunBossParty),
         ("--encounter-catchup", EncounterCatchUpCheck.Run),
         ("--combat-health-baseline", CombatHealthBaselineCheck.Run),
         ("--first-hit-source", FirstHitSourceCheck.Run),

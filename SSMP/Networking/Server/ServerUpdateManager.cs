@@ -374,6 +374,10 @@ internal class ServerUpdateManager : UpdateManager<ClientUpdatePacket, ClientUpd
                     VariableName = update.VariableName,
                     DialogueSheet = update.DialogueSheet,
                     DialogueKey = update.DialogueKey,
+                    TargetId = update.TargetId,
+                    Visit = update.Visit,
+                    Peers = update.Peers,
+                    Fight = update.Fight,
                     DialogueText = update.DialogueText
                 }
             );

@@ -69,6 +69,7 @@ internal static partial class CoopEventOrderCheck {
         var players = new ConcurrentDictionary<ushort, ServerPlayerData>();
         // Install only the live packet handlers, without loading server config or opening a socket.
         var manager = (HandoffServer) RuntimeHelpers.GetUninitializedObject(typeof(HandoffServer));
+        InitializeBossParty(manager);
         SetField(manager, "_playerData", players);
         SetField(manager, "_netServer", network);
         SetField(manager, "_packetManager", packets);

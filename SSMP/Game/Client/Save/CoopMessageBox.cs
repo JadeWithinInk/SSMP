@@ -131,6 +131,12 @@ internal static class CoopMessageBox {
         }
     }
 
+    internal static void Close(int shown) {
+        if (shown == _shown) {
+            Close();
+        }
+    }
+
     /// <summary>
     /// Closes the box, if it is up, without running anything that it was shown with.
     /// </summary>

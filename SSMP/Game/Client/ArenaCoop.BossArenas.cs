@@ -393,7 +393,7 @@ internal partial class ArenaCoop {
     /// </summary>
     /// <returns>Whether the start is held back.</returns>
     private bool TryHoldBossTriggerStart(BattleScene battleScene, ArenaState state) {
-        if (_heroTriggerTarget != battleScene || !IsBossArena(battleScene) || IsCompleted(battleScene) ||
+        if (!IsBossArena(battleScene) || IsCompleted(battleScene) ||
             state.Started || HaveAllArrivedAtBossArena(battleScene, state)) {
             return false;
         }
@@ -462,6 +462,11 @@ internal partial class ArenaCoop {
     /// player won it before in their own save, which ends its fight the way a boss that fell ends its own.
     /// </summary>
     public event Action? BossArenaWonEvent;
+    internal event Action<string>? BossArenaFinished;
+
+    internal bool SkippedCompletedArena(string path) =>
+        FindBattleScene(path) is { } arena && IsBossArena(arena) &&
+        BossPartyCompletion.SkippedArena(IsCompleted(arena), GetState(arena).Started);
 
     /// <summary>
     /// Tells the two-player save that the fight of an arena started, if the arena counts as a boss. The save ignores
@@ -533,33 +538,25 @@ internal partial class ArenaCoop {
         return (_playerData.Count > 0 || _isPartnerMissing()) && _netClient.IsConnected;
     }
 
+    internal Func<string, bool> HasParty { private get; set; } = _ => false;
+    internal Func<string, bool> StartParty { private get; set; } = _ => true;
+
     /// <summary>
     /// Whether the local player and every other player stand in a boss arena. Players in other scenes, and the missing
     /// partner of a two-player save, aren't there.
     /// </summary>
     private bool HaveAllArrivedAtBossArena(BattleScene battleScene, ArenaState state) {
+        if (HasParty(state.Path)) {
+            return true;
+        }
         if (!IsBossHoldActive()) {
             return true;
         }
 
-        if (_isPartnerMissing()) {
-            return false;
-        }
-
-        var heroController = HeroController.instance;
-        if (heroController == null || !IsInBossArena(battleScene, state, heroController.transform.position)) {
-            return false;
-        }
-
-        foreach (var playerData in _playerData.Values) {
-            var container = playerData.PlayerContainer;
-            if (!playerData.IsInLocalScene || container == null ||
-                !IsInBossArena(battleScene, state, container.transform.position)) {
-                return false;
-            }
-        }
-
-        return true;
+        var hero = HeroController.instance;
+        return BossTrigger.AllReady(_isPartnerMissing(), hero != null && IsInBossArena(battleScene, state, hero.transform.position),
+            _playerData.Values, player => player.IsInLocalScene && player.PlayerContainer is { } body && body &&
+                IsInBossArena(battleScene, state, body.transform.position)) && StartParty(state.Path);
     }
 
     /// <summary>

@@ -547,7 +547,9 @@ internal partial class ArenaCoop {
             StartForOtherPlayer(battleScene);
         }
 
-        SendRunning(battleScene, state);
+        if (state.Started || !IsBossArena(battleScene)) {
+            SendRunning(battleScene, state);
+        }
     }
 
     /// <summary>
@@ -574,7 +576,8 @@ internal partial class ArenaCoop {
         }
 
         // A boss arena starts once every player is in it
-        if (TryHoldBossTriggerStart(self, state)) {
+        var playsRunningBattle = isRemote && state.HostUpdate?.Status == BattleSceneStatus.Running;
+        if (!playsRunningBattle && TryHoldBossTriggerStart(self, state)) {
             return;
         }
 
@@ -754,7 +757,8 @@ internal partial class ArenaCoop {
         }
 
         var state = GetState(self);
-        if (!state.Ended && !IsCompleted(self)) {
+        var firstWin = !state.Ended && !IsCompleted(self);
+        if (firstWin) {
             state.StartRequest = default;
             state.Ended = true;
             state.LockedIn = false;
@@ -772,7 +776,15 @@ internal partial class ArenaCoop {
             ReportArenaWon(self, state);
         }
 
-        return orig(self, waitExtra);
+        var finish = orig(self, waitExtra);
+        return firstWin && IsBossArena(self) && HasParty(state.Path) ? FinishBossArena(self, state, finish) : finish;
+    }
+
+    private IEnumerator FinishBossArena(BattleScene battleScene, ArenaState state, IEnumerator finish) {
+        yield return finish;
+        if (battleScene != null && _arenas.TryGetValue(battleScene, out var current) && current == state) {
+            BossArenaFinished?.Invoke(state.Path);
+        }
     }
 
     /// <summary>
@@ -949,6 +961,9 @@ internal partial class ArenaCoop {
                     // that the scene host's game had them in is over all the same
                     state.Ended = true;
                     ReportArenaWon(battleScene, state);
+                    if (IsBossArena(battleScene)) {
+                        BossArenaFinished?.Invoke(state.Path);
+                    }
                 }
 
                 break;

@@ -126,7 +126,7 @@ internal class ServerConnectionManager : ConnectionManager {
     /// <summary>
     /// Sends the ServerInfo packet to the client.
     /// </summary>
-    private void SendServerInfo(ServerInfo serverInfo) {
+    internal void SendServerInfo(ServerInfo serverInfo) {
         var connectionPacket = new ClientConnectionPacket();
         connectionPacket.SetServerInfo(serverInfo);
 

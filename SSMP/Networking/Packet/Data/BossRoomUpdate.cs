@@ -71,6 +71,11 @@ internal class BossRoomUpdate : IPacketData {
     /// </summary>
     public string DialogueText { get; set; } = "";
 
+    internal ushort TargetId { get; set; }
+    internal uint Visit { get; set; }
+    internal ulong Fight { get; set; }
+    internal ushort[] Peers { get; set; } = [];
+
     /// <inheritdoc />
     public void WriteData(IPacket packet) {
         packet.Write(PlayerId);
@@ -85,6 +90,22 @@ internal class BossRoomUpdate : IPacketData {
         packet.Write(DialogueSheet);
         packet.Write(DialogueKey);
         packet.Write(DialogueText);
+        if (Kind == BossRoomUpdateKind.RoomDone) {
+            packet.Write(Fight);
+        }
+        if (Kind == BossRoomUpdateKind.BossEvents) {
+            packet.Write(TargetId);
+            packet.Write(Visit);
+            packet.Write(Fight);
+        }
+        if (Kind is BossRoomUpdateKind.RequestParty or BossRoomUpdateKind.PartyStarted or BossRoomUpdateKind.PartyFinished) {
+            packet.Write(Visit);
+            packet.Write(Fight);
+            packet.Write((ushort) Peers.Length);
+            foreach (var id in Peers) {
+                packet.Write(id);
+            }
+        }
     }
 
     /// <inheritdoc />
@@ -101,6 +122,22 @@ internal class BossRoomUpdate : IPacketData {
         DialogueSheet = packet.ReadString();
         DialogueKey = packet.ReadString();
         DialogueText = packet.ReadString();
+        if (Kind == BossRoomUpdateKind.RoomDone) {
+            Fight = packet.ReadULong();
+        }
+        if (Kind == BossRoomUpdateKind.BossEvents) {
+            TargetId = packet.ReadUShort();
+            Visit = packet.ReadUInt();
+            Fight = packet.ReadULong();
+        }
+        if (Kind is BossRoomUpdateKind.RequestParty or BossRoomUpdateKind.PartyStarted or BossRoomUpdateKind.PartyFinished) {
+            Visit = packet.ReadUInt();
+            Fight = packet.ReadULong();
+            Peers = new ushort[packet.ReadUShort()];
+            for (var i = 0; i < Peers.Length; i++) {
+                Peers[i] = packet.ReadUShort();
+            }
+        }
     }
 }
 
@@ -228,5 +265,9 @@ internal enum BossRoomUpdateKind : byte {
     /// handed over their share then play too once they are next to its character (see BossRoomCoop.TalkStories):
     /// <see cref="BossRoomUpdate.Path"/> is the character, and <see cref="BossRoomUpdate.FsmName"/> its FSM.
     /// </summary>
-    TalkStoryPlayed
+    TalkStoryPlayed,
+    RequestParty,
+    PartyStarted,
+    PartyFinished,
+    LobbyReady
 }

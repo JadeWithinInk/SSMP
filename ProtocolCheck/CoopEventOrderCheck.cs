@@ -387,7 +387,8 @@ internal static partial class CoopEventOrderCheck {
         public System.Net.IPEndPoint? EndPoint => null;
         public bool IsLocal => false;
         public string ToDisplayString() => "capture";
-        public string GetUniqueIdentifier() => "capture";
+        internal string Identity { get; init; } = "capture";
+        public string GetUniqueIdentifier() => Identity;
         public int ActiveDatagramLimit { get; set; }
         public List<bool> ReliableWrites { get; } = [];
         public Action? AfterWrite { get; set; }

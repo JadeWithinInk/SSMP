@@ -78,7 +78,7 @@ internal static class PlayerRelayCheck {
             sender.UpdatePlayerScale(false);
             sender.UpdatePlayerMapPosition(new(3, 0));
         });
-        var entry = relay.Send(sender => sender.SetEnterSceneData("B", new(6, 0), true, 1));
+        var entry = relay.Send(sender => sender.SetEnterSceneData("B", new(6, 0), true, 1, 1));
         var moved = relay.Send(sender => sender.UpdatePlayerPosition(new(7, 0), Vector2.Zero));
         relay.Deliver(moved);
         relay.FlushMovement();
@@ -95,7 +95,7 @@ internal static class PlayerRelayCheck {
             "The entry resend replaced newer movement or admitted data from the previous room.");
 
         relay.Deliver(relay.Send(sender => {
-            sender.SetEnterSceneData("C", new(9, 0), false, 2);
+            sender.SetEnterSceneData("C", new(9, 0), false, 2, 2);
             sender.UpdatePlayerPosition(new(0, 0), Vector2.Zero);
             sender.UpdatePlayerMapPosition(new(10, 0));
         }));
@@ -108,7 +108,7 @@ internal static class PlayerRelayCheck {
             sender.UpdatePlayerPosition(new(15, 0), Vector2.Zero);
             sender.UpdatePlayerAnimation(AnimationClip.Idle);
         }));
-        relay.Deliver(relay.Send(sender => sender.SetEnterSceneData("D", new(16, 0), false, 3)));
+        relay.Deliver(relay.Send(sender => sender.SetEnterSceneData("D", new(16, 0), false, 3, 3)));
         var atEntry = relay.FlushMovement();
         Require(atEntry.HasUpdate(PlayerUpdateType.Animation) &&
                 !atEntry.HasUpdate(PlayerUpdateType.Position | PlayerUpdateType.Scale | PlayerUpdateType.MapPosition),

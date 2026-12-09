@@ -23,10 +23,10 @@ internal class ServerPlayerData : IServerPlayer {
 
     internal bool EnterScene(ServerPlayerEnterScene entry, out PlayerUpdateType superseded) {
         superseded = PlayerUpdateType.None;
-        RoomsEntered++;
         var order = entry.OriginalOrder;
         if (order <= _entryOrder) return false;
         _entryOrder = order;
+        RoomsEntered = entry.Visit;
         CurrentScene = entry.NewSceneName;
         if (order >= _positionOrder) {
             superseded |= PlayerUpdateType.Position;
