@@ -179,7 +179,8 @@ internal class PacketManager(IPacketHandlerRegistryDispatcher? clientDispatcher 
             groupByPlayerId: true,
             (Registry: _clientUpdateRegistry, Packet: packet, Fence: fence, Reentries: FindSceneReentries(packetData)),
             static (state, id, data) => {
-                if (data is ClientPlayerEnterScene entry && state.Reentries?.ContainsValue(entry) == true) {
+                if (data is ClientPlayerEnterScene entry &&
+                    state.Reentries?.TryGetValue(entry.Id, out var entering) == true && entering.Entry == entry) {
                     return;
                 }
 
@@ -199,10 +200,10 @@ internal class PacketManager(IPacketHandlerRegistryDispatcher? clientDispatcher 
 
                 var guard = state.Packet.CrossesQuickLoad(id, data) ? null : state.Fence;
                 state.Registry.Execute(id, 0, data, InvokeClientHandler, guard, state.Packet.QuickEpoch);
-                if (data is ClientPlayerLeaveScene leave &&
-                    state.Reentries?.TryGetValue(leave, out var reentry) == true) {
+                if (data is ClientPlayerLeaveScene leave && state.Reentries?.TryGetValue(leave.Id, out var reentry) == true &&
+                    reentry.Departure == leave) {
                     state.Registry.Execute(
-                        ClientUpdatePacketId.PlayerEnterScene, 0, reentry, InvokeClientHandler,
+                        ClientUpdatePacketId.PlayerEnterScene, 0, reentry.Entry, InvokeClientHandler,
                         state.Fence, state.Packet.QuickEpoch
                     );
                 }
@@ -219,7 +220,7 @@ internal class PacketManager(IPacketHandlerRegistryDispatcher? clientDispatcher 
         }
     }
 
-    private static Dictionary<ClientPlayerLeaveScene, ClientPlayerEnterScene>? FindSceneReentries(
+    private static Dictionary<ushort, (ClientPlayerLeaveScene Departure, ClientPlayerEnterScene Entry)>? FindSceneReentries(
         Dictionary<ClientUpdatePacketId, IPacketData> packetData
     ) {
         if (!packetData.TryGetValue(ClientUpdatePacketId.PlayerEnterScene, out var entries) ||
@@ -227,27 +228,43 @@ internal class PacketManager(IPacketHandlerRegistryDispatcher? clientDispatcher 
             !packetData.TryGetValue(ClientUpdatePacketId.PlayerLeaveScene, out var leaves) ||
             leaves is not RawPacketDataCollection left ||
             !packetData.TryGetValue(ClientUpdatePacketId.PlayerRoom, out var rooms) ||
-            rooms is not RawPacketDataCollection currentRooms) {
+            rooms is not RawPacketDataCollection currentRooms ||
+            entered.DataInstances.Count == 0 || left.DataInstances.Count == 0 || currentRooms.DataInstances.Count == 0) {
             return null;
         }
 
-        Dictionary<ClientPlayerLeaveScene, ClientPlayerEnterScene>? reentries = null;
-        foreach (ClientPlayerEnterScene entry in entered.DataInstances) {
+        if (entered.DataInstances.Count == 1) {
+            var entry = (ClientPlayerEnterScene) entered.DataInstances[0];
             var room = currentRooms.DataInstances.FindLast(data => ((ClientPlayerRoom) data).Id == entry.Id)
                 as ClientPlayerRoom;
             if (room == null || room.SceneName != entry.SceneName) {
-                continue;
+                return null;
             }
 
             var departure = left.DataInstances.FindLast(data =>
                 data is ClientPlayerLeaveScene leave && leave.Id == entry.Id &&
                 SceneReentryOrder.EnterFollowsLeave(entry.SceneName, leave.SceneName, room.SceneName)
             ) as ClientPlayerLeaveScene;
-            if (departure != null) {
-                (reentries ??= new())[departure] = entry;
+            return departure == null ? null : new() { [entry.Id] = (departure, entry) };
+        }
+
+        var latest = new Dictionary<ushort, (string Scene, ClientPlayerLeaveScene? Departure)>();
+        foreach (ClientPlayerRoom room in currentRooms.DataInstances) {
+            latest[room.Id] = (room.SceneName, null);
+        }
+        foreach (var data in left.DataInstances) {
+            if (data is ClientPlayerLeaveScene leave && latest.TryGetValue(leave.Id, out var room) &&
+                room.Scene == leave.SceneName) {
+                latest[leave.Id] = (room.Scene, leave);
             }
         }
 
+        Dictionary<ushort, (ClientPlayerLeaveScene, ClientPlayerEnterScene)>? reentries = null;
+        foreach (ClientPlayerEnterScene entry in entered.DataInstances) {
+            if (latest.TryGetValue(entry.Id, out var room) && room.Departure != null && entry.SceneName == room.Scene) {
+                (reentries ??= new())[entry.Id] = (room.Departure, entry);
+            }
+        }
         return reentries;
     }
 
