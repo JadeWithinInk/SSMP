@@ -403,6 +403,7 @@ function New-ReleaseZip($stage) {
         $outside = @($entries | Where-Object { -not $_.StartsWith("$top/") })
         if ($outside) { throw "Entries outside the folder $top/ in the zip: $($outside -join ', ')" }
         $required = @('INSTALL.bat', 'INSTALL.txt', 'install.ps1', 'install-player-color.ps1', 'UPDATE.bat', 'update.ps1', 'LICENSE',
+                      'EXPORT-COMBAT-LOGS.bat', 'export-combat-logs.ps1',
                       'LICENSE-BouncyCastle.md', "$LoaderFolder/winhttp.dll", "$LoaderFolder/doorstop_config.ini",
                       "$LoaderFolder/.doorstop_version", "$LoaderFolder/BepInEx/core/BepInEx.Preloader.dll",
                       'SSMP/SSMP.dll', 'SSMP/BouncyCastle.Cryptography.dll', 'PlayerColor/CREDITS.txt',

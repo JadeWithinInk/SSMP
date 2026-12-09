@@ -141,6 +141,8 @@ try {
     # being sent a file again. It is useless on its own, which is why it travels with the installer.
     Copy-Item (Join-Path $PSScriptRoot 'UPDATE.bat') $OutDir
     Copy-Item (Join-Path $PSScriptRoot 'update.ps1') $OutDir
+    Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'EXPORT-COMBAT-LOGS.bat') -Destination $OutDir
+    Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'export-combat-logs.ps1') -Destination $OutDir
     Add-Type -AssemblyName System.IO.Compression.FileSystem
     [System.IO.Compression.ZipFile]::ExtractToDirectory(
         (Resolve-Path $BepInExZip).Path, (Join-Path (Resolve-Path $OutDir).Path $LoaderFolder)
@@ -173,7 +175,7 @@ try {
         # npm ships exactly what is listed here and nothing else, so a file copied into the stage but missing
         # from this list is silently left out of the tarball.
         files       = @('INSTALL.bat', 'INSTALL.txt', 'install.ps1', 'install-player-color.ps1', 'UPDATE.bat', 'update.ps1',
-                        'LICENSE', 'LICENSE-BouncyCastle.md',
+                        'EXPORT-COMBAT-LOGS.bat', 'export-combat-logs.ps1', 'LICENSE', 'LICENSE-BouncyCastle.md',
                         "$LoaderFolder/", 'SSMP/', 'PlayerColor/', 'README.md')
     }
     $pkgJson = $pkg | ConvertTo-Json -Depth 5
@@ -210,6 +212,7 @@ under the GNU LGPL 2.1 - see ``LICENSE``. Built from https://github.com/Candy-64
     if ($stagedHash -ne $dllHash) { throw 'The staged DLL does not match the built one.' }
 
     foreach ($required in @('INSTALL.bat', 'INSTALL.txt', 'install.ps1', 'install-player-color.ps1', 'UPDATE.bat', 'update.ps1',
+                            'EXPORT-COMBAT-LOGS.bat', 'export-combat-logs.ps1',
                             'LICENSE', 'LICENSE-BouncyCastle.md',
                             'package.json', 'README.md', "$LoaderFolder\winhttp.dll",
                             "$LoaderFolder\doorstop_config.ini", "$LoaderFolder\.doorstop_version",

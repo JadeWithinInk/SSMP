@@ -558,6 +558,7 @@ internal partial class CoopSave {
         GamePatcher.TellsLarvaRound = (range, round, holds) => SendToRoomMembers(LarvaRound(range, round, holds));
         GamePatcher.TellsWalk = TellOwnWalk;
         GamePatcher.SceneHostsMotion = MotionBySceneHost;
+        GamePatcher.WaitsForPursuitRange = WaitsForPursuitRange;
         ToldParts.OwnPick = OwnPickOf;
         ToldParts.ToldOwnPick = TellOwnPick;
         EntityManager.PicksOwnGroup = PickOwnGroup;
@@ -2688,7 +2689,7 @@ internal partial class CoopSave {
         // state for that it is in here too (see CutShortThere)
         var keeps = found == null && update.PartCount != OwnToldPart && !_takingKeptSteps && !_settingOntoLatest &&
                     !_ledMoves.ContainsKey(fsm) && !CutShortThere(fsm, update) &&
-                    ReachesByItself(fsm, update.StateName);
+                    ReachesQueuedStep(fsm, update);
         if (found != null && !_takingKeptSteps) {
             _keptOwnSteps.Remove(fsm);
         } else if (found == null && !keeps) {
@@ -3949,7 +3950,7 @@ internal partial class CoopSave {
     /// for the check of a blow that the creature repeats by itself (see <see cref="ChecksRepeat"/>).
     /// </summary>
     private static bool KeepsAfterAPlayer(FsmState state) {
-        var follows = Array.Exists(state.Actions, action => action.Enabled && GamePatcher.MovesAfterAPlayer(action));
+        var follows = HasPursuitMover(state.Fsm, state, 0);
         if (CombatSurvey.Enabled) CombatSurvey.SawFollow(state, follows);
         return follows;
     }

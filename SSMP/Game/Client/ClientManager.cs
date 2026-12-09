@@ -482,8 +482,12 @@ internal class ClientManager : IClientManager {
         _arenaCoop.BossFightStartedEvent += _coopSave.OnBossFightStarted;
         _arenaCoop.BossArenaWonEvent += _coopSave.OnBossArenaWon;
         _arenaCoop.ArenaWonEvent += _coopSave.OnArenaWon;
+        _coopAttackCheck = new CoopAttackCheck(
+            netClient, _playerData, _entityManager, () => _coopSave.CheckedMemberIds
+        );
+
         _coopHits = new CoopHits(
-            netClient, _playerData, _gamePatcher, _entityManager, () => _coopSave.CheckedMemberIds,
+            netClient, _playerData, _gamePatcher, _entityManager, _coopAttackCheck, () => _coopSave.CheckedMemberIds,
             () => _isHostingServer
                 ? _modSettings.ServerSettings?.LocalClashHitstop != false
                 : _serverSettings.LocalClashHitstop
@@ -492,9 +496,6 @@ internal class ClientManager : IClientManager {
         _minigameCoop = new MinigameCoop(netClient, _playerData, () => _coopSave.CheckedMemberIds, uiManager);
         _coopStateCheck = new CoopStateCheck(
             netClient, _playerData, _entityManager, _coopSave, () => _coopSave.CheckedMemberIds
-        );
-        _coopAttackCheck = new CoopAttackCheck(
-            netClient, _playerData, _entityManager, () => _coopSave.CheckedMemberIds
         );
         _coopSave.OnFleaGameScore = _minigameCoop.OnMemberGame;
         _coopSave.OnMinigameWatch = _minigameCoop.OnMemberWatch;

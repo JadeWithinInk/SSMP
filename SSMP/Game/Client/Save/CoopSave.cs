@@ -2579,6 +2579,7 @@ internal partial class CoopSave {
     private void Send(CoopSaveUpdate update, ushort[]? roomTargets = null) {
         if (IsCreatureStateStep(update) && update.FlagValues.Count == 0) {
             update.FlagValues.Add(unchecked(++_nextCreatureStep));
+            TraceWindUpStep(update, "sent");
         }
 
         if (update.Kind is CoopSaveUpdateKind.WorldChange or CoopSaveUpdateKind.WishChange or

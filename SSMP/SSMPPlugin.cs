@@ -41,6 +41,7 @@ public partial class SSMPPlugin : BaseUnityPlugin {
 
         // The game's own version and build: two players' logs then tell whether they run the same game
         Logging.Logger.Info(GameVersion.Describe());
+        Logging.Logger.Info($"[CombatFlow] session utc={System.DateTime.UtcNow:O} t={UnityEngine.Time.unscaledTime:F3}");
 
         CombatSurvey.Start(Config.Bind("Diagnostics", "CombatSurvey", false,
             "Record OwnCreatures states, transitions and combat metrics for this game session.").Value);

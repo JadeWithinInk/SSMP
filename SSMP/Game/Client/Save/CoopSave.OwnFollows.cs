@@ -83,6 +83,7 @@ internal partial class CoopSave {
     /// </summary>
     private sealed record OwnFollow(
         ushort From,
+        ushort Target,
         ulong Number,
         string FsmName,
         string StateName,
@@ -96,6 +97,8 @@ internal partial class CoopSave {
     /// The latest word of the scene host's game of where each creature, or part of one, is in a move after a player.
     /// </summary>
     private readonly Dictionary<GameObject, OwnFollow> _ownFollows = new();
+
+    private readonly Dictionary<Fsm, (FsmState State, float Entered)> _loggedPursuits = new();
 
     /// <summary>
     /// The creatures that move by the scene host's motion of them, with the state machine and the state that they do
@@ -118,6 +121,37 @@ internal partial class CoopSave {
     private void UpdateOwnFollows() {
         TellOwnFollows();
         EndOldFollows();
+    }
+
+    private bool WaitsForPursuitRange(Fsm fsm, CheckAlertRangeByName range, string eventName) {
+        if (fsm.ActiveState is not { IsSequence: false } state || state != range.State ||
+            !OwnCreatures.FollowsSceneHost(fsm.GameObject) || OwnCreatures.RunsInEachGame(fsm.FsmComponent) ||
+            OwnCreatures.PlaysSceneHostsStep(fsm) || _ledMoves.ContainsKey(fsm) || PlaysOwnMove(fsm) ||
+            !IsMemberInRoom() || Entity.Action.FsmReader.FindTransition(fsm, state, eventName) is not { } next ||
+            !HasPursuitMover(fsm, state, System.Array.IndexOf(state.Actions, range) + 1) ||
+            !HasPursuitMover(fsm, next, 0)) {
+            return false;
+        }
+
+        if (!_heldOwnSteps.TryGetValue(fsm, out var waiting) || waiting != state.Name) {
+            _heldOwnSteps[fsm] = state.Name;
+            _ownWays.Remove(fsm);
+            if (Logging.CombatSurvey.Enabled) SurveyWaitDecision(fsm, true);
+            Logger.Info($"[CombatFlow] pursuit_range_held scene={fsm.GameObject.scene.name} " +
+                        $"object='{OwnCreatures.PlaceOf(fsm.GameObject)}' fsm='{fsm.Name}' " +
+                        $"state='{state.Name}' event='{eventName}' next='{next.Name}'");
+        }
+        return true;
+    }
+
+    private static bool HasPursuitMover(Fsm fsm, FsmState state, int first) {
+        var actions = state.Actions;
+        for (var i = first; i < actions.Length; i++) {
+            if (actions[i].Enabled && GamePatcher.MovesAfterAPlayer(actions[i], fsm)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /// <summary>
@@ -147,6 +181,15 @@ internal partial class CoopSave {
                 GamePatcher.KeepAfterTarget(machine);
                 var at = moving.transform.position;
                 var speed = body.linearVelocity;
+                var target = ThrownThings.CodeOf?.Invoke(AimedAtHere(moving)) ?? ThrownThings.NoPlayer;
+                var sequence = ++_ownFollowWords;
+                var visit = (state, state.RealStartTime);
+                if (!_loggedPursuits.TryGetValue(machine.Fsm, out var logged) || logged != visit) {
+                    _loggedPursuits[machine.Fsm] = visit;
+                    Logger.Info($"[CombatFlow] pursuit_host scene={moving.scene.name} " +
+                                $"object='{OwnCreatures.PlaceOf(moving)}' fsm='{machine.FsmName}' " +
+                                $"state='{state.Name}' sample={sequence} target={target}");
+                }
                 SendToRoomMembers(new CoopSaveUpdate {
                     Kind = CoopSaveUpdateKind.OwnCreature,
                     Scene = moving.scene.name,
@@ -154,9 +197,9 @@ internal partial class CoopSave {
                     PartCount = OwnFollowPart,
                     FsmName = machine.FsmName,
                     StateName = state.Name,
-                    Part = ThrownThings.CodeOf?.Invoke(AimedAtHere(moving)) ?? ThrownThings.NoPlayer,
+                    Part = target,
                     Values = [at.x, at.y, speed.x, speed.y],
-                    Sequence = ++_ownFollowWords
+                    Sequence = sequence
                 });
                 break;
             }
@@ -175,7 +218,7 @@ internal partial class CoopSave {
         }
 
         _ownFollows[moving] = new OwnFollow(
-            player.Id, update.Sequence, update.FsmName, update.StateName,
+            player.Id, update.Part, update.Sequence, update.FsmName, update.StateName,
             new Vector2(update.Values[0], update.Values[1]), new Vector2(update.Values[2], update.Values[3]),
             Time.unscaledTime
         );
@@ -202,7 +245,7 @@ internal partial class CoopSave {
         var fsm = mover.Fsm;
         var moving = fsm.GameObject;
         if (!_ownFollows.TryGetValue(moving, out var word) || !GoesBy(word, fsm) ||
-            !GamePatcher.MovesAfterAPlayer(mover)) {
+            !GamePatcher.MovesAfterAPlayer(mover, fsm)) {
             return null;
         }
 
@@ -254,8 +297,9 @@ internal partial class CoopSave {
             EndFollowingHost(moving);
             following = (word.FsmName, word.StateName, Time.unscaledTime, away);
             Logger.Info(
-                $"[Own creatures] '{OwnCreatures.PlaceOf(moving)}' goes by the scene host's game in its move " +
-                $"'{word.StateName}' of '{word.FsmName}' after a player, {away:F1} away from where it is there"
+                $"[CombatFlow] pursuit_follow scene={moving.scene.name} object='{OwnCreatures.PlaceOf(moving)}' " +
+                $"fsm='{word.FsmName}' state='{word.StateName}' from={word.From} sample={word.Number} " +
+                $"target={word.Target} error={away:F2}"
             );
         }
 
@@ -294,9 +338,9 @@ internal partial class CoopSave {
         _followHeldAfterKnock.Remove(moving);
         if (moving != null) {
             Logger.Info(
-                $"[Own creatures] '{OwnCreatures.PlaceOf(moving)}' went by the scene host's game in " +
-                $"'{following.State}' for {Time.unscaledTime - following.Since:F2} s, " +
-                $"{following.Farthest:F1} away from it at the most"
+                $"[CombatFlow] pursuit_end scene={moving.scene.name} object='{OwnCreatures.PlaceOf(moving)}' " +
+                $"fsm='{following.Fsm}' state='{following.State}' duration={Time.unscaledTime - following.Since:F2} " +
+                $"max_error={following.Farthest:F2}"
             );
         }
     }
@@ -305,6 +349,7 @@ internal partial class CoopSave {
     /// Forgets the words of where creatures are in moves after a player, as the room is left.
     /// </summary>
     private void ForgetOwnFollows() {
+        _loggedPursuits.Clear();
         _ownFollows.Clear();
         _followingHost.Clear();
         _followHeldAfterKnock.Clear();
