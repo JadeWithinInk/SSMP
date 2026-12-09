@@ -187,6 +187,7 @@ internal static class ToldParts {
         GameObject? target;
         var children = false;
         string? fsmName = null;
+        PlayMakerFSM? component = null;
         switch (eventTarget.target) {
             case FsmEventTarget.EventTarget.GameObject:
                 target = sender.GetOwnerDefaultTarget(eventTarget.gameObject);
@@ -198,7 +199,7 @@ internal static class ToldParts {
                 break;
             case FsmEventTarget.EventTarget.FSMComponent when eventTarget.fsmComponent != null:
                 target = eventTarget.fsmComponent.gameObject;
-                fsmName = eventTarget.fsmComponent.FsmName;
+                component = eventTarget.fsmComponent;
                 break;
             default:
                 return null;
@@ -212,7 +213,7 @@ internal static class ToldParts {
         foreach (var machine in children
                      ? target.GetComponentsInChildren<PlayMakerFSM>()
                      : target.GetComponents<PlayMakerFSM>()) {
-            if (machine == null || fsmName != null && machine.FsmName != fsmName) {
+            if (machine == null || component != null && machine != component || fsmName != null && machine.FsmName != fsmName) {
                 continue;
             }
 

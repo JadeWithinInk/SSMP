@@ -462,10 +462,11 @@ internal static class OwnCreatures {
 
     /// <summary>
     /// What made a summon (see <see cref="TakeSummon"/>): the place of the creature that made it, or the path in its
-    /// scene of the part of the room that made it (see <see cref="MakesRoomCreature"/>), the state machine and state
-    /// of the action that made it, with the number of that action in the state, and the path under the maker of the
-    /// object whose state machine that is, a shell of the creature (see <see cref="TakeLetOut"/>), or nothing for the
-    /// maker itself, by which the scene host's game has a member who comes in make it too (see CoopSave.OwnSummons).
+    /// scene of the part of the room that made it (see <see cref="MakesRoomCreature"/>), the state machine, by the name
+    /// by which every game knows it (see MachineKeys), and state of the action that made it, with the number of that
+    /// action in the state, and the path under the maker of the object whose state machine that is, a shell of the
+    /// creature (see <see cref="TakeLetOut"/>), or nothing for the maker itself, by which the scene host's game has a
+    /// member who comes in make it too (see CoopSave.OwnSummons).
     /// </summary>
     public readonly record struct SummonMaker(string Place, string Fsm, string State, int Action, string Under);
 
@@ -520,7 +521,8 @@ internal static class OwnCreatures {
         SharedDice.RollByName(maker, RollName(maker));
         var key = SharedDice.NextOwnThrowKey(action)!;
         var made = new SummonMaker(
-            PlaceOf(maker), machine.FsmName, action.State.Name, Array.IndexOf(action.State.Actions, action), ""
+            PlaceOf(maker), MachineKeys.Of(machine), action.State.Name, Array.IndexOf(action.State.Actions, action),
+            ""
         );
         var named = Find(UnityEngine.SceneManagement.SceneManager.GetActiveScene().name, SummonStart + key);
         var summon = named ?? (PlaysSceneHostsStep(action.Fsm) ? MadeAsToldBy(made) : null);
@@ -580,7 +582,7 @@ internal static class OwnCreatures {
         var place = NextRoomPlace(machine, action);
         if (byVisit) {
             var made = new SummonMaker(
-                ScenePath.Get(machine.transform), machine.FsmName, action.State.Name,
+                ScenePath.Get(machine.transform), MachineKeys.Of(machine), action.State.Name,
                 Array.IndexOf(action.State.Actions, action), ""
             );
             var had = Find(machine.gameObject.scene.name, place);
@@ -629,7 +631,7 @@ internal static class OwnCreatures {
     /// <see cref="RoomMakes"/>).
     /// </summary>
     private static string RoomMakeOf(PlayMakerFSM machine, HutongGames.PlayMaker.FsmStateAction action) {
-        return ScenePath.Get(machine.transform) + "|" + machine.FsmName + "|" + action.State.Name + "|" +
+        return ScenePath.Get(machine.transform) + "|" + MachineKeys.Of(machine) + "|" + action.State.Name + "|" +
                Array.IndexOf(action.State.Actions, action);
     }
 
@@ -665,7 +667,7 @@ internal static class OwnCreatures {
         if (!Has(creature)) {
             var machine = action.Fsm.FsmComponent;
             var made = new SummonMaker(
-                ScenePath.Get(machine.transform), machine.FsmName, action.State.Name,
+                ScenePath.Get(machine.transform), MachineKeys.Of(machine), action.State.Name,
                 Array.IndexOf(action.State.Actions, action), ""
             );
             TakeSummon(creature, entry.Type, NextRoomPlace(machine, action), made, machine.gameObject);
@@ -734,7 +736,7 @@ internal static class OwnCreatures {
     ) {
         var machine = action.Fsm.FsmComponent;
         var made = new SummonMaker(
-            PlaceOf(owner), machine.FsmName, action.State.Name, Array.IndexOf(action.State.Actions, action),
+            PlaceOf(owner), MachineKeys.Of(machine), action.State.Name, Array.IndexOf(action.State.Actions, action),
             PathUnder(owner, machine.transform)
         );
         var shellPath = made.Place + SummonPartStart + PathUnder(owner, shell.transform);
@@ -790,8 +792,8 @@ internal static class OwnCreatures {
         var own = Find(null, maker.Place);
         if ((own ?? (NamesOwn(null, maker.Place) ? null : ScenePath.Find(maker.Place))) is not { } by ||
             (maker.Under.Length == 0 ? by.transform : by.transform.Find(maker.Under)) is not { } on ||
-            PlayMakerFSM.FindFsmOnGameObject(on.gameObject, maker.Fsm) is not { } machine || machine == null ||
-            machine.Fsm.GetState(maker.State) is not { } state || maker.Action >= state.Actions.Length) {
+            MachineKeys.FindOn(on.gameObject, maker.Fsm) is not { } machine ||
+            machine.Fsm?.GetState(maker.State) is not { } state || (uint) maker.Action >= (uint) state.Actions.Length) {
             return null;
         }
 

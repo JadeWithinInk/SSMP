@@ -139,7 +139,7 @@ internal partial class CoopSave {
             Kind = CoopSaveUpdateKind.OwnCreature,
             Scene = teller.scene.name,
             ObjectPath = place,
-            FsmName = fsm.Name,
+            FsmName = MachineKeys.Of(fsm),
             StateName = action.State.Name,
             PartCount = OwnPickPart,
             FlagValues = [unchecked(++_nextRoomPick)],
@@ -155,7 +155,10 @@ internal partial class CoopSave {
     /// there does, after as many things told as there, so that the part rolls under the same name.
     /// </summary>
     private void TakeOwnPick(ClientPlayerData player, GameObject teller, CoopSaveUpdate update) {
-        var fsm = PlayMakerFSM.FindFsmOnGameObject(teller, update.FsmName).Fsm;
+        if (MachineKeys.FindOn(teller, update.FsmName)?.Fsm is not { } fsm) {
+            return;
+        }
+
         var action = fsm.GetState(update.StateName).Actions[(int) update.Values[0]];
         var (eventTarget, eventName, _) = TellOf(action);
         if (ScenePath.Find(update.Names[0], update.Scene) is not { } told) {

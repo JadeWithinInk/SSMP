@@ -503,7 +503,10 @@ internal partial class CoopSave {
             return;
         }
 
-        var fsm = PlayMakerFSM.FindFsmOnGameObject(creature, update.FsmName).Fsm;
+        if (MachineKeys.FindOn(creature, update.FsmName)?.Fsm is not { } fsm) {
+            return;
+        }
+
         if (OwnCreatures.RunsInEachGame(fsm.FsmComponent)) {
             Logger.Info($"[Own creatures] {told}, which each game runs by itself for its own player here");
             return;

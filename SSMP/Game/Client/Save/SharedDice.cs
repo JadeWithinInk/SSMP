@@ -1335,14 +1335,15 @@ internal static partial class SharedDice {
     }
 
     /// <summary>
-    /// A number for an action that is the same in both games: from the name of its object, of its state machine, of its
-    /// state and its place in the state. The "(Clone)" that the game puts on the end of the name of what it makes is
-    /// left out, as many times as it is there: what is made of something made has it twice.
+    /// A number for an action that is the same in both games: from the name of its object, the name by which every game
+    /// knows its state machine (see MachineKeys), the name of its state and its place in the state. The "(Clone)" that
+    /// the game puts on the end of the name of what it makes is left out, as many times as it is there: what is made of
+    /// something made has it twice.
     /// </summary>
     private static int Identify(FsmStateAction action, PlayMakerFSM fsm) {
         var state = action.State;
         var place = state == null ? -1 : Array.IndexOf(state.Actions, action);
-        return Identify(WithoutClone(fsm.gameObject.name), fsm.FsmName, state?.Name ?? "", place);
+        return Identify(WithoutClone(fsm.gameObject.name), MachineKeys.Of(fsm), state?.Name ?? "", place);
     }
 
     /// <summary>

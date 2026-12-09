@@ -912,8 +912,9 @@ internal partial class CoopSave {
     /// </summary>
     private bool IsLastStepState(Fsm fsm, FsmState state) {
         var place = OwnCreatures.PlaceOf(fsm.GameObject);
+        var key = MachineKeys.Of(fsm);
         return _lastSteps.Any(
-            last => last.PartCount != OwnPickPart && last.ObjectPath == place && last.FsmName == fsm.Name &&
+            last => last.PartCount != OwnPickPart && last.ObjectPath == place && last.FsmName == key &&
                     last.StateName == state.Name
         );
     }

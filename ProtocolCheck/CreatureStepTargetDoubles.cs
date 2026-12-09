@@ -23,6 +23,8 @@ namespace HutongGames.PlayMaker {
     }
 
     internal sealed class Fsm {
+        public string Name { get; init; } = "";
+        public PlayMakerFSM? FsmComponent { get; init; }
         public UnityEngine.GameObject? GameObject { get; init; }
         public FsmState? PreviousActiveState { get; set; }
         public FsmState? ActiveState { get; set; }
