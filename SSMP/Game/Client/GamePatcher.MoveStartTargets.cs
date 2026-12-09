@@ -1070,6 +1070,7 @@ internal partial class GamePatcher {
             return;
         }
 
+        Save.CoopHits.NoteLocalGrab(owner, player);
         Logger.Info($"{owner.name} grabbed {DescribePlayer(player)} and goes after them through the catch");
         if (fsm != null && move != null) {
             HoldForMove(owner, player, fsm, move);

@@ -528,6 +528,9 @@ internal partial class CoopSave {
         }
 
         kept.Add((player, update, Reaches(fsm, update.StateName, [])));
+        if (kept.Count == 1) {
+            CatchUpBehind(fsm, update);
+        }
         Logging.SceneHandoffTrace.Record("kept-step", update, player.Id);
     }
 
@@ -649,7 +652,7 @@ internal partial class CoopSave {
             return true;
         }
 
-        if (!ReachesByItself(fsm, kept[0].Step.StateName)) {
+        if (!ReachesQueuedStep(fsm, kept[0].Step)) {
             return false;
         }
 
@@ -658,7 +661,7 @@ internal partial class CoopSave {
         // blows on it, up to 0.3 s, for its breaking of the spikes to be told (review of 410e06d). Not one at a blow,
         // whose replay comes here right after it, and would set this one off as well (see CoopSave.OwnBlowSteps): those
         // before it go with it, as they came
-        if (!Reaches(fsm, kept[0].Step.StateName, [])) {
+        if (!Reaches(fsm, kept[0].Step.StateName, []) && !FinishingWindUp(fsm, kept[0].Step)) {
             if (update.PartCount is OwnStruckPart or OwnHostStruckPart) {
                 return false;
             }
@@ -702,6 +705,7 @@ internal partial class CoopSave {
             return false;
         }
 
+        TraceWindUpStep(update, "received");
         if (previous is { } last) {
             update.LeftThere = last.State;
             update.StayedThere = update.CameAt - last.At;
@@ -791,7 +795,7 @@ internal partial class CoopSave {
             // that it was told (see KeepsForAfterMove)
             var holds = _heldOwnSteps.TryGetValue(fsm, out var heldIn);
             var cutShort = CutShortThere(fsm, kept[0].Step);
-            var toldNoMore = !kept[0].ByItself && !holds && !ReachesByItself(fsm, kept[0].Step.StateName);
+            var toldNoMore = !kept[0].ByItself && !holds && !ReachesQueuedStep(fsm, kept[0].Step);
             var decision = CreatureStepOrder.DecideKeptStep(
                 holds, cutShort, toldNoMore, now - kept[0].Step.CameAt, MoveThroughWait
             );
@@ -800,7 +804,8 @@ internal partial class CoopSave {
                 continue;
             }
 
-            if (PlaysOwnMove(fsm)) {
+            if (PlaysOwnMove(fsm) ||
+                decision == KeptCreatureStep.CatchUp && FinishingWindUp(fsm, kept[0].Step)) {
                 continue;
             }
 
@@ -829,7 +834,7 @@ internal partial class CoopSave {
                     TakeKeptSteps(
                         fsm,
                         step => _heldOwnSteps.ContainsKey(fsm) || CutShortThere(fsm, step) ||
-                                (holds || toldNoMore) && !ReachesByItself(fsm, step.StateName)
+                                (holds || toldNoMore) && !ReachesQueuedStep(fsm, step)
                     );
                 } finally {
                     _takingStepsAfterMove = false;
@@ -1008,7 +1013,7 @@ internal partial class CoopSave {
 
             var onItsWay = _keptOwnSteps.TryGetValue(fsm, out var kept);
             if (!_ownWays.Contains(fsm) && (onItsWay
-                    ? ReachesByItself(fsm, kept![0].Step.StateName)
+                    ? ReachesQueuedStep(fsm, kept![0].Step)
                     : StillOnItsWay(fsm, pair.Value[0].Step))) {
                 continue;
             }

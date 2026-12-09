@@ -48,7 +48,7 @@ During play, the host can hold `F9` for 0.8 seconds to load the current co-op sa
 
 **Ask before permanent Steel Soul death** is on by default. The host can turn it off in **Pause → Options → Room settings**. The prompt shows the affected players and the location and time of the co-op save. The host can choose **Load co-op save**, retry a failed load, or confirm twice to allow permanent death.
 
-A clash or a parry pauses only the game of the player who made it, for half as long, and teammates do not pause with it. That game then runs slightly faster for about a second to make up the paused time, so everyone keeps seeing enemies at the same point of their moves. The host can turn off **Clash hitstop only for the striker** in **Pause → Options → Room settings** to have the whole team pause together for the full length again.
+A clash or a parry gives the striker half-length hitstop. The striker resumes control at normal speed, and teammates keep playing. The host can turn off **Clash hitstop only for the striker** in **Pause → Options → Room settings** to have the whole team pause together for the full length again.
 
 ## Updates and troubleshooting
 
@@ -104,7 +104,7 @@ All names for the settings are case-insensitive, but are written in case for cla
 - `EnemyHealthExponentialFactor` (`enemyhppower`, `enemyhpexp`), `EnemyHealthLinearFactor` (`enemyhplinear`) and `EnemyHealthFixedFactor` (`enemyhpfixed`) set the factors for modes 1, 2 and 3 respectively. The menu shows multipliers. The command uses tenths, with defaults of `15`, `5` and `15` and effective ranges of `10–30`, `0–30` and `5–50`.
 - `IsPvpEnabled` (default `false`): allows players to damage one another. The attack and damage settings below apply to PvP.
     - Aliases: `pvp`
-- `LocalClashHitstop` (default `true`): a clash or a parry pauses only the game of the player who made it, for half as long, and that game catches up afterwards.
+- `LocalClashHitstop` (default `true`): a clash or a parry gives the striker half-length hitstop, followed by normal play speed.
     - Aliases: `localclash`, `clashhitstop`
 - `AlwaysShowMapIcons` (default `true`): shares all players' locations regardless of their equipped tools.
     - Aliases: `globalmapicons`

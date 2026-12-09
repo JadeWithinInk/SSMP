@@ -223,6 +223,16 @@ internal class CoopAttackCheck {
     /// </summary>
     private readonly Dictionary<ushort, MemberGame> _memberGames = new();
 
+    internal uint RunId => _runId;
+
+    internal float? ClashClockOffset(ushort player, uint run) {
+        if (!_memberGames.TryGetValue(player, out var game) || game.RunId != run || game.ClockReadings.Count < 2) {
+            return null;
+        }
+        var roundTrip = (_netClient.UpdateManager.AverageRtt + game.RoundTrip) / 1000f;
+        return roundTrip > 0f && roundTrip <= MaxRoundTrip ? game.Offset - roundTrip * 0.5f : null;
+    }
+
     /// <summary>
     /// What each member's game said came up in the room, by their ID.
     /// </summary>
@@ -540,6 +550,8 @@ internal class CoopAttackCheck {
         _here.Add(appearance);
         _unsent.Add(appearance);
         _visitCount++;
+        Logger.Info($"[CombatFlow] damage-source-on scene='{_visitScene}' source='{pairKey}' " +
+            $"frame={Time.frameCount} t={now:F3} damage={damager.damageDealt} position={appearance.Place}");
     }
 
     /// <summary>

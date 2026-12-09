@@ -11,6 +11,8 @@ using OpCodes = Mono.Cecil.Cil.OpCodes;
 
 namespace SSMP.Game.Client;
 
+using Fsm = HutongGames.PlayMaker.Fsm;
+
 /// <summary>
 /// The actions that move their creature after another object at every frame, to a distance from it or right at it,
 /// which a creature that every game runs by itself moves by in a move after a player (see Entity.OwnCreatures). In
@@ -61,10 +63,16 @@ internal partial class GamePatcher {
     /// </summary>
     public static Func<FsmStateAction, Vector2?>? SceneHostsMotion { get; set; }
 
+    internal static Func<Fsm, CheckAlertRangeByName, string, bool>? WaitsForPursuitRange { get; set; }
+
     /// <summary>
     /// Has the follow movers move their object by the scene host's motion of it while that game moves it.
     /// </summary>
     private void RegisterFollowMoveHooks() {
+        if (TryCreateILHook(typeof(CheckAlertRangeByName), "Apply", HookPursuitRangeEvents) is { } rangeHook) {
+            _followMoveHooks.Add(rangeHook);
+        }
+
         foreach (var (name, across, upright) in FollowMoverKinds) {
             if (GetFsmActionTypeByName(name) is not { } type) {
                 Logger.Warn($"Could not find the action {name}, so a move by it goes by each game alone");
@@ -86,6 +94,32 @@ internal partial class GamePatcher {
                     Logger.Error($"Could not hook {name}#{step}:\n{e}");
                 }
             }
+        }
+    }
+
+    private static void HookPursuitRangeEvents(ILContext il) {
+        var cursor = new ILCursor(il);
+        var calls = 0;
+        while (cursor.TryGotoNext(MoveType.Before,
+                   instruction => instruction.MatchCallvirt<Fsm>(nameof(Fsm.Event)) &&
+                                  instruction.Operand is MethodReference { Parameters.Count: 2 } method &&
+                                  method.Parameters[0].ParameterType.FullName == typeof(FsmEventTarget).FullName &&
+                                  method.Parameters[1].ParameterType.MetadataType == MetadataType.String)) {
+            var send = cursor.Next!;
+            send.OpCode = OpCodes.Ldarg_0;
+            send.Operand = null;
+            cursor.Index++;
+            cursor.EmitDelegate<Action<Fsm, FsmEventTarget, string, CheckAlertRangeByName>>(
+                (fsm, target, name, range) => {
+                    if (target?.target != FsmEventTarget.EventTarget.Self ||
+                        WaitsForPursuitRange?.Invoke(fsm, range, name) != true) {
+                        fsm.Event(target, name);
+                    }
+                });
+            calls++;
+        }
+        if (calls == 0) {
+            Logger.Warn("[CombatFlow] No pursuit range event calls found in CheckAlertRangeByName.Apply");
         }
     }
 
@@ -199,7 +233,7 @@ internal partial class GamePatcher {
     /// own object that is given a player, this game's or the figure of another (see
     /// Entity.Action.FsmReader.IsAPlayer), as the creature's target is put in its fields.
     /// </summary>
-    internal static bool MovesAfterAPlayer(FsmStateAction action) {
+    internal static bool MovesAfterAPlayer(FsmStateAction action, Fsm fsm) {
         if (!IsFollowMover(action)) {
             return false;
         }
@@ -218,10 +252,14 @@ internal partial class GamePatcher {
         foreach (var field in fields) {
             switch (field.GetValue(action)) {
                 case FsmOwnerDefault moved:
-                    movesItsOwn &= action.Fsm.GetOwnerDefaultTarget(moved) == action.Fsm.GameObject;
+                    movesItsOwn &= fsm.GetOwnerDefaultTarget(moved) == fsm.GameObject;
                     break;
-                case FsmGameObject { Value: { } followed } when followed != null:
-                    afterAPlayer |= Entity.Action.FsmReader.IsAPlayer(followed);
+                case FsmGameObject target:
+                    var followed = target.Value;
+                    if (followed == null && target.UseVariable && !string.IsNullOrEmpty(target.Name)) {
+                        followed = fsm.Variables.FindFsmGameObject(target.Name)?.Value;
+                    }
+                    afterAPlayer |= followed != null && Entity.Action.FsmReader.IsAPlayer(followed);
                     break;
             }
         }

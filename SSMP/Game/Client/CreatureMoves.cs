@@ -148,11 +148,15 @@ internal static class CreatureMoves {
 
         var at = (Vector2) track.Body.transform.position;
         Grow(track, at);
+        var windUp = CoopSave.IsAttackWindUp(track.State);
+        var timing = windUp
+            ? $" [CombatFlow] windup-exit scene='{track.Body.scene.name}' real={Time.unscaledTime - track.RealSince:F3}"
+            : "";
         Write(
             $"[Creatures] '{track.Name}' '{track.Machine}': '{track.State}' {now - track.Since:F2} s, " +
             $"({track.From.x:F1}, {track.From.y:F1}) to ({at.x:F1}, {at.y:F1}), " +
             $"x {track.Min.x:F1}..{track.Max.x:F1}, y {track.Min.y:F1}..{track.Max.y:F1}; " +
-            $"then '{stateName}'{cause()}{About(track)}"
+            $"then '{stateName}'{cause()}{About(track)}{timing}"
         );
         Start(track, stateName, now);
     }
@@ -209,6 +213,7 @@ internal static class CreatureMoves {
         var at = (Vector2) track.Body.transform.position;
         track.State = state;
         track.Since = now;
+        track.RealSince = Time.unscaledTime;
         track.From = at;
         track.Min = at;
         track.Max = at;
@@ -338,6 +343,7 @@ internal static class CreatureMoves {
         /// When it came into the state, by Time.time.
         /// </summary>
         public float Since;
+        public float RealSince;
 
         /// <summary>
         /// Where it was as it came into the state, and how far it went each way since.

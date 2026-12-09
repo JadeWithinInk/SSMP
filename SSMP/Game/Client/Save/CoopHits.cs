@@ -243,7 +243,8 @@ internal partial class CoopHits {
     /// Whether the game is working out a clash of the needle of this game's player with an attack of a creature
     /// (DamageHero.TryClashTinkCollider).
     /// </summary>
-    private static bool _clashing;
+    private static DamageHero? _clashAttack;
+    private static bool Clashing => _clashAttack != null;
 
     private bool _halveNextFreezeMoment;
 
@@ -483,6 +484,7 @@ internal partial class CoopHits {
         Dictionary<ushort, ClientPlayerData> playerData,
         GamePatcher gamePatcher,
         EntityManager entityManager,
+        CoopAttackCheck attackCheck,
         Func<IReadOnlyCollection<ushort>> getMembers,
         Func<bool> localClashHitstop
     ) {
@@ -490,6 +492,7 @@ internal partial class CoopHits {
         _playerData = playerData;
         _gamePatcher = gamePatcher;
         _entityManager = entityManager;
+        _attackCheck = attackCheck;
         _getMembers = getMembers;
         _localClashHitstop = localClashHitstop;
     }
@@ -604,6 +607,24 @@ internal partial class CoopHits {
             new Action<Action<DamageHero, Collider2D>, DamageHero, Collider2D>(OnClashTink)
         );
         AddHook(
+            typeof(HeroController).GetMethod("CheckParry", InstanceFlags, null, [typeof(DamageHero)], null),
+            new Action<Action<HeroController, DamageHero?>, HeroController, DamageHero?>(OnCheckParry)
+        );
+        AddHook(
+            typeof(HeroController).GetMethod(
+                nameof(HeroController.TakeDamage),
+                InstanceFlags,
+                null,
+                [
+                    typeof(GameObject), typeof(CollisionSide), typeof(int), typeof(HazardType),
+                    typeof(DamagePropertyFlags)
+                ],
+                null
+            ),
+            new Action<Action<HeroController, GameObject, CollisionSide, int, HazardType, DamagePropertyFlags>,
+                HeroController, GameObject, CollisionSide, int, HazardType, DamagePropertyFlags>(OnHeroTakeDamage)
+        );
+        AddHook(
             typeof(RecoilEnemiesToRadius).GetMethod("FixedUpdate", InstanceFlags, null, Type.EmptyTypes, null),
             new Action<Action<RecoilEnemiesToRadius>, RecoilEnemiesToRadius>(OnPullEnemies)
         );
@@ -690,7 +711,7 @@ internal partial class CoopHits {
         MonoBehaviourUtil.Instance.OnLateUpdateEvent += ReleaseHeldReplays;
         MonoBehaviourUtil.Instance.OnLateUpdateEvent += UpdateChasers;
         MonoBehaviourUtil.Instance.OnLateUpdateEvent += UpdateEarlyThingStrikes;
-        MonoBehaviourUtil.Instance.OnLateUpdateEvent += UpdateHitstopDebt;
+        MonoBehaviourUtil.Instance.OnLateUpdateEvent += UpdateCreatureHitstops;
     }
 
     /// <summary>
@@ -707,8 +728,8 @@ internal partial class CoopHits {
         MonoBehaviourUtil.Instance.OnLateUpdateEvent -= ReleaseHeldReplays;
         MonoBehaviourUtil.Instance.OnLateUpdateEvent -= UpdateChasers;
         MonoBehaviourUtil.Instance.OnLateUpdateEvent -= UpdateEarlyThingStrikes;
-        MonoBehaviourUtil.Instance.OnLateUpdateEvent -= UpdateHitstopDebt;
-        ClearHitstopDebt();
+        MonoBehaviourUtil.Instance.OnLateUpdateEvent -= UpdateCreatureHitstops;
+        ClearCreatureHitstops();
         _heldReplays.Clear();
         _earlyChases.Clear();
         _earlyThingStrikes.Clear();
@@ -1327,13 +1348,17 @@ internal partial class CoopHits {
         Action? onFinish
     ) {
         var executing = FsmExecutionStack.ExecutingFsm;
-        var context = $"{type} clash={_clashing} replay={_isReplaying} anothers={TakesAnothersBlow} " +
+        var context = $"{type} clash={Clashing} replay={_isReplaying} anothers={TakesAnothersBlow} " +
                       $"fsm='{executing?.GameObject?.name}'/'{executing?.Name}'/'{executing?.ActiveStateName}' " +
                       $"hero='{Diag.HeroClip()}'";
-        if (_clashing || IsLocalParry()) {
+        if (_grabWonClash && type == FreezeMomentTypes.NailClashEffect && KeepsClashLocal) {
+            Diag.Log($"[CombatFlow] clash-freeze-skipped scene='{_clashAttack?.gameObject.scene.name}' reason=confirmed-grab {context}");
+            onFinish?.Invoke();
+            return;
+        }
+        if (Clashing || IsLocalParry()) {
             if (KeepsClashLocal) {
-                Diag.Log($"freeze kept local: {context}");
-                PlayClashLocally(orig, self, type, onFinish);
+                PlayLocalHitstop(orig, self, type, onFinish);
                 return;
             }
 
@@ -1359,7 +1384,7 @@ internal partial class CoopHits {
             return;
         }
 
-        if (!_clashing && !IsLocalParry() && !_isReplaying && !TakesAnothersBlow) {
+        if (!Clashing && !IsLocalParry() && !_isReplaying && !TakesAnothersBlow) {
             Diag.Log($"freeze played: {context}");
         }
 
@@ -1386,9 +1411,9 @@ internal partial class CoopHits {
             rampUpTime /= 2f;
         }
 
-        if (_privateNextFreezeMoment) {
-            _privateNextFreezeMoment = false;
-            HoldPrivateFreeze(rampDownTime + waitTime + rampUpTime);
+        if (_localMoment is { } moment) {
+            _localMoment = null;
+            SendCreatureHitstop(moment, rampDownTime, waitTime, rampUpTime, targetSpeed);
         }
 
         return orig(self, rampDownTime, waitTime, rampUpTime, targetSpeed, onFinish);
@@ -1470,16 +1495,28 @@ internal partial class CoopHits {
     /// <see cref="OnFreezeMoment"/>). The attacks of the characters of other players never clash here, as their copies
     /// do not parry (DamageAnimationEffect.FixRemoteAttack).
     /// </summary>
-    private static void OnClashTink(Action<DamageHero, Collider2D> orig, DamageHero self, Collider2D collider) {
-        Diag.Log(
-            $"clash tink: attack='{self.transform.root.name}/{self.name}' collider='{collider?.name}' " +
-            $"hero='{Diag.HeroClip()}'"
-        );
-        _clashing = true;
+    private void OnClashTink(Action<DamageHero, Collider2D> orig, DamageHero self, Collider2D collider) {
+        var grabbed = false;
+        if (collider != null && collider.name == "HeroBox" && HeroController.SilentInstance is { } hero &&
+            collider.transform.IsChildOf(hero.transform)) {
+            _heroContact = self;
+            _heroContactFrame = Time.frameCount;
+        } else if (collider != null && collider.name == "Clash Tink" && HasMembers) {
+            var owner = OwnCreatures.Owning(self.gameObject);
+            grabbed = owner != null && owner == _grabbedBy && _grabFrame == Time.frameCount &&
+                          self == _heroContact && _heroContactFrame == Time.frameCount;
+            Diag.Log($"[CombatFlow] clash-contact scene='{self.gameObject.scene.name}' attack='{OwnCreatures.PlaceOf(self.gameObject)}' "
+                     + $"hero='{Diag.HeroClip()}' grabbed={grabbed}");
+        }
+        var previous = _clashAttack;
+        var previousGrab = _grabWonClash;
+        _grabWonClash = grabbed;
+        _clashAttack = self;
         try {
-            orig(self, collider);
+            orig(self, collider!);
         } finally {
-            _clashing = false;
+            _clashAttack = previous;
+            _grabWonClash = previousGrab;
         }
     }
 
@@ -1490,7 +1527,7 @@ internal partial class CoopHits {
     /// </summary>
     private void TellFreeze(FreezeMomentTypes type) {
         var scene = SceneManager.GetActiveScene().name;
-        var what = _clashing ? "clash" : "parry";
+        var what = Clashing ? "clash" : "parry";
         var update = new CoopHitUpdate {
             Kind = CoopHitKind.Freeze, Scene = scene, Responder = what, Index = (byte) type
         };
@@ -1508,6 +1545,13 @@ internal partial class CoopHits {
     private void FreezeAsTold(CoopHitUpdate update) {
         var type = (FreezeMomentTypes) update.Index;
         if (update.Scene != SceneManager.GetActiveScene().name || !Enum.IsDefined(typeof(FreezeMomentTypes), type)) {
+            return;
+        }
+
+        if (update.Responder == CreatureMoment) {
+            if (_localClashHitstop()) {
+                ReceiveCreatureHitstop(update);
+            }
             return;
         }
 
@@ -2247,6 +2291,7 @@ internal partial class CoopHits {
     /// during a hit or touch of the local player's attack (see <see cref="AnswersAttack"/>).
     /// </summary>
     private void OnSwitchState(Action<Fsm, FsmState> orig, Fsm self, FsmState toState) {
+        ReleaseBeforeCreatureStep(self);
         if (_watchingStates && !_statesBefore.ContainsKey(self)) {
             _statesBefore[self] = self.ActiveState;
             _countsBefore[self] = ReadCounts(self);

@@ -63,7 +63,7 @@ internal static class Program {
         ("--player-relay", PlayerRelayCheck.Run),
         ("--position-sync", PositionSyncCheck.Run),
         ("--room-pause", CoopEventOrderCheck.RunRoomPause),
-        ("--hitstop-debt", HitstopDebtCheck.Run),
+        ("--hitstop-debt", CreatureHitstopCheck.Run),
         ("--enemy-drop-settings", EnemyDropSettingsCheck.Run),
         ("--enemy-drop-amounts", EnemyDropAmountsCheck.Run),
     ];
