@@ -543,6 +543,7 @@ internal partial class CoopSave {
         _checkpointMoveTime = -1f;
         _nextMoveTryTime = 0f;
         _membersWereInScene.Clear();
+        ForgetQuickReturn();
     }
 
     /// <summary>

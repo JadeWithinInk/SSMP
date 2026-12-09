@@ -36,15 +36,27 @@ internal partial class CoopSave {
         public QuickMember Member { get; }
         public SaveGameData Data { get; }
         public string? RespawnGate { get; }
+        public string LoadScene { get; }
+        public bool ReturnsToAnchor { get; }
         public bool Released;
         public bool Committed;
 
-        public QuickRestore(QuickMember member, SaveGameData data, string? respawnGate) {
+        public QuickRestore(QuickMember member, SaveGameData data, string? respawnGate, string loadScene, bool returnsToAnchor) {
             Member = member;
             Data = data;
             RespawnGate = respawnGate;
+            LoadScene = loadScene;
+            ReturnsToAnchor = returnsToAnchor;
         }
     }
+
+    private const int BenchRespawnType = 1;
+    private QuickMember? _quickReturn;
+    private string? _quickReturnBench;
+    private bool _quickReturnNoticed;
+    private float _quickReturnRetry;
+    private string? _quickArrivalScene;
+    private float _quickArrivalSeen = -1f;
 
     private sealed class QuickSceneLoadInfo(global::GameManager manager) : global::GameManager.SceneLoadInfo {
         public bool FadeRequested { get; private set; }
@@ -188,8 +200,33 @@ internal partial class CoopSave {
             throw new InvalidOperationException(Lang.Pick("The checkpoint was saved in a different mode.", "这个快速档与当前存档的游戏模式不同。"));
         }
         if (UIManager.instance?.uiState == UIState.PAUSED) PauseManager.ImmediateUnpauseIfPaused();
-        _quickRuntime = new QuickRestore(member, data, gate);
+        var loadScene = member.Scene;
+        var returnsToAnchor = false;
+        if (gate == null && FindQuickWake(data) is { } wake) {
+            loadScene = wake.Scene;
+            gate = wake.Gate;
+            returnsToAnchor = true;
+        }
+        ForgetQuickReturn();
+        _quickRuntime = new QuickRestore(member, data, gate, loadScene, returnsToAnchor);
         HoldQuickRuntime();
+    }
+
+    private static (string Scene, string Gate)? FindQuickWake(SaveGameData data) {
+        (string Scene, string Gate) wake;
+        try {
+            wake = ResolveSlotWake(data);
+        } catch (Exception ex) {
+            Logger.Warn($"Quick load cannot find the bench of the save, entering the saved room directly: {ex.Message}");
+            return null;
+        }
+        if (string.IsNullOrEmpty(wake.Scene) || string.IsNullOrEmpty(wake.Gate) || wake.Scene == ActOpening ||
+            IsSceneWithoutRoom(wake.Scene)) {
+            Logger.Warn($"Quick load has no bench to wake at ('{wake.Scene}', '{wake.Gate}'), entering the saved room directly.");
+            return null;
+        }
+        data.playerData.atBench = data.playerData.respawnType == BenchRespawnType;
+        return wake;
     }
 
     private void CommitQuickRestore(Action<bool> done) {
@@ -238,7 +275,7 @@ internal partial class CoopSave {
             ReferenceEquals(originalPlayer, gm.playerData);
         bool StillActive() => SameSlot() && !restore.Released && _netClient.IsConnected;
         bool InLoadedRoom() => SameSlot() && gm == global::GameManager.UnsafeInstance &&
-            !gm.IsInSceneTransition && SceneUtil.GetCurrentSceneName() == member.Scene;
+            !gm.IsInSceneTransition && SceneUtil.GetCurrentSceneName() == restore.LoadScene;
         if (_rescue is { Outcome: RescueOutcome.Waiting } lying) lying.Outcome = RescueOutcome.Rescued;
         var deadline = Time.realtimeSinceStartup + 45f;
         while (gm.IsInSceneTransition || IsGameSaving() || _rescue != null ||
@@ -268,7 +305,7 @@ internal partial class CoopSave {
                 foreach (var field in QuickTransientFields) field.SetValue(gm.playerData, field.GetValue(restore.Data.playerData));
                 ResetGameTimer!(gm);
                 GetMarkers().Slots[GetSlotKey(member.Slot)] = member.Marker!;
-                _loadedWithCheckpoint = restore.RespawnGate != null && member.Marker?.BossScene != null;
+                _loadedWithCheckpoint = restore.RespawnGate != null && !restore.ReturnsToAnchor && member.Marker?.BossScene != null;
                 if (_loadedWithCheckpoint) _checkpointMoveTime = Time.unscaledTime;
                 _settledTalkGifts.UnionWith(member.SettledGifts);
                 if (member.Scene == ActOpening) {
@@ -289,6 +326,7 @@ internal partial class CoopSave {
         void Place(bool _) {
             if (restore.RespawnGate != null || !SameSlot() || HeroController.UnsafeInstance != hero || gm.GetEntryGateName() != "dreamGate" ||
                 SceneUtil.GetCurrentSceneName() != member.Scene) return;
+            ResetHeroAsAtBench(hero);
             PlaceAtAnchor(hero, member);
             positioned = true;
         }
@@ -310,7 +348,7 @@ internal partial class CoopSave {
             ForgetLocalLayout();
             RestoreAnchorLayout(member);
             var load = new QuickSceneLoadInfo(gm) {
-                SceneName = member.Scene, EntryGateName = restore.RespawnGate ?? "dreamGate", WaitForSceneTransitionCameraFade = true
+                SceneName = restore.LoadScene, EntryGateName = restore.RespawnGate ?? "dreamGate", WaitForSceneTransitionCameraFade = true
             };
             gm.RespawningHero = restore.RespawnGate != null && member.Scene != ActOpening;
             if (member.Scene == ActOpening) {
@@ -336,7 +374,7 @@ internal partial class CoopSave {
                     while (InLoadedRoom() && ScreenFaderUtils.GetColour().a > .001f) {
                         if (Time.realtimeSinceStartup >= fadeDeadline) {
                             ScreenFaderUtils.SetColour(Color.clear);
-                            Logger.Warn($"Cleared the quick-load fade that did not finish in '{member.Scene}'.");
+                            Logger.Warn($"Cleared the quick-load fade that did not finish in '{restore.LoadScene}'.");
                             break;
                         }
                         yield return null;
@@ -358,11 +396,92 @@ internal partial class CoopSave {
             CurrencyCounter.RefreshStartCount(CurrencyType.Shard);
             SaveMarkers();
             if (restore.RespawnGate == null) _quickSavedScene = member.Scene;
-            Logger.Info($"Quick load entered '{member.Scene}' and restored the screen.");
+            if (restore.ReturnsToAnchor) {
+                _quickReturn = member;
+                _quickReturnBench = restore.LoadScene;
+                Logger.Info($"Quick load woke at the bench in '{restore.LoadScene}', returning to '{member.Scene}' after getting up.");
+            } else {
+                Logger.Info($"Quick load entered '{member.Scene}' and restored the screen.");
+            }
         } finally {
             gm.NextSceneWillActivate -= Install;
             hero.preHeroInPosition -= Place;
         }
+    }
+
+    private void ForgetQuickReturn() {
+        _quickReturn = null;
+        _quickReturnBench = null;
+        _quickReturnNoticed = false;
+        _quickReturnRetry = 0f;
+        _quickArrivalScene = null;
+        _quickArrivalSeen = -1f;
+    }
+
+    private void UpdateQuickReturn(HeroController hero) {
+        var gm = global::GameManager.instance;
+        if (_quickReturn == null && _quickArrivalScene == null) return;
+        if (_quickRuntime != null || gm.GameState != GameState.PLAYING || gm.IsInSceneTransition) return;
+        var scene = SceneUtil.GetCurrentSceneName();
+        if (_quickArrivalScene != null) {
+            FinishQuickArrival(hero, scene);
+            return;
+        }
+
+        var member = _quickReturn!;
+        if (member.Slot != gm.profileID || member.Slot != _sessionSlot || scene != _quickReturnBench) {
+            Logger.Info($"Quick load no longer returns to '{member.Scene}': the hero is in '{scene}' of slot {gm.profileID}.");
+            ForgetQuickReturn();
+            return;
+        }
+        if (_quick != null || hero.cState.dead || hero.cState.transitioning || hero.cState.hazardRespawning ||
+            PlayerTargetRegistry.IsPlayerDown(hero.gameObject)) return;
+        if (PlayerData.instance.atBench || hero.controlReqlinquished) {
+            if (PlayerData.instance.atBench && !_quickReturnNoticed) {
+                _quickReturnNoticed = true;
+                Chat(Lang.Pick("Get up to go back to where the save was made.", "站起来就会回到快速存档的位置。"));
+            }
+            return;
+        }
+        if (Time.unscaledTime < _quickReturnRetry) return;
+
+        if (_startingHero != null) _startingHero.preHeroInPosition -= PlaceStartingHero;
+        _startingHero = hero;
+        _startingAnchor = member;
+        hero.preHeroInPosition += PlaceStartingHero;
+        if (!_layouts.ContainsKey(member.Scene)) RestoreAnchorLayout(member);
+        var back = new QuickSceneLoadInfo(gm) {
+            SceneName = member.Scene, EntryGateName = "dreamGate", WaitForSceneTransitionCameraFade = true
+        };
+        if (!BeginMove(hero, back)) {
+            hero.preHeroInPosition -= PlaceStartingHero;
+            _startingHero = null;
+            _startingAnchor = null;
+            _quickReturnRetry = Time.unscaledTime + MoveRetryInterval;
+            Logger.Warn($"The game did not start the quick-load return to '{member.Scene}', trying again.");
+            return;
+        }
+        _quickReturn = null;
+        _quickReturnBench = null;
+        _quickArrivalScene = member.Scene;
+        _quickArrivalSeen = -1f;
+        Logger.Info($"Quick load returns the hero from the bench to the save position in '{member.Scene}'.");
+    }
+
+    private void FinishQuickArrival(HeroController hero, string scene) {
+        if (scene != _quickArrivalScene) {
+            ForgetQuickReturn();
+            return;
+        }
+        _quickSavedScene = scene;
+        if (_quickArrivalSeen < 0f) _quickArrivalSeen = Time.unscaledTime;
+        if (ScreenFaderUtils.GetColour().a > .001f) {
+            if (Time.unscaledTime - _quickArrivalSeen < 2f) return;
+            ScreenFaderUtils.SetColour(Color.clear);
+            Logger.Warn($"Cleared the quick-load return fade that did not finish in '{scene}'.");
+        }
+        RestoreHeroGravity(hero);
+        ForgetQuickReturn();
     }
 
     private static void ReleaseStaleHeroLocks(HeroController hero) {
@@ -374,7 +493,42 @@ internal partial class CoopSave {
         hero.RemoveUnlockRequest(HeroLockStates.All);
     }
 
+    private static void ResetHeroAsAtBench(HeroController hero) {
+        var body = hero.rb2d;
+        if (body.bodyType != RigidbodyType2D.Dynamic || HeroBox.Inactive || hero.cState.dead) {
+            Logger.Info($"Quick load resets the hero as a bench does: body {body.bodyType}, hit box " +
+                $"{(HeroBox.Inactive ? "off" : "on")}, dead {hero.cState.dead}, layer {hero.gameObject.layer}");
+        }
+        hero.gameObject.layer = PlayerLayer;
+        hero.renderer.enabled = true;
+        HeroBox.Inactive = false;
+        hero.heroBox.HeroBoxNormal();
+        body.bodyType = RigidbodyType2D.Dynamic;
+        body.linearVelocity = Vector2.zero;
+        hero.RemoveInvulnerabilitySource(RescueInvulnerability);
+        hero.ResetLook();
+        var state = hero.cState;
+        state.dead = false;
+        state.isFrostDeath = false;
+        state.hazardDeath = false;
+        state.recoiling = false;
+        state.falling = false;
+        hero.airDashed = false;
+        hero.doubleJumped = false;
+        hero.ResetHardLandingTimer();
+        hero.ResetAttacks(true);
+        hero.ResetInput();
+        hero.ResetLavaBell();
+        hero.SetFrostAmount(0f);
+        StatusVignette.SetFrostVignetteAmount(0f);
+        if (PlayerData.instance is { } data) data.isInvincible = false;
+    }
+
     private static void RestoreHeroGravity(HeroController hero) {
+        if (hero.rb2d.bodyType != RigidbodyType2D.Dynamic && !hero.cState.dead) {
+            Logger.Warn("Quick load found the hero body kinematic after entering, making it dynamic.");
+            hero.rb2d.bodyType = RigidbodyType2D.Dynamic;
+        }
         if (hero.controlReqlinquished || hero.cState.dead || hero.IsGravityApplied && hero.rb2d.gravityScale > Mathf.Epsilon) {
             return;
         }
