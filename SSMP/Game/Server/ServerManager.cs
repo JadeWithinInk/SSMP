@@ -774,26 +774,27 @@ internal abstract class ServerManager : IServerManager {
 
         var username = playerData.Username;
 
-        var scenePlayers = new List<KeyValuePair<ushort, ServerPlayerData>>();
-        foreach (var pair in _playerData) {
-            if (pair.Key != id && pair.Value.CurrentScene == room) {
-                scenePlayers.Add(pair);
+        var scenePlayers = new List<ServerPlayerData>();
+        foreach (var (otherId, otherPlayer) in _playerData) {
+            if (otherId != id && otherPlayer.CurrentScene == room) {
+                scenePlayers.Add(otherPlayer);
             }
         }
 
         // Run on by a player alive in it: one who died there for good is on their way out of it as well
-        var newHost = scenePlayers.Find(pair => !pair.Value.DiedForGood).Value;
+        var newHost = scenePlayers.Find(player => !player.DiedForGood);
         if (playerData.IsSceneHost && newHost != null) {
-            HandOverSceneHost(playerData, newHost, room, scenePlayers.ConvertAll(pair => pair.Value), "left scene");
+            HandOverSceneHost(playerData, newHost, room, scenePlayers, "left scene");
         }
 
-        foreach (var pair in scenePlayers) {
-            Logger.Info($"Sending leave scene packet to {pair.Key}");
-            var updateManager = _netServer.GetUpdateManagerForClient(pair.Key);
+        var scene = SceneOf(room);
+        foreach (var otherPlayer in scenePlayers) {
+            Logger.Info($"Sending leave scene packet to {otherPlayer.Id}");
+            var updateManager = _netServer.GetUpdateManagerForClient(otherPlayer.Id);
             if (disconnected) {
                 updateManager?.AddPlayerDisconnectData(id, username, timeout);
             } else {
-                updateManager?.AddPlayerLeaveSceneData(id, SceneOf(room));
+                updateManager?.AddPlayerLeaveSceneData(id, scene);
             }
         }
 
@@ -802,7 +803,7 @@ internal abstract class ServerManager : IServerManager {
         playerData.IsSceneHost = false;
 
         // Everyone left in it died there for good
-        if (scenePlayers.Count > 0 && newHost == null && room.Length > 0 && room == SceneOf(room)) {
+        if (scenePlayers.Count > 0 && newHost == null && room.Length > 0 && room == scene) {
             EndRoom(room);
         }
 

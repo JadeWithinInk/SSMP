@@ -41,7 +41,7 @@ internal partial class CoopSave {
     /// creature gets to a step of its own (see <see cref="ToldOnTheWay"/>), the first first, as long as it has not got
     /// to them (see <see cref="KeepOwnStep"/>), with whether it got to each by itself from where it was as it came.
     /// </summary>
-    private readonly Dictionary<Fsm, List<(ClientPlayerData Player, CoopSaveUpdate Step, bool ByItself)>>
+    private readonly Dictionary<Fsm, Queue<(ClientPlayerData Player, CoopSaveUpdate Step, bool ByItself)>>
         _keptOwnSteps = new();
 
     /// <summary>
@@ -523,11 +523,11 @@ internal partial class CoopSave {
     /// </summary>
     private void KeepOwnStep(Fsm fsm, ClientPlayerData player, CoopSaveUpdate update) {
         if (!_keptOwnSteps.TryGetValue(fsm, out var kept)) {
-            kept = [];
+            kept = new();
             _keptOwnSteps[fsm] = kept;
         }
 
-        kept.Add((player, update, Reaches(fsm, update.StateName, [])));
+        kept.Enqueue((player, update, Reaches(fsm, update.StateName, [])));
         if (kept.Count == 1) {
             CatchUpBehind(fsm, update);
         }
@@ -543,13 +543,24 @@ internal partial class CoopSave {
             return null;
         }
 
-        var index = kept.FindIndex(each => each.Step.StateName == stateName);
-        if (index < 0) {
+        var skipped = 0;
+        foreach (var pending in kept) {
+            if (pending.Step.StateName == stateName) {
+                break;
+            }
+
+            skipped++;
+        }
+
+        if (skipped == kept.Count) {
             return null;
         }
 
-        var step = kept[index].Step;
-        kept.RemoveRange(0, index + 1);
+        for (var i = 0; i < skipped; i++) {
+            kept.Dequeue();
+        }
+
+        var step = kept.Dequeue().Step;
         if (kept.Count == 0) {
             _keptOwnSteps.Remove(fsm);
         }
@@ -590,9 +601,8 @@ internal partial class CoopSave {
             // One that is taken may take the state machine on by itself into the state of the next, which then goes
             // (see ReachKeptStep; review of a0d1558: it was taken again)
             while (generation == _creatureReplayGeneration && _keptOwnSteps.TryGetValue(fsm, out kept) &&
-                   takes?.Invoke(kept[0].Step) != false) {
-                var (player, step, _) = kept[0];
-                kept.RemoveAt(0);
+                   takes?.Invoke(kept.Peek().Step) != false) {
+                var (player, step, _) = kept.Dequeue();
                 if (kept.Count == 0) {
                     _keptOwnSteps.Remove(fsm);
                 }
@@ -652,7 +662,8 @@ internal partial class CoopSave {
             return true;
         }
 
-        if (!ReachesQueuedStep(fsm, kept[0].Step)) {
+        var first = kept.Peek().Step;
+        if (!ReachesQueuedStep(fsm, first)) {
             return false;
         }
 
@@ -661,14 +672,14 @@ internal partial class CoopSave {
         // blows on it, up to 0.3 s, for its breaking of the spikes to be told (review of 410e06d). Not one at a blow,
         // whose replay comes here right after it, and would set this one off as well (see CoopSave.OwnBlowSteps): those
         // before it go with it, as they came
-        if (!Reaches(fsm, kept[0].Step.StateName, []) && !FinishingWindUp(fsm, kept[0].Step)) {
+        if (!Reaches(fsm, first.StateName, []) && !FinishingWindUp(fsm, first)) {
             if (update.PartCount is OwnStruckPart or OwnHostStruckPart) {
                 return false;
             }
 
             Logger.Info(
                 $"[Own creatures] '{update.ObjectPath}' went to '{update.StateName}' of '{fsm.Name}' in " +
-                $"{player.Username}'s game, which waits here until it is told to go to '{kept[0].Step.StateName}', a " +
+                $"{player.Username}'s game, which waits here until it is told to go to '{first.StateName}', a " +
                 "step there before it"
             );
             KeepOwnStep(fsm, player, update);
@@ -680,7 +691,7 @@ internal partial class CoopSave {
         Logger.Info(
             $"[Own creatures] '{update.ObjectPath}' went to '{update.StateName}' of '{fsm.Name}' in " +
             $"{player.Username}'s game, which it does not get to by itself, while it is still on its way here to " +
-            $"'{kept[0].Step.StateName}', a step there before it: it plays its move through first"
+            $"'{first.StateName}', a step there before it: it plays its move through first"
         );
         return true;
     }
@@ -793,19 +804,20 @@ internal partial class CoopSave {
             // ReachesByItself). Nor does one that another one was to tell the first of them, which is past that here
             // and told it where it did not hear it, or was taken elsewhere, nor one whose next step came behind one
             // that it was told (see KeepsForAfterMove)
+            var (_, firstStep, byItself) = kept.Peek();
             var holds = _heldOwnSteps.TryGetValue(fsm, out var heldIn);
-            var cutShort = CutShortThere(fsm, kept[0].Step);
-            var toldNoMore = !kept[0].ByItself && !holds && !ReachesQueuedStep(fsm, kept[0].Step);
+            var cutShort = CutShortThere(fsm, firstStep);
+            var toldNoMore = !byItself && !holds && !ReachesQueuedStep(fsm, firstStep);
             var decision = CreatureStepOrder.DecideKeptStep(
-                holds, cutShort, toldNoMore, now - kept[0].Step.CameAt, MoveThroughWait
+                holds, cutShort, toldNoMore, now - firstStep.CameAt, MoveThroughWait
             );
             if (decision == KeptCreatureStep.Wait) {
-                CatchUpBehind(fsm, kept[0].Step);
+                CatchUpBehind(fsm, firstStep);
                 continue;
             }
 
             if (PlaysOwnMove(fsm) ||
-                decision == KeptCreatureStep.CatchUp && FinishingWindUp(fsm, kept[0].Step)) {
+                decision == KeptCreatureStep.CatchUp && FinishingWindUp(fsm, firstStep)) {
                 continue;
             }
 
@@ -820,10 +832,10 @@ internal partial class CoopSave {
             // by itself as before, where it does
             if (decision == KeptCreatureStep.TakeFirst) {
                 Logger.Info(
-                    $"[Own creatures] '{kept[0].Step.ObjectPath}' " + (holds
+                    $"[Own creatures] '{firstStep.ObjectPath}' " + (holds
                         ? $"waits in '{heldIn}' of '{fsm.Name}' for the scene host's step, which came already as one " +
-                          $"that it was to get to by itself, and goes to '{kept[0].Step.StateName}'"
-                        : $"goes to '{kept[0].Step.StateName}' of '{fsm.Name}', a step of the scene host's that it " +
+                          $"that it was to get to by itself, and goes to '{firstStep.StateName}'"
+                        : $"goes to '{firstStep.StateName}' of '{fsm.Name}', a step of the scene host's that it " +
                           "was to get to by itself, as " + (cutShort
                               ? $"a blow cut '{fsm.ActiveStateName}' short there"
                               : $"nothing is on its way to tell it so in '{fsm.ActiveStateName}'"))
@@ -845,7 +857,7 @@ internal partial class CoopSave {
             }
 
             Logger.Info(
-                $"[Own creatures] '{kept[0].Step.ObjectPath}' did not get to '{kept[0].Step.StateName}' of " +
+                $"[Own creatures] '{firstStep.ObjectPath}' did not get to '{firstStep.StateName}' of " +
                 $"'{fsm.Name}' by itself within {MoveThroughWait:F0}s of when it came, and is set onto the scene " +
                 "host's latest"
             );
@@ -1011,20 +1023,20 @@ internal partial class CoopSave {
                 continue;
             }
 
-            var onItsWay = _keptOwnSteps.TryGetValue(fsm, out var kept);
-            if (!_ownWays.Contains(fsm) && (onItsWay
-                    ? ReachesQueuedStep(fsm, kept![0].Step)
+            var firstStep = _keptOwnSteps.TryGetValue(fsm, out var kept) ? kept.Peek().Step : null;
+            if (!_ownWays.Contains(fsm) && (firstStep != null
+                    ? ReachesQueuedStep(fsm, firstStep)
                     : StillOnItsWay(fsm, pair.Value[0].Step))) {
                 continue;
             }
 
             _stepsAfterMove.Remove(fsm);
             var steps = pair.Value;
-            var why = !onItsWay
+            var why = firstStep == null
                 ? $"is through its move in '{fsm.Name}' here, {Time.unscaledTime - steps[0].Step.CameAt:F2}s " +
                   "after the first of them came"
                 : _ownWays.Contains(fsm) ? $"went on a way of its own in '{fsm.Name}' here"
-                : $"does not get to '{kept![0].Step.StateName}' by itself any more";
+                : $"does not get to '{firstStep.StateName}' by itself any more";
             Logger.Info(
                 $"[Own creatures] '{steps[0].Step.ObjectPath}' {why}, and takes the {steps.Count} step(s) of the " +
                 "scene host's that came meanwhile, as they came: " +

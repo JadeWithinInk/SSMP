@@ -3743,9 +3743,13 @@ internal partial class CoopSave {
     /// before the check (see <see cref="KeepOwnStep"/>).
     /// </summary>
     private bool GoesOtherwiseThere(Fsm fsm, string toState) {
-        return fsm.ActiveState is { } check && _keptOwnSteps.TryGetValue(fsm, out var kept) &&
-               kept[0].Step.StateName != toState && ChecksRepeat(check) &&
-               Array.Exists(check.Transitions, way => way.ToState == kept[0].Step.StateName);
+        if (fsm.ActiveState is not { } check || !_keptOwnSteps.TryGetValue(fsm, out var kept)) {
+            return false;
+        }
+
+        var firstState = kept.Peek().Step.StateName;
+        return firstState != toState && ChecksRepeat(check) &&
+               Array.Exists(check.Transitions, way => way.ToState == firstState);
     }
 
     /// <summary>

@@ -46,11 +46,13 @@ internal sealed class PositionSampler(double stillEvery) {
     private const double SmoothedSteps = 2.5;
 
     /// <summary>
-    /// The latest samples, the oldest first: all since the position last stood, as far as they fit.
+    /// The latest samples since the position last stood, in a circular buffer.
     /// </summary>
     private readonly (double At, float X, float Y)[] _trail = new (double, float, float)[16];
 
     private int _trailCount;
+
+    private int _latestTrailIndex;
 
     private bool _has;
 
@@ -146,21 +148,28 @@ internal sealed class PositionSampler(double stillEvery) {
     }
 
     private void Push(double now, float x, float y) {
-        if (_trailCount == _trail.Length) {
-            System.Array.Copy(_trail, 1, _trail, 0, _trail.Length - 1);
-            _trailCount--;
+        if (++_latestTrailIndex == _trail.Length) {
+            _latestTrailIndex = 0;
         }
 
-        _trail[_trailCount++] = (now, x, y);
+        _trail[_latestTrailIndex] = (now, x, y);
+        if (_trailCount < _trail.Length) {
+            _trailCount++;
+        }
     }
 
     /// <summary>
     /// The sample to read the speed from: the oldest that is no older than the given time, or the last one.
     /// </summary>
     private (double At, float X, float Y) TrailStart(double now, double within) {
-        var index = _trailCount - 1;
-        while (index > 0 && now - _trail[index - 1].At <= within) {
-            index--;
+        var index = _latestTrailIndex;
+        for (var remaining = _trailCount - 1; remaining > 0; remaining--) {
+            var previous = index == 0 ? _trail.Length - 1 : index - 1;
+            if (now - _trail[previous].At <= within) {
+                index = previous;
+            } else {
+                break;
+            }
         }
 
         return _trail[index];

@@ -723,6 +723,9 @@ internal class ChatBox : IChatBox {
     /// <param name="text">The text as a string.</param>
     /// <returns>A new string that has all empty color tags removed.</returns>
     private static string RemoveEmptyColorTags(string text) {
+        const string closingTag = "</color>";
+        StringBuilder? result = null;
+        var copyFrom = 0;
         var searchFrom = 0;
         while (searchFrom < text.Length) {
             var open = text.IndexOf("<color", searchFrom, StringComparison.OrdinalIgnoreCase);
@@ -731,21 +734,20 @@ internal class ChatBox : IChatBox {
             var openEnd = text.IndexOf('>', open + 1);
             if (openEnd == -1) break;
 
-            var close = text.IndexOf("</color>", openEnd + 1, StringComparison.OrdinalIgnoreCase);
+            var close = text.IndexOf(closingTag, openEnd + 1, StringComparison.OrdinalIgnoreCase);
             if (close == -1) break;
 
-            var inner = text.Substring(openEnd + 1, close - openEnd - 1);
-
-            if (string.IsNullOrWhiteSpace(inner)) {
-                text = text.Remove(close, 8); // "</color>".Length
-                text = text.Remove(open, openEnd - open + 1);
-                searchFrom = open;
-            } else {
-                searchFrom = close + 8;
+            searchFrom = close + closingTag.Length;
+            var innerLength = close - openEnd - 1;
+            if (text.AsSpan(openEnd + 1, innerLength).IsWhiteSpace()) {
+                result ??= new StringBuilder(text.Length);
+                result.Append(text, copyFrom, open - copyFrom);
+                result.Append(text, openEnd + 1, innerLength);
+                copyFrom = searchFrom;
             }
         }
 
-        return text;
+        return result == null ? text : result.Append(text, copyFrom, text.Length - copyFrom).ToString();
     }
 
     /// <summary>
