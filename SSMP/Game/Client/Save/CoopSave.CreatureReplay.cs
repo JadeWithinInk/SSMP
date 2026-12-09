@@ -1229,7 +1229,7 @@ internal partial class CoopSave {
     /// </summary>
     private readonly record struct OwnStep(
         string State, List<int> Counts, Vector3 Place, float Facing, float Side = 0f, bool OwnWay = false, float At = 0f,
-        string? From = null
+        string? From = null, bool Looks = false
     );
 
     private bool PassedOnItsWay(Fsm fsm, CoopSaveUpdate update) {
