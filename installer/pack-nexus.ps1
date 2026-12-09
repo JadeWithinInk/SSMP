@@ -31,7 +31,7 @@ $ErrorActionPreference = 'Stop'
 $PackageName = 'silksong-coop-mod'
 
 # The folder of the stage that holds the loader, BepInEx's release unpacked (see pack-npm.ps1)
-$LoaderFolder = 'BepInEx_win_x64_5.4.23.4'
+$LoaderFolder = 'BepInEx_win_x64_5.4.23.6'
 
 # Where the plugin goes in the game folder, which is where the zip puts it
 $PluginPath = 'BepInEx/plugins/SSMP'

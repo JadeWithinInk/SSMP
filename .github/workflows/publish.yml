@@ -47,7 +47,7 @@ jobs:
       - name: Download BepInEx
         run: |
           New-Item -ItemType Directory -Path dist-assets -Force | Out-Null
-          Invoke-WebRequest 'https://github.com/BepInEx/BepInEx/releases/download/v5.4.23.4/BepInEx_win_x64_5.4.23.4.zip' -OutFile 'dist-assets/BepInEx_win_x64_5.4.23.4.zip' -TimeoutSec 60
+          Invoke-WebRequest 'https://github.com/BepInEx/BepInEx/releases/download/v5.4.23.6/BepInEx_win_x64_5.4.23.6.zip' -OutFile 'dist-assets/BepInEx_win_x64_5.4.23.6.zip' -TimeoutSec 60
 
       - name: Build and stage the installer
         run: ./installer/pack-npm.ps1

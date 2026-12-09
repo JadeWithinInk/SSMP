@@ -68,7 +68,7 @@ $ApiBase = if ($env:SSMP_GITHUB_API_URL) { $env:SSMP_GITHUB_API_URL.TrimEnd('/')
 $UserAgent = "$PackageName-upload"
 
 # The folder of the stage that holds the loader, BepInEx's release unpacked (see pack-npm.ps1)
-$LoaderFolder = 'BepInEx_win_x64_5.4.23.4'
+$LoaderFolder = 'BepInEx_win_x64_5.4.23.6'
 
 $ExcludedFromZip = @('package.json', 'README.md')
 if ($WithoutUpdater) { $ExcludedFromZip += @('UPDATE.bat', 'update.ps1') }

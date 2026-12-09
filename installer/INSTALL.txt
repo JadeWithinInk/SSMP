@@ -102,8 +102,8 @@ C. 升级本 fork 的联机插件
   再清理 BepInEx 及游戏根目录的 winhttp.dll、doorstop_config.ini 等加载器文件。
 
 包里的 BepInEx 文件（N 网的包里是 BepInEx 文件夹和 winhttp.dll 这些，带 INSTALL.bat 的包里
-是 BepInEx_win_x64_5.4.23.4 文件夹），是 BepInEx 官方在 GitHub 上发布的原版压缩包
-（BepInEx_win_x64_5.4.23.4.zip，638,940 字节）原样解压出来的，一个都没改。
+是 BepInEx_win_x64_5.4.23.6 文件夹），是 BepInEx 官方在 GitHub 上发布的原版压缩包
+（BepInEx_win_x64_5.4.23.6.zip，642,076 字节）原样解压出来的，一个都没改。
 
 有一点要提前说：BepInEx 这类模组加载器的工作方式，是在游戏
 exe 旁边放一个 dll（就是 winhttp.dll），让游戏启动时连带加载它。
@@ -230,5 +230,5 @@ INSTALL.bat 会尝试自动备份；N 网的包请按上面 A 的第 1 步自己
     完整条款见 LICENSE-BouncyCastle.md（N 网的包里在 BepInEx\plugins\SSMP 下，
     带 INSTALL.bat 的包里就在这份说明旁边）。
   BepInEx 的文件（N 网的包里是 winhttp.dll 这些，和 BepInEx 文件夹里除了 plugins\SSMP
-    以外的东西；带 INSTALL.bat 的包里是 BepInEx_win_x64_5.4.23.4 文件夹）—— BepInEx 官方发布的原包
+    以外的东西；带 INSTALL.bat 的包里是 BepInEx_win_x64_5.4.23.6 文件夹）—— BepInEx 官方发布的原包
     原样解压出来的，一个字节都没有改过。

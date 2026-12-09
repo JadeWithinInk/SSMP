@@ -16,7 +16,7 @@
 param(
     # The BepInEx loader archive. It is a third-party binary and stays out of the repository on purpose (see
     # installer/README.md), so it lives in a gitignored folder rather than being committed or downloaded silently.
-    [string] $BepInExZip = (Join-Path $PSScriptRoot '..\dist-assets\BepInEx_win_x64_5.4.23.4.zip'),
+    [string] $BepInExZip = (Join-Path $PSScriptRoot '..\dist-assets\BepInEx_win_x64_5.4.23.6.zip'),
 
     # Where the staged package is assembled. Defaults beside the repository so a stale stage is easy to spot.
     [string] $OutDir = (Join-Path $PSScriptRoot '..\dist-npm'),
@@ -31,12 +31,12 @@ $PackageName = 'silksong-coop-mod'
 
 # Pinned so a swapped or truncated loader archive fails here rather than on the other player's machine. If the
 # loader is ever upgraded on purpose, change this hash in the same commit that changes the file.
-$BepInExSha256 = 'F881201B79DA03E513BF97CDF39607FFA7F9E0D31A519B1AEECA8EB60F8309E7'
+$BepInExSha256 = '6C57A714A892EFB4E9E1FEF63D608A3391F30EC984031C465404E4EE381A0755'
 
 # The folder the loader archive is unpacked into, which install.ps1 looks for. The package carries it unpacked rather
 # than the archive itself: Nexus Mods quarantines an upload that holds another archive (its help page "Why has my mod
 # been quarantined?"), which kept every version of the mod page's file from being downloaded (2026-10-17).
-$LoaderFolder = 'BepInEx_win_x64_5.4.23.4'
+$LoaderFolder = 'BepInEx_win_x64_5.4.23.6'
 
 $RepoRoot = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 $Csproj = Join-Path $RepoRoot 'SSMP\SSMP.csproj'
@@ -113,7 +113,7 @@ try {
     if (-not (Test-Path $BepInExZip)) {
         throw ("No loader archive at: $BepInExZip`n" +
                "      It is a third-party binary kept out of the repository on purpose. Put a copy there, or pass`n" +
-               "      -BepInExZip <path>. The pinned one is BepInEx's own GitHub release 5.4.23.4.")
+               "      -BepInExZip <path>. The pinned one is BepInEx's own GitHub release 5.4.23.6.")
     }
     $loaderHash = (Get-FileHash $BepInExZip -Algorithm SHA256).Hash
     if ($loaderHash -ne $BepInExSha256) {
