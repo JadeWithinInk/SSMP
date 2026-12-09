@@ -1212,7 +1212,8 @@ internal partial class CoopSave {
         var step = new OwnStep(
             toState.Name, SharedDice.RollCounts(creature), creature.transform.position, creature.transform.localScale.x,
             target != null ? target.transform.position.x - creature.transform.position.x : 0f, _ownWays.Contains(self),
-            Time.unscaledTime, self.ActiveStateName
+            Time.unscaledTime, self.ActiveStateName,
+            HasLookAtPlayers(toState) || self.ActiveState is { } fromState && HasLookAtPlayers(fromState)
         );
         if (!_ownSteps.TryGetValue(self, out var steps)) {
             steps = [];
@@ -1224,15 +1225,15 @@ internal partial class CoopSave {
 
         // A step of the scene host's that it was to get to by itself, which it gets to now (see KeepOwnStep): that step
         // answers this one and the steps before it, which a later step of the scene host's to the same state is not
-        // to be taken for (see TakeOwnStep; review of 26d9231). It starts facing as there, and looks at the player that
-        // it goes after where that game had them, as at a step that it takes as it comes (see SeeTargetAsTold): the fat
+        // to be taken for (see TakeOwnStep; review of 26d9231). A move that looks at a player, or follows a state
+        // that did, starts facing as there. It sees the target where that game had them (see SeeTargetAsTold): the fat
         // fly, at whose feet the player stood, turned to one side of itself in each game and rolled off that way, and
         // was put back 11.1 at its next move (the user's log of 11-29, 20:15:36.375; USER 11-25 "看人的部分听房主")
         var kept = ReachKeptStep(self, toState.Name);
         if (kept != null) {
             steps.Clear();
             TakeLooksAsTold(self, kept);
-            if (MovesAt(self, kept) && !TurnsByItself(creature, kept) &&
+            if (step.Looks && MovesAt(self, kept) && !TurnsByItself(creature, kept) &&
                 !Mathf.Approximately(creature.transform.localScale.x, kept.Values[2])) {
                 Logger.Info(
                     $"[Own creatures] '{OwnCreatures.PlaceOf(creature)}' gets to '{toState.Name}' of '{self.Name}' by " +
@@ -2813,7 +2814,8 @@ internal partial class CoopSave {
                     $"{took.Side:F1} across from it here, who is {update.Values[OwnBesideValue]:F1} across from it in " +
                     $"{player.Username}'s game, and turns round"
                 );
-            } else if (newest && !Mathf.Approximately(took.Facing, update.Values[2]) &&
+            } else if (newest && took.Looks && !TurnsByItself(creature, update) &&
+                       !Mathf.Approximately(took.Facing, update.Values[2]) &&
                        Mathf.Approximately(transform.localScale.x, took.Facing)) {
                 // Facing the way it faced there as it took the step, when that is the step it is at and the state has
                 // not turned it here since: it faced the player it went after where this game has them. A state that
