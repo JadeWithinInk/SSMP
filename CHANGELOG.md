@@ -4,7 +4,28 @@
 
 ## [Unreleased]
 
-- 修复客机上的爬虫在路尽头掉头后，又被场景主机较晚传来的巡逻动作转回去、倒着走的问题。怪物瞄准玩家或刚瞄准完开始冲刺时，仍会按场景主机的朝向校正。
+## [0.6.3] - 2026-12-09
+
+### 联机房间
+
+- 联机 Boss 战改为全队到齐后开场。先到的队友可以在触发区等候；开战后才连上的玩家可以选择等待或离开，等待期间不参与本场战斗和结算。 [#123](https://github.com/JadeWithinInk/SSMP/pull/123)
+- 普通联机掉线后，客机可以在「开始联机」里回到上次的房间，离线游玩时也可以从暂停菜单「保存并回到房间」。 [#119](https://github.com/JadeWithinInk/SSMP/pull/119)
+- 在选档界面首次以单人打开联机存档时，会先说明再次开房和加入别人时的进度规则。 [#117](https://github.com/JadeWithinInk/SSMP/pull/117)
+
+### 联机战斗
+
+- 修复客机上的爬虫在路尽头掉头后，又被场景主机较晚传来的巡逻动作转回去、倒着走的问题。怪物瞄准玩家或刚瞄准完开始冲刺时，仍会按场景主机的朝向校正。 [#118](https://github.com/JadeWithinInk/SSMP/pull/118)
+- 修复 Boss 多部件动作和受击在客机上回放顺序错乱的问题。 [#120](https://github.com/JadeWithinInk/SSMP/pull/120)
+- 修复 Boss 部件校正时串用随机与召唤计数的问题。 [#121](https://github.com/JadeWithinInk/SSMP/pull/121)
+- 修复同一对象上有同名 PlayMaker 状态机时，联机回放可能选错状态机的问题。 [#122](https://github.com/JadeWithinInk/SSMP/pull/122)
+
+### 性能
+
+- 减少战斗回放、位置采样、聊天、联机消息解码、场景部件回放、血条绘制和动画片段查找中的重复计算与内存分配。 [#112](https://github.com/JadeWithinInk/SSMP/pull/112) · [#113](https://github.com/JadeWithinInk/SSMP/pull/113) · [#114](https://github.com/JadeWithinInk/SSMP/pull/114) · [#115](https://github.com/JadeWithinInk/SSMP/pull/115) · [#116](https://github.com/JadeWithinInk/SSMP/pull/116)
+
+### 安装包
+
+- 内置的 BepInEx 加载器升级到 5.4.23.6。修复 Unity 6 下游戏自身日志无法写入的问题，以及 Unity 日志回调被裁剪时所有插件都不加载的问题。
 
 ## [0.6.2] - 2026-12-09
 
