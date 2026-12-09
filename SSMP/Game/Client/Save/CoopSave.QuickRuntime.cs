@@ -259,6 +259,7 @@ internal partial class CoopSave {
             gm.NextSceneWillActivate -= Install;
             try {
                 if (!StillActive()) throw new InvalidOperationException("The quick-load slot is no longer active.");
+                ReleaseStaleHeroLocks(hero);
                 ClearQuickWorldState();
                 // The outgoing room has saved its objects. Install the checkpoint before the new room reads them.
                 // Keep the singletons themselves: the hero and persistent HUD objects still refer to them.
@@ -349,6 +350,7 @@ internal partial class CoopSave {
             if (!installed || !load.FadeRequested || !InLoadedRoom() || !StillActive()) {
                 throw new InvalidOperationException("The quick load was cancelled.");
             }
+            RestoreHeroGravity(hero);
             ToolItemManager.SendEquippedChangedEvent(true);
             EventRegister.SendEvent(EventRegisterEvents.HealthUpdate);
             EventRegister.SendEvent(EventRegisterEvents.UpdateBlueHealth);
@@ -361,6 +363,26 @@ internal partial class CoopSave {
             gm.NextSceneWillActivate -= Install;
             hero.preHeroInPosition -= Place;
         }
+    }
+
+    private static void ReleaseStaleHeroLocks(HeroController hero) {
+        var stale = hero.HeroLockState;
+        if (stale != HeroLockStates.None) {
+            Logger.Info($"Quick load released hero locks '{stale}' left by the previous room.");
+            hero.SetLockStates(HeroLockStates.None);
+        }
+        hero.RemoveUnlockRequest(HeroLockStates.All);
+    }
+
+    private static void RestoreHeroGravity(HeroController hero) {
+        if (hero.controlReqlinquished || hero.cState.dead || hero.IsGravityApplied && hero.rb2d.gravityScale > Mathf.Epsilon) {
+            return;
+        }
+        Logger.Warn($"Quick load found the hero without gravity (locks '{hero.HeroLockState}'), restoring it.");
+        hero.RemoveLockStates(HeroLockStates.GravityLocked);
+        hero.RemoveUnlockRequest(HeroLockStates.GravityLocked);
+        hero.AffectedByGravity(true);
+        if (hero.rb2d.gravityScale <= Mathf.Epsilon) hero.ResetGravity();
     }
 
     private void ClearQuickWorldState() {
