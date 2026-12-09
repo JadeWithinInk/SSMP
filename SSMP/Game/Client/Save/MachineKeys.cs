@@ -1,13 +1,12 @@
 using System.Collections.Generic;
 using System.Globalization;
-using UnityEngine;
 
 namespace SSMP.Game.Client.Save;
 
 /// <summary>
 /// A component's name and ordinal among same-named components, including disabled ones in prefab order.
 /// </summary>
-internal static class MachineKeys {
+internal static partial class MachineKeys {
     private static readonly List<PlayMakerFSM> Machines = [];
 
     public static string Of(PlayMakerFSM machine) {
@@ -17,39 +16,6 @@ internal static class MachineKeys {
         } finally {
             Machines.Clear();
         }
-    }
-
-    public static string Of(HutongGames.PlayMaker.Fsm fsm) {
-        return fsm.FsmComponent is { } machine && machine != null && machine.Fsm == fsm ? Of(machine) : fsm.Name;
-    }
-
-    public static PlayMakerFSM? Find(GameObject owner, string key) {
-        owner.GetComponents(Machines);
-        try {
-            if (FirstNamed(key) is { } first) {
-                return first;
-            }
-
-            var separator = key.LastIndexOf('#');
-            if (separator < 0) {
-                return null;
-            }
-
-            var name = key[..separator];
-            for (var i = 0; i < Machines.Count; i++) {
-                if (Machines[i] != null && Machines[i].FsmName == name && KeyAt(i) == key) {
-                    return Machines[i];
-                }
-            }
-
-            return null;
-        } finally {
-            Machines.Clear();
-        }
-    }
-
-    public static PlayMakerFSM? FindOn(GameObject owner, string key) {
-        return Find(owner, key) is { isActiveAndEnabled: true, Fsm: not null } machine ? machine : null;
     }
 
     private static PlayMakerFSM? FirstNamed(string name) {

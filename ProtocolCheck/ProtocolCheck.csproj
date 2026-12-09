@@ -28,6 +28,7 @@
         <EmbeddedResource Include="../SSMP/Resource/entity-registry.json" LogicalName="entity-registry.json"/>
         <Compile Include="../SSMP/Game/Client/Save/CreatureBlowOrder.cs" Link="CreatureBlowOrder.cs"/>
         <Compile Include="../SSMP/Game/Client/Save/MachineKeys.cs" Link="MachineKeys.cs"/>
+        <Compile Include="../SSMP/Game/Client/Save/MachineKeys.Lookup.cs" Link="MachineKeys.Lookup.cs"/>
         <Compile Include="../SSMP/Game/Client/Save/CreatureStepHistory.cs" Link="CreatureStepHistory.cs"/>
         <Compile Include="../SSMP/Game/Client/Entity/ToldValues.ObjectTargets.cs" Link="ToldValues.ObjectTargets.cs"/>
         <Compile Include="../SSMP/Game/Client/Save/CreatureReplaySnapshot.cs" Link="CreatureReplaySnapshot.cs"/>
