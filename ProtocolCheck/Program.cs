@@ -64,6 +64,8 @@ internal static class Program {
         ("--position-sync", PositionSyncCheck.Run),
         ("--room-menu-pause", RoomMenuPauseCheck.Run),
         ("--hitstop-debt", HitstopDebtCheck.Run),
+        ("--enemy-drop-settings", EnemyDropSettingsCheck.Run),
+        ("--enemy-drop-amounts", EnemyDropAmountsCheck.Run),
     ];
 
     private static int Main(string[] args) {

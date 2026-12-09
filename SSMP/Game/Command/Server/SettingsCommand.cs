@@ -82,9 +82,11 @@ internal class SettingsCommand : IServerCommand, ICommandWithDescription {
             return;
         }
 
-        if (propName == nameof(ServerSettings.AskBeforeSteelSoulDeath) &&
+        if (Settings.ServerSettings.IsHostRule(propName) &&
             commandSender is IPlayerCommandSender player && !_serverManager.IsRoomHost(player.Id)) {
-            commandSender.SendMessage("Only the room host may change Steel Soul protection.");
+            commandSender.SendMessage(propName == nameof(ServerSettings.AskBeforeSteelSoulDeath)
+                ? "Only the room host may change Steel Soul protection."
+                : "Only the room host may change enemy drop multipliers.");
             return;
         }
 
@@ -110,7 +112,9 @@ internal class SettingsCommand : IServerCommand, ICommandWithDescription {
                 return;
             }
 
-            newValueObject = newValueByte;
+            newValueObject = Settings.ServerSettings.IsEnemyDropRule(propName)
+                ? Settings.ServerSettings.NormalizeDropMultiplier(newValueByte)
+                : newValueByte;
         } else {
             commandSender.SendMessage(
                 $"Could not change value of setting with name: {propName} (unhandled type)");

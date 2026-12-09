@@ -53,6 +53,16 @@ internal sealed class RoomSettingsView {
         rules.Height += RowHeight;
         AddSwitch(rules, nameof(IServerSettings.LocalClashHitstop),
             "Clash hitstop only for the striker", "拼刀顿帧只停自己");
+        AddDropMultiplier(rules, nameof(IServerSettings.EnemyRosaryDropMultiplier),
+            "Enemy rosary drops", "敌人念珠掉落量");
+        AddDropMultiplier(rules, nameof(IServerSettings.EnemyShellShardDropMultiplier),
+            "Enemy shell shard drops", "敌人甲壳碎片掉落量");
+        var dropNote = Label(rules.Root, "EnemyDropNote", "", .03f, .97f, rules.Height);
+        dropNote.fontSize = 13;
+        dropNote.color = CenteredMenuStyle.Muted;
+        rules.RefreshRows.Add((_, _) => dropNote.text = Pick(
+            "Only regular drops from future enemy kills.", "仅对之后击败敌人时的普通掉落生效。"));
+        rules.Height += RowHeight;
         AddSwitch(rules, nameof(IServerSettings.IsPvpEnabled), "Player vs player", "玩家对战（PvP）");
         AddSwitch(rules, nameof(IServerSettings.TeamsEnabled), "Teams", "允许组队");
         AddSwitch(rules, nameof(IServerSettings.DisplayNames), "Player names", "显示玩家名称");
@@ -206,6 +216,22 @@ internal sealed class RoomSettingsView {
     }
 
     private static string[] SwitchValues() => [Pick("Off", "关闭"), Pick("On", "开启")];
+
+    private void AddDropMultiplier(Page page, string key, string english, string chinese) {
+        var (read, write) = Bind<byte>(key);
+        var title = Label(page.Root, key + "Label", "", .03f, .60f, page.Height);
+        var option = Option(page.Root, key, DropMultiplierValues(), .61f, .97f, page.Height,
+            index => Change(s => write(s, (byte) index)));
+        page.RefreshRows.Add((settings, editable) => {
+            title.text = Pick(english, chinese);
+            option.SetValues(DropMultiplierValues());
+            option.SetIndex(ServerSettings.NormalizeDropMultiplier(read(settings)));
+            option.SetInteractable(editable);
+        });
+        page.Height += RowHeight;
+    }
+
+    private static string[] DropMultiplierValues() => [Pick("×1 Original", "×1 原版"), "×1.5", "×2"];
 
     private void AddDamage(Page page, string key, string english, string chinese) {
         var (read, write) = Bind<byte>(key);

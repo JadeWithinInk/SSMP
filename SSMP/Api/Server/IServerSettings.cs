@@ -164,4 +164,10 @@ public interface IServerSettings {
 
     /// <summary>Whether a clash or parry pauses only the game of the player who made it, which then catches up.</summary>
     bool LocalClashHitstop { get; }
+
+    /// <summary>The multiplier for ordinary enemy rosary drops: 0 original, 1 ×1.5, 2 ×2.</summary>
+    byte EnemyRosaryDropMultiplier { get; }
+
+    /// <summary>The multiplier for ordinary enemy shell shard drops: 0 original, 1 ×1.5, 2 ×2.</summary>
+    byte EnemyShellShardDropMultiplier { get; }
 }
