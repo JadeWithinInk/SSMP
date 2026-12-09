@@ -1232,6 +1232,10 @@ internal partial class CoopSave {
         var kept = ReachKeptStep(self, toState.Name);
         if (kept != null) {
             steps.Clear();
+            if (!SharedDice.SameRollsOf(self, step.Counts, kept.Amounts)) {
+                SharedDice.SetRollCountsOf(creature, self, kept.Amounts);
+            }
+
             TakeLooksAsTold(self, kept);
             if (step.Looks && MovesAt(self, kept) && !TurnsByItself(creature, kept) &&
                 !Mathf.Approximately(creature.transform.localScale.x, kept.Values[2])) {
@@ -2205,7 +2209,10 @@ internal partial class CoopSave {
 
         var thing = machine.gameObject;
         var last = _ownSteps.TryGetValue(fsm, out var steps) && steps.Count > 0 ? steps[^1] : (OwnStep?) null;
-        var counts = last is { } step && step.State == state.Name ? step.Counts : SharedDice.RollCounts(thing);
+        var now = SharedDice.RollCounts(thing);
+        var counts = last is { } step && step.State == state.Name
+            ? SharedDice.WithOwnFrom(fsm, step.Counts, now)
+            : now;
         var update = OwnCreatureUpdate(
             machine,
             new OwnStep(state.Name, counts, thing.transform.position, thing.transform.localScale.x)
@@ -2725,6 +2732,12 @@ internal partial class CoopSave {
         }
 
         if (found is { } took) {
+            if (update.PartCount == OwnToldPart) {
+                // This machine already played its entry. Only machines without their own snapshot still need updating.
+                SharedDice.RollByName(creature, OwnCreatures.RollName(creature));
+                SharedDice.SetRollCountsAtJoin(creature, fsm, update.Amounts, matchedEntry: true);
+            }
+
             // Played here already, from a blow that came here at another moment: where it is and the way it faces are
             // its own, until it next waits for a step of the scene host's. What the scene host's game rolled and told
             // on its way there between the blow here and the blow there, this one never does, as the blow stopped it
@@ -3144,7 +3157,12 @@ internal partial class CoopSave {
             creature.transform.localScale = scale;
         }
 
-        SharedDice.SetRollCountsOf(creature, fsm, update.Amounts);
+        if (update.PartCount == OwnToldPart) {
+            SharedDice.SetRollCountsAtJoin(creature, fsm, update.Amounts, matchedEntry: false);
+        } else {
+            SharedDice.SetRollCountsOf(creature, fsm, update.Amounts);
+        }
+
         SharedDice.SetSong(creature, (int) update.Values[4]);
         worked.ApplyTo(fsm);
         return stays;

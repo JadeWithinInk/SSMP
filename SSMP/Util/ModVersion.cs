@@ -27,7 +27,7 @@ internal static class ModVersion {
 
     private const int WireRevision = 4;
 
-    public static readonly string HandshakeVersion = $"{Short}-{WireRevision}";
+    public static readonly string HandshakeVersion = $"{Short}-{WireRevision}r";
 
     /// <summary>
     /// The name that the version goes by among the addons of a joining game. Within the 20 characters that every
