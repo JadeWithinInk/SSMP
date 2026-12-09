@@ -21,14 +21,13 @@ public class PacketDataCollection<T> : RawPacketDataCollection, IPacketData wher
         var length = packet.ReadUShort();
 
         for (var i = 0; i < length; i++) {
-            // Create new instance of generic type
-            var instance = new T();
-
-            // Read the packet data into the instance
-            instance.ReadData(packet);
-
-            // And add it to our already initialized list
-            DataInstances.Add(instance);
+            DataInstances.Add(ReadInstance(packet));
         }
+    }
+
+    internal virtual T ReadInstance(IPacket packet) {
+        var instance = new T();
+        instance.ReadData(packet);
+        return instance;
     }
 }

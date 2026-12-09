@@ -24,6 +24,7 @@ internal static partial class CoopEventOrderCheck {
             ForwardHitHitDeath(legacy, splitAtSource: true);
         }
         CheckRoomDelivery();
+        CheckSaveUpdateDecoding();
         DispatchMixedSenders();
         RetransmitLegacyGap();
         CheckSearchRoundVariables();
@@ -40,6 +41,42 @@ internal static partial class CoopEventOrderCheck {
 
         Console.WriteLine("Co-op event order passed: both dispatchers, hit-hit-death across packets, " +
                           "sender identity, wrap, Steam duplicates, legacy UDP retransmission and search compaction.");
+    }
+
+    private static void CheckSaveUpdateDecoding() {
+        var source = new CoopSaveUpdate {
+            Records = ["boss"], ItemScenes = ["room"], ItemIds = ["key"], FlagNames = ["flag"], FlagValues = [7],
+            WishNames = ["wish"], WishValues = [3], Amounts = [2], Values = [1.5f], Names = ["name"],
+            Bytes = [4, 5], Order = 17
+        };
+        var batch = new Packet();
+        var outgoing = new PacketDataCollection<CoopSaveUpdate>();
+        outgoing.DataInstances.Add(source);
+        outgoing.DataInstances.Add(new CoopSaveUpdate());
+        outgoing.WriteData(batch);
+        var bytes = batch.ToArray();
+        var incoming = new CoopSaveUpdateCollection();
+        incoming.ReadData(new Packet(bytes, 0, bytes.Length));
+
+        var filled = (CoopSaveUpdate) incoming.DataInstances[0];
+        var empty = (CoopSaveUpdate) incoming.DataInstances[1];
+        var forwarded = (CoopSaveUpdate) filled.ForwardedTo(null);
+        var emptyPacket = new Packet();
+        empty.WriteData(emptyPacket);
+        var emptyBytes = emptyPacket.ToArray();
+        filled.ReadData(new Packet(emptyBytes, 0, emptyBytes.Length));
+        Require(filled.FlagValues.Count == 0 && filled.Names.Count == 0 && filled.Bytes.Length == 0,
+            "Reading empty fields must replace a previous save update.");
+
+        filled.FlagValues.Add(99);
+        Require(empty.FlagValues.Count == 0 &&
+                forwarded.Records.SequenceEqual(["boss"]) && forwarded.ItemScenes.SequenceEqual(["room"]) &&
+                forwarded.ItemIds.SequenceEqual(["key"]) && forwarded.FlagNames.SequenceEqual(["flag"]) &&
+                forwarded.FlagValues.SequenceEqual([7]) && forwarded.WishNames.SequenceEqual(["wish"]) &&
+                forwarded.WishValues.SequenceEqual([3]) && forwarded.Amounts.SequenceEqual([2]) &&
+                forwarded.Values.SequenceEqual([1.5f]) && forwarded.Names.SequenceEqual(["name"]) &&
+                forwarded.Bytes.SequenceEqual(new byte[] { 4, 5 }) && forwarded.Order == 17,
+            "Decoded events and earlier forwarded views must keep their own payload after another read.");
     }
 
     private static void CheckSearchRoundVariables() {
