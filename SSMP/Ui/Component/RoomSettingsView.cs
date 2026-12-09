@@ -13,11 +13,18 @@ namespace SSMP.Ui.Component;
 
 internal sealed class RoomSettingsView {
     private const float RowHeight = 30f;
+    private const float RuleRowHeight = 36f;
+    private const float CheckpointHeight = 24f;
+    private const float RuleGroupGap = 7f;
+    private const float ValueLeft = .62f;
+    private const float ValueRight = .91f;
+    private static readonly string[] DropMultiplierValues = ["×1", "×1.5", "×2"];
     private readonly ModSettings _settings;
     private readonly bool _allowOfflineChanges;
     private readonly Transform _box;
     private readonly RectTransform _content;
     private readonly NativeMenuOption _category;
+    private readonly Page _rules;
     private readonly Text _status, _checkpoint;
     private float _nextCheckpointRefresh;
     private readonly List<Page> _pages = [];
@@ -27,6 +34,7 @@ internal sealed class RoomSettingsView {
     private sealed class Page(string english, string chinese, RectTransform root) {
         public string Name => Pick(english, chinese);
         public RectTransform Root { get; } = root;
+        public RectTransform RowParent { get; set; } = root;
         public float Height;
         public readonly List<Action<IServerSettings, bool>> RefreshRows = [];
     }
@@ -38,31 +46,24 @@ internal sealed class RoomSettingsView {
         _settings = settings;
         _allowOfflineChanges = allowOfflineChanges;
         _box = box;
-        _status = Label(box, "Authority", "", .03f, .97f, 28f, TextAnchor.MiddleCenter);
-        _status.fontSize = 13;
+        _status = Label(box, "Authority", "", .03f, .97f, 35f, TextAnchor.MiddleCenter, fontSize: 15, height: 24f);
 
         var body = Stretch(box, "RoomSettingsBody");
-        body.offsetMax = new Vector2(0f, -58f);
+        body.offsetMax = new Vector2(0f, -65f);
         _content = SettingsPanel.CreateScrollingPage(body);
-        var rules = AddPage("Room rules", "房间规则");
+        var rules = _rules = AddPage("Room rules", "房间规则");
         AddSwitch(rules, nameof(IServerSettings.AskBeforeSteelSoulDeath),
             "Ask before permanent Steel Soul death", "钢魂结算前询问回档");
-        _checkpoint = Label(rules.Root, "SteelCheckpoint", "", .03f, .97f, rules.Height);
-        _checkpoint.fontSize = 13;
-        rules.RefreshRows.Add((_, _) => RefreshCheckpoint());
-        rules.Height += RowHeight;
+        _checkpoint = Label(rules.Root, "SteelCheckpoint", "", .03f, ValueRight, rules.Height, height: CheckpointHeight);
+        rules.RowParent = Stretch(rules.Root, "RulesBelowCheckpoint");
         AddSwitch(rules, nameof(IServerSettings.LocalClashHitstop),
             "Clash hitstop only for the striker", "拼刀顿帧只停自己");
+        rules.Height += RuleGroupGap;
         AddDropMultiplier(rules, nameof(IServerSettings.EnemyRosaryDropMultiplier),
             "Enemy rosary drops", "敌人念珠掉落量");
         AddDropMultiplier(rules, nameof(IServerSettings.EnemyShellShardDropMultiplier),
             "Enemy shell shard drops", "敌人甲壳碎片掉落量");
-        var dropNote = Label(rules.Root, "EnemyDropNote", "", .03f, .97f, rules.Height);
-        dropNote.fontSize = 13;
-        dropNote.color = CenteredMenuStyle.Muted;
-        rules.RefreshRows.Add((_, _) => dropNote.text = Pick(
-            "Only regular drops from future enemy kills.", "仅对之后击败敌人时的普通掉落生效。"));
-        rules.Height += RowHeight;
+        rules.Height += RuleGroupGap;
         AddSwitch(rules, nameof(IServerSettings.IsPvpEnabled), "Player vs player", "玩家对战（PvP）");
         AddSwitch(rules, nameof(IServerSettings.TeamsEnabled), "Teams", "允许组队");
         AddSwitch(rules, nameof(IServerSettings.DisplayNames), "Player names", "显示玩家名称");
@@ -94,7 +95,7 @@ internal sealed class RoomSettingsView {
         AddDamage(pins, nameof(IServerSettings.ThreefoldPinDamage), "Threefold Pin", "三重镖");
         AddDamage(pins, nameof(IServerSettings.LongpinDamage), "Longpin", "长针");
         AddDamage(pins, nameof(IServerSettings.TacksDamage), "Tacks", "钉刺");
-        _category = Option(box, "Category", CategoryNames(), .04f, .96f, 0f, SelectPage);
+        _category = Option(box, "Category", CategoryNames(), .08f, .92f, 0f, SelectPage, fontSize: 21, height: 38f);
         Refresh();
     }
 
@@ -119,18 +120,23 @@ internal sealed class RoomSettingsView {
         _category.SetIndex(_current);
         for (var i = 0; i < _pages.Count; i++) _pages[i].Root.gameObject.SetActive(i == _current);
         foreach (var refresh in page.RefreshRows) refresh(shown, editable);
-        _content.sizeDelta = new Vector2(0f, page.Height);
+        if (page == _rules) RefreshCheckpoint();
+        else _content.sizeDelta = new Vector2(0f, page.Height);
     }
 
     internal void TickCheckpoint() {
-        if (_checkpoint.gameObject.activeInHierarchy && Time.unscaledTime >= _nextCheckpointRefresh) RefreshCheckpoint();
+        if (_rules.Root.gameObject.activeInHierarchy && Time.unscaledTime >= _nextCheckpointRefresh) RefreshCheckpoint();
     }
 
     private void RefreshCheckpoint() {
         _nextCheckpointRefresh = Time.unscaledTime + 1f;
         var location = _room?.SteelCheckpoint?.Invoke();
-        _checkpoint.text = string.IsNullOrEmpty(location) ? Pick("No co-op save available", "暂无可恢复的联机存档") :
-            Pick($"Co-op save · {location}", $"联机存档 · {location}");
+        var hasCheckpoint = !string.IsNullOrEmpty(location);
+        _checkpoint.gameObject.SetActive(hasCheckpoint);
+        if (hasCheckpoint) _checkpoint.text = Pick($"Co-op save · {location}", $"联机存档 · {location}");
+        var height = hasCheckpoint ? CheckpointHeight : 0f;
+        _rules.RowParent.anchoredPosition = new Vector2(0f, -height);
+        _content.sizeDelta = new Vector2(0f, _rules.Height + height);
     }
 
     private string[] CategoryNames() {
@@ -161,9 +167,9 @@ internal sealed class RoomSettingsView {
     }
 
     private static Text Label(Transform parent, string name, string value, float left, float right,
-        float top, TextAnchor alignment = TextAnchor.MiddleLeft) =>
+        float top, TextAnchor alignment = TextAnchor.MiddleLeft, int fontSize = 14, float height = RowHeight) =>
         WaitingRoomPanel.CreateLabel(parent, name, value, new Vector2(left, 1f), new Vector2(right, 1f),
-            new Vector2(0f, RowHeight - 2f), new Vector2(0f, -top), 14, Color.white, alignment);
+            new Vector2(0f, height - 2f), new Vector2(0f, -top), fontSize, Color.white, alignment);
 
     private static NativeMenuAction Button(
         Transform parent, string name, string value, float left, float right, float top, Action click
@@ -176,14 +182,14 @@ internal sealed class RoomSettingsView {
     }
 
     private static NativeMenuOption Option(
-        Transform parent, string name, string[] values, float left, float right, float top, Action<int> change
+        Transform parent, string name, string[] values, float left, float right, float top, Action<int> change,
+        int fontSize = 15, float height = RowHeight
     ) {
-        var option = NativeMenuOption.Create(parent, name, values, 0, change);
+        var option = NativeMenuOption.Create(parent, name, values, 0, change, fontSize);
         var rect = (RectTransform) option.Root.transform;
         rect.anchorMin = new Vector2(left, 1f);
         rect.anchorMax = new Vector2(right, 1f);
-        rect.offsetMin = new Vector2(0f, -top - RowHeight + 3f);
-        rect.offsetMax = new Vector2(0f, -top);
+        SettingsPanel.PlaceInRow(option.Root, top, height - 3f);
         return option;
     }
 
@@ -201,37 +207,33 @@ internal sealed class RoomSettingsView {
          (Action<ServerSettings, T>) typeof(ServerSettings).GetProperty(property)!.SetMethod!
             .CreateDelegate(typeof(Action<ServerSettings, T>)));
 
-    private void AddSwitch(Page page, string key, string english, string chinese) {
-        var (read, write) = Bind<bool>(key);
-        var title = Label(page.Root, key + "Label", "", .03f, .66f, page.Height);
-        var toggle = Option(page.Root, key, SwitchValues(), .68f, .97f, page.Height,
-            index => Change(s => write(s, index == 1)));
-        page.RefreshRows.Add((s, editable) => {
-            title.text = Pick(english, chinese);
-            toggle.SetValues(SwitchValues());
-            toggle.SetIndex(read(s) ? 1 : 0);
-            toggle.SetInteractable(editable);
-        });
-        page.Height += RowHeight;
-    }
+    private void AddSwitch(Page page, string key, string english, string chinese) =>
+        AddRuleOption<bool>(page, key, english, chinese, SwitchValues, value => value ? 1 : 0, index => index == 1);
 
     private static string[] SwitchValues() => [Pick("Off", "关闭"), Pick("On", "开启")];
 
-    private void AddDropMultiplier(Page page, string key, string english, string chinese) {
-        var (read, write) = Bind<byte>(key);
-        var title = Label(page.Root, key + "Label", "", .03f, .60f, page.Height);
-        var option = Option(page.Root, key, DropMultiplierValues(), .61f, .97f, page.Height,
-            index => Change(s => write(s, (byte) index)));
+    private void AddDropMultiplier(Page page, string key, string english, string chinese) =>
+        AddRuleOption<byte>(page, key, english, chinese, () => DropMultiplierValues,
+            value => ServerSettings.NormalizeDropMultiplier(value), index => (byte) index);
+
+    private void AddRuleOption<T>(Page page, string key, string english, string chinese,
+        Func<string[]> values, Func<T, int> toIndex, Func<int, T> fromIndex
+    ) {
+        var (read, write) = Bind<T>(key);
+        var title = Label(page.RowParent, key + "Label", "", .03f, .60f, page.Height, fontSize: 17, height: RuleRowHeight);
+        title.resizeTextForBestFit = true;
+        title.resizeTextMinSize = 14;
+        title.resizeTextMaxSize = title.fontSize;
+        var option = Option(page.RowParent, key, values(), ValueLeft, ValueRight, page.Height,
+            index => Change(s => write(s, fromIndex(index))), fontSize: 18, height: RuleRowHeight);
         page.RefreshRows.Add((settings, editable) => {
             title.text = Pick(english, chinese);
-            option.SetValues(DropMultiplierValues());
-            option.SetIndex(ServerSettings.NormalizeDropMultiplier(read(settings)));
+            option.SetValues(values());
+            option.SetIndex(toIndex(read(settings)));
             option.SetInteractable(editable);
         });
-        page.Height += RowHeight;
+        page.Height += RuleRowHeight;
     }
-
-    private static string[] DropMultiplierValues() => [Pick("×1 Original", "×1 原版"), "×1.5", "×2"];
 
     private void AddDamage(Page page, string key, string english, string chinese) {
         var (read, write) = Bind<byte>(key);

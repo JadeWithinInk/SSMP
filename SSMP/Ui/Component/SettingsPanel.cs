@@ -505,7 +505,10 @@ internal class SettingsPanel : IRootedComponent {
         _pingAction = CreateToggleRow(pingArea, "DisplayPing",
             Lang.Pick("Show latency and packet loss", "显示延迟和丢包率"), 0f, on => _modSettings.DisplayPing = on);
 
-        var roomArea = CreatePageArea("RoomSettings");
+        var roomArea = new GameObject("RoomSettings", typeof(RectTransform)).GetComponent<RectTransform>();
+        StretchUnder(roomArea, _pages, 0f);
+        roomArea.offsetMin = new Vector2(-28f, 0f);
+        roomArea.offsetMax = new Vector2(28f, 0f);
         _roomSection = roomArea.gameObject;
         _roomView = new RoomSettingsView(roomArea, modSettings);
 
@@ -2080,7 +2083,7 @@ internal class SettingsPanel : IRootedComponent {
         _skinTabAction.Root.SetActive(_personalMounted);
         _ownTabAction.SetColor(_page == Page.Own ? Color.white : Muted);
         _skinTabAction.SetColor(_page == Page.Skin ? Color.white : Muted);
-        _pageTitle.gameObject.SetActive(!_personalMounted && _page != Page.Categories);
+        _pageTitle.gameObject.SetActive(!_personalMounted && _page is Page.Own or Page.Skin);
         _pageTitle.text = PageTitle(_page);
         foreach (var section in _ownSections) {
             section.SetActive(_page == Page.Own);
