@@ -168,16 +168,7 @@ internal class EntityManager {
 
     private void FindActiveSceneCreatures(Scene scene) {
         _trackedScene = scene;
-        // How long each part took, for the log of the room change (see Util.LoadWatch)
-        var watch = System.Diagnostics.Stopwatch.StartNew();
-        var looked = FindCreatures(scene);
-        var found = watch.Elapsed.TotalMilliseconds;
-        _roomCreatures.FindMakers(scene);
-        var makers = watch.Elapsed.TotalMilliseconds - found;
-        Logger.Info(
-            $"[Load] Finding the creatures of '{scene.name}' took {found:F1} ms ({looked} object(s) looked at), " +
-            $"finding what makes creatures {makers:F1} ms"
-        );
+        FindRoomCreatures(scene);
     }
 
     /// <summary>
@@ -201,21 +192,24 @@ internal class EntityManager {
         }
 
         Logger.Info($"Additional scene loaded ({scene.name}), looking for creatures");
-        FindCreatures(scene);
-        _roomCreatures.FindMakers(scene);
+        FindRoomCreatures(scene);
     }
 
     /// <summary>
     /// Finds the creatures of the given scene, which every game runs by itself.
     /// </summary>
     /// <param name="scene">The scene to find creatures in.</param>
-    /// <returns>How many objects it looked at.</returns>
-    private static int FindCreatures(Scene scene) {
-        // Before any creature is taken, so that every game takes the same ones
-        GamePatcher.GrowSenderPools(scene);
+    private void FindRoomCreatures(Scene scene) {
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        var fsms = FindSceneFsms(scene);
+        var poolsGrown = GamePatcher.GrowSenderPools(fsms);
+        if (poolsGrown > 0) {
+            fsms = FindSceneFsms(scene);
+        }
+        var prepared = watch.Elapsed.TotalMilliseconds;
 
         var looked = 0;
-        foreach (var obj in CollectCandidates(scene)) {
+        foreach (var obj in CollectCandidates(scene, fsms)) {
             looked++;
 
             // One creature that cannot be taken leaves the others of the room to be taken all the same. What it threw
@@ -229,8 +223,19 @@ internal class EntityManager {
             }
         }
 
-        return looked;
+        var found = watch.Elapsed.TotalMilliseconds;
+        _roomCreatures.FindMakers(scene);
+        var makers = watch.Elapsed.TotalMilliseconds - found;
+        Logger.Info(
+            $"[Load] Finding the creatures of '{scene.name}' took {found:F1} ms ({looked} object(s) looked at), " +
+            $"finding what makes creatures {makers:F1} ms; preparing {fsms.Length} FSM(s) and " +
+            $"{poolsGrown} expanded pool(s) took {prepared:F1} ms"
+        );
     }
+
+    private static PlayMakerFSM[] FindSceneFsms(Scene scene) =>
+        Object.FindObjectsByType<PlayMakerFSM>(FindObjectsInactive.Include, FindObjectsSortMode.InstanceID)
+              .Where(fsm => fsm.gameObject.scene == scene).ToArray();
 
     /// <summary>
     /// Takes an object of the room as a creature that every game runs by itself, if it is one.
@@ -294,14 +299,12 @@ internal class EntityManager {
     /// Handles EnemyDeathEffects owners and several component-driven object types
     /// (Climber, Walker, BigCentipede, CameraLockArea, DreamPlatform, FlockFlyer).
     /// </summary>
-    private static IEnumerable<GameObject> CollectCandidates(Scene scene) {
+    private static IEnumerable<GameObject> CollectCandidates(Scene scene, PlayMakerFSM[] fsms) {
         var fromDeathEffects = Object.FindObjectsOfType<EnemyDeathEffects>()
                                      .Where(e => e.gameObject.scene == scene)
                                      .Select(PreInstantiated);
 
-        var fromFsms = Object.FindObjectsOfType<PlayMakerFSM>(true)
-                             .Select(fsm => fsm.gameObject)
-                             .Where(obj => obj.scene == scene);
+        var fromFsms = fsms.Select(fsm => fsm.gameObject).Where(obj => obj.scene == scene);
 
         var fromComponents = new[] {
             Object.FindObjectsOfType<Climber>(true).Select(c => c.gameObject),
@@ -358,9 +361,6 @@ internal class EntityManager {
 
     private static bool IsCorpseObject(GameObject gameObject) {
         return gameObject.name.StartsWith("corpse", StringComparison.OrdinalIgnoreCase) ||
-               gameObject.GetComponent<Corpse>()               != null ||
-               gameObject.GetComponent<ActiveCorpse>()         != null ||
-               gameObject.GetComponent<CorpseItems>()          != null ||
                gameObject.GetComponentInParent<Corpse>()       != null ||
                gameObject.GetComponentInParent<ActiveCorpse>() != null ||
                gameObject.GetComponentInParent<CorpseItems>()  != null;

@@ -439,8 +439,9 @@ internal static class OwnCreatures {
             return;
         }
 
-        var place = ScenePath.Get(creature.transform);
-        var parts = TakeAt(creature, type, place, part => ScenePath.Get(part.transform));
+        var root = creature.transform;
+        var place = ScenePath.Get(root);
+        var parts = TakeAt(creature, type, place, part => ScenePath.GetFromAncestor(part.transform, root, place));
         Logger.Info(
             $"[Own creatures] '{place}' ({type}) runs in each game as the room's own, with {parts} part(s) with " +
             "state machines of their own"
