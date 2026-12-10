@@ -80,7 +80,11 @@ internal static class PersonalPlaces {
         // The ice crystals that float on the icy water of the peaks, which a player can't stand on but strikes from
         // above to bounce off, and which form again a few seconds after they shatter (USER 10-26, "那个冰水上的冰块共享，
         // 改成不要共享", "一种可以下劈但是无法站立的场景物体"). A strike of the partner shattered them here too
-        "Float Crystal"
+        "Float Crystal",
+
+        // The spiked cogwork flies of the climb of the cogwork core (see ThingRooms), which the players strike from
+        // above to climb (USER 12-10, "跳跳乐的那种怪物…多人档是共同触发的，会导致第二个人无法正常跳跃")
+        "Song Automaton Fly Spike"
     ];
 
     /// <summary>
@@ -97,7 +101,8 @@ internal static class PersonalPlaces {
     /// (USER 10-25, "不是所有的都要不同步，有很多不属于4血小飞虫的小飞虫还是要同步的").
     /// </summary>
     private static readonly Dictionary<string, string> ThingRooms = new() {
-        ["Bone Goomba Bounce Fly"] = "Abyss_09"
+        ["Bone Goomba Bounce Fly"] = "Abyss_09",
+        ["Song Automaton Fly Spike"] = "Cog_08"
     };
 
     /// <summary>
