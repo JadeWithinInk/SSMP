@@ -27,6 +27,7 @@ try {
     }
     $hooks = @(
         'HeroController Die OnHeroControllerDie'
+        'HeroController UseDeepPearl OnDeepPearl'
         'HeroController TakeDamage OnTakeDamage'
         'HeroController DoSpecialDamage OnSpecialDamage'
         'HeroController TickFrostEffect OnTickBuildup'

@@ -1060,6 +1060,7 @@ internal static class ToolCopies {
         }
 
         try {
+            HeroDust.OnSaltSpawn(prefab);
             if (_throwPrefab != null && prefab == _throwPrefab && _thrown == null) {
                 _thrown = spawned;
             } else if (twinned) {

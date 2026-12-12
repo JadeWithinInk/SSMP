@@ -112,7 +112,8 @@ internal class HeroChildEffects : AnimationEffect {
         "Bind Effects/seafarer_bind_silk",
         "Effects/Seafarer Dashoff Effect",
         "Effects/Seafarer Kickoff Effect",
-        "Effects/needle_art_charged_salt"
+        "Effects/needle_art_charged_salt",
+        "Charm Effects/bubble_shield_refresh"
     ];
 
     /// <summary>
