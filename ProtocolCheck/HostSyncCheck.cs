@@ -3,11 +3,16 @@ extern alias production;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 using production::SSMP.Game.Client.Save;
+using production::SSMP.Util;
 
 namespace ProtocolCheck;
 
 internal static class HostSyncCheck {
     public static void Run() {
+        if (ModVersion.HandshakeVersion == $"{ModVersion.Short}-5mr" || ModVersion.HandshakeVersion.Length > 10) {
+            throw new Exception("DLC sessions must reject the pre-DLC handshake and fit the addon field.");
+        }
+
         var assembly = typeof(CoopHostSync).Assembly;
         using var stream = assembly.GetManifestResourceStream("SSMP.Resource.coop-host-sync.json")!;
         using var reader = new StreamReader(stream);
