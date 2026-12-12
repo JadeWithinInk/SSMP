@@ -29,7 +29,29 @@ internal partial class BossRoomCoop {
         return true;
     }
 
+    private bool _joinAngelIntro;
+
+    private static bool IsBossRoot(GameObject owner) {
+        var name = owner.name;
+        return name.StartsWith(BossSceneNamePrefix, System.StringComparison.Ordinal) ||
+               name == BayEncounters.TavernRoot && BayEncounters.InTavern(owner.scene.name);
+    }
+
+    private void JoinAngelIntro() {
+        var intro = FindFsm("Boss Scene", "Intro Sequence");
+        if (intro?.ActiveState is not { } state || state.Name == "Init") return;
+        if (_heldEventStarts.ContainsKey(intro) || !BayEncounters.MayJoinIntro(state.Name) ||
+            !IsHoldActive() || !_partyStarts.TryGetValue("Boss Scene", out var fight) || _partyFinished.Contains(fight)) {
+            _joinAngelIntro = false;
+            return;
+        }
+        if (!IsLocalHeroFree()) return;
+        _joinAngelIntro = false;
+        intro.SetState("Encounter Capture");
+    }
+
     private void UpdateParty() {
+        if (_joinAngelIntro) JoinAngelIntro();
         if (_partyEvents.Count > 0) {
             foreach (var (fsm, held) in _partyEvents.ToArray()) {
                 if (fsm.GameObject == null || fsm.ActiveState?.Name != held.StateName) {

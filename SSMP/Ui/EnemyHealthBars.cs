@@ -688,6 +688,7 @@ internal class EnemyHealthBars(ModSettings modSettings) {
     /// </summary>
     internal static bool IsBoss(HealthManager healthManager) {
         var gameObject = healthManager.gameObject;
+        if (Game.Client.BayEncounters.IsOrdinaryHulk(gameObject.name)) return false;
         if (RoomTitledBosses.Contains(gameObject.name.Replace("(Clone)", "").Trim()) || DuelOf(gameObject) != null) {
             return true;
         }
