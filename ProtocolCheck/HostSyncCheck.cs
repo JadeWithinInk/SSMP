@@ -1,0 +1,64 @@
+extern alias production;
+
+using Newtonsoft.Json;
+using Newtonsoft.Json.Linq;
+using production::SSMP.Game.Client.Save;
+
+namespace ProtocolCheck;
+
+internal static class HostSyncCheck {
+    public static void Run() {
+        var assembly = typeof(CoopHostSync).Assembly;
+        using var stream = assembly.GetManifestResourceStream("SSMP.Resource.coop-host-sync.json")!;
+        using var reader = new StreamReader(stream);
+        var rules = JsonConvert.DeserializeObject<CoopHostSyncData>(reader.ReadToEnd())!;
+        var host = JObject.Parse("""
+            {"playerData":{
+              "version":"1.1.33339","RevisionBreak":32850,"defeatedBayGull":true,"defeatedBlueAngel":false,
+              "Bay_Fort_06_shortcut_progress":0.75,"BaySubmersibleLocation":3,"UnlockedBaySubmersible":true,
+              "HasBayTownMap":true,"HasBaySeaMap":false,"PurchasedBaySimpleKey":true,"TavernDiceGameBank":8,
+              "QuestCompletionData":{"savedData":[{"Name":"Bay Linecaster","Data":{"IsCompleted":true}},
+                {"Name":"Courier Delivery Bay","Data":{"IsCompleted":true}}]},
+              "ToolEquips":{"savedData":[{"Name":"Seafarer_v2","Data":{"IsUnlocked":true}}]},
+              "Tools":{"savedData":[{"Name":"Linecaster","Data":{"IsUnlocked":true}}]},
+              "Collectables":{"savedData":[{"Name":"Fort Cell Key","Data":{"Amount":1}}]}
+            }}
+            """);
+        var guest = JObject.Parse("""
+            {"playerData":{
+              "version":"1.0.30000","RevisionBreak":28104,"defeatedBlueAngel":true,"HasBaySeaMap":true,
+              "PurchasedBaySimpleKey":false,"TavernDiceGameBank":30,"CurrentCrestID":"Seafarer",
+              "ToolEquips":{"savedData":[{"Name":"Seafarer","Data":{"IsUnlocked":true,
+                "Slots":[{"EquippedTool":"Compass","IsUnlocked":true}]}}]},
+              "ReelbugsDeposited":{"savedData":[{"Name":"Reelbug Kite","Data":{"IsDeposited":true}}]}
+            }}
+            """);
+        var original = guest.DeepClone();
+        var result = CoopHostSync.Merge(host, guest, rules, out var report)!;
+        var data = result["playerData"]!;
+        if ((string?) data["version"] != "1.1.33339" || (int?) data["RevisionBreak"] != 32850 ||
+            (bool?) data["defeatedBayGull"] != true || (bool?) data["defeatedBlueAngel"] != false ||
+            !report.AheadBosses.Contains("defeatedBlueAngel") || (double?) data["Bay_Fort_06_shortcut_progress"] != 0.75 ||
+            (int?) data["BaySubmersibleLocation"] != 3 || (bool?) data["UnlockedBaySubmersible"] != true ||
+            (bool?) data["HasBayTownMap"] != true || (bool?) data["HasBaySeaMap"] != true) {
+            throw new Exception("The Bay world or previously acquired maps did not follow the merge rules.");
+        }
+
+        if (!JToken.DeepEquals(original, guest) || (bool?) data["PurchasedBaySimpleKey"] != false ||
+            (int?) data["TavernDiceGameBank"] != 30 ||
+            !JToken.DeepEquals(guest["playerData"]!["ReelbugsDeposited"], data["ReelbugsDeposited"]) ||
+            (string?) data["QuestCompletionData"]!["savedData"]!.Single()["Name"] != "Bay Linecaster") {
+            throw new Exception("Joining changed personal progress or took the host's courier job.");
+        }
+
+        if ((string?) data["CurrentCrestID"] != "Seafarer_v2" ||
+            (string?) data["ToolEquips"]!["savedData"]![1]!["Data"]!["Slots"]![0]!["EquippedTool"] != "Compass" ||
+            (string?) data["Tools"]!["savedData"]!.Single()["Name"] != "Linecaster" ||
+            (int?) data["Collectables"]!["savedData"]!.Single()["Data"]!["Amount"] != 1 ||
+            !JToken.DeepEquals(result, CoopHostSync.Merge(host, result, rules, out _))) {
+            throw new Exception("Joining lost equipment or repeated a grant when joining again.");
+        }
+
+        Console.WriteLine("Bay host save sync passed.");
+    }
+}

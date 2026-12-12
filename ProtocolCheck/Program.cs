@@ -22,6 +22,7 @@ internal static class Program {
         ("--room-rejoin", RoomRejoinCheck.Run),
         ("--steel-soul-decision", SteelSoulDecisionCheck.Run),
         ("--steel-rescue-team", SteelRescueTeamCheck.Run),
+        ("--host-sync", HostSyncCheck.Run),
         ("--slot-continuation", SlotContinuationCheck.Run),
         ("--quick-save-store", QuickSaveStoreCheck.Run),
         ("--bug-report", BugReportCheck.Run),

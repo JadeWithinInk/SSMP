@@ -20,6 +20,24 @@
     },
     {
       "type": "CollectableItemBasic",
+      "name": "Bay Island Lab Key",
+      "kind": "key",
+      "shareRemoval": true
+    },
+    {
+      "type": "CollectableItemBasic",
+      "name": "Bay Lightning Shield",
+      "kind": "plot",
+      "shareRemoval": true
+    },
+    {
+      "type": "CollectableItemBasic",
+      "name": "Bay Wayfinder Stone",
+      "kind": "plot",
+      "shareRemoval": true
+    },
+    {
+      "type": "CollectableItemBasic",
       "name": "Beastfly Remains",
       "kind": "wish",
       "shareRemoval": false
@@ -139,10 +157,22 @@
       "shareRemoval": false
     },
     {
+      "type": "CollectableItemBasic",
+      "name": "Fort Cell Key",
+      "kind": "key",
+      "shareRemoval": true
+    },
+    {
       "type": "CollectableItemMemento",
       "name": "Grey Memento",
       "kind": "memento",
       "shareRemoval": false
+    },
+    {
+      "type": "CollectableItemBasic",
+      "name": "Hornet House Flag",
+      "kind": "plot",
+      "shareRemoval": true
     },
     {
       "type": "CollectableItemMemento",
@@ -161,6 +191,12 @@
       "name": "Librarian Melody Cylinder",
       "kind": "relic",
       "shareRemoval": false
+    },
+    {
+      "type": "CollectableItemBasic",
+      "name": "Mansion Bedroom Key",
+      "kind": "key",
+      "shareRemoval": true
     },
     {
       "type": "CollectableItemBasic",
@@ -220,6 +256,12 @@
       "type": "CollectableRelic",
       "name": "Psalm Cylinder Ward",
       "kind": "relic",
+      "shareRemoval": false
+    },
+    {
+      "type": "CollectableItemMemento",
+      "name": "Reelbug Memento",
+      "kind": "memento",
       "shareRemoval": false
     },
     {
@@ -285,6 +327,12 @@
     {
       "type": "CollectableItemMemento",
       "name": "Sprintmaster Memento",
+      "kind": "memento",
+      "shareRemoval": false
+    },
+    {
+      "type": "CollectableItemMemento",
+      "name": "Sub Hanging Shells",
       "kind": "memento",
       "shareRemoval": false
     },
