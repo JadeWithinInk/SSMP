@@ -840,8 +840,13 @@ internal static class CoopHostSync {
 
                 var entry = CollectableEntry(pair.Key, true)!;
                 var data = (JObject) entry["Data"]!;
-                var amount = System.Math.Max(0, Int(data, "Amount") + change);
-                _report.Keys += amount - Int(data, "Amount");
+                var current = Int(data, "Amount");
+                if (change > 0 && _data.Items.TryGetValue(pair.Key, out var item) && !item.Counted && current > 0) {
+                    continue;
+                }
+
+                var amount = System.Math.Max(0, current + change);
+                _report.Keys += amount - current;
                 data["Amount"] = amount;
                 _report.Lines.Add($"{pair.Key}: {change:+#;-#;0} for the locks");
             }

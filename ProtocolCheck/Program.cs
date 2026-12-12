@@ -23,6 +23,7 @@ internal static class Program {
         ("--steel-soul-decision", SteelSoulDecisionCheck.Run),
         ("--steel-rescue-team", SteelRescueTeamCheck.Run),
         ("--host-sync", HostSyncCheck.Run),
+        ("--bay-world", BayWorldCheck.Run),
         ("--slot-continuation", SlotContinuationCheck.Run),
         ("--quick-save-store", QuickSaveStoreCheck.Run),
         ("--bug-report", BugReportCheck.Run),
