@@ -93,8 +93,8 @@ internal partial class CoopSave {
     /// <summary>
     /// The source of the short invulnerability of a player who was just pulled back up, so that the hit that killed
     /// them cannot land again in the same instant on a third of the health. While it lasts, what the room hurts with
-    /// takes no health either (see <see cref="TryRevive"/>), and the cold does not build up
-    /// (<see cref="OnTickFrost"/>).
+    /// takes no health either (see <see cref="TryRevive"/>), and neither frost nor salt builds up
+    /// (<see cref="OnTickBuildup"/>).
     /// </summary>
     private static readonly object RescueInvulnerability = new();
 
@@ -666,11 +666,14 @@ internal partial class CoopSave {
                 "DoSpecialDamage",
                 InstanceFlags,
                 null,
-                [typeof(int), typeof(bool), typeof(string), typeof(bool), typeof(bool), typeof(bool), typeof(bool)],
+                [
+                    typeof(int), typeof(bool), typeof(string), typeof(bool), typeof(bool), typeof(bool),
+                    typeof(HeroController.DeathTypes)
+                ],
                 null
             ),
-            new Action<Action<HeroController, int, bool, string, bool, bool, bool, bool>, HeroController, int, bool,
-                string, bool, bool, bool, bool>(OnSpecialDamage)
+            new Action<Action<HeroController, int, bool, string, bool, bool, bool, HeroController.DeathTypes>,
+                HeroController, int, bool, string, bool, bool, bool, HeroController.DeathTypes>(OnSpecialDamage)
         );
         _deathSoundHook = CreateHook(
             typeof(AudioPlayerOneShotSingle).GetMethod("OnEnter", InstanceFlags, null, Type.EmptyTypes, null),
@@ -683,13 +686,13 @@ internal partial class CoopSave {
                 null,
                 [
                     typeof(GameObject), typeof(GlobalEnums.CollisionSide), typeof(int), typeof(GlobalEnums.HazardType),
-                    typeof(GlobalEnums.DamagePropertyFlags)
+                    typeof(GlobalEnums.DamagePropertyFlags), typeof(bool)
                 ],
                 null
             ),
             new Action<Action<HeroController, GameObject, GlobalEnums.CollisionSide, int, GlobalEnums.HazardType,
-                GlobalEnums.DamagePropertyFlags>, HeroController, GameObject, GlobalEnums.CollisionSide, int,
-                GlobalEnums.HazardType, GlobalEnums.DamagePropertyFlags>(OnTakeDamage)
+                GlobalEnums.DamagePropertyFlags, bool>, HeroController, GameObject, GlobalEnums.CollisionSide, int,
+                GlobalEnums.HazardType, GlobalEnums.DamagePropertyFlags, bool>(OnTakeDamage)
         );
         _hurtSourceHook = CreateHook(
             typeof(DamageHero).GetMethod("SendHeroDamagedEvent", InstanceFlags, null, Type.EmptyTypes, null),
@@ -697,7 +700,11 @@ internal partial class CoopSave {
         );
         _frostTickHook = CreateHook(
             typeof(HeroController).GetMethod("TickFrostEffect", InstanceFlags, null, [typeof(bool)], null),
-            new Action<Action<HeroController, bool>, HeroController, bool>(OnTickFrost)
+            new Action<Action<HeroController, bool>, HeroController, bool>(OnTickBuildup)
+        );
+        _saltTickHook = CreateHook(
+            typeof(HeroController).GetMethod("TickSaltEffect", InstanceFlags, null, [typeof(bool)], null),
+            new Action<Action<HeroController, bool>, HeroController, bool>(OnTickBuildup)
         );
         _lyingBodyHook = CreateHook(
             typeof(HeroController).GetMethod("FixedUpdate", InstanceFlags, null, Type.EmptyTypes, null),
@@ -771,23 +778,29 @@ internal partial class CoopSave {
     }
 
     /// <summary>
-    /// The hook on the cold building up on the player, each frame.
+    /// Hooks on frost and salt buildup.
     /// </summary>
     private Hook? _frostTickHook;
+    private Hook? _saltTickHook;
 
     /// <summary>
-    /// Keeps the cold from building up on a player in the short while after a rescue, the way the game itself holds it
+    /// Keeps frost and salt from building up after a rescue, the way the game itself holds them
     /// while a player binds or is put back at a safe place: where it is cold it neither builds nor bites then, and
     /// where it is warm it goes down as before. The two seconds that took no health let it fill up all the same, so a
     /// player pulled up in freezing water froze again a moment after they ended (USER 10-25 "复活掉冰水里和死了貌似没什么
-    /// 区别", "这两秒锁血也不导致任何积蓄条增加"). The cold is the one thing that builds up on a player: maggots and
-    /// poison are on or off.
+    /// 区别", "这两秒锁血也不导致任何积蓄条增加").
     /// </summary>
     /// <param name="orig">The original method.</param>
     /// <param name="self">The hero controller.</param>
-    /// <param name="canTick">Whether the game lets the cold build up this frame.</param>
-    private static void OnTickFrost(Action<HeroController, bool> orig, HeroController self, bool canTick) {
+    /// <param name="canTick">Whether the game lets frost or salt build up this frame.</param>
+    private static void OnTickBuildup(Action<HeroController, bool> orig, HeroController self, bool canTick) {
         orig(self, canTick && !_rescueHoldsBuildup);
+    }
+
+    private static void ResetDamageBuildup(HeroController hero) {
+        hero.SetFrostAmount(0f);
+        StatusVignette.SetManualVignetteAmount(0f, StatusVignette.ManualVignettes.Frost);
+        hero.ResetSaltEffect();
     }
 
     /// <summary>
@@ -829,13 +842,14 @@ internal partial class CoopSave {
     /// </summary>
     private void OnTakeDamage(
         Action<HeroController, GameObject, GlobalEnums.CollisionSide, int, GlobalEnums.HazardType,
-            GlobalEnums.DamagePropertyFlags> orig,
+            GlobalEnums.DamagePropertyFlags, bool> orig,
         HeroController self,
         GameObject go,
         GlobalEnums.CollisionSide damageSide,
         int damageAmount,
         GlobalEnums.HazardType hazardType,
-        GlobalEnums.DamagePropertyFlags damagePropertyFlags
+        GlobalEnums.DamagePropertyFlags damagePropertyFlags,
+        bool playWoundAudio
     ) {
         if (PlayerTargetRegistry.IsPlayerDown(self.gameObject)) {
             // How the room's harm reached a player whose hit box is switched off is known for one thing only: a spiked
@@ -867,7 +881,7 @@ internal partial class CoopSave {
         (_hurtSource, _hurtSourceText) = (go, null);
         string? sourceText;
         try {
-            orig(self, go, damageSide, damageAmount, hazardType, damagePropertyFlags);
+            orig(self, go, damageSide, damageAmount, hazardType, damagePropertyFlags, playWoundAudio);
         } finally {
             sourceText = _hurtSourceText;
             (_hurtSource, _hurtSourceText) = (lastSource, lastSourceText);
@@ -935,7 +949,7 @@ internal partial class CoopSave {
     /// of which showed the partner a death of theirs.
     /// </summary>
     private static void OnSpecialDamage(
-        Action<HeroController, int, bool, string, bool, bool, bool, bool> orig,
+        Action<HeroController, int, bool, string, bool, bool, bool, HeroController.DeathTypes> orig,
         HeroController self,
         int damageAmount,
         bool playEffects,
@@ -943,14 +957,14 @@ internal partial class CoopSave {
         bool canDie,
         bool allowFracturedMaskBreak,
         bool justTakeHealth,
-        bool isFrostDamage
+        HeroController.DeathTypes deathType
     ) {
         if (PlayerTargetRegistry.IsPlayerDown(self.gameObject)) {
             return;
         }
 
         orig(
-            self, damageAmount, playEffects, damageEvent, canDie, allowFracturedMaskBreak, justTakeHealth, isFrostDamage
+            self, damageAmount, playEffects, damageEvent, canDie, allowFracturedMaskBreak, justTakeHealth, deathType
         );
     }
 
@@ -1068,8 +1082,8 @@ internal partial class CoopSave {
     /// </summary>
     /// <param name="death">The coroutine of the game that plays out the death.</param>
     /// <param name="nonLethal">Whether the death was non-lethal.</param>
-    /// <param name="frostDeath">Whether the death was caused by frost.</param>
-    private IEnumerator WrapDeath(IEnumerator death, bool nonLethal, bool frostDeath) {
+    /// <param name="deathType">The cause of death.</param>
+    private IEnumerator WrapDeath(IEnumerator death, bool nonLethal, HeroController.DeathTypes deathType) {
         // As the hurt itself said, before a memory is counted in: only a hurt that does not kill knocks the player out
         // (PendingRescue.KnockedOut)
         var knockedOut = nonLethal;
@@ -1082,7 +1096,7 @@ internal partial class CoopSave {
         // of those is a death that is not lethal, and from the player's chair a death that is not lethal is dying
         // and coming back to life by itself - which is exactly the thing that was reported and that no line in
         // either log could be matched to, because this used to sit below the return.
-        SayWhatTheDeathFound(nonLethal, frostDeath);
+        SayWhatTheDeathFound(nonLethal, deathType);
 
         // A player lying down is not marked dead, so the game can ask for their death again: a hit that deals its
         // damage directly does so whenever the health is at nothing and the player is not dead
@@ -1124,15 +1138,15 @@ internal partial class CoopSave {
         // room was already showing
         NoteWhatIsOnAroundThePlayer();
 
-        return LieDown(death, frostDeath, knockedOut, !nonLethal, steelTeam);
+        return LieDown(death, deathType, knockedOut, !nonLethal, steelTeam);
     }
 
     /// <summary>
     /// Writes down what the player was when this death reached them.
     /// </summary>
     /// <param name="nonLethal">Whether the death was non-lethal.</param>
-    /// <param name="frostDeath">Whether the death was caused by frost.</param>
-    private void SayWhatTheDeathFound(bool nonLethal, bool frostDeath) {
+    /// <param name="deathType">The cause of death.</param>
+    private void SayWhatTheDeathFound(bool nonLethal, HeroController.DeathTypes deathType) {
         var hero = HeroController.instance;
         var playerData = PlayerData.instance;
         var since = _lastStoodBackUpTime > 0f
@@ -1145,7 +1159,7 @@ internal partial class CoopSave {
             $"{(playerData == null ? "?" : playerData.maxHealth.ToString())} health, " +
             $"by the room: {(hero == null ? "?" : hero.cState.hazardDeath.ToString())}, " +
             $"non-lethal: {nonLethal}, " +
-            $"by frost: {frostDeath}, " +
+            $"cause: {deathType}, " +
             $"already dead: {(hero == null ? "?" : hero.cState.dead.ToString())}, " +
             $"at {(hero == null ? "?" : hero.transform.position.ToString())}"
         );
@@ -1354,11 +1368,13 @@ internal partial class CoopSave {
     /// after all, from its first step.
     /// </summary>
     /// <param name="death">The coroutine of the game that plays out the death, not started yet.</param>
-    /// <param name="frostDeath">Whether the death was caused by frost.</param>
+    /// <param name="deathType">The cause of death.</param>
     /// <param name="knockedOut">Whether a spar knocked the player out (see PendingRescue.KnockedOut).</param>
     /// <param name="lethal">Whether the death counts toward a team wipe.</param>
     /// <param name="steelTeam">Whether to defer a Steel Soul death until the team wipes.</param>
-    private IEnumerator LieDown(IEnumerator death, bool frostDeath, bool knockedOut, bool lethal, bool steelTeam) {
+    private IEnumerator LieDown(
+        IEnumerator death, HeroController.DeathTypes deathType, bool knockedOut, bool lethal, bool steelTeam
+    ) {
         var hero = HeroController.instance;
         if (hero == null || !StartRescueWait(hero, knockedOut, lethal, steelTeam) || _rescue is not { } lying) {
             if (steelTeam) {
@@ -1375,7 +1391,7 @@ internal partial class CoopSave {
         }
 
         try {
-            GoDown(hero, lying, frostDeath);
+            GoDown(hero, lying, deathType);
         } catch (Exception e) {
             LogRescueError(e);
         }
@@ -1474,7 +1490,7 @@ internal partial class CoopSave {
             if (lying.Effect != null) UnityEngine.Object.Destroy(lying.Effect);
             hero.RemoveInvulnerabilitySource(RescueInvulnerability);
             EndRescueWait(announce: false);
-            yield return StartSteelTeamWipe(hero, death, frostDeath, wipe, lying.Key);
+            yield return StartSteelTeamWipe(hero, death, deathType == HeroController.DeathTypes.Frost, wipe, lying.Key);
             yield break;
         }
 
@@ -1542,8 +1558,8 @@ internal partial class CoopSave {
     /// </summary>
     /// <param name="hero">The hero controller.</param>
     /// <param name="rescue">The wait the player goes down for.</param>
-    /// <param name="frostDeath">Whether the death was caused by frost.</param>
-    private static void GoDown(HeroController hero, PendingRescue rescue, bool frostDeath) {
+    /// <param name="deathType">The cause of death.</param>
+    private static void GoDown(HeroController hero, PendingRescue rescue, HeroController.DeathTypes deathType) {
         if (hero.hazardRespawnRoutine != null) {
             hero.StopCoroutine(hero.hazardRespawnRoutine);
             hero.hazardRespawnRoutine = null;
@@ -1593,7 +1609,7 @@ internal partial class CoopSave {
             hero.vibrationCtrl.PlayHeroDeath();
         }
 
-        rescue.Effect = ShowTheDeath(hero, frostDeath, rescue.KnockedOut);
+        rescue.Effect = ShowTheDeath(hero, deathType, rescue.KnockedOut);
 
         if (rescue.KnockedOut) {
             MoveKnockedOutBody(hero, rescue);
@@ -1670,12 +1686,12 @@ internal partial class CoopSave {
     /// game's own death later on, and that one must not come with its announcements switched off.
     /// </summary>
     /// <param name="hero">The hero controller.</param>
-    /// <param name="frostDeath">Whether the death was caused by frost.</param>
+    /// <param name="deathType">The cause of death.</param>
     /// <param name="knockedOut">Whether a spar knocked the player out, which the game shows as a knock-out of its own:
     /// thrown off their feet and the screen wiped black, without the threads and the cocoon of a death.</param>
     /// <returns>The copy, which takes itself away once it has played out.</returns>
-    private static GameObject ShowTheDeath(HeroController hero, bool frostDeath, bool knockedOut) {
-        var prefab = hero.GetHeroDeathPrefab(knockedOut, false, frostDeath);
+    private static GameObject ShowTheDeath(HeroController hero, HeroController.DeathTypes deathType, bool knockedOut) {
+        var prefab = hero.GetHeroDeathPrefab(knockedOut, false, deathType);
         var effect = UnityEngine.Object.Instantiate(prefab, hero.transform.position, prefab.transform.rotation);
         effect.transform.localScale = Vector3.Scale(hero.transform.localScale, prefab.transform.localScale);
         effect.SetActive(true);
@@ -2585,8 +2601,7 @@ internal partial class CoopSave {
 
             // The cold the player went down in is let go of, as the game's own death does a moment in
             // (HeroController.Die). Left alone, a player who froze stood up frozen and started freezing again.
-            hero.SetFrostAmount(0f);
-            StatusVignette.SetFrostVignetteAmount(0f);
+            ResetDamageBuildup(hero);
 
             // The death shown over them turned the rumble of the pad down to nothing, and only the fade into the
             // next room turns it back up (GameManager.FadeSceneIn), so a player pulled back up played on without
