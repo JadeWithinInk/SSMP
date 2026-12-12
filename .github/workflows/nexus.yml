@@ -1,0 +1,54 @@
+name: Sync Nexus Mods
+
+on:
+  workflow_run:
+    workflows: [Release]
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: 'Publish the latest stable GitHub release if newer (unchecked = read-only)'
+        required: true
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ssmp-nexus-1482
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    if: >-
+      github.repository == 'JadeWithinInk/SSMP' && github.ref == 'refs/heads/main' &&
+      (github.event_name == 'workflow_dispatch' ||
+       (github.event.workflow_run.conclusion == 'success' &&
+        github.event.workflow_run.event == 'push' &&
+        github.event.workflow_run.path == '.github/workflows/publish.yml' &&
+        github.event.workflow_run.head_repository.full_name == github.repository))
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: nexus-release
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+
+      - name: Test packaging and sync decisions
+        run: python3 -m unittest discover -s .github/scripts -p 'test_nexus*.py'
+
+      - name: Verify the published release and prepare the plugin
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ github.event.workflow_run.head_branch }}
+          RELEASE_SHA: ${{ github.event.workflow_run.head_sha }}
+        run: python3 .github/scripts/nexus_package.py
+
+      - name: Check or sync the existing Nexus main file
+        env:
+          NEXUSMODS_API_KEY: ${{ secrets.NEXUSMODS_API_KEY }}
+          PUBLISH: ${{ github.event_name == 'workflow_run' || inputs.publish }}
+        run: python3 .github/scripts/nexus_sync.py
