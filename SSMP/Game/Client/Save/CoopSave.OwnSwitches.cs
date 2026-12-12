@@ -99,10 +99,17 @@ internal partial class CoopSave {
     }
 
     private static GameObject? ThingOf(Fsm fsm, OwnSwitch each) {
-        return fsm.GetOwnerDefaultTarget(each.Thing) is { } thing && thing != null &&
-               OwnCreatures.Owning(fsm.GameObject) is { } creature && OwnCreatures.Owning(thing) == creature &&
+        var owner = fsm.GameObject;
+        if (owner == null) return null;
+
+        // A detached corpse can outlive the Unity object still registered as its owner.
+        var creature = OwnCreatures.Owning(owner);
+        if (creature == null) return null;
+
+        var thing = fsm.GetOwnerDefaultTarget(each.Thing);
+        return thing != null && OwnCreatures.Owning(thing) == creature &&
                thing.transform.IsChildOf(creature.transform) &&
-               (each.Kind != SwitchKind.Active || thing != creature && thing != fsm.GameObject)
+               (each.Kind != SwitchKind.Active || thing != creature && thing != owner)
             ? thing
             : null;
     }
