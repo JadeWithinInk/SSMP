@@ -399,7 +399,13 @@
   "tavernLookout_questOffered",
   "BelltownHouseFlagInstalled",
   "DeskPlacedReelbugList",
-  "DeskPlacedMementoList"
+  "DeskPlacedMementoList",
+  "HasBayTownMap",
+  "HasBaySeaMap",
+  "HasBayFortMap",
+  "HasBlueIslandMap",
+  "HasBayGalleonMap",
+  "HasBayKelpForestMap"
  ],
  "Ints": [
   "shermaPos",
@@ -440,8 +446,7 @@
   "EnclaveStateNPCStandard",
   "EnclaveState_songKnightFan",
   "CaravanTroupeLocation",
-  "FastTravelNPCLocation",
-  "BaySubmersibleLocation"
+  "FastTravelNPCLocation"
  ],
  "Records": [
   "mapperMetInAnt04",
@@ -475,6 +480,11 @@
   "DeskPlacedMementoList",
   "bayFort08_battleCompleted",
   "Bay_Fort_04_completedBattle",
-  "bayCrashedAirshipBattleCompleted"
+  "bayCrashedAirshipBattleCompleted",
+  "bayPirateBossDefeated_posX"
+ ],
+ "Floats": [
+  "Bay_Fort_06_shortcut_progress",
+  "bayPirateBossDefeated_posX"
  ]
 }

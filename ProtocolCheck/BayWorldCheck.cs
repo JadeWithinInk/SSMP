@@ -14,6 +14,33 @@ internal static class BayWorldCheck {
 
     public static void Run() {
         var rules = Resource("coop-host-sync").ToObject<CoopHostSyncData>()!;
+        var story = Resource("coop-story-flags").ToObject<CoopStoryFlags>()!;
+        if (story.Bools.Count(BayWorldState.IsMap) != 6 ||
+            story.Enums.Concat(story.Strings).Any(BayWorldState.IsTravelContext) ||
+            !story.Bools.Contains("UnlockedBaySubmersible") || !story.Bools.Contains("SubmersibleInstalledShells") ||
+            !story.Floats.Contains(BayWorldState.Crane) || !story.Floats.Contains(BayWorldState.Landing)) {
+            throw new Exception("Bay travel unlocks must sync without overwriting the local submarine exit.");
+        }
+
+        foreach (var (field, sample) in new[] {
+                     (BayWorldState.Crane, 0f), (BayWorldState.Crane, 0.4375f), (BayWorldState.Crane, 1f),
+                     (BayWorldState.Landing, 281f), (BayWorldState.Landing, 297.75f), (BayWorldState.Landing, 302f)
+                 }) {
+            if (!BayWorldState.TryRead(field, BitConverter.SingleToInt32Bits(sample), out var actual) || actual != sample) {
+                throw new Exception($"Bay progress failed to round-trip {field}.");
+            }
+        }
+
+        foreach (var (field, invalid) in new[] {
+                     (BayWorldState.Crane, -1f), (BayWorldState.Crane, 1.1f), (BayWorldState.Crane, float.NaN),
+                     (BayWorldState.Landing, 280f), (BayWorldState.Landing, 303f), (BayWorldState.Landing, float.PositiveInfinity),
+                     ("health", 1f)
+                 }) {
+            if (BayWorldState.TryRead(field, BitConverter.SingleToInt32Bits(invalid), out _)) {
+                throw new Exception($"A remote invalid value was accepted for {field}.");
+            }
+        }
+
         var world = Resource("coop-world-items");
         foreach (var scene in ((JObject) world["bools"]!).Properties().Where(p => p.Name.StartsWith("bay_"))) {
             foreach (var id in scene.Value.Values<string>()) {
