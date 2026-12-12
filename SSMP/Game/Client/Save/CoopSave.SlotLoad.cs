@@ -161,7 +161,7 @@ internal partial class CoopSave {
     private JObject MergeSlotProgress(JObject host, JObject own) {
         var rules = GetHostSyncData() ?? throw new InvalidDataException("Missing co-op save rules.");
         var (version, revision) = GetGameSaveVersion();
-        return CoopHostSync.Merge(host, own, rules, out _, version, revision) ??
+        return CoopHostSync.Merge(UpgradeSlot(host), UpgradeSlot(own), rules, out _, version, revision) ??
                throw new InvalidDataException(Lang.Pick("The saves cannot be aligned.", "当前存档无法对齐。"));
     }
 
@@ -180,7 +180,7 @@ internal partial class CoopSave {
                 ReadUnifiedGame(_sessionSlot), anchor.Game!, TryReadUnifiedProgress(_sessionSlot, load.Generation))
             : ReadUnifiedGame(_sessionSlot);
         if (local == null) throw new InvalidDataException(Lang.Pick("The local save is missing.", "缺少队员的本地存档。"));
-        var game = QuickIsHost ? local : MergeSlotProgress(load.HostGame, local);
+        var game = QuickIsHost ? UpgradeSlot(local) : MergeSlotProgress(load.HostGame, local);
         var data = ReadGameData(game);
         if (data?.playerData == null || data.sceneData == null || data.playerData.health <= 0) {
             throw new InvalidDataException(Lang.Pick("The save is incomplete.", "存档不完整。"));
