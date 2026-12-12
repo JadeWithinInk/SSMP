@@ -20,6 +20,12 @@
     },
     {
       "type": "CollectableItemBasic",
+      "name": "Bay Gull Egg",
+      "kind": "wish",
+      "shareRemoval": false
+    },
+    {
+      "type": "CollectableItemBasic",
       "name": "Bay Island Lab Key",
       "kind": "key",
       "shareRemoval": true
@@ -27,6 +33,12 @@
     {
       "type": "CollectableItemBasic",
       "name": "Bay Lightning Shield",
+      "kind": "plot",
+      "shareRemoval": true
+    },
+    {
+      "type": "CollectableItemBasic",
+      "name": "Bay Tavern Lookout Keepsake",
       "kind": "plot",
       "shareRemoval": true
     },
@@ -53,6 +65,12 @@
       "name": "Blue Goop Jar",
       "kind": "plot",
       "shareRemoval": true
+    },
+    {
+      "type": "CollectableRelic",
+      "name": "Bone Record Bay Fort",
+      "kind": "relic",
+      "shareRemoval": false
     },
     {
       "type": "CollectableRelic",
@@ -151,6 +169,12 @@
       "shareRemoval": true
     },
     {
+      "type": "CollectableItemBasic",
+      "name": "Fishing Hook",
+      "kind": "wish",
+      "shareRemoval": false
+    },
+    {
       "type": "CollectableItemMemento",
       "name": "Flower Heart",
       "kind": "memento",
@@ -161,6 +185,12 @@
       "name": "Fort Cell Key",
       "kind": "key",
       "shareRemoval": true
+    },
+    {
+      "type": "CollectableItemBasic",
+      "name": "Giant Gull Remains",
+      "kind": "wish",
+      "shareRemoval": false
     },
     {
       "type": "CollectableItemMemento",
@@ -187,6 +217,12 @@
       "shareRemoval": false
     },
     {
+      "type": "PlayerDataCollectable",
+      "name": "Lava Lure",
+      "kind": "lure",
+      "shareRemoval": false
+    },
+    {
       "type": "CollectableRelic",
       "name": "Librarian Melody Cylinder",
       "kind": "relic",
@@ -197,6 +233,12 @@
       "name": "Mansion Bedroom Key",
       "kind": "key",
       "shareRemoval": true
+    },
+    {
+      "type": "PlayerDataCollectable",
+      "name": "Mansion Locket",
+      "kind": "lure",
+      "shareRemoval": false
     },
     {
       "type": "CollectableItemBasic",
@@ -226,6 +268,12 @@
       "type": "CollectableItemBasic",
       "name": "Pickled Roach Egg",
       "kind": "wish",
+      "shareRemoval": false
+    },
+    {
+      "type": "CollectableRelic",
+      "name": "Psalm Cylinder Bay Kelp Caves",
+      "kind": "relic",
       "shareRemoval": false
     },
     {
@@ -267,6 +315,12 @@
     {
       "type": "CollectableRelic",
       "name": "Seal Chit Aspid_01",
+      "kind": "relic",
+      "shareRemoval": false
+    },
+    {
+      "type": "CollectableRelic",
+      "name": "Seal Chit Bay Mansion Basement",
       "kind": "relic",
       "shareRemoval": false
     },

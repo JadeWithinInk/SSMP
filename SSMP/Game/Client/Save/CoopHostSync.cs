@@ -627,11 +627,18 @@ internal static class CoopHostSync {
                     continue;
                 }
 
-                if (!mergedEntries.TryGetValue(pair.Key, out var mine)) {
-                    mergedList.Add(pair.Value.DeepClone());
+                mergedEntries.TryGetValue(pair.Key, out var mine);
+                var next = (JObject) pair.Value.DeepClone();
+                if (next["Data"] is JObject state && (state.ContainsKey("HasBeenSeen") ||
+                    mine?["Data"]?["HasBeenSeen"] != null)) {
+                    state["HasBeenSeen"] = Bool(mine?["Data"], "HasBeenSeen");
+                }
+
+                if (mine == null) {
+                    mergedList.Add(next);
                     _report.Wishes++;
-                } else if (!JToken.DeepEquals(mine["Data"], pair.Value["Data"])) {
-                    mine["Data"] = pair.Value["Data"]!.DeepClone();
+                } else if (!JToken.DeepEquals(mine["Data"], next["Data"])) {
+                    mine["Data"] = next["Data"];
                     _report.Wishes++;
                 }
             }
@@ -658,7 +665,8 @@ internal static class CoopHostSync {
             var clientEntries = ByName(NamedList(_client, "QuestCompletionData"));
             var lastAct = Bool(_merged, "blackThreadWorld");
             foreach (var pair in _data.Rewards) {
-                if (!hostEntries.TryGetValue(pair.Key, out var hostEntry) || !IsCompleted(hostEntry) ||
+                if (IsOwnQuest(pair.Key) || !hostEntries.TryGetValue(pair.Key, out var hostEntry) ||
+                    !IsCompleted(hostEntry) ||
                     (clientEntries.TryGetValue(pair.Key, out var clientEntry) && IsCompleted(clientEntry))) {
                     continue;
                 }
