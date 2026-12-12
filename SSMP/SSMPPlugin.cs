@@ -28,11 +28,18 @@ public partial class SSMPPlugin : BaseUnityPlugin {
             $"Each game start writes its own log to BepInEx\\{SessionLogFiles.FolderName}; logs older than this many days are removed."
         ).Value);
 
+        if (GameVersion.IsOlder) {
+            Logging.Logger.Error($"{GameVersion.Describe()}. Update Silksong before starting SSMP.");
+            return;
+        }
+
         EventHooks.Initialize();
         CustomHooks.Initialize();
     }
 
     private void Awake() {
+        if (GameVersion.IsOlder) return;
+
         // BepInEx's own "Loading [SSMP x.y.z]" line is read from its plugin cache, which it throws away by the
         // timestamp of the file - and every build unpacked from the npm package carries the same frozen
         // timestamp, so that line can name a version that has not been on disk for days. This one comes from the

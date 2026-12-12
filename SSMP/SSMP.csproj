@@ -79,4 +79,5 @@
 
         <Copy SourceFiles="@(Binaries)" DestinationFolder="%(OutputDirectory.Identity)/"/>
     </Target>
+    <Import Project="DlcReference.targets"/>
 </Project>

@@ -320,7 +320,7 @@ internal static class ImbuedNail {
         }
 
         var hero = HeroController.SilentInstance;
-        var ownElement = hero != null ? hero.NailImbuement.CurrentElement : NailElements.None;
+        var ownElement = hero != null ? hero.NailImbuement.GetCurrentElement(includeNailArt: true) : NailElements.None;
         Logger.Info(
             $"[Imbued] Charged slash '{self.name}' of '{character.name}' shows that player's needle with " +
             $"{element}; this player's own needle has {ownElement}"

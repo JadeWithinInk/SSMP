@@ -37,11 +37,11 @@ internal partial class GamePatcher {
     /// <summary>
     /// How far a player may be from a creature, in units, to be one that it keeps going after once its hold is over (see
     /// KeepsTarget), may turn to as it rolls, or takes as it first looks for one (see AcquireNearestNoticed): half the
-    /// width of what the camera shows (<see cref="CameraHalfWidth"/>), so that it turns only to someone it can reach
+    /// width of what the camera shows, so that it turns only to someone it can reach
     /// without crossing the room. The further this reaches, the more a creature runs from one player to the other
     /// between its moves; the shorter, the more it keeps to whoever is near it.
     /// </summary>
-    private const float TargetReach = CameraHalfWidth;
+    private const float TargetReach = 14.6f;
 
     /// <summary>
     /// How long a creature goes after a player it has turned to, in seconds, before it may roll to turn again: long

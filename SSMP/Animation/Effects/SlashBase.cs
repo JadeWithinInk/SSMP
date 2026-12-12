@@ -29,18 +29,22 @@ internal abstract class SlashBase : ParryableEffect {
     /// Get animation effect info for slashes. Also used by <see cref="NeedleStrike"/>.
     /// </summary>
     /// <returns>A byte array containing effect info.</returns>
-    public static byte[] GetSlashEffectInfo() {
+    public static byte[] GetSlashEffectInfo(bool includeNailArt = false) {
         var crestType = CrestTypeExt.FromInternal(PlayerData.instance.CurrentCrestID);
         var slashEffects = new HashSet<SlashEffect>();
         if (crestType == CrestType.Beast && HeroController.instance.warriorState.IsInRageMode) {
             slashEffects.Add(SlashEffect.BeastRageMode);
         }
 
-        var currentElement = HeroController.instance.NailImbuement.CurrentElement;
-        if (currentElement == NailElements.Fire) {
+        var currentElement = HeroController.instance.NailImbuement.GetCurrentElement(includeNailArt);
+        if (currentElement is NailElements.Fire or NailElements.FireSalt) {
             slashEffects.Add(SlashEffect.Flintslate);
-        } else if (currentElement == NailElements.Poison) {
+        } else if (currentElement is NailElements.Poison or NailElements.PoisonSalt) {
             slashEffects.Add(SlashEffect.FlintslatePollip);
+        }
+
+        if (currentElement is NailElements.Salt or NailElements.FireSalt or NailElements.PoisonSalt) {
+            slashEffects.Add(SlashEffect.Salt);
         }
 
         if (Gameplay.LongNeedleTool.IsEquipped) {
@@ -219,6 +223,12 @@ internal abstract class SlashBase : ParryableEffect {
     /// <param name="slashEffects">The effects of the slash.</param>
     /// <returns>The element, or none.</returns>
     protected static NailElements ElementOf(ISet<SlashEffect> slashEffects) {
+        if (slashEffects.Contains(SlashEffect.Salt)) {
+            return slashEffects.Contains(SlashEffect.Flintslate) ? NailElements.FireSalt
+                : slashEffects.Contains(SlashEffect.FlintslatePollip) ? NailElements.PoisonSalt
+                : NailElements.Salt;
+        }
+
         return slashEffects.Contains(SlashEffect.Flintslate) ? NailElements.Fire
             : slashEffects.Contains(SlashEffect.FlintslatePollip) ? NailElements.Poison
             : NailElements.None;
@@ -562,5 +572,6 @@ internal abstract class SlashBase : ParryableEffect {
         Longclaw,
         Flintslate,
         FlintslatePollip,
+        Salt,
     }
 }

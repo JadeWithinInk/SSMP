@@ -989,12 +989,6 @@ internal partial class GamePatcher {
     private static FsmGameObject? _mainCameraVariable;
 
     /// <summary>
-    /// Half the width and half the height of what the camera shows, by which the game keeps it inside the room
-    /// (<c>CameraController.KeepWithinSceneBounds</c>).
-    /// </summary>
-    private const float CameraHalfWidth = 14.6f, CameraHalfHeight = 8.3f;
-
-    /// <summary>
     /// Has something of the room that an enemy set off, reading where the main camera is, read where the camera of the
     /// partner that enemy goes after would be. A boss drops some boulders from just above the top of the screen, and
     /// the scene host's screen is not the partner's, who may be well above or below.
@@ -1044,22 +1038,8 @@ internal partial class GamePatcher {
             return position;
         }
 
-        if (position.x < CameraHalfWidth) {
-            position.x = CameraHalfWidth;
-        }
-
-        if (position.x > controller.xLimit) {
-            position.x = controller.xLimit;
-        }
-
-        if (position.y < CameraHalfHeight) {
-            position.y = CameraHalfHeight;
-        }
-
-        if (position.y > controller.yLimit) {
-            position.y = controller.yLimit;
-        }
-
+        position.x = Mathf.Clamp(position.x, controller.xLimit.Start, controller.xLimit.End);
+        position.y = Mathf.Clamp(position.y, controller.yLimit.Start, controller.yLimit.End);
         return position;
     }
 

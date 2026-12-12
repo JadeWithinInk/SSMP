@@ -370,7 +370,7 @@ internal class NeedleStrike : DamageAnimationEffect {
 
     /// <inheritdoc/>
     public override byte[] GetEffectInfo() {
-        return SlashBase.GetSlashEffectInfo();
+        return SlashBase.GetSlashEffectInfo(includeNailArt: true);
     }
 
     /// <summary>

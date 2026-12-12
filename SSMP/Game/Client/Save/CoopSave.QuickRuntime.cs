@@ -519,8 +519,7 @@ internal partial class CoopSave {
         hero.ResetAttacks(true);
         hero.ResetInput();
         hero.ResetLavaBell();
-        hero.SetFrostAmount(0f);
-        StatusVignette.SetFrostVignetteAmount(0f);
+        ResetDamageBuildup(hero);
         if (PlayerData.instance is { } data) data.isInvincible = false;
     }
 
