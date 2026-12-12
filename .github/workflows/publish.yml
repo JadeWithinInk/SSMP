@@ -4,7 +4,6 @@ on:
   push:
     tags:
       - 'v[0-9]+.[0-9]+.[0-9]+'
-  workflow_dispatch:
 
 concurrency:
   group: ssmp-release
@@ -56,26 +55,3 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: ./installer/upload-github.ps1 -Repo $env:GITHUB_REPOSITORY
-
-  sync-gitee:
-    needs: publish
-    if: >-
-      ${{ !cancelled() && github.repository == 'JadeWithinInk/SSMP' &&
-      (needs.publish.result == 'success' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')) }}
-    runs-on: windows-latest
-    permissions:
-      contents: read
-
-    steps:
-      - name: Checkout the sync script
-        uses: actions/checkout@v7
-        with:
-          fetch-depth: 0
-          persist-credentials: false
-
-      - name: Mirror the latest GitHub release to Gitee
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GITEE_TOKEN: ${{ secrets.GITEE_TOKEN }}
-          SSMP_GITEE_REPOSITORY: ${{ vars.SSMP_GITEE_REPOSITORY }}
-        run: ./installer/sync-gitee-release.ps1 -GiteeRepo $env:SSMP_GITEE_REPOSITORY
