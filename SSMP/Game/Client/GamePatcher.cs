@@ -289,7 +289,7 @@ internal partial class GamePatcher {
     /// <param name="flags">Binding flags used to resolve the target method.</param>
     /// <param name="parameterTypes">The target method's parameter types when overload resolution is required.</param>
     /// <returns>The registered IL hook, or <see langword="null"/> when registration fails.</returns>
-    private static ILHook? TryCreateILHook(
+    internal static ILHook? TryCreateILHook(
         Type type,
         string methodName,
         ILContext.Manipulator manipulator,

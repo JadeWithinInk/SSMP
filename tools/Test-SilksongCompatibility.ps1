@@ -52,7 +52,15 @@ try {
         if ($target.ReturnType.FullName -cne 'System.Void') { $expected += $target.ReturnType.FullName }
         if (($orig -join ',') -cne ($expected -join ',')) { throw "Original delegate mismatch $hook" }
     }
-    Write-Output "Silksong $version, $($refs.Count) member references and $($hooks.Count) hook signatures matched."
+    $update = $game.GetType('GameManager').Methods.Where({$_.Name -ceq 'Update'})
+    if ($update.Count -ne 1) { throw 'Missing or ambiguous GameManager.Update' }
+    $timer = $update[0].Body.Instructions.Where({
+        $_.OpCode.Code -eq 'Ldflda' -and $_.Operand.FullName -ceq 'System.Single GameManager::sessionPlayTimer' -and
+        $_.Previous.OpCode.Code -eq 'Ldarg_0' -and $_.Previous.Previous.OpCode.Code -eq 'Ldarg_0' -and
+        $_.Next.OpCode.Code -eq 'Call' -and $_.Next.Operand.FullName -ceq 'System.Void GameManager::IncreaseGameTimer(System.Single&)'
+    })
+    if ($timer.Count -ne 1) { throw 'Room pause session timer hook target changed' }
+    Write-Output "Silksong $version, $($refs.Count) member references, $($hooks.Count) hook signatures and session timer matched."
 } finally {
     $plugin.Dispose()
     $game.Dispose()

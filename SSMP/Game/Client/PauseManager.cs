@@ -2,6 +2,8 @@ using System;
 using System.Collections;
 using System.Reflection;
 using GlobalEnums;
+using Mono.Cecil.Cil;
+using MonoMod.Cil;
 using MonoMod.RuntimeDetour;
 using SSMP.Hooks;
 using SSMP.Networking.Client;
@@ -28,6 +30,7 @@ internal sealed class PauseManager(NetClient netClient, UiManager uiManager) {
     private Hook? _inventoryHook;
     private Hook? _pausedStateHook;
     private Hook? _timeScaleHook;
+    private ILHook? _sessionTimerHook;
     private Hook? _heroUpdateHook;
     private Hook? _transitionHook;
     private Hook? _dieFromHazardHook;
@@ -51,6 +54,7 @@ internal sealed class PauseManager(NetClient netClient, UiManager uiManager) {
             typeof(global::GameManager).GetMethod("SetTimeScale", InstanceMembers, null, [typeof(float)], null)!,
             SetGameTimeScale
         );
+        _sessionTimerHook = GamePatcher.TryCreateILHook(typeof(global::GameManager), "Update", PauseSessionTimer);
         _heroUpdateHook = new Hook(
             typeof(HeroController).GetMethod("Update", InstanceMembers)!, HeroUpdate
         );
@@ -81,6 +85,8 @@ internal sealed class PauseManager(NetClient netClient, UiManager uiManager) {
         _pausedStateHook = null;
         _timeScaleHook?.Dispose();
         _timeScaleHook = null;
+        _sessionTimerHook?.Dispose();
+        _sessionTimerHook = null;
         _heroUpdateHook?.Dispose();
         _heroUpdateHook = null;
         _transitionHook?.Dispose();
@@ -101,6 +107,20 @@ internal sealed class PauseManager(NetClient netClient, UiManager uiManager) {
                                             global::GameManager.SilentInstance?.playerData is { isInventoryOpen: true };
 
     internal void OnRoomPauseUpdate(RoomPauseUpdate update) => _roomPause = _roomPause.Accept(update.State);
+
+    private bool IsRoomPaused => _roomPause.IsPaused && netClient.IsConnected;
+
+    private void PauseSessionTimer(ILContext il) {
+        var cursor = new ILCursor(il);
+        cursor.GotoNext(MoveType.AfterLabel,
+            i => i.MatchLdarg(0),
+            i => i.MatchLdarg(0),
+            i => i.MatchLdflda(typeof(global::GameManager), "sessionPlayTimer"),
+            i => i.MatchCall<global::GameManager>(nameof(global::GameManager.IncreaseGameTimer)));
+        var afterTimer = cursor.Instrs[cursor.Index + 4];
+        cursor.EmitDelegate(() => IsRoomPaused);
+        cursor.Emit(OpCodes.Brtrue, afterTimer);
+    }
 
     private void Update() {
         var game = global::GameManager.UnsafeInstance;
@@ -123,7 +143,7 @@ internal sealed class PauseManager(NetClient netClient, UiManager uiManager) {
             hold.TimeScale = 0f;
         }
 
-        uiManager.SetRoomPauseVisible(connected && _roomPause.IsPaused);
+        uiManager.SetRoomPauseVisible(IsRoomPaused);
         if (connected && (playing || _roomPause.IsPaused) && Input.GetKeyDown(RoomPauseKey)) {
             netClient.UpdateManager.RequestRoomPause(_roomPause.Revision);
         }
