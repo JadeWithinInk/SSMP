@@ -105,7 +105,14 @@ internal class HeroChildEffects : AnimationEffect {
         "Tool Effects/WebShot Effects/Spit Effect S",
         "Tool Effects/WebShot Effects/Spit Effect W",
         "Tool Effects/WebShot Effects/Flash S",
-        "Tool Effects/WebShot_antic_effect"
+        "Tool Effects/WebShot_antic_effect",
+        "Tool Effects/Linecaster Silk",
+        "Tool Effects/Linecaster Hook Effect",
+        "Tool Effects/Linecaster Nibble Effect",
+        "Bind Effects/seafarer_bind_silk",
+        "Effects/Seafarer Dashoff Effect",
+        "Effects/Seafarer Kickoff Effect",
+        "Effects/needle_art_charged_salt"
     ];
 
     /// <summary>

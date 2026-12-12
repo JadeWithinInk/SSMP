@@ -126,6 +126,11 @@ internal abstract class SlashBase : ParryableEffect {
         // and use the attack gameObject as transform reference
         var slashObj = HeroCopies.Make(nailAttackBase.gameObject, slashParent.transform);
         slashObj.layer = AttackLayer;
+        if (crestType.IsSeafarer()) {
+            foreach (var fsm in slashObj.GetComponents<PlayMakerFSM>()) {
+                Object.DestroyImmediate(fsm);
+            }
+        }
 
         var nailSlash = slashObj.GetComponent<NailSlash>();
         var downSpike = slashObj.GetComponent<Downspike>();
@@ -281,6 +286,9 @@ internal abstract class SlashBase : ParryableEffect {
                 return GetPropertyFromConfigGroup(configGroup, overrideGroup, group => group.WallSlash);
             case SlashType.Down:
                 switch (crestType) {
+                    case CrestType.Seafarer:
+                    case CrestType.SeafarerV2:
+                        return GetNailSlashInCrestObjectFromName(configGroup, "Downstab");
                     case CrestType.Wanderer:
                         return GetPropertyFromConfigGroup(
                             configGroup, overrideGroup, group => group.AltDownSlash);
@@ -377,6 +385,10 @@ internal abstract class SlashBase : ParryableEffect {
         };
 
         var clipByName = anim.GetClipByName(animName);
+        if (clipByName == null) {
+            Object.Destroy(slashParent);
+            return;
+        }
         // TODO: FPS increase by Quickening from NailSlash
         anim.Play(clipByName, Mathf.Epsilon, clipByName.fps);
     }

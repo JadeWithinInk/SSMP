@@ -150,6 +150,17 @@ internal class NeedleStrike : DamageAnimationEffect {
 
         // Each of the below if statement blocks contains the logic for spawning the effect for an individual crest
 
+        if (crestType.IsSeafarer()) {
+            var source = _localAttacks.transform.Find("Charge Slash Seafarer");
+            if (source == null) return;
+            var strike = HeroCopies.Make(source.gameObject, playerAttacks.transform);
+            strike.layer = AttackLayer;
+            ModifyDamagingSlashObject(strike.FindGameObjectInChildren("slash 01"), damage);
+            strike.SetActive(true);
+            strike.DestroyAfterTime(5f);
+            return;
+        }
+
         if (crestType.IsHunter()) {
             _chargeSlashBasic ??= _localAttacks.FindGameObjectInChildren("Charge Slash Basic");
             if (_chargeSlashBasic == null) {

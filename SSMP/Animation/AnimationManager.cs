@@ -635,6 +635,52 @@ internal class AnimationManager {
         { "Tool Threefold Pin", AnimationClip.ToolThreefoldPin },
         { "Tool Long Pin", AnimationClip.ToolLongpin },
         { "Tool Tacks", AnimationClip.ToolTacks },
+        { "Slash Hook", AnimationClip.SlashHook },
+        { "SlashAlt Hook", AnimationClip.SlashAltHook },
+        { "Slash Tear", AnimationClip.SlashTear },
+        { "SlashAlt Tear", AnimationClip.SlashAltTear },
+        { "Hook Cancel", AnimationClip.HookCancel },
+        { "Downstab Antic", AnimationClip.DownstabAntic },
+        { "Downstab", AnimationClip.Downstab },
+        { "Downstab Hook", AnimationClip.DownstabHook },
+        { "Downstab Tear", AnimationClip.DownstabTear },
+        { "UpSlash Hook", AnimationClip.UpSlashHook },
+        { "UpSlash Tear", AnimationClip.UpSlashTear },
+        { "Dash Attack Hook", AnimationClip.DashAttackHook },
+        { "Dash Attack Tear", AnimationClip.DashAttackTear },
+        { "Needle Art Antic", AnimationClip.NeedleArtAntic },
+        { "Needle Art Attack", AnimationClip.NeedleArtAttack },
+        { "BindCharge Ground Alt", AnimationClip.BindChargeGroundAlt },
+        { "BindCharge Air Alt", AnimationClip.BindChargeAirAlt },
+        { "BindCharge Twirl Air Alt", AnimationClip.BindChargeTwirlAirAlt },
+        { "BindBurst Air Alt", AnimationClip.BindBurstAirAlt },
+        { "BindCharge Twirl Ground Alt", AnimationClip.BindChargeTwirlGroundAlt },
+        { "BindBurst Ground Alt", AnimationClip.BindBurstGroundAlt },
+        { "Dash Attack Tear Antic", AnimationClip.DashAttackTearAntic },
+        { "Slash Tear Antic", AnimationClip.SlashTearAntic },
+        { "SlashAlt Tear Antic", AnimationClip.SlashAltTearAntic },
+        { "Bay Ship Escape", AnimationClip.BayShipEscape },
+        { "Bay Ship Escape Land", AnimationClip.BayShipEscapeLand },
+        { "Kneel Front", AnimationClip.KneelFront },
+        { "Kneel Front Talk", AnimationClip.KneelFrontTalk },
+        { "Kneel Front End", AnimationClip.KneelFrontEnd },
+        { "Kneel Front Hurt", AnimationClip.KneelFrontHurt },
+        { "Kneel Front End Hurt", AnimationClip.KneelFrontEndHurt },
+        { "Surface Current In Tumble Loop", AnimationClip.SurfaceCurrentInTumbleLoop },
+        { "Surface Roar Lock", AnimationClip.SurfaceRoarLock },
+        { "Look Up Half End ToIdle", AnimationClip.LookUpHalfEndToIdle },
+        { "Sit Look Left Idle", AnimationClip.SitLookLeftIdle },
+        { "Turn Back Three Quarter End", AnimationClip.TurnBackThreeQuarterEnd },
+        { "Sit Impact", AnimationClip.SitImpact },
+        { "Kneel To Challenge Idle", AnimationClip.KneelToChallengeIdle },
+        { "Abyss Kneel TurnToIdle", AnimationClip.AbyssKneelTurnToIdle },
+        { "Sprintmaster LandToStart", AnimationClip.SprintmasterLandToStart },
+        { "Hurt Look Down End", AnimationClip.HurtLookDownEnd },
+        { "Sprintmaster ToIdle", AnimationClip.SprintmasterToIdle },
+        { "Sprintmaster ToIdle Smooth", AnimationClip.SprintmasterToIdleSmooth },
+        { "Weakened Stun End", AnimationClip.WeakenedRecovery },
+        { "Into Steer", AnimationClip.IntoSteer },
+        { "Run Q", AnimationClip.RunQuick },
         { "Drill Grind", AnimationClip.DrillGrind },
         { "Drill Grind Charged", AnimationClip.DrillGrindCharged }
     };
@@ -643,6 +689,15 @@ internal class AnimationManager {
     /// Dictionary mapping animation clip enum values to IAnimationEffect instantiations.
     /// </summary>
     private static readonly Dictionary<AnimationClip, IAnimationEffect> AnimationEffects = new() {
+        { AnimationClip.Downstab, new Slash(SlashBase.SlashType.Down) },
+        { AnimationClip.SlashTear, new Slash(SlashBase.SlashType.Normal, "Slash Tear") },
+        { AnimationClip.SlashAltTear, new Slash(SlashBase.SlashType.NormalAlt, "AltSlash Tear") },
+        { AnimationClip.UpSlashTear, new Slash(SlashBase.SlashType.Up, "UpSlash Tear") },
+        { AnimationClip.DownstabTear, new Slash(SlashBase.SlashType.Down, "Downstab Tear") },
+        { AnimationClip.DashAttackTear, new Slash(SlashBase.SlashType.Dash, "Dash Attack Tear") },
+        { AnimationClip.NeedleArtAttack, new NeedleStrike(false) },
+        { AnimationClip.BindBurstGroundAlt, BindBurst.Instance },
+        { AnimationClip.BindBurstAirAlt, BindBurst.Instance },
         { AnimationClip.Slash, new Slash(SlashBase.SlashType.Normal) },
         { AnimationClip.SlashAlt, new Slash(SlashBase.SlashType.NormalAlt) },
         { AnimationClip.UpSlash, new Slash(SlashBase.SlashType.Up) },
@@ -745,6 +800,7 @@ internal class AnimationManager {
         { AnimationClip.MinigameView, MinigameView.Instance },
 
         // The needle that the harpoon throws, the threads it draws and the spark of a needle striking a wall
+        { AnimationClip.Linecaster, Linecaster.Instance },
         { AnimationClip.HeroHarpoon, HeroHarpoon.Instance },
         { AnimationClip.HeroHit, HeroHit.Instance }
     };
@@ -942,6 +998,7 @@ internal class AnimationManager {
 
         ToolCopies.Install();
         ToolCopies.MessageReady += OnToolMessage;
+        MonoBehaviourUtil.Instance.OnUpdateEvent += Linecaster.Tick;
         MonoBehaviourUtil.Instance.OnUpdateEvent += ToolCopies.Tick;
         MonoBehaviourUtil.Instance.OnUpdateEvent += PartsByClips.Tick;
     }
@@ -962,6 +1019,7 @@ internal class AnimationManager {
 
         ToolItemManager.BoundAttackToolUsed -= AttackToolUsed;
         ToolCopies.MessageReady -= OnToolMessage;
+        MonoBehaviourUtil.Instance.OnUpdateEvent -= Linecaster.Tick;
         MonoBehaviourUtil.Instance.OnUpdateEvent -= ToolCopies.Tick;
         MonoBehaviourUtil.Instance.OnUpdateEvent -= PartsByClips.Tick;
 
@@ -1582,6 +1640,7 @@ internal class AnimationManager {
         HeroHidden.Watch(hc, effectInfo => SendSubAnimation(AnimationClip.HeroHidden, effectInfo));
         HeroRoomFigure.Watch(hc, effectInfo => SendSubAnimation(AnimationClip.HeroRoomFigure, effectInfo));
         HeroDust.Watch(hc, effectInfo => SendSubAnimation(AnimationClip.HeroDust, effectInfo));
+        Linecaster.Watch(hc, info => SendSubAnimation(AnimationClip.Linecaster, info));
         HeroHarpoon.Watch(hc, effectInfo => SendSubAnimation(AnimationClip.HeroHarpoon, effectInfo));
         HeroHit.Watch(hc, effectInfo => SendSubAnimation(AnimationClip.HeroHit, effectInfo));
         WitchLash.Watch(hc, effectInfo => SendSubAnimation(AnimationClip.WitchLash, effectInfo));
