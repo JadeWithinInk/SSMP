@@ -227,7 +227,7 @@ internal abstract class SlashBase : ParryableEffect {
     /// </summary>
     /// <param name="slashEffects">The effects of the slash.</param>
     /// <returns>The element, or none.</returns>
-    protected static NailElements ElementOf(ISet<SlashEffect> slashEffects) {
+    internal static NailElements ElementOf(ISet<SlashEffect> slashEffects) {
         if (slashEffects.Contains(SlashEffect.Salt)) {
             return slashEffects.Contains(SlashEffect.Flintslate) ? NailElements.FireSalt
                 : slashEffects.Contains(SlashEffect.FlintslatePollip) ? NailElements.PoisonSalt
@@ -366,16 +366,16 @@ internal abstract class SlashBase : ParryableEffect {
         var animTriggerCounter = 0;
         anim.AnimationEventTriggered = (_, _, _) => {
             ++animTriggerCounter;
-            if (animTriggerCounter == 1) {
+            if (poly != null && animTriggerCounter == 1) {
                 poly.enabled = true;
             }
 
-            if (animTriggerCounter == 2) {
+            if (poly != null && animTriggerCounter == 2) {
                 poly.enabled = false;
             }
         };
         anim.AnimationCompleted = (_, _) => {
-            poly.enabled = false;
+            if (poly != null) poly.enabled = false;
             mesh.enabled = false;
             anim.AnimationEventTriggered = null;
 

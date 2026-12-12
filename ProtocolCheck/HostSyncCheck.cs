@@ -9,7 +9,8 @@ namespace ProtocolCheck;
 
 internal static class HostSyncCheck {
     public static void Run() {
-        if (ModVersion.HandshakeVersion == $"{ModVersion.Short}-5mr" || ModVersion.HandshakeVersion.Length > 10) {
+        if (ModVersion.HandshakeVersion == $"{ModVersion.Short}-5mr" ||
+            ModVersion.HandshakeVersion == $"{ModVersion.Short}-6mr" || ModVersion.HandshakeVersion.Length > 10) {
             throw new Exception("DLC sessions must reject the pre-DLC handshake and fit the addon field.");
         }
 

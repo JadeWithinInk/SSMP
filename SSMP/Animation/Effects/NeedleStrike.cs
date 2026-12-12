@@ -1,4 +1,5 @@
 using System;
+using SSMP.Animation.Effects.Tools;
 using SSMP.Internals;
 using SSMP.Networking.Packet;
 using SSMP.Util;
@@ -144,6 +145,9 @@ internal class NeedleStrike : DamageAnimationEffect {
             return;
         }
 
+        GameObject MakeStrike(GameObject prefab) =>
+            HeroCopies.Make(prefab, playerAttacks.transform, playerObject, SlashBase.ElementOf(slashEffects));
+
         int? damage = ServerSettings.IsPvpEnabled && ShouldDoDamage ? ServerSettings.NeedleStrikeDamage : null;
 
         Logger.Info($"NeedleStrike animation effect for crest: {crestType}");
@@ -153,8 +157,10 @@ internal class NeedleStrike : DamageAnimationEffect {
         if (crestType.IsSeafarer()) {
             var source = _localAttacks.transform.Find("Charge Slash Seafarer");
             if (source == null) return;
-            var strike = HeroCopies.Make(source.gameObject, playerAttacks.transform);
+            var strike = MakeStrike(source.gameObject);
             strike.layer = AttackLayer;
+            foreach (var shake in strike.GetComponentsInChildren<CameraControlAnimationEvents>(true)) shake.enabled = false;
+            foreach (var flash in strike.GetComponentsInChildren<ScreenFlashAnimator>(true)) flash.enabled = false;
             ModifyDamagingSlashObject(strike.FindGameObjectInChildren("slash 01"), damage);
             strike.SetActive(true);
             strike.DestroyAfterTime(5f);
@@ -168,7 +174,7 @@ internal class NeedleStrike : DamageAnimationEffect {
                 return;
             }
 
-            var strikeObj = HeroCopies.Make(_chargeSlashBasic, playerAttacks.transform);
+            var strikeObj = MakeStrike(_chargeSlashBasic);
             strikeObj.layer = AttackLayer;
             strikeObj.name = "Needle Strike (Hunter)";
 
@@ -191,7 +197,7 @@ internal class NeedleStrike : DamageAnimationEffect {
             _reaperAudioEvent ??= GetOrFindNailArtsFsm().GetFirstAction<PlayAudioEvent>("Antic Rpr");
             AudioUtil.PlayAudio(_reaperAudioEvent, playerObject);
 
-            var strikeObj = HeroCopies.Make(_chargeSlashScythe, playerAttacks.transform);
+            var strikeObj = MakeStrike(_chargeSlashScythe);
             strikeObj.layer = AttackLayer;
             strikeObj.name = "Needle Strike (Reaper)";
 
@@ -212,7 +218,7 @@ internal class NeedleStrike : DamageAnimationEffect {
                 return;
             }
 
-            var strikeObj = HeroCopies.Make(_chargeSlashWanderer, playerAttacks.transform);
+            var strikeObj = MakeStrike(_chargeSlashWanderer);
             strikeObj.layer = AttackLayer;
             strikeObj.name = "Needle Strike (Wanderer)";
             
@@ -258,7 +264,7 @@ internal class NeedleStrike : DamageAnimationEffect {
                     return;
                 }
 
-                var strikeObj = HeroCopies.Make(prefab, playerAttacks.transform);
+                var strikeObj = MakeStrike(prefab);
                 strikeObj.layer = AttackLayer;
                 strikeObj.name = "Needle Strike (Beast)";
                 
@@ -305,7 +311,7 @@ internal class NeedleStrike : DamageAnimationEffect {
 
             _witchAudioEvent ??= GetOrFindNailArtsFsm().GetFirstAction<PlayAudioEvent>("Begin Spin");
 
-            var strikeObj = HeroCopies.Make(_chargeSlashWitch, playerAttacks.transform);
+            var strikeObj = MakeStrike(_chargeSlashWitch);
             strikeObj.layer = AttackLayer;
             strikeObj.name = "Needle Strike (Witch)";
             
@@ -334,7 +340,7 @@ internal class NeedleStrike : DamageAnimationEffect {
 
             _architectAudioEvent ??= GetOrFindNailArtsFsm().GetFirstAction<PlayAudioEvent>("Drill Sfx");
 
-            var strikeObj = HeroCopies.Make(_chargeSlashArchitect, playerAttacks.transform);
+            var strikeObj = MakeStrike(_chargeSlashArchitect);
             strikeObj.layer = AttackLayer;
             strikeObj.name = "Needle Strike (Architect)";
 
@@ -363,7 +369,7 @@ internal class NeedleStrike : DamageAnimationEffect {
                 return;
             }
 
-            var strikeObj = HeroCopies.Make(_chargeSlashShaman, playerAttacks.transform);
+            var strikeObj = MakeStrike(_chargeSlashShaman);
             strikeObj.layer = AttackLayer;
             strikeObj.name = "Needle Strike (Shaman)";
 

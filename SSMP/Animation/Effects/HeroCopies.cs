@@ -46,9 +46,17 @@ internal static class HeroCopies {
     /// <param name="original">The object of the local hero, or the game's own, to copy.</param>
     /// <param name="parent">Where the copy goes.</param>
     /// <param name="character">The character whose it is, for a copy under a part of the room.</param>
+    /// <param name="charge">The element of the charged strike at the time it was sent.</param>
     /// <returns>The copy.</returns>
-    public static GameObject Make(GameObject original, Transform parent, GameObject? character = null) {
+    public static GameObject Make(
+        GameObject original, Transform parent, GameObject? character = null, NailElements? charge = null
+    ) {
         var copy = Object.Instantiate(original, Holder(), false);
+        if (charge.HasValue) {
+            copy.SetActive(false);
+            copy.AddComponent<Tools.RemoteChargeElement>().Element = charge.Value;
+        }
+
         var dressedAs = character != null ? character : CharacterOf?.Invoke(parent);
         if (dressedAs != null) {
             DressCopy(dressedAs, copy);
