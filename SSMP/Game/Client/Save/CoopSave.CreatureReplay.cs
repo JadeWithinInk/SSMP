@@ -582,7 +582,11 @@ internal partial class CoopSave {
     /// </summary>
     /// <param name="fsm">The state machine.</param>
     /// <param name="takes">Which of them to take, up to the first that it does not, or null for all of them.</param>
-    private void TakeKeptSteps(Fsm fsm, Func<ClientPlayerData, CoopSaveUpdate, bool>? takes = null) {
+    /// <param name="skipped">Expired movement steps superseded by a confirmed destination.</param>
+    private void TakeKeptSteps(
+        Fsm fsm, Func<ClientPlayerData, CoopSaveUpdate, bool>? takes = null,
+        HashSet<CoopSaveUpdate>? skipped = null
+    ) {
         if (_takingKeptSteps || !_keptOwnSteps.TryGetValue(fsm, out var kept)) {
             return;
         }
@@ -607,7 +611,9 @@ internal partial class CoopSave {
                     _keptOwnSteps.Remove(fsm);
                 }
 
-                OnOwnCreature(player, step);
+                if (skipped?.Contains(step) != true) {
+                    OnOwnCreature(player, step);
+                }
             }
         } finally {
             _takingKeptSteps = false;
@@ -890,22 +896,44 @@ internal partial class CoopSave {
             // The last word of each state machine of the creature and of its parts, and apart from it its last pick,
             // which tells a part of the room and takes the state machine nowhere (review of 4362d0d: the step into
             // the state that picks, which the creature stayed in, made no sound, as the pick was the last word)
+            var pendingSteps = kept.Select(each => (Sender: each.Player.Id, each.Step))
+                .Concat(after.Select(each => (Sender: each.Player.Id, each.Step)));
             var lastOf = new Dictionary<(string, string, bool), CoopSaveUpdate>();
-            foreach (var step in kept.Select(each => each.Step).Concat(after.Select(each => each.Step))) {
+            foreach (var (_, step) in pendingSteps) {
                 lastOf[(step.ObjectPath, step.FsmName, step.PartCount == OwnPickPart)] = step;
+            }
+
+            HashSet<CoopSaveUpdate>? skipped = null;
+            if (kept.Count + after.Count > 1 && _fightsOn.Contains(fsm) && MakesMoves(fsm) &&
+                !_ownWays.Contains(fsm) && !_ledMoves.ContainsKey(fsm) && !OwnCreatures.IsPart(fsm.GameObject) &&
+                fsm.ActiveState is { } active && CatchStateOf(fsm, active) == null && !Entity.Talks.Runs(active)) {
+                var loop = LoopOf(fsm, active.Name, true);
+                skipped = CreatureMotion.SupersededTravel(
+                    pendingSteps, sender.Id, firstStep, OwnCreatureNear,
+                    name => loop.Contains(name) && fsm.GetState(name) is { } state &&
+                            CatchStateOf(fsm, state) == null && !Entity.Talks.Runs(state)
+                );
+                if (skipped.Count > 0) {
+                    Logger.Info(
+                        $"[CombatFlow] timeout-skip object='{firstStep.ObjectPath}' fsm='{fsm.Name}' " +
+                        $"skipped={skipped.Count} queued={kept.Count + after.Count}"
+                    );
+                }
             }
 
             _lastSteps.UnionWith(lastOf.Values);
             _takingStepsAfterMove = true;
             _settingOntoLatest = true;
             try {
-                TakeKeptSteps(fsm);
+                TakeKeptSteps(fsm, skipped: skipped);
                 foreach (var (player, step) in after) {
                     if (generation != _creatureReplayGeneration) {
                         break;
                     }
 
-                    OnOwnCreature(player, step);
+                    if (skipped?.Contains(step) != true) {
+                        OnOwnCreature(player, step);
+                    }
                 }
             } finally {
                 _takingStepsAfterMove = false;
@@ -1324,7 +1352,8 @@ internal partial class CoopSave {
         var check = fsm.ActiveState;
         if (!_cameInFrame.TryGetValue(fsm, out var frame) || frame != Time.frameCount || !MakesMoves(fsm) ||
             check.ActiveActions.Exists(action => !action.Finished) ||
-            !fsm.GameObject.TryGetComponent<Rigidbody2D>(out var body) || body.linearVelocity == Vector2.zero) {
+            !fsm.GameObject.TryGetComponent<Rigidbody2D>(out var body) || body.linearVelocity == Vector2.zero ||
+            HasSeparateControl(fsm)) {
             return false;
         }
 
@@ -1334,7 +1363,7 @@ internal partial class CoopSave {
     }
 
     private void GoOnFromCheck(Fsm fsm) {
-        if (_heldStill.Remove(fsm, out var held) && held.Body != null) {
+        if (_heldStill.Remove(fsm, out var held) && held.Body != null && !HasSeparateControl(fsm)) {
             held.Body.linearVelocity = held.Speed;
         }
     }
@@ -1346,7 +1375,8 @@ internal partial class CoopSave {
 
         using var heldStill = CreatureReplaySnapshot.Copy(_heldStill);
         foreach (var pair in heldStill.Items) {
-            if (pair.Value.Body == null || pair.Key.ActiveState != pair.Value.Check) {
+            if (pair.Value.Body == null || pair.Key.FsmComponent == null || pair.Key.ActiveState != pair.Value.Check ||
+                HasSeparateControl(pair.Key)) {
                 _heldStill.Remove(pair.Key);
             } else {
                 pair.Value.Body.linearVelocity = Vector2.zero;

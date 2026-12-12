@@ -2836,7 +2836,7 @@ internal partial class CoopSave {
                     $"{took.Side:F1} across from it here, who is {update.Values[OwnBesideValue]:F1} across from it in " +
                     $"{player.Username}'s game, and turns round"
                 );
-            } else if (newest && took.Looks && !TurnsByItself(creature, update) &&
+            } else if (newest && took.Looks && !IsAuxiliaryStand(fsm, update) && !TurnsByItself(creature, update) &&
                        !Mathf.Approximately(took.Facing, update.Values[2]) &&
                        Mathf.Approximately(transform.localScale.x, took.Facing)) {
                 // Facing the way it faced there as it took the step, when that is the step it is at and the state has
@@ -3163,7 +3163,7 @@ internal partial class CoopSave {
                     body.gravityScale = update.Values[7];
                 }
             }
-        } else if (MakesMoves(fsm) && !creature.TryGetComponent<Walker>(out _) &&
+        } else if (update.PartCount == OwnStruckPart && MakesMoves(fsm) && !creature.TryGetComponent<Walker>(out _) &&
                    !creature.TryGetComponent<WalkerV2>(out _) && !TurnsByItself(creature, update)) {
             var scale = creature.transform.localScale;
             scale.x = update.Values[2];
@@ -4745,8 +4745,14 @@ internal partial class CoopSave {
     /// 什么在还没击退的时候就把位置发过来？").
     /// </summary>
     private bool MovesAt(Fsm fsm, CoopSaveUpdate update) {
-        return MakesMoves(fsm) && update.PartCount != OwnStruckPart;
+        return MakesMoves(fsm) && update.PartCount != OwnStruckPart && !IsAuxiliaryStand(fsm, update);
     }
+
+    private bool IsAuxiliaryStand(Fsm fsm, CoopSaveUpdate update) =>
+        CreatureMotion.RepeatsStand(update) && HasSeparateControl(fsm);
+
+    private bool HasSeparateControl(Fsm fsm) =>
+        MachineKeys.SeparateControl(fsm) is { } control && MakesMoves(control);
 
     /// <summary>
     /// Whether a creature that every game runs by itself takes a step of the scene host's that it goes on from as that

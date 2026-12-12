@@ -61,6 +61,7 @@ internal static class Program {
         ("--rescue-cocoon", RescueCocoonCheck.Run),
         ("--machine-keys", MachineKeyCheck.Run),
         ("--creature-replay-snapshot", CreatureReplaySnapshotCheck.Run),
+        ("--creature-motion", CreatureMotionCheck.Run),
         ("--creature-step-targets", CreatureStepTargetCheck.Run),
         ("--boss-party", CoopEventOrderCheck.RunBossParty),
         ("--encounter-catchup", EncounterCatchUpCheck.Run),
