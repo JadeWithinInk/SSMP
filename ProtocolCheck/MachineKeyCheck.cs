@@ -92,7 +92,7 @@ internal sealed class PlayMakerFSM {
 
     internal PlayMakerFSM(GameObject owner, string name) {
         _owner = owner;
-        Fsm = new Fsm { Name = name, FsmComponent = this };
+        Fsm = new Fsm { Name = name, FsmComponent = this, GameObject = owner };
     }
 
     public Fsm Fsm { get; }

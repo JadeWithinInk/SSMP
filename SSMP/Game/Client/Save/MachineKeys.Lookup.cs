@@ -35,4 +35,8 @@ internal static partial class MachineKeys {
     public static PlayMakerFSM? FindOn(GameObject owner, string key) {
         return Find(owner, key) is { isActiveAndEnabled: true, Fsm: not null } machine ? machine : null;
     }
+
+    internal static HutongGames.PlayMaker.Fsm? SeparateControl(HutongGames.PlayMaker.Fsm fsm) =>
+        fsm.Name != "Control" && fsm.GameObject is { } owner && owner != null &&
+        FindOn(owner, "Control")?.Fsm is { Initialized: true, ActiveState: not null } control ? control : null;
 }

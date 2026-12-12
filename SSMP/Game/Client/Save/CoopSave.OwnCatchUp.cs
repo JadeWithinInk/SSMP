@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Generic;
 using HutongGames.PlayMaker;
 using HutongGames.PlayMaker.Actions;
 using SSMP.Game.Client.Entity;
@@ -13,10 +12,6 @@ namespace SSMP.Game.Client.Save;
 using Fsm = HutongGames.PlayMaker.Fsm;
 
 internal partial class CoopSave {
-    private static readonly HashSet<string> StandNames = new(StringComparer.OrdinalIgnoreCase) {
-        "Idle", "Pause", "Wait", "Lurking", "Underground"
-    };
-
     internal static bool IsAttackWindUp(string stateName) {
         for (var i = stateName.IndexOf("antic", StringComparison.OrdinalIgnoreCase); i >= 0;
              i = stateName.IndexOf("antic", i + 5, StringComparison.OrdinalIgnoreCase)) {
@@ -31,7 +26,7 @@ internal partial class CoopSave {
     private void CatchUpBehind(Fsm fsm, CoopSaveUpdate step) {
         if (step.PartCount != 0 || fsm.ActiveState is not { } state || step.PartnerKey != state.Name ||
             _ownWays.Contains(fsm) || _ledMoves.ContainsKey(fsm) || PlaysOwnMove(fsm) ||
-            (!StandNames.Contains(state.Name) &&
+            (!CreatureMotion.IsStand(state.Name) &&
              !(state.Name == "Turn" && IsAttackWindUp(step.StateName))) ||
             !StandsStill(fsm) || OwnWayOut(state, step.StateName) is not { } way ||
             way is not (Wait or WaitRandom or RandomWait) || Progress(way) is not { } progress ||

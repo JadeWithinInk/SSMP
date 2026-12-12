@@ -1,0 +1,53 @@
+using System;
+using System.Collections.Generic;
+using SSMP.Networking.Packet.Data;
+
+namespace SSMP.Game.Client.Save;
+
+internal static class CreatureMotion {
+    private static readonly HashSet<string> StandNames = new(StringComparer.OrdinalIgnoreCase) {
+        "Idle", "Pause", "Wait", "Lurking", "Underground"
+    };
+
+    internal static bool IsStand(string state) => StandNames.Contains(state);
+
+    internal static bool RepeatsStand(CoopSaveUpdate step) =>
+        step.PartCount == 0 && step.PartnerKey == step.StateName && IsStand(step.StateName);
+
+    // A later position confirms completed travel. Keep its destination and any unfinished move after it.
+    internal static HashSet<CoopSaveUpdate> SupersededTravel(
+        IEnumerable<(ushort Sender, CoopSaveUpdate Step)> steps, ushort host, CoopSaveUpdate first,
+        float distance, Predicate<string> inMove
+    ) {
+        var skipped = new HashSet<CoopSaveUpdate>();
+        var pending = new List<CoopSaveUpdate>();
+        foreach (var (sender, step) in steps) {
+            if (sender != host || step.Kind != CoopSaveUpdateKind.OwnCreature || step.Scene != first.Scene ||
+                step.ObjectPath != first.ObjectPath || step.FsmName != first.FsmName ||
+                step.PartCount != 0 || step.Sequence != 0 || step.Key != 0 || step.Names.Count != 0 ||
+                step.Values.Count != 10 || step.PartnerKey.Length == 0 || step.PartnerKey == step.StateName ||
+                !inMove(step.StateName)) {
+                pending.Clear();
+                continue;
+            }
+
+            if (pending.Count > 0) {
+                var previous = pending[^1];
+                if (step.PartnerKey != previous.StateName) {
+                    pending.Clear();
+                } else {
+                    var dx = step.Values[0] - previous.Values[0];
+                    var dy = step.Values[1] - previous.Values[1];
+                    if (dx * dx + dy * dy >= distance * distance) {
+                        skipped.UnionWith(pending);
+                        pending.Clear();
+                    }
+                }
+            }
+
+            pending.Add(step);
+        }
+
+        return skipped;
+    }
+}
