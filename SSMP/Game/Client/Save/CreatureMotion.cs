@@ -14,6 +14,45 @@ internal static class CreatureMotion {
     internal static bool RepeatsStand(CoopSaveUpdate step) =>
         step.PartCount == 0 && step.PartnerKey == step.StateName && IsStand(step.StateName);
 
+    internal static bool IsEffect(string machine) => machine == "Multicircle";
+
+    internal static bool IsAuxiliary(string machine, CoopSaveUpdate step, bool isStateStep) =>
+        RepeatsStand(step) || isStateStep && IsEffect(machine);
+
+    internal static bool AlreadySettled(string? current, CoopSaveUpdate step) =>
+        step.PartCount == 0 && step.Sequence == 0 && step.Key == 0 && step.Names.Count == 0 &&
+        current == step.StateName && IsStand(step.StateName);
+
+    internal static bool SameEntrance(string? from, CoopSaveUpdate step) =>
+        string.IsNullOrEmpty(from) || step.PartnerKey.Length == 0 || step.PartnerKey == from;
+
+    internal static int ReplayStart(
+        IReadOnlyList<CoopSaveUpdate> steps, IReadOnlyList<(string? From, string State)> played,
+        Predicate<string> isAttack
+    ) {
+        var past = 0;
+        var next = 0;
+        for (var i = 0; i < steps.Count && next < played.Count; i++) {
+            var step = steps[i];
+            for (var j = next; j < played.Count; j++) {
+                var local = played[j];
+                if (local.State != step.StateName ||
+                    step.PartCount == 0 && !SameEntrance(local.From, step) && isAttack(step.StateName)) {
+                    continue;
+                }
+
+                past = i + 1;
+                next = j + 1;
+                break;
+            }
+        }
+
+        return past;
+    }
+
+    internal static float FacingBeforeExit(float hostScale, bool hostFlips, bool localFlips) =>
+        hostFlips == localFlips ? hostScale : -hostScale;
+
     // A later position confirms completed travel. Keep its destination and any unfinished move after it.
     internal static HashSet<CoopSaveUpdate> SupersededTravel(
         IEnumerable<(ushort Sender, CoopSaveUpdate Step)> steps, ushort host, CoopSaveUpdate first,
@@ -25,8 +64,7 @@ internal static class CreatureMotion {
             if (sender != host || step.Kind != CoopSaveUpdateKind.OwnCreature || step.Scene != first.Scene ||
                 step.ObjectPath != first.ObjectPath || step.FsmName != first.FsmName ||
                 step.PartCount != 0 || step.Sequence != 0 || step.Key != 0 || step.Names.Count != 0 ||
-                step.Values.Count != 10 || step.PartnerKey.Length == 0 || step.PartnerKey == step.StateName ||
-                !inMove(step.StateName)) {
+                step.Values.Count != 10 || step.PartnerKey.Length == 0 || step.PartnerKey == step.StateName) {
                 pending.Clear();
                 continue;
             }
@@ -38,8 +76,10 @@ internal static class CreatureMotion {
                 } else {
                     var dx = step.Values[0] - previous.Values[0];
                     var dy = step.Values[1] - previous.Values[1];
-                    if (dx * dx + dy * dy >= distance * distance) {
-                        skipped.UnionWith(pending);
+                    if (dx * dx + dy * dy >= distance * distance && inMove(step.StateName)) {
+                        for (var i = pending.Count - 1; i >= 0 && inMove(pending[i].StateName); i--) {
+                            skipped.Add(pending[i]);
+                        }
                         pending.Clear();
                     }
                 }

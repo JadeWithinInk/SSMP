@@ -118,12 +118,12 @@ internal static class CreatureStepOrder {
 
     public static int FindLocalStep<TStep>(
         IReadOnlyList<TStep> steps, string state, Func<TStep, string> stateOf,
-        Predicate<TStep> sameRolls, Predicate<TStep> ownWay
+        Predicate<TStep> sameRolls, Predicate<TStep> ownWay, Predicate<TStep>? sameEntrance = null
     ) {
         var firstOwnWay = -1;
         for (var i = 0; i < steps.Count; i++) {
             var step = steps[i];
-            if (stateOf(step) != state) {
+            if (stateOf(step) != state || sameEntrance?.Invoke(step) == false) {
                 continue;
             }
 

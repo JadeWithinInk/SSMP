@@ -60,7 +60,7 @@ internal partial class CoopHits {
         var ms = CreatureHitstopTiming.LostMilliseconds(down, wait, up, speed);
         var owner = moment.Owner;
         var scene = SceneManager.GetActiveScene().name;
-        var path = owner != null ? OwnCreatures.PlaceOf(owner) : "-";
+        var path = owner != null ? owner.name : "-";
         var control = owner != null ? PlayMakerFSM.FindFsmOnGameObject(owner, "Control") : null;
         var active = control != null ? control.Fsm.ActiveState : null;
         var state = active?.Name ?? "";

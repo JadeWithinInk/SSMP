@@ -903,23 +903,7 @@ internal partial class CoopSave {
                 lastOf[(step.ObjectPath, step.FsmName, step.PartCount == OwnPickPart)] = step;
             }
 
-            HashSet<CoopSaveUpdate>? skipped = null;
-            if (kept.Count + after.Count > 1 && _fightsOn.Contains(fsm) && MakesMoves(fsm) &&
-                !_ownWays.Contains(fsm) && !_ledMoves.ContainsKey(fsm) && !OwnCreatures.IsPart(fsm.GameObject) &&
-                fsm.ActiveState is { } active && CatchStateOf(fsm, active) == null && !Entity.Talks.Runs(active)) {
-                var loop = LoopOf(fsm, active.Name, true);
-                skipped = CreatureMotion.SupersededTravel(
-                    pendingSteps, sender.Id, firstStep, OwnCreatureNear,
-                    name => loop.Contains(name) && fsm.GetState(name) is { } state &&
-                            CatchStateOf(fsm, state) == null && !Entity.Talks.Runs(state)
-                );
-                if (skipped.Count > 0) {
-                    Logger.Info(
-                        $"[CombatFlow] timeout-skip object='{firstStep.ObjectPath}' fsm='{fsm.Name}' " +
-                        $"skipped={skipped.Count} queued={kept.Count + after.Count}"
-                    );
-                }
-            }
+            var skipped = CompletedTravel(fsm, pendingSteps, sender.Id, firstStep, kept.Count + after.Count, "timeout");
 
             _lastSteps.UnionWith(lastOf.Values);
             _takingStepsAfterMove = true;
@@ -953,6 +937,32 @@ internal partial class CoopSave {
         return _ownLeaps.ContainsKey(fsm) ||
                OwnCreatures.Owning(fsm.GameObject) is { } owner &&
                (OwnCreatures.IsPart(fsm.GameObject) && InOwnLeap(owner) || HoldsAPlayer(owner));
+    }
+
+    private HashSet<CoopSaveUpdate>? CompletedTravel(
+        Fsm fsm, IEnumerable<(ushort Sender, CoopSaveUpdate Step)> pending, ushort sender,
+        CoopSaveUpdate first, int count, string reason
+    ) {
+        if (count < 2 || !_fightsOn.Contains(fsm) || !MakesMoves(fsm) ||
+            CreatureMotion.IsEffect(fsm.Name) || _ownWays.Contains(fsm) || _ledMoves.ContainsKey(fsm) ||
+            OwnCreatures.IsPart(fsm.GameObject) || fsm.ActiveState is not { } active ||
+            CatchStateOf(fsm, active) != null || Entity.Talks.Runs(active)) {
+            return null;
+        }
+
+        HashSet<string>? loop = null;
+        var skipped = CreatureMotion.SupersededTravel(
+            pending, sender, first, OwnCreatureNear,
+            name => (loop ??= LoopOf(fsm, active.Name, true)).Contains(name) && fsm.GetState(name) is { } state &&
+                    CatchStateOf(fsm, state) == null && !Entity.Talks.Runs(state)
+        );
+        if (skipped.Count > 0) {
+            Logger.Info(
+                $"[CombatFlow] {reason}-skip object='{first.ObjectPath}' fsm='{fsm.Name}' " +
+                $"skipped={skipped.Count} queued={count}"
+            );
+        }
+        return skipped;
     }
 
     /// <summary>
@@ -1184,13 +1194,14 @@ internal partial class CoopSave {
     /// <param name="fsm">The state machine.</param>
     /// <param name="update">The step of the scene host's.</param>
     /// <param name="newest">Whether the step is the last that it took, the one it is at.</param>
-    private OwnStep? TakeOwnStep(Fsm fsm, CoopSaveUpdate update, out bool newest) {
+    /// <param name="resumingLeap">Match the entrance of a repeated attack when resuming a local move.</param>
+    private OwnStep? TakeOwnStep(Fsm fsm, CoopSaveUpdate update, out bool newest, bool resumingLeap) {
         newest = false;
         if (KeptOwnSteps(fsm) is not { } steps) {
             return null;
         }
 
-        var index = OwnStepIndex(fsm, steps, update);
+        var index = OwnStepIndex(fsm, steps, update, resumingLeap);
         if (index < 0) {
             return null;
         }
@@ -1206,7 +1217,7 @@ internal partial class CoopSave {
     /// step of the scene host's is (see <see cref="TakeOwnStep"/>), or -1: of the same state, after as many rolls of
     /// the actions of the state machine (see SharedDice.SameRollsOf).
     /// </summary>
-    private static int OwnStepIndex(Fsm fsm, List<OwnStep> steps, CoopSaveUpdate update) {
+    private static int OwnStepIndex(Fsm fsm, List<OwnStep> steps, CoopSaveUpdate update, bool resumingLeap = false) {
         if (update.PartCount == OwnToldPart) {
             return steps.Count > 0 && fsm.ActiveStateName == update.StateName && steps[^1].State == update.StateName &&
                    SharedDice.SameRollsOf(fsm, steps[^1].Counts, update.Amounts)
@@ -1214,9 +1225,12 @@ internal partial class CoopSave {
                 : -1;
         }
 
+        var matchEntrance = resumingLeap && update.PartCount == 0 &&
+                            fsm.GetState(update.StateName) is { } state && IsLeapState(state);
         return CreatureStepOrder.FindLocalStep(
             steps, update.StateName, static step => step.State,
-            step => SharedDice.SameRollsOf(fsm, step.Counts, update.Amounts), static step => step.OwnWay
+            step => SharedDice.SameRollsOf(fsm, step.Counts, update.Amounts), static step => step.OwnWay,
+            matchEntrance ? step => CreatureMotion.SameEntrance(step.From, update) : null
         );
     }
 
