@@ -356,6 +356,10 @@ internal partial class CoopSave {
             new Action<Action<int, CurrencyType, bool>, int, CurrencyType, bool>(OnInteractionChangeCurrency)
         );
         AddInteractionHook(
+            typeof(CollectableItem).GetMethod("Collect", InstanceFlags, null, [typeof(int), typeof(bool)], null),
+            new Action<Action<CollectableItem, int, bool>, CollectableItem, int, bool>(OnCollectBossWishDrop)
+        );
+        AddInteractionHook(
             typeof(CollectableItem).GetMethod("Take", InstanceFlags, null, [typeof(int), typeof(bool)], null),
             new Action<Action<CollectableItem, int, bool>, CollectableItem, int, bool>(OnInteractionTakeItem)
         );
@@ -882,6 +886,7 @@ internal partial class CoopSave {
         bool showCounter
     ) {
         orig(self, amount, showCounter);
+        if (amount > 0) _bossWishDrops?.Taken(self.name);
         if (amount <= 0 || _applyingPartnerTalk || _applyingStoryItem) {
             return;
         }

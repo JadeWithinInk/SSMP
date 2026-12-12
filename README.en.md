@@ -26,6 +26,8 @@ To select a particular Steam library, open PowerShell in the **extracted package
 
 You can also join via a matchmaking room ID or connect directly to the host's IP and port on a LAN. For an internet game over direct IP, the host may need to forward the selected UDP port (default `26960`).
 
+When a player picks up the Horn Fragment, Broodmother’s Eye, Groll Plume, Pickled Muckmaggot or Crown Fragment, teammates who still need it get a copy. When the party rejoins, missing copies are restored automatically if anyone still has the item.
+
 During co-op, the host and any guest can press `F8` to pause or resume the room. The pause stops each player's save clock and speedrun timer. Opening menus or the backpack and resting at a bench leave the room's pause state as it is.
 
 Everyone shares their location by default, even without a compass equipped. Existing hosts automatically start with location sharing enabled after upgrading. Any sharing preference the host chooses afterward carries over to future sessions.
