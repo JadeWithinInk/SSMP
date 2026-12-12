@@ -3,6 +3,7 @@ using System.Reflection;
 using System.Collections;
 using System.Collections.Generic;
 using System.Linq;
+using HutongGames.PlayMaker;
 using HutongGames.PlayMaker.Actions;
 using MonoMod.RuntimeDetour;
 using SSMP.Animation;
@@ -3103,10 +3104,8 @@ internal partial class CoopSave {
     /// Puts something that stands in for the cocoon of a member in the room, keeping the part of it that decides
     /// how it looks and dropping the parts that pay out, clear the save, or make it fade away again.
     ///
-    /// Destroying every FSM was too blunt. The cocoon's own "Break" FSM starts in "Next Frame" and walks straight
-    /// into "Appearance?", which reads <c>HeroCorpseType</c> and switches on the matching child of its "Appearances
-    /// parent" - no hit needed. With every FSM gone that step never ran, nothing was switched on, and the cocoon
-    /// showed the form it has after it has already burst.
+    /// Keep the initialization in "Next Frame". In 1.1.33339, "Still Active?" disables the cocoon when the local
+    /// player's HeroCorpseScene is empty. A rescue has no such record of its own, so go straight to "Appearance?".
     ///
     /// What "Appearance?" picks from is whether the player lying in it went down under the curse. The game reads it
     /// from the save of the game the cocoon is shown in, where only a death that is played out notes it
@@ -3158,9 +3157,10 @@ internal partial class CoopSave {
 
         // In place of the read of the save, the look of the one lying in it
         var appearance = cocoon.LocateMyFSM(BreakFsmName);
-        var read = Array.FindIndex(
-            appearance.GetState(AppearanceStateName).Actions, action => action is GetPlayerDataVariable
-        );
+        var show = appearance.GetState(AppearanceStateName);
+        SkipLocalCorpseCheck(appearance.GetStateOrNull("Next Frame"), show);
+
+        var read = Array.FindIndex(show.Actions, action => action is GetPlayerDataVariable);
         appearance.RemoveFirstAction<GetPlayerDataVariable>(AppearanceStateName);
         var look = cursed ? GlobalEnums.HeroDeathCocoonTypes.Cursed : GlobalEnums.HeroDeathCocoonTypes.Normal;
         appearance.InsertMethod(
@@ -3177,6 +3177,16 @@ internal partial class CoopSave {
         }
 
         return cocoon;
+    }
+
+    private static void SkipLocalCorpseCheck(FsmState? nextFrame, FsmState appearance) {
+        var next = nextFrame?.Transitions.FirstOrDefault(
+            transition => transition.EventName == "FINISHED" && transition.ToState == "Still Active?"
+        );
+        if (next == null) return;
+
+        next.ToState = appearance.Name;
+        next.ToFsmState = appearance;
     }
 
     /// <summary>
