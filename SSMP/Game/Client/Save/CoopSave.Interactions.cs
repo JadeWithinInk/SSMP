@@ -811,6 +811,7 @@ internal partial class CoopSave {
             return;
         }
 
+        if (BayWorldState.IsTravelContext(name)) return;
         RecordTalkFlag(name, write);
         var owner = _captureFsm ?? GetExecutingCaptureFsm();
         if (owner == null || BossRoomCoop.IsHeroStateName(name) || ReadPlayerDataFlag(name) is not { } value) {
@@ -1458,6 +1459,13 @@ internal partial class CoopSave {
                 continue;
             }
 
+            if (BayWorldState.IsTravelContext(name) || (BayWorldState.IsMap(name) && value != 1)) continue;
+            var field = GetPlayerDataField(name);
+            var number = 0f;
+            if (field?.FieldType == typeof(float) &&
+                (!BayWorldState.TryRead(name, value, out number) ||
+                 name == BayWorldState.Crane && number < playerData.GetFloat(name))) continue;
+
             if (!IsNewerChange(_flagSequences, update, name)) {
                 older?.Add(name);
                 continue;
@@ -1476,7 +1484,6 @@ internal partial class CoopSave {
             }
 
             applied.Add(name);
-            var field = GetPlayerDataField(name);
             if (field?.FieldType == typeof(bool)) {
                 if (playerData.GetBool(name) != (value != 0)) {
                     playerData.SetBool(name, value != 0);
@@ -1490,6 +1497,11 @@ internal partial class CoopSave {
             } else if (field?.FieldType == typeof(int)) {
                 if (playerData.GetInt(name) != value) {
                     playerData.SetInt(name, value);
+                    changed++;
+                }
+            } else if (field?.FieldType == typeof(float)) {
+                if (playerData.GetFloat(name) != number) {
+                    playerData.SetFloat(name, number);
                     changed++;
                 }
             } else if (field != null && field.FieldType.IsEnum && Convert.ToInt32(field.GetValue(playerData)) != value) {

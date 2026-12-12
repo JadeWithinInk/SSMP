@@ -86,7 +86,7 @@ internal partial class CoopSave {
     /// tune, in the order they came, with when. The box takes no strike before the tune ends, and the tune of the
     /// partner's game started and ended a moment before, so they are taken once it does, one a frame.
     /// </summary>
-    private readonly List<(BouncePodSequence Box, int Bell, int Side, float At)> _heldPodStrikes = [];
+    private readonly List<(BouncePodSequence Box, int Bell, int Side, AttackTypes Attack, float At)> _heldPodStrikes = [];
 
     /// <summary>
     /// Registers the hooks on the bells and the music boxes.
@@ -97,8 +97,10 @@ internal partial class CoopSave {
             new Action<Action<BouncePod>, BouncePod>(OnPodBounceHit)
         );
         _podInertHitHook = CreateHook(
-            typeof(BouncePod).GetMethod(nameof(BouncePod.SendInertHit), InstanceFlags, null, [typeof(float)], null),
-            new Action<Action<BouncePod, float>, BouncePod, float>(OnPodInertHit)
+            typeof(BouncePod).GetMethod(
+                nameof(BouncePod.SendInertHit), InstanceFlags, null, [typeof(float), typeof(AttackTypes)], null
+            ),
+            new Action<Action<BouncePod, float, AttackTypes>, BouncePod, float, AttackTypes>(OnPodInertHit)
         );
         _podSequenceUpdateHook = CreateHook(
             typeof(BouncePodSequence).GetMethod(
@@ -139,9 +141,11 @@ internal partial class CoopSave {
     /// A bell telling that it was struck from the side, which goes to the other games in the room if it is a bell of a
     /// music box (see <see cref="TellPodStrike"/>).
     /// </summary>
-    private void OnPodInertHit(Action<BouncePod, float> orig, BouncePod self, float direction) {
-        orig(self, direction);
-        TellPodStrike(self, direction < 0f ? -1 : 1);
+    private void OnPodInertHit(
+        Action<BouncePod, float, AttackTypes> orig, BouncePod self, float direction, AttackTypes attack
+    ) {
+        orig(self, direction, attack);
+        TellPodStrike(self, direction < 0f ? -1 : 1, attack);
     }
 
     /// <summary>
@@ -150,7 +154,8 @@ internal partial class CoopSave {
     /// </summary>
     /// <param name="pod">The bell.</param>
     /// <param name="side">The side it was struck from: -1, 1, or 0 from above.</param>
-    private void TellPodStrike(BouncePod pod, int side) {
+    /// <param name="attack">The strike that the bell reacts to.</param>
+    private void TellPodStrike(BouncePod pod, int side, AttackTypes attack = AttackTypes.Generic) {
         if (_ringingPartnerStrike || !ArePodSequencesShared()) {
             return;
         }
@@ -172,6 +177,7 @@ internal partial class CoopSave {
         update.Amounts.Add((int) GetPodSequenceKey(sequence));
         update.Amounts.Add(index);
         update.Amounts.Add(side);
+        update.Amounts.Add((int) attack);
         SendToRoomMembers(update);
     }
 
@@ -205,13 +211,14 @@ internal partial class CoopSave {
 
             // The box here still plays the tune, which the partner's ended already: the strike waits for it here
             var side = update.Amounts[2];
+            var attack = update.Amounts.Count > 3 ? (AttackTypes) update.Amounts[3] : AttackTypes.Generic;
             var playingTune = sequence.targetPodIndex < 0 && sequence.playSequenceRoutine != null;
             if (playingTune && IsSceneHost?.Invoke() == true) {
-                _heldPodStrikes.Add((sequence, index, side, Time.unscaledTime));
+                _heldPodStrikes.Add((sequence, index, side, attack, Time.unscaledTime));
                 return;
             }
 
-            TakePartnerStrike(pod, side);
+            TakePartnerStrike(pod, side, attack);
         } catch (Exception e) {
             LogPodSequenceError(e);
         }
@@ -220,10 +227,10 @@ internal partial class CoopSave {
     /// <summary>
     /// Has the music box here take a strike of the partner on a bell like one of this game's player.
     /// </summary>
-    private void TakePartnerStrike(BouncePod pod, int side) {
+    private void TakePartnerStrike(BouncePod pod, int side, AttackTypes attack) {
         _ringingPartnerStrike = true;
         try {
-            pod.SendInertHit(side < 0 ? -1f : 1f);
+            pod.SendInertHit(side < 0 ? -1f : 1f, attack);
         } finally {
             _ringingPartnerStrike = false;
         }
@@ -235,7 +242,7 @@ internal partial class CoopSave {
     /// </summary>
     private void TakeHeldPodStrike(BouncePodSequence sequence) {
         for (var i = 0; i < _heldPodStrikes.Count; i++) {
-            var (box, bell, side, at) = _heldPodStrikes[i];
+            var (box, bell, side, attack, at) = _heldPodStrikes[i];
             if (box == null || Time.unscaledTime - at > PodStrikeHoldTime) {
                 _heldPodStrikes.RemoveAt(i--);
                 continue;
@@ -247,7 +254,7 @@ internal partial class CoopSave {
 
             _heldPodStrikes.RemoveAt(i);
             if (sequence.pods is { } pods && bell < pods.Length && pods[bell] is { } pod && pod.IsActive) {
-                TakePartnerStrike(pod, side);
+                TakePartnerStrike(pod, side, attack);
             }
 
             return;

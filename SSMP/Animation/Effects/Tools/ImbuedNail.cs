@@ -215,6 +215,11 @@ internal static class ImbuedNail {
         return Imbued.TryGetValue(playerObject.GetInstanceID(), out var imbued) ? imbued.Element : NailElements.None;
     }
 
+    private static NailElements ChargeElement(GameObject part, GameObject character) {
+        var charge = part.GetComponentInParent<RemoteChargeElement>(true);
+        return charge != null ? charge.Element : ElementOf(character);
+    }
+
     /// <summary>
     /// Switches what a copy of one of the local hero's objects has for each element of the needle (the parts of its
     /// HeroNailImbuementEffects) to the element of the needle of the player whose it is, while the copy is still off.
@@ -229,7 +234,7 @@ internal static class ImbuedNail {
             return;
         }
 
-        var element = ElementOf(character);
+        var element = ChargeElement(copy, character);
         foreach (var effect in copy.GetComponentsInChildren<HeroNailImbuementEffect>(true)) {
             if (EffectElementField.GetValue(effect) is not NailElements partElement ||
                 EffectObjectsField.GetValue(effect) is not GameObject[] parts) {
@@ -264,7 +269,7 @@ internal static class ImbuedNail {
             return;
         }
 
-        var element = ElementOf(character);
+        var element = ChargeElement(self.gameObject, character);
         var on = EffectElementField.GetValue(self) is NailElements partElement && partElement == element;
         if (EffectObjectsField.GetValue(self) is not GameObject[] parts) {
             return;
@@ -291,7 +296,7 @@ internal static class ImbuedNail {
             return;
         }
 
-        var element = ElementOf(character);
+        var element = ChargeElement(self.gameObject, character);
         var config = GetConfig(element);
         var tint = config != null ? config.NailTintColor : Color.white;
         if (TintSpritesField?.GetValue(self) is SpriteRenderer[] sprites) {
@@ -320,7 +325,7 @@ internal static class ImbuedNail {
         }
 
         var hero = HeroController.SilentInstance;
-        var ownElement = hero != null ? hero.NailImbuement.CurrentElement : NailElements.None;
+        var ownElement = hero != null ? hero.NailImbuement.GetCurrentElement(includeNailArt: true) : NailElements.None;
         Logger.Info(
             $"[Imbued] Charged slash '{self.name}' of '{character.name}' shows that player's needle with " +
             $"{element}; this player's own needle has {ownElement}"
@@ -340,4 +345,8 @@ internal static class ImbuedNail {
 
         return configs[(int) element];
     }
+}
+
+internal sealed class RemoteChargeElement : MonoBehaviour {
+    internal NailElements Element;
 }

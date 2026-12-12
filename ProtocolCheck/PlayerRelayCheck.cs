@@ -3,6 +3,7 @@ extern alias production;
 using production::SSMP.Animation;
 using production::SSMP.Game.Server;
 using production::SSMP.Math;
+using production::SSMP.Internals;
 using production::SSMP.Networking.Client;
 using production::SSMP.Networking.Packet;
 using production::SSMP.Networking.Packet.Data;
@@ -19,6 +20,7 @@ internal static class PlayerRelayCheck {
                 CheckMovement(legacy, start);
             }
         }
+        CheckBayActions();
         CheckSceneAndEpoch();
         CheckConnectionAndIcon();
         Console.WriteLine("Player relay passed: reordered and wrapped frames, independent fields, mixed events, " +
@@ -69,6 +71,32 @@ internal static class PlayerRelayCheck {
         relay.Deliver(stale);
         Require(relay.Accepted == PlayerUpdateType.None && relay.Player.Position?.X == 7,
             "An entirely stale position was offered to the next outgoing frame.");
+    }
+
+    private static void CheckBayActions() {
+        foreach (var name in new[] { "Seafarer", "Seafarer_v2" }) {
+            var crest = CrestTypeExt.FromInternal(name);
+            var settings = new ServerPlayerSettingUpdate { CrestType = crest };
+            settings.UpdateTypes.Add(PlayerSettingUpdateType.Crest);
+            var packet = new Packet();
+            settings.WriteData(packet);
+            var received = new ServerPlayerSettingUpdate();
+            received.ReadData(new Packet(packet.ToArray()));
+            Require(received.CrestType.IsSeafarer() && received.CrestType.ToInternal() == name, "Wrong Seafarer crest.");
+        }
+
+        var relay = new Relay(true, 40);
+        var line = new byte[43];
+        line[0] = 6;
+        relay.Deliver(relay.Send(sender => {
+            sender.UpdatePlayerClipChange(AnimationClip.DownstabTear, 0, [16], 1, 0, null);
+            sender.UpdatePlayerAnimation(AnimationClip.Linecaster, 0, line);
+        }));
+        var update = relay.FlushMovement();
+        Require(update.AnimationInfos.Any(info => info.ClipId == (ushort) AnimationClip.Linecaster &&
+                info.EffectInfo != null && info.EffectInfo.SequenceEqual(line)) &&
+                update.StateClipId == (ushort) AnimationClip.DownstabTear,
+            "The linecaster frame replaced the character pose or lost the lure.");
     }
 
     private static void CheckSceneAndEpoch() {

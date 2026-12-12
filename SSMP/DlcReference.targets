@@ -1,0 +1,82 @@
+<Project>
+  <UsingTask TaskName="PrepareSilksongReference" TaskFactory="RoslynCodeTaskFactory"
+             AssemblyFile="$(MSBuildToolsPath)/Microsoft.Build.Tasks.Core.dll">
+    <ParameterGroup>
+      <References ParameterType="Microsoft.Build.Framework.ITaskItem[]" Required="true"/>
+      <Source ParameterType="System.String" Required="true"/>
+      <OutputFile ParameterType="System.String" Required="true"/>
+    </ParameterGroup>
+    <Task>
+      <Reference Include="$(NuGetPackageRoot)mono.cecil/0.11.4/lib/netstandard2.0/Mono.Cecil.dll"/>
+      <Using Namespace="Mono.Cecil"/>
+      <Code Type="Fragment" Language="cs"><![CDATA[
+        using var resolver = new DefaultAssemblyResolver();
+        foreach (var dir in References.Select(r => System.IO.Path.GetDirectoryName(r.GetMetadata("FullPath"))).Distinct())
+            resolver.AddSearchDirectory(dir);
+        using (var module = ModuleDefinition.ReadModule(Source, new ReaderParameters { AssemblyResolver = resolver })) {
+            var version = module.GetType("Constants").Fields.Single(f => f.Name == "GAME_VERSION");
+            if ((string)version.Constant != "1.0.30000")
+                throw new InvalidOperationException("Remove the temporary DLC reference patch when upgrading GameLibs.");
+            version.Constant = "1.1.33339";
+            var types = module.TypeSystem;
+            var hero = module.GetType("HeroController");
+            var vignette = module.GetType("StatusVignette");
+            var nail = module.GetType("HeroNailImbuement");
+            var elements = module.GetType("NailElements");
+            void AddValues(TypeDefinition type, int start, params string[] names) {
+                foreach (var name in names)
+                    type.Fields.Add(new FieldDefinition(name, elements.Fields[1].Attributes, type) { Constant = start++ });
+            }
+            TypeDefinition AddEnum(TypeDefinition owner, string name, params string[] names) {
+                var type = new TypeDefinition("", name, TypeAttributes.NestedPublic | TypeAttributes.Sealed, elements.BaseType);
+                owner.NestedTypes.Add(type);
+                type.Fields.Add(new FieldDefinition("value__", elements.Fields[0].Attributes, types.Int32));
+                AddValues(type, 0, names);
+                return type;
+            }
+            var death = AddEnum(hero, "DeathTypes", "Normal", "Frost", "Salt");
+            var manual = AddEnum(vignette, "ManualVignettes", "Frost", "Salt");
+            AddValues(elements, 3, "Salt", "FireSalt", "PoisonSalt");
+            MethodDefinition Method(TypeDefinition owner, string name) => owner.Methods.Single(m => m.Name == name);
+            foreach (var name in new[] { "Die", "DoSpecialDamage", "GetHeroDeathPrefab" })
+                Method(hero, name).Parameters.Last().ParameterType = death;
+            Method(hero, "TakeDamage").Parameters.Add(new ParameterDefinition(types.Boolean));
+            Method(module.GetType("BouncePod"), "SendInertHit").Parameters.Add(new ParameterDefinition(module.GetType("AttackTypes")));
+            var reset = new MethodDefinition("ResetSaltEffect", MethodAttributes.Public | MethodAttributes.HideBySig, types.Void);
+            hero.Methods.Add(reset);
+            reset.Body.GetILProcessor().Emit(Mono.Cecil.Cil.OpCodes.Ret);
+            var set = Method(vignette, "SetFrostVignetteAmount");
+            set.Name = "SetManualVignetteAmount";
+            set.Parameters.Add(new ParameterDefinition(manual));
+            var current = nail.Properties.Single(p => p.Name == "CurrentElement");
+            var get = current.GetMethod;
+            nail.Properties.Remove(current);
+            get.IsSpecialName = false;
+            get.Name = "GetCurrentElement";
+            get.Parameters.Add(new ParameterDefinition("includeNailArt", ParameterAttributes.None, types.Boolean));
+            Method(nail, "SetElement").Parameters.Add(new ParameterDefinition(types.Boolean));
+            var shared = module.AssemblyReferences.Single(r => r.Name == "TeamCherry.SharedUtils");
+            var limits = new TypeReference("TeamCherry.SharedUtils", "MinMaxFloat", module, shared, true);
+            foreach (var field in module.GetType("CameraController").Fields.Where(f => f.Name == "xLimit" || f.Name == "yLimit"))
+                field.FieldType = limits;
+            module.Write(OutputFile);
+        }
+      ]]></Code>
+    </Task>
+  </UsingTask>
+  <Target Name="UseDlcReference" BeforeTargets="CoreCompile" DependsOnTargets="PrepareDlcReference">
+    <ItemGroup>
+      <ReferencePathWithRefAssemblies Remove="@(_BaseGameReference)"/>
+      <ReferencePathWithRefAssemblies Include="$(IntermediateOutputPath)Assembly-CSharp.dll"/>
+    </ItemGroup>
+  </Target>
+  <Target Name="FindBaseGameReference">
+    <ItemGroup>
+      <_BaseGameReference Include="@(ReferencePathWithRefAssemblies)" Condition="'%(Filename)' == 'Assembly-CSharp'"/>
+    </ItemGroup>
+  </Target>
+  <Target Name="PrepareDlcReference" DependsOnTargets="FindBaseGameReference"
+          Inputs="@(_BaseGameReference);$(MSBuildThisFileFullPath)" Outputs="$(IntermediateOutputPath)Assembly-CSharp.dll">
+    <PrepareSilksongReference References="@(ReferencePathWithRefAssemblies)" Source="@(_BaseGameReference)" OutputFile="$(IntermediateOutputPath)Assembly-CSharp.dll"/>
+  </Target>
+</Project>

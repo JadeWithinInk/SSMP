@@ -207,6 +207,9 @@ internal class CoopStoryFlags {
     [JsonProperty("Ints")]
     public List<string> Ints { get; set; } = [];
 
+    [JsonProperty("Floats")]
+    public List<string> Floats { get; set; } = [];
+
     /// <summary>
     /// The names of the string fields, which don't sync yet.
     /// </summary>

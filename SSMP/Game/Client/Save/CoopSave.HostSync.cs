@@ -1006,6 +1006,7 @@ internal partial class CoopSave {
 
         SlotLoad? entry = null;
         JObject client, newSave;
+        var restoreFields = false;
         try {
             if (hostSave[SlotEntryProperty] is { } token) {
                 hostSave.Remove(SlotEntryProperty);
@@ -1031,12 +1032,14 @@ internal partial class CoopSave {
                         $"请选用你在 {anchor.Slot} 号槽位的对应联机存档。"));
                     return;
                 }
-                client = own;
+                restoreFields = JToken.DeepEquals(own, anchor.Game);
+                client = UpgradeSlot(own);
                 newSave = NewSave(hostSave);
             } else {
                 newSave = NewSave(hostSave);
                 client = empty ? newSave : ReadSave(button);
             }
+            hostSave = UpgradeSlot(hostSave);
         } catch (Exception e) {
             Logger.Error($"Could not read save slot {slot} to align it with the host's save:\n{e}");
             ShowMessage(GetGameTooOldText(e) ?? Lang.Pick("This save can't be read.", "这个存档读不出来。"));
@@ -1105,7 +1108,7 @@ internal partial class CoopSave {
             Slot = slot, Merged = merged, Report = report, HostName = hostName, Time = UnityEngine.Time.unscaledTime,
             CreatedSlot = empty, Opening = empty && entry == null && wakesAsNewGame,
             Anchor = entry?.Anchor, Generation = entry?.Generation ?? 0,
-            RestoreFields = entry?.Anchor is { } selected && JToken.DeepEquals(client, selected.Game)
+            RestoreFields = restoreFields
         };
         Logger.Info(
             $"Joining {hostName}'s game with save slot {slot} aligned to their save: {report}; " +
@@ -1246,17 +1249,34 @@ internal partial class CoopSave {
     /// </summary>
     private static JObject ReadSave(UnityEngine.UI.SaveSlotButton button) {
         var json = SaveDataUtility.SerializeSaveData(button.saveStats.saveGameData, null);
-        try {
-            var copy = SaveDataUtility.DeserializeSaveData<SaveGameData>(json);
-            SaveDataUpgradeHandler.UpgradeSaveData(copy.sceneData, copy.playerData);
-            json = SaveDataUtility.SerializeSaveData(copy, null);
-        } catch (Exception e) {
-            Logger.Warn(
-                $"Could not bring save slot {button.SaveSlotIndex} up to the version of the game before aligning it:\n{e}"
-            );
+        return UpgradeSlot(JObject.Parse(json));
+    }
+
+    private static JObject UpgradeSlot(JObject game) {
+        if (game["playerData"] is not JObject player || game["sceneData"] is not JObject) {
+            throw new InvalidDataException("Incomplete save before upgrade.");
         }
 
-        return JObject.Parse(json);
+        var (version, revision) = GetGameSaveVersion();
+        if (!Version.TryParse(version, out var running) || revision == null) {
+            throw new InvalidDataException("Could not determine the running save format.");
+        }
+
+        var storedRevision = (int?) player["RevisionBreak"];
+        if (Version.TryParse((string?) player["version"], out var saved) && saved > running ||
+            storedRevision > revision) {
+            throw new InvalidDataException("Cannot load a save made with a newer game.");
+        }
+
+        if (saved == running && storedRevision == revision) return game;
+
+        var copy = ReadGameData(game);
+        SaveDataUpgradeHandler.UpgradeSaveData(copy.sceneData, copy.playerData);
+        var upgraded = JObject.Parse(SaveDataUtility.SerializeSaveData(copy, null));
+        var data = (JObject) upgraded["playerData"]!;
+        data["version"] = version;
+        data["RevisionBreak"] = revision.Value;
+        return upgraded;
     }
 
     /// <summary>

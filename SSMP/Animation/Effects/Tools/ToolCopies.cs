@@ -362,8 +362,8 @@ internal static class ToolCopies {
             new Action<Action<FlintUseEffects>, FlintUseEffects>(OnFlintDieDown)
         );
         AddHook(
-            typeof(HeroNailImbuement).GetMethod("SetElement", InstanceFlags, null, [typeof(NailElements)], null),
-            new Action<Action<HeroNailImbuement, NailElements>, HeroNailImbuement, NailElements>(OnImbue)
+            typeof(HeroNailImbuement).GetMethod("SetElement", InstanceFlags, null, [typeof(NailElements), typeof(bool)], null),
+            new Action<Action<HeroNailImbuement, NailElements, bool>, HeroNailImbuement, NailElements, bool>(OnImbue)
         );
         AddHook(
             typeof(HeroNailImbuementEffect).GetMethod("OnEnable", InstanceFlags, null, Type.EmptyTypes, null),
@@ -614,7 +614,7 @@ internal static class ToolCopies {
 
         _liveListTimer = LiveListInterval;
         var hero = HeroController.SilentInstance;
-        var element = hero != null ? hero.NailImbuement.CurrentElement : NailElements.None;
+        var element = hero != null ? hero.NailImbuement.GetCurrentElement(includeNailArt: false) : NailElements.None;
         MessageReady?.Invoke(
             ToolMessages.WriteLiveList(element, _lanternShown, LiveIds, PlayerData.instance.HasWhiteFlower)
         );
@@ -985,12 +985,13 @@ internal static class ToolCopies {
     /// Sends that the local hero's needle took on an element or lost it, which only the local hero has.
     /// </summary>
     private static void OnImbue(
-        Action<HeroNailImbuement, NailElements> orig,
+        Action<HeroNailImbuement, NailElements, bool> orig,
         HeroNailImbuement self,
-        NailElements element
+        NailElements element,
+        bool setPrimary
     ) {
-        orig(self, element);
-        MessageReady?.Invoke(ImbuedNail.Write(element));
+        orig(self, element, setPrimary);
+        MessageReady?.Invoke(ImbuedNail.Write(self.GetCurrentElement(includeNailArt: false)));
     }
 
     /// <summary>
@@ -1059,6 +1060,7 @@ internal static class ToolCopies {
         }
 
         try {
+            HeroDust.OnSaltSpawn(prefab);
             if (_throwPrefab != null && prefab == _throwPrefab && _thrown == null) {
                 _thrown = spawned;
             } else if (twinned) {

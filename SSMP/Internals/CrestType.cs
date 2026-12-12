@@ -37,13 +37,19 @@ public enum CrestType : byte {
     Cursed,
 
     /// <summary>Known to the game as "Cloakless".</summary>
-    Cloakless
+    Cloakless,
+    /// <summary>The Seafarer crest.</summary>
+    Seafarer,
+    /// <summary>The upgraded Seafarer crest.</summary>
+    SeafarerV2
 }
 
 /// <summary>
 /// Extension methods for the CrestType enumeration to go from internal name to enum and vice versa.
 /// </summary>
 public static class CrestTypeExt {
+    internal static bool IsSeafarer(this CrestType crestType) => crestType is CrestType.Seafarer or CrestType.SeafarerV2;
+
     /// <summary>
     /// Get the internal crest ID from the crest type.
     /// </summary>
@@ -75,6 +81,10 @@ public static class CrestTypeExt {
                 return "Cursed";
             case CrestType.Cloakless:
                 return "Cloakless";
+            case CrestType.Seafarer:
+                return "Seafarer";
+            case CrestType.SeafarerV2:
+                return "Seafarer_v2";
             default:
                 throw new InvalidOperationException("Supplied CrestType does not exist!");
         }
@@ -109,6 +119,10 @@ public static class CrestTypeExt {
                 return CrestType.Shaman;
             case "Cursed":
                 return CrestType.Cursed;
+            case "Seafarer":
+                return CrestType.Seafarer;
+            case "Seafarer_v2":
+                return CrestType.SeafarerV2;
             case "Cloakless":
                 return CrestType.Cloakless;
             default:

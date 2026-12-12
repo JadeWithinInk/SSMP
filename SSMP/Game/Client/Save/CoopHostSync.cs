@@ -276,9 +276,9 @@ internal static class CoopHostSync {
     /// The version of the game that the merged save is marked with when the caller doesn't give the version of the game
     /// that runs: the version of the game this was written against (GameManager.PreparePlayerDataForSave).
     /// </summary>
-    public const string GameVersion = "1.0.30000";
+    public const string GameVersion = "1.1.33339";
 
-    public const int RevisionBreak = 28104;
+    public const int RevisionBreak = 32850;
 
     /// <summary>
     /// The kind of the place where a save wakes that is a bench (PlayerData.respawnType): 0 is a marker of a room,
@@ -627,11 +627,18 @@ internal static class CoopHostSync {
                     continue;
                 }
 
-                if (!mergedEntries.TryGetValue(pair.Key, out var mine)) {
-                    mergedList.Add(pair.Value.DeepClone());
+                mergedEntries.TryGetValue(pair.Key, out var mine);
+                var next = (JObject) pair.Value.DeepClone();
+                if (next["Data"] is JObject state && (state.ContainsKey("HasBeenSeen") ||
+                    mine?["Data"]?["HasBeenSeen"] != null)) {
+                    state["HasBeenSeen"] = Bool(mine?["Data"], "HasBeenSeen");
+                }
+
+                if (mine == null) {
+                    mergedList.Add(next);
                     _report.Wishes++;
-                } else if (!JToken.DeepEquals(mine["Data"], pair.Value["Data"])) {
-                    mine["Data"] = pair.Value["Data"]!.DeepClone();
+                } else if (!JToken.DeepEquals(mine["Data"], next["Data"])) {
+                    mine["Data"] = next["Data"];
                     _report.Wishes++;
                 }
             }
@@ -658,7 +665,8 @@ internal static class CoopHostSync {
             var clientEntries = ByName(NamedList(_client, "QuestCompletionData"));
             var lastAct = Bool(_merged, "blackThreadWorld");
             foreach (var pair in _data.Rewards) {
-                if (!hostEntries.TryGetValue(pair.Key, out var hostEntry) || !IsCompleted(hostEntry) ||
+                if (IsOwnQuest(pair.Key) || !hostEntries.TryGetValue(pair.Key, out var hostEntry) ||
+                    !IsCompleted(hostEntry) ||
                     (clientEntries.TryGetValue(pair.Key, out var clientEntry) && IsCompleted(clientEntry))) {
                     continue;
                 }
@@ -840,8 +848,13 @@ internal static class CoopHostSync {
 
                 var entry = CollectableEntry(pair.Key, true)!;
                 var data = (JObject) entry["Data"]!;
-                var amount = System.Math.Max(0, Int(data, "Amount") + change);
-                _report.Keys += amount - Int(data, "Amount");
+                var current = Int(data, "Amount");
+                if (change > 0 && _data.Items.TryGetValue(pair.Key, out var item) && !item.Counted && current > 0) {
+                    continue;
+                }
+
+                var amount = System.Math.Max(0, current + change);
+                _report.Keys += amount - current;
                 data["Amount"] = amount;
                 _report.Lines.Add($"{pair.Key}: {change:+#;-#;0} for the locks");
             }

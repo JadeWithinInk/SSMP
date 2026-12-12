@@ -241,7 +241,7 @@ public static class EventHooks {
     /// This is deliberately not an event: only one thing can decide how a death plays out, and everyone who only wants
     /// to know that a death happened uses <see cref="HeroControllerDie"/> instead and is left alone by this.
     /// </summary>
-    public static Func<IEnumerator, bool, bool, IEnumerator>? HeroControllerDieWrapper;
+    public static Func<IEnumerator, bool, HeroController.DeathTypes, IEnumerator>? HeroControllerDieWrapper;
 
     /// <summary>
     /// Event that is called when HeroController.UseLavaBell is called.
@@ -611,17 +611,18 @@ public static class EventHooks {
     }
 
     private static IEnumerator OnHeroControllerDie(
-        Func<HeroController, bool, bool, IEnumerator> orig,
+        Func<HeroController, bool, HeroController.DeathTypes, IEnumerator> orig,
         HeroController self,
         bool nonLethal,
-        bool frostDeath
-        ) {
-        var death = orig(self, nonLethal, frostDeath);
+        HeroController.DeathTypes deathType
+    ) {
+        var death = orig(self, nonLethal, deathType);
+        var frostDeath = deathType == HeroController.DeathTypes.Frost;
         if (InterceptSteelDeath?.Invoke(self, death, nonLethal, frostDeath) is { } pending) return pending;
         AnnounceHeroDeath(nonLethal, frostDeath);
         var wrapper = HeroControllerDieWrapper;
 
-        return wrapper == null ? death : wrapper(death, nonLethal, frostDeath);
+        return wrapper == null ? death : wrapper(death, nonLethal, deathType);
     }
 
     private static void OnUseLavaBell(Action<HeroController> orig, HeroController self) {

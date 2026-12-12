@@ -21,6 +21,9 @@ internal partial class BossRoomCoop {
     /// The steps that wait, each by the state that it goes into: every way into the state waits.
     /// </summary>
     private static readonly SharedStep[] SharedSteps = [
+        new("bay_treasure_island", BayEncounters.PirateIntro, "Control", "Battle Start"),
+        new("bay_treasure_island", BayEncounters.Pirate + "/Final Defeat NPC", "Control", "Activate Crest Shrine"),
+        new("bay_01_boss", "Battle Scene/Wave 4/Bay Pirate Boss/Bay Defeat NPC", "Control", "Roar"),
         new(
             "aqueduct_05_festival", "Caravan_States/Flea Festival/Flea Game - Juggling/Flea Games Host NPC", "Control",
             "Outro Control"
@@ -43,7 +46,8 @@ internal partial class BossRoomCoop {
 
         var sceneName = gameObject.scene.name;
         foreach (var step in SharedSteps) {
-            if (step.FsmName == fsm.Name && step.SceneName == sceneName && step.Path == GetPath(fsm)) {
+            if (step.FsmName == fsm.Name && step.SceneName.Equals(sceneName, System.StringComparison.OrdinalIgnoreCase) &&
+                step.Path == GetPath(fsm)) {
                 return step;
             }
         }

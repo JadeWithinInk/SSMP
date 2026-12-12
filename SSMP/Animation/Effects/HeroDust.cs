@@ -34,7 +34,11 @@ internal class HeroDust : AnimationEffect {
         Jump,
         RunStart,
         RunStop,
-        BackDash
+        BackDash,
+        SaltLand,
+        SaltBind,
+        SaltStep,
+        Pearl
     }
 
     /// <summary>
@@ -67,6 +71,20 @@ internal class HeroDust : AnimationEffect {
     /// Sends the effect info of the dust to the other players, or null before the local hero is watched.
     /// </summary>
     private static Action<byte[]>? _send;
+    private static GameObject? _saltLand, _saltBind, _saltStep, _pearl;
+
+    internal static void OnSaltSpawn(GameObject? prefab) {
+        if (prefab == null || _raisingForOther != 0) return;
+        if (prefab == _saltLand) Send([(byte) Kind.SaltLand, 0]);
+        else if (prefab == _saltStep) Send([(byte) Kind.SaltStep, 0]);
+        else if (prefab == _saltBind) Send([(byte) Kind.SaltBind, 0]);
+    }
+
+    private static void OnDeepPearl(Action<HeroController> orig, HeroController hero) {
+        orig(hero);
+        if (hero == HeroController.SilentInstance) Send([(byte) Kind.Pearl, 0]);
+    }
+
 
     /// <summary>
     /// The hooks that see the local hero raise dust, which stay for as long as the game runs.
@@ -97,6 +115,14 @@ internal class HeroDust : AnimationEffect {
     /// <param name="send">Sends the effect info of dust to the other players.</param>
     public static void Watch(HeroController hero, Action<byte[]> send) {
         _send = send;
+        _saltLand = ReadEffect("saltLandEffectPrefab");
+        _saltBind = ReadEffect("saltBindEffectPrefab");
+        _saltStep = ReadEffect("saltStepEffectPrefab");
+        _pearl = ReadEffect("deepPearlShieldEffectPrefab");
+
+        GameObject? ReadEffect(string name) => typeof(HeroController)
+            .GetField(name, BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)?.GetValue(hero) as GameObject;
+
         HeroRuns.Clear();
         if (!hero.TryGetComponent<HeroDustWatcher>(out _)) {
             hero.gameObject.AddComponent<HeroDustWatcher>();
@@ -108,6 +134,10 @@ internal class HeroDust : AnimationEffect {
 
         _hooked = true;
         const BindingFlags flags = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
+        AddHook(
+            typeof(HeroController).GetMethod("UseDeepPearl", flags, null, Type.EmptyTypes, null),
+            new Action<Action<HeroController>, HeroController>(OnDeepPearl)
+        );
         AddHook(
             typeof(HeroController).GetMethod(nameof(HeroController.PlaySoftLandingEffect), flags, null, [], null),
             new Action<Action<HeroController>, HeroController>(OnSoftLanding)
@@ -364,6 +394,30 @@ internal class HeroDust : AnimationEffect {
         var ground = (EnvironmentTypes) effectInfo[1];
         try {
             switch ((Kind) effectInfo[0]) {
+                case Kind.SaltLand:
+                case Kind.SaltStep:
+                case Kind.SaltBind:
+                case Kind.Pearl:
+                    var kind = (Kind) effectInfo[0];
+                    var prefab = kind switch {
+                        Kind.SaltLand => _saltLand,
+                        Kind.SaltStep => _saltStep,
+                        Kind.SaltBind => _saltBind,
+                        _ => _pearl
+                    };
+                    var effect = MakeDust(prefab, playerObject.transform.position);
+                    if (effect == null) return;
+                    if (kind == Kind.Pearl) {
+                        effect.transform.SetParent(playerObject.transform, false);
+                        effect.transform.localPosition = new Vector3(0, 0, -0.02f);
+                        foreach (var child in effect.GetComponentsInChildren<Transform>(true)) {
+                            if (child.name == "Vignette Cutout") child.gameObject.SetActive(false);
+                        }
+                    }
+
+                    SwitchOn(effect);
+                    Object.Destroy(effect, LongestDust);
+                    break;
                 case Kind.SoftLand:
                     RaiseLanding(hero.softLandingEffectPrefab, playerObject, ground);
                     break;

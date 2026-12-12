@@ -482,7 +482,13 @@ internal partial class CoopSave {
             var value = winner >= 0 && memberValues[winner].TryGetValue(name, out var winnerValue)
                 ? winnerValue
                 : localValue;
-            if (fields[index].FieldType == typeof(bool) &&
+            if (name == BayWorldState.Crane) {
+                value = localValue;
+                foreach (var member in memberValues) {
+                    if (member.TryGetValue(name, out var bits) && BayWorldState.TryRead(name, bits, out var progress) &&
+                        progress > BitConverter.Int32BitsToSingle(value)) value = bits;
+                }
+            } else if (fields[index].FieldType == typeof(bool) &&
                 (worldItemFlags.Contains(name) || StoryRecordNames.Contains(name) || addedFlags.Contains(name))) {
                 value = 1;
             } else if (value == 0 && StoryRecordNames.Contains(name)) {
@@ -554,6 +560,7 @@ internal partial class CoopSave {
             AddStoryFields(fields, storyFlags.Bools, type => type == typeof(bool));
             AddStoryFields(fields, storyFlags.Ints, type => type == typeof(int));
             AddStoryFields(fields, storyFlags.Enums, type => type.IsEnum);
+            AddStoryFields(fields, storyFlags.Floats, type => type == typeof(float));
             StoryRecordNames.Clear();
             StoryRecordNames.UnionWith(storyFlags.Records);
         }
@@ -589,6 +596,7 @@ internal partial class CoopSave {
         return field.GetValue(playerData) switch {
             bool flag => flag ? 1 : 0,
             int number => number,
+            float number => BitConverter.SingleToInt32Bits(number),
             Enum value => Convert.ToInt32(value),
             _ => 0
         };

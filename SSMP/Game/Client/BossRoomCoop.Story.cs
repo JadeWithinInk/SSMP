@@ -82,6 +82,8 @@ internal partial class BossRoomCoop {
     /// the game sets in several rooms has an entry in each, with the same path, FSM and state.
     /// </summary>
     private static readonly StoryScene[] StoryScenes = [
+        new("bay_fort_12", "Bay Smeebug Scene/Alive/Bay Smeebug", "Dialogue", "Meet Ready"),
+        new("bay_treasure_island", BayEncounters.PirateIntro, "Control", "Idle", "CATCH"),
         new("song_05", "Black Thread States/Normal World/Lace Scene/Lace NPC Citadel Meet", "Control", "Dormant"),
         new("song_20", "Black Thread States/Normal World/Lace Scene/Lace NPC Citadel Meet", "Control", "Dormant"),
         new("abyss_05", "Cutscene Options/Lace Abyss Ghost Cutscene", "Lace Cutscene", "Wait for trigger"),
@@ -179,13 +181,14 @@ internal partial class BossRoomCoop {
     /// </summary>
     /// <returns>Whether the event is held back.</returns>
     private bool TryHoldStoryStart(Fsm fsm, FsmState state, string eventName) {
-        if (eventName != StoryStartEventName || fsm == _startingStory || FindStoryScene(fsm, state) is not { } scene) {
+        if (eventName is not (StoryStartEventName or "CATCH") || fsm == _startingStory ||
+            FindStoryScene(fsm, state) is not { } scene || eventName != scene.EventName) {
             return false;
         }
 
         if (!_heldStories.TryGetValue(fsm, out var held)) {
             var shared = SharedStories.Contains(scene.Key) ? scene.Key : null;
-            held = new HeldStory(state.Name, GetStoryTriggers(fsm, state.Name), shared) {
+            held = new HeldStory(state.Name, GetStoryTriggers(fsm, state.Name), shared, eventName) {
                 NextNoticeTime = Time.unscaledTime + StoryNoticeDelay
             };
         }
@@ -340,7 +343,7 @@ internal partial class BossRoomCoop {
         TellStoryStarted(held);
         _startingStory = fsm;
         try {
-            fsm.Event(StoryStartEventName);
+            fsm.Event(held.EventName);
         } finally {
             _startingStory = null;
         }
@@ -639,7 +642,10 @@ internal partial class BossRoomCoop {
     /// <param name="Path">The path in the scene of the object of its FSM.</param>
     /// <param name="FsmName">The name of its FSM.</param>
     /// <param name="StateName">The state in which its FSM waits for the player.</param>
-    private record StoryScene(string SceneName, string Path, string FsmName, string StateName) {
+    /// <param name="EventName">The trigger event to replay.</param>
+    private record StoryScene(
+        string SceneName, string Path, string FsmName, string StateName, string EventName = StoryStartEventName
+    ) {
         /// <summary>
         /// What tells the scene apart in every room that the game sets it in.
         /// </summary>
@@ -662,6 +668,7 @@ internal partial class BossRoomCoop {
         /// The state of the FSM that waits for the event.
         /// </summary>
         public readonly string StateName;
+        public readonly string EventName;
 
         /// <summary>
         /// The triggers that start the scene.
@@ -699,7 +706,10 @@ internal partial class BossRoomCoop {
         /// </summary>
         public bool IsReported;
 
-        public HeldStory(string stateName, List<Collider2D> triggers, StoryKey? shared) {
+        public HeldStory(
+            string stateName, List<Collider2D> triggers, StoryKey? shared, string eventName = StoryStartEventName
+        ) {
+            EventName = eventName;
             StateName = stateName;
             Triggers = triggers;
             Shared = shared;

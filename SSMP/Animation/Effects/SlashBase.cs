@@ -29,18 +29,22 @@ internal abstract class SlashBase : ParryableEffect {
     /// Get animation effect info for slashes. Also used by <see cref="NeedleStrike"/>.
     /// </summary>
     /// <returns>A byte array containing effect info.</returns>
-    public static byte[] GetSlashEffectInfo() {
+    public static byte[] GetSlashEffectInfo(bool includeNailArt = false) {
         var crestType = CrestTypeExt.FromInternal(PlayerData.instance.CurrentCrestID);
         var slashEffects = new HashSet<SlashEffect>();
         if (crestType == CrestType.Beast && HeroController.instance.warriorState.IsInRageMode) {
             slashEffects.Add(SlashEffect.BeastRageMode);
         }
 
-        var currentElement = HeroController.instance.NailImbuement.CurrentElement;
-        if (currentElement == NailElements.Fire) {
+        var currentElement = HeroController.instance.NailImbuement.GetCurrentElement(includeNailArt);
+        if (currentElement is NailElements.Fire or NailElements.FireSalt) {
             slashEffects.Add(SlashEffect.Flintslate);
-        } else if (currentElement == NailElements.Poison) {
+        } else if (currentElement is NailElements.Poison or NailElements.PoisonSalt) {
             slashEffects.Add(SlashEffect.FlintslatePollip);
+        }
+
+        if (currentElement is NailElements.Salt or NailElements.FireSalt or NailElements.PoisonSalt) {
+            slashEffects.Add(SlashEffect.Salt);
         }
 
         if (Gameplay.LongNeedleTool.IsEquipped) {
@@ -122,6 +126,11 @@ internal abstract class SlashBase : ParryableEffect {
         // and use the attack gameObject as transform reference
         var slashObj = HeroCopies.Make(nailAttackBase.gameObject, slashParent.transform);
         slashObj.layer = AttackLayer;
+        if (crestType.IsSeafarer()) {
+            foreach (var fsm in slashObj.GetComponents<PlayMakerFSM>()) {
+                Object.DestroyImmediate(fsm);
+            }
+        }
 
         var nailSlash = slashObj.GetComponent<NailSlash>();
         var downSpike = slashObj.GetComponent<Downspike>();
@@ -218,7 +227,13 @@ internal abstract class SlashBase : ParryableEffect {
     /// </summary>
     /// <param name="slashEffects">The effects of the slash.</param>
     /// <returns>The element, or none.</returns>
-    protected static NailElements ElementOf(ISet<SlashEffect> slashEffects) {
+    internal static NailElements ElementOf(ISet<SlashEffect> slashEffects) {
+        if (slashEffects.Contains(SlashEffect.Salt)) {
+            return slashEffects.Contains(SlashEffect.Flintslate) ? NailElements.FireSalt
+                : slashEffects.Contains(SlashEffect.FlintslatePollip) ? NailElements.PoisonSalt
+                : NailElements.Salt;
+        }
+
         return slashEffects.Contains(SlashEffect.Flintslate) ? NailElements.Fire
             : slashEffects.Contains(SlashEffect.FlintslatePollip) ? NailElements.Poison
             : NailElements.None;
@@ -271,6 +286,9 @@ internal abstract class SlashBase : ParryableEffect {
                 return GetPropertyFromConfigGroup(configGroup, overrideGroup, group => group.WallSlash);
             case SlashType.Down:
                 switch (crestType) {
+                    case CrestType.Seafarer:
+                    case CrestType.SeafarerV2:
+                        return GetNailSlashInCrestObjectFromName(configGroup, "Downstab");
                     case CrestType.Wanderer:
                         return GetPropertyFromConfigGroup(
                             configGroup, overrideGroup, group => group.AltDownSlash);
@@ -348,16 +366,16 @@ internal abstract class SlashBase : ParryableEffect {
         var animTriggerCounter = 0;
         anim.AnimationEventTriggered = (_, _, _) => {
             ++animTriggerCounter;
-            if (animTriggerCounter == 1) {
+            if (poly != null && animTriggerCounter == 1) {
                 poly.enabled = true;
             }
 
-            if (animTriggerCounter == 2) {
+            if (poly != null && animTriggerCounter == 2) {
                 poly.enabled = false;
             }
         };
         anim.AnimationCompleted = (_, _) => {
-            poly.enabled = false;
+            if (poly != null) poly.enabled = false;
             mesh.enabled = false;
             anim.AnimationEventTriggered = null;
 
@@ -367,6 +385,10 @@ internal abstract class SlashBase : ParryableEffect {
         };
 
         var clipByName = anim.GetClipByName(animName);
+        if (clipByName == null) {
+            Object.Destroy(slashParent);
+            return;
+        }
         // TODO: FPS increase by Quickening from NailSlash
         anim.Play(clipByName, Mathf.Epsilon, clipByName.fps);
     }
@@ -562,5 +584,6 @@ internal abstract class SlashBase : ParryableEffect {
         Longclaw,
         Flintslate,
         FlintslatePollip,
+        Salt,
     }
 }

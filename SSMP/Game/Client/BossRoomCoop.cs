@@ -438,6 +438,7 @@ internal partial class BossRoomCoop {
                         _partyDefeats = new HashSet<string>(Save.CoopSave.GetDefeatRecords());
                     }
                     _partyStarts[update.Path] = update.Fight;
+                    if (BayEncounters.IsAngelRoom(update.SceneName, update.Path)) _joinAngelIntro = true;
                     foreach (var (fsm, events) in _bossEventsTaken) {
                         if (fsm.GameObject != null && GetBossRoom(fsm) is { } room && GetRoomPath(room) == update.Path) {
                             ShareBossEvents(fsm, events);
@@ -765,6 +766,11 @@ internal partial class BossRoomCoop {
             NoteChallengeSpotUse(self);
             NoteHeartEndState(self, toState);
             NoteRoomEnding(self, toState);
+            if (self.Name == "Control" && BayEncounters.IsEnding(toState.Name) &&
+                self.GameObject != null && GetBossRoom(self) is { } room &&
+                BayEncounters.Finished(self.GameObject.scene.name, self.GameObject.name, toState.Name)) {
+                FinishParty(GetRoomPath(room));
+            }
         }
 
         TellSceneHostRoomStarted(self, fromState, toState);
@@ -865,7 +871,7 @@ internal partial class BossRoomCoop {
     /// Whether a record of the player data is a defeat or encounter record, which all players in a room share.
     /// </summary>
     internal static bool IsSharedRecordName(string name) {
-        return name.StartsWith("defeated", StringComparison.OrdinalIgnoreCase) ||
+        return name == "blueWhale_encountered" || name.StartsWith("defeated", StringComparison.OrdinalIgnoreCase) ||
                name.StartsWith("encountered", StringComparison.OrdinalIgnoreCase) ||
                name.EndsWith("Defeated", StringComparison.Ordinal) ||
                name.EndsWith("Encountered", StringComparison.Ordinal);
@@ -892,6 +898,7 @@ internal partial class BossRoomCoop {
             return false;
         }
 
+        if (BayEncounters.IsOrdinaryHulk(gameObject.name)) return false;
         if (IsInBossScene(gameObject.transform)) {
             return true;
         }
@@ -1620,7 +1627,7 @@ internal partial class BossRoomCoop {
         }
 
         var isInArena = gameObject.GetComponentInParent<BattleScene>(true) != null;
-        var isBossScene = gameObject.name.StartsWith(BossSceneNamePrefix, StringComparison.Ordinal);
+        var isBossScene = IsBossRoot(gameObject);
         info.IsCreature = EntityRegistry.TryGetEntry(gameObject, out var entry) && !entry.EachGameAlone;
         info.IsInBossScene = IsInBossScene(gameObject.transform);
         info.ClosesGates = closingStates.Count > 0;
@@ -1655,7 +1662,7 @@ internal partial class BossRoomCoop {
     /// </summary>
     private static bool IsInBossScene(Transform transform) {
         for (var current = transform; current != null; current = current.parent) {
-            if (current.name.StartsWith(BossSceneNamePrefix, StringComparison.Ordinal)) {
+            if (IsBossRoot(current.gameObject)) {
                 return true;
             }
         }
@@ -1967,6 +1974,7 @@ internal partial class BossRoomCoop {
     /// Forgets everything about the rooms of the current scene.
     /// </summary>
     private void ClearScene() {
+        _joinAngelIntro = false;
         _partyStarts.Clear();
         _partyRequested.Clear();
         _partyFinished.Clear();

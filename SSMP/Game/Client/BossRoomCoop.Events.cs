@@ -247,18 +247,21 @@ internal partial class BossRoomCoop {
         }
 
         var room = GetBossRoom(fsm);
-        if (room == null || room.Started || !room.StartEventNames.Contains(eventName)) {
+        if (room == null || room.Started) return false;
+        var hooked = eventName == "HOOKED BOSS" && state.Name == "Unencountered" && fsm.Name == "Intro Sequence" &&
+                     BayEncounters.IsAngelRoom(fsm.GameObject.scene.name, fsm.GameObject.name);
+        if (!hooked && !room.StartEventNames.Contains(eventName)) {
             return false;
         }
 
         // Triggers wait in their own way
-        if (!IsEventStart(room, fsm, state, eventName) || GetStartTrigger(fsm, state, eventName) != null) {
+        if (!hooked && (!IsEventStart(room, fsm, state, eventName) || GetStartTrigger(fsm, state, eventName) != null)) {
             return false;
         }
 
         // When the boss of the room waits for every player, the room's own objects play their part of the intro for
         // each player as they come in
-        if (room.HasBossStarts && !GetInfo(fsm).IsCreature) {
+        if (!hooked && room.HasBossStarts && !GetInfo(fsm).IsCreature) {
             return false;
         }
 
@@ -691,7 +694,7 @@ internal partial class BossRoomCoop {
     internal static Transform? FindBossRoot(Transform transform) {
         Transform? root = null;
         for (var current = transform; current != null; current = current.parent) {
-            if (current.name.StartsWith(BossSceneNamePrefix, StringComparison.Ordinal)) {
+            if (IsBossRoot(current.gameObject)) {
                 root = current;
             }
         }
@@ -796,6 +799,11 @@ internal partial class BossRoomCoop {
             room.BaseFightStates[graph.Fsm] = graph.BaseFightStates;
 
             var starts = graph.GetEventStarts();
+            if (graph.IsCreature && graph.Fsm.Name == "Control" && graph.Fsm.GameObject is { } actor) {
+                foreach (var (state, trigger) in BayEncounters.Starts(actor.scene.name, actor.name)) {
+                    starts.Add(GetTransitionKey(state, trigger));
+                }
+            }
             room.EventStarts[graph.Fsm] = starts;
             foreach (var key in starts) {
                 room.StartEventNames.Add(key[(key.IndexOf('\n') + 1)..]);
