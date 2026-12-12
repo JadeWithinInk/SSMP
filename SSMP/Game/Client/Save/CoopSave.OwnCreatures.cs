@@ -2247,7 +2247,8 @@ internal partial class CoopSave {
     /// </summary>
     /// <param name="player">The player whose game is the scene host's.</param>
     /// <param name="update">The update.</param>
-    private void OnOwnCreature(ClientPlayerData player, CoopSaveUpdate update) {
+    /// <param name="resumingLeap">Whether this follows a locally completed leap or catch.</param>
+    private void OnOwnCreature(ClientPlayerData player, CoopSaveUpdate update, bool resumingLeap = false) {
         if (update.PartCount == RetiredOwnLetGoPart) {
             return;
         }
@@ -2685,7 +2686,7 @@ internal partial class CoopSave {
 
         var transform = creature.transform;
         var there = new Vector3(update.Values[0], update.Values[1], transform.position.z);
-        var found = TakeOwnStep(fsm, update, out var newest);
+        var found = TakeOwnStep(fsm, update, out var newest, resumingLeap);
 
         // One that it gets to here by itself is kept until it gets there (see below). The steps of the scene host's
         // before this one that it was to get to by itself, and has not, are taken first, as they came, before this one
@@ -2836,7 +2837,7 @@ internal partial class CoopSave {
                     $"{took.Side:F1} across from it here, who is {update.Values[OwnBesideValue]:F1} across from it in " +
                     $"{player.Username}'s game, and turns round"
                 );
-            } else if (newest && took.Looks && !IsAuxiliaryStand(fsm, update) && !TurnsByItself(creature, update) &&
+            } else if (newest && took.Looks && !IsAuxiliaryStep(fsm, update) && !TurnsByItself(creature, update) &&
                        !Mathf.Approximately(took.Facing, update.Values[2]) &&
                        Mathf.Approximately(transform.localScale.x, took.Facing)) {
                 // Facing the way it faced there as it took the step, when that is the step it is at and the state has
@@ -2901,7 +2902,8 @@ internal partial class CoopSave {
         // of a blow and back ('Hit Right' of 'Recoil Bounce', which sets it going at 5 to the right), as Luminary's
         // game was told for the user, who had come in, and slid 65 to 190 away until their wave called them out
         // (the user's log of 12-01, 22:19:59.402)
-        var inItAlready = update.PartCount == OwnToldPart && fsm.ActiveStateName == update.StateName;
+        var settled = resumingLeap && CreatureMotion.AlreadySettled(fsm.ActiveStateName, update);
+        var inItAlready = settled || update.PartCount == OwnToldPart && fsm.ActiveStateName == update.StateName;
         var way = inItAlready ? null : WayInto(fsm, update.StateName);
 
         // A grab takes it from wherever it is, but for where it lies away, which it comes out of first (see WalkInto)
@@ -2920,7 +2922,7 @@ internal partial class CoopSave {
         // Drawn to the character of the player who extracts from it, of an extraction that the step goes into
         FollowExtractAsTold(player, fsm, update);
         var stays = PutAtSceneHostsStep(
-            fsm, update, StaysWhereItIs(fsm, update), checkLanding: true, shiftHistory: true
+            fsm, update, settled || StaysWhereItIs(fsm, update), checkLanding: true, shiftHistory: true
         );
         if (!inItAlready) {
             _ownSteps.Remove(fsm);
@@ -2941,6 +2943,8 @@ internal partial class CoopSave {
                 // of a boss worked out there again where to strike by where this game has the player
                 _wayInStep = update;
                 fsm.Event(way);
+            } else if (settled) {
+                Logger.Info($"[CombatFlow] leap-settled object='{place}' fsm='{fsm.Name}' state='{from}'");
             } else if (inItAlready) {
                 LetPutBack(PutSwitches(fsm, update), true);
                 Logger.Info(
@@ -3119,7 +3123,7 @@ internal partial class CoopSave {
                 var position = new Vector3(update.Values[0], update.Values[1], transform.position.z);
                 var rotation = Quaternion.Euler(0f, 0f, update.Values[3]);
                 var scale = transform.localScale;
-                scale.x = update.Values[2];
+                scale.x = FacingBeforeMove(fsm, update);
                 var blocked = !stays && checkLanding && update.PartCount != OwnToldPart && !IsOfACatch(fsm, update) &&
                               Catches.WouldTouchTheLocalPlayer(creature, position, rotation, scale);
                 if (blocked) {
@@ -3163,7 +3167,8 @@ internal partial class CoopSave {
                     body.gravityScale = update.Values[7];
                 }
             }
-        } else if (update.PartCount == OwnStruckPart && MakesMoves(fsm) && !creature.TryGetComponent<Walker>(out _) &&
+        } else if (update.PartCount == OwnStruckPart && MakesMoves(fsm) && !IsAuxiliaryStep(fsm, update) &&
+                   !creature.TryGetComponent<Walker>(out _) &&
                    !creature.TryGetComponent<WalkerV2>(out _) && !TurnsByItself(creature, update)) {
             var scale = creature.transform.localScale;
             scale.x = update.Values[2];
@@ -3535,7 +3540,7 @@ internal partial class CoopSave {
             HutongGames.PlayMaker.Actions.SetPosition2d { x.UseVariable: false } set => set.gameObject,
             _ => null
         };
-        return thing != null && action.Fsm.GetOwnerDefaultTarget(thing) == action.Fsm.GameObject;
+        return thing != null && action.Fsm is { } fsm && fsm.GetOwnerDefaultTarget(thing) == fsm.GameObject;
     }
 
     /// <summary>
@@ -4745,11 +4750,43 @@ internal partial class CoopSave {
     /// 什么在还没击退的时候就把位置发过来？").
     /// </summary>
     private bool MovesAt(Fsm fsm, CoopSaveUpdate update) {
-        return MakesMoves(fsm) && update.PartCount != OwnStruckPart && !IsAuxiliaryStand(fsm, update);
+        return MakesMoves(fsm) && update.PartCount != OwnStruckPart && !IsAuxiliaryStep(fsm, update);
     }
 
-    private bool IsAuxiliaryStand(Fsm fsm, CoopSaveUpdate update) =>
-        CreatureMotion.RepeatsStand(update) && HasSeparateControl(fsm);
+    private bool IsAuxiliaryStep(Fsm fsm, CoopSaveUpdate update) =>
+        CreatureMotion.IsAuxiliary(fsm.Name, update, update.PartCount is 0 or OwnStruckPart or OwnHostStruckPart) &&
+        HasSeparateControl(fsm);
+
+    // The host samples scale before SwitchState runs the previous state's exit actions.
+    private static float FacingBeforeMove(Fsm fsm, CoopSaveUpdate step) {
+        var scale = step.Values[2];
+        if (step.PartCount != 0 || step.PartnerKey.Length == 0 || step.PartnerKey == fsm.ActiveStateName ||
+            fsm.GetState(step.StateName) is not { } into || !UsesFacingForSpeed(fsm, into) ||
+            fsm.GetState(step.PartnerKey) is not { } from) {
+            return scale;
+        }
+
+        return CreatureMotion.FacingBeforeExit(scale, FlipsOnExit(fsm, from), FlipsOnExit(fsm, fsm.ActiveState));
+    }
+
+    private static bool UsesFacingForSpeed(Fsm fsm, FsmState state) =>
+        Array.Exists(state.Actions, action =>
+            action is HutongGames.PlayMaker.Actions.SetVelocityByScale { Enabled: true, gameObject: { } target } &&
+            fsm.GetOwnerDefaultTarget(target) == fsm.GameObject);
+
+    private static bool FlipsOnExit(Fsm fsm, FsmState? state) {
+        var flips = false;
+        if (state == null) return false;
+        foreach (var action in state.Actions) {
+            if (action is HutongGames.PlayMaker.Actions.FlipScaleOnExit {
+                Enabled: true, flipHorizontally: true, gameObject: { } target
+            } && fsm.GetOwnerDefaultTarget(target) == fsm.GameObject) {
+                flips = !flips;
+            }
+        }
+
+        return flips;
+    }
 
     private bool HasSeparateControl(Fsm fsm) =>
         MachineKeys.SeparateControl(fsm) is { } control && MakesMoves(control);

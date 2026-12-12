@@ -68,7 +68,58 @@ internal static class CreatureMotionCheck {
             "Keep the destination and the next wind-up.");
         Require(CreatureMotion.SupersededTravel([(1, charge), (2, end)], 1, charge, 3f, _ => true).Count == 0,
             "Movement cannot be confirmed by another sender.");
-        Console.WriteLine("Creature motion passed: auxiliary waits, passive repeats and timed-out travel.");
+        CheckCatchReplay();
+        Console.WriteLine("Creature motion passed: auxiliary attacks, crossup, catch replay and timed-out travel.");
+    }
+
+    private static void CheckCatchReplay() {
+        var slash = Step("Do Slashes", "Do Slashes", 61.4f);
+        Require(CreatureMotion.IsAuxiliary("Multicircle", slash, true) &&
+                !CreatureMotion.IsAuxiliary("Control", slash, true) &&
+                !CreatureMotion.IsAuxiliary("Multicircle", slash, false),
+            "Only the slash effect must give up the body, not entry placement or the movement controller.");
+        var reversal = Step("Crossup Antic", "Charge", 52.6f);
+        CoopSaveUpdate[] queued = [
+            Step("Charge", "Charge Crossup?", 55.2f), Step("Charge Crossup?", "Cross To J Slash?", 55.2f),
+            Step("Cross To J Slash?", "Crossup Antic", 55.2f), reversal
+        ];
+        (string? From, string State)[] played = [
+            ("Charge Break", "Charge"), ("Charge", "Charge Strike"), ("Charge Strike", "Combo Strike Finisher"),
+            ("Combo Strike Finisher", "Pose"), ("Pose", "Idle")
+        ];
+        Require(CreatureMotion.ReplayStart(queued, played, name => name == "Charge") == 0,
+            "The previous charge must not consume the crossup.");
+        Require(CreatureMotion.ReplayStart([reversal, reversal.Copy()], [("Crossup Antic", "Charge")], _ => true) == 1,
+            "Each local entrance can only consume one occurrence.");
+        Require(CreatureStepOrder.FindLocalStep(played, "Charge", x => x.State, _ => true, _ => true,
+            x => CreatureMotion.SameEntrance(x.From, reversal)) == -1,
+            "Neither the roll count nor a local hit identifies the return dash.");
+        Require(Skipped(queued).Count == 0, "A live reversal still needs its native turn.");
+        foreach (var host in new[] { -1f, 1f }) {
+            foreach (var localFlip in new[] { true, false }) {
+                var before = CreatureMotion.FacingBeforeExit(host, true, localFlip);
+                Require((localFlip ? -before : before) == -host, "The return dash must flip exactly once.");
+                var normal = CreatureMotion.FacingBeforeExit(host, false, localFlip);
+                Require((localFlip ? -normal : normal) == host, "An ordinary dash must keep the host's direction.");
+            }
+        }
+
+        var recovered = Step("Pose Lean", "Idle", 47.9f);
+        Require(CreatureMotion.AlreadySettled("Idle", recovered) &&
+                !CreatureMotion.AlreadySettled("Charge", reversal), "Resume idle without re-entering it.");
+        recovered.PartCount = 9;
+        Require(!CreatureMotion.AlreadySettled("Idle", recovered), "Keep a late joiner's position.");
+        var states = new[] {
+            "Charge", "Charge Crossup?", "Cross To J Slash?", "Force J Slash", "J Slash Antic", "J Slash M Antic",
+            "J Slash Petals?", "J Slash Multi", "Force R?", "Force L?", "Downstab Antic"
+        };
+        var jump = states.Skip(1).Select((state, i) => {
+            var step = Step(states[i], state, i < 7 ? 45.3f : 51.4f);
+            if (i >= 7) step.Values[1] = 106.7f;
+            return step;
+        }).ToList();
+        Require(Skipped(jump).SetEquals(jump.Take(7)),
+            "Skip the stale step from before the catch and the completed jump, keeping aim and dive preparation.");
     }
 
     private static CoopSaveUpdate Step(string from, string state, float x) => new() {

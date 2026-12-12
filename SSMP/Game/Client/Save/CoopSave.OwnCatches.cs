@@ -502,7 +502,7 @@ internal partial class CoopSave {
         if (Logging.CombatSurvey.Enabled) FinishSurveyWait(fsm, "local_transition");
         GoOnFromCheck(fsm);
         if (_ownLeaps.TryGetValue(fsm, out var leap)) {
-            leap.Played.Add(toState.Name);
+            leap.Played.Add((fsm.ActiveStateName, toState.Name));
         }
 
         _cameInFrame[fsm] = Time.frameCount;
@@ -1123,7 +1123,8 @@ internal partial class CoopSave {
             }
 
             _ownLeaps.Remove(pair.Key);
-            var past = leap.Steps.FindLastIndex(each => leap.Played.Contains(each.StateName)) + 1;
+            var past = CreatureMotion.ReplayStart(leap.Steps, leap.Played,
+                name => pair.Key.GetState(name) is { } state && IsLeapState(state));
             if (leap is not { Latest: { } latest, Host: { } host }) {
                 Logger.Info(
                     $"[Own creatures] '{leap.Place}' is through its {leap.What} here, and no step of the scene " +
@@ -1141,7 +1142,7 @@ internal partial class CoopSave {
                     $"{host.Username}'s game that came meanwhile goes into a state that it went through here, up to " +
                     $"the latest, '{latest.StateName}', from which it goes on"
                 );
-                OnOwnCreature(host, latest);
+                OnOwnCreature(host, latest, resumingLeap: true);
             } else {
                 var left = leap.Steps.GetRange(past, leap.Steps.Count - past);
                 Logger.Info(
@@ -1150,7 +1151,7 @@ internal partial class CoopSave {
                     "meanwhile after the last into a state that it went through here, to the latest: " +
                     string.Join(", ", left.Select(each => $"'{each.StateName}'"))
                 );
-                GoThroughInAFrame(host, left);
+                GoThroughInAFrame(pair.Key, host, left);
             }
 
             if (generation == _creatureReplayGeneration && pair.Key.GameObject != null) {
@@ -1162,14 +1163,20 @@ internal partial class CoopSave {
     /// <summary>
     /// Takes steps of the scene host's that came while a creature played a move here by itself one after another in
     /// this frame, as the steps that this game sets a creature onto a second behind them are taken (see
-    /// UpdateKeptSteps): every state on the way doing what it does, with no sound and no shake, and the last of each
+    /// UpdateKeptSteps): omit completed travel, keep setup after landing, and play the last step of each
     /// state machine as the game has it (see EnterQuietOnTheWay; USER 12-02 "你原本的做法会把后续步骤丢掉，这样不好，就换成一帧
     /// 内把剩余函数做完"), and nothing of its own starting on the way, like a leap, but from the last (see
     /// CatchesUpInAFrame). Set straight onto the latest, the lace of the tower went from where her own leap ended into
     /// the scene host's next dive, past the states that turn her round, stop her rings and aim her dive (the user's log
     /// of 12-01, 20:35:35.234).
     /// </summary>
-    private void GoThroughInAFrame(ClientPlayerData host, List<CoopSaveUpdate> steps) {
+    private void GoThroughInAFrame(Fsm fsm, ClientPlayerData host, List<CoopSaveUpdate> steps) {
+        _keptOwnSteps.TryGetValue(fsm, out var kept);
+        var pending = steps.Select(step => (host.Id, step));
+        if (kept != null) {
+            pending = kept.Select(each => (each.Player.Id, each.Step)).Concat(pending);
+        }
+        var skipped = CompletedTravel(fsm, pending, host.Id, steps[0], (kept?.Count ?? 0) + steps.Count, "leap");
         var lastOf = new Dictionary<(string, string, bool), CoopSaveUpdate>();
         foreach (var step in steps) {
             lastOf[(step.ObjectPath, step.FsmName, step.PartCount == OwnPickPart)] = step;
@@ -1182,12 +1189,18 @@ internal partial class CoopSave {
         _takingStepsAfterMove = true;
         _settingOntoLatest = true;
         try {
+            if (skipped is { Count: > 0 } && kept != null && kept.Any(each => skipped.Contains(each.Step))) {
+                TakeKeptSteps(fsm, skipped: skipped);
+            }
+
             foreach (var step in steps) {
                 if (generation != _creatureReplayGeneration) {
                     break;
                 }
 
-                OnOwnCreature(host, step);
+                if (skipped?.Contains(step) != true) {
+                    OnOwnCreature(host, step, resumingLeap: true);
+                }
             }
         } finally {
             _takingStepsAfterMove = wasTaking;
@@ -1622,10 +1635,9 @@ internal partial class CoopSave {
         public readonly List<CoopSaveUpdate> Steps = [];
 
         /// <summary>
-        /// The states that the creature here went through in it, by their names: the steps of the scene host's into
-        /// these that came meanwhile are of the leap there, which it played here (see UpdateOwnLeaps).
+        /// Ordered entrances distinguish successive attacks that share the same destination state.
         /// </summary>
-        public readonly HashSet<string> Played = [];
+        public readonly List<(string? From, string State)> Played = [];
 
         /// <summary>
         /// The game that the step came from.

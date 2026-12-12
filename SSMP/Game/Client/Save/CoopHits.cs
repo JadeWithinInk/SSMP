@@ -1505,7 +1505,8 @@ internal partial class CoopHits {
             var owner = OwnCreatures.Owning(self.gameObject);
             grabbed = owner != null && owner == _grabbedBy && _grabFrame == Time.frameCount &&
                           self == _heroContact && _heroContactFrame == Time.frameCount;
-            Diag.Log($"[CombatFlow] clash-contact scene='{self.gameObject.scene.name}' attack='{OwnCreatures.PlaceOf(self.gameObject)}' "
+            var attack = TryGetPlace(self.gameObject, out _, out var path) ? path : self.gameObject.name;
+            Diag.Log($"[CombatFlow] clash-contact scene='{self.gameObject.scene.name}' attack='{attack}' "
                      + $"hero='{Diag.HeroClip()}' grabbed={grabbed}");
         }
         var previous = _clashAttack;
