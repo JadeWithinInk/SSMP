@@ -8,9 +8,7 @@ using Logger = SSMP.Logging.Logger;
 namespace SSMP.Game.Client.Save;
 
 /// <summary>
-/// The items that hold the story of the world in a checked two-player save. Picking one up is not shared: every pickup
-/// in the world stays one copy per player, like money and every other pickup, so that taking things off the ground
-/// never behaves in two different ways. Only the two cases that no pickup can cover sync.
+/// Story gifts and removals in a checked save. One-off boss drops are handled by CoopSave.BossWishDrops.
 ///
 /// A character that hands an item over on a first talk gives it to both players, because that talk is not shared and
 /// the partner has no pickup of that item anywhere. A one-off story interaction that uses up an item that exists once,

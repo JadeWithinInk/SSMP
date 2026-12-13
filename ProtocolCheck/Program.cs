@@ -24,6 +24,7 @@ internal static class Program {
         ("--steel-soul-decision", SteelSoulDecisionCheck.Run),
         ("--steel-rescue-team", SteelRescueTeamCheck.Run),
         ("--host-sync", HostSyncCheck.Run),
+        ("--boss-wish-drops", BossWishDropCheck.Run),
         ("--bay-world", BayWorldCheck.Run),
         ("--slot-continuation", SlotContinuationCheck.Run),
         ("--quick-save-store", QuickSaveStoreCheck.Run),

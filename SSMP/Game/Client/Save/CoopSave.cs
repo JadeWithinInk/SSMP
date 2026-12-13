@@ -555,6 +555,7 @@ internal partial class CoopSave {
             UpdateInteractions();
             UpdateWorldChanges();
             UpdateWishes();
+            UpdateBossWishDrops();
             UpdateStoryFlags();
             UpdateLifts();
             UpdateTrapdoors();
@@ -1377,6 +1378,9 @@ internal partial class CoopSave {
                 break;
             case CoopSaveUpdateKind.StoryItem:
                 OnStoryItem(player, update);
+                break;
+            case CoopSaveUpdateKind.BossWishDrops:
+                OnBossWishDrops(player, update);
                 break;
             case CoopSaveUpdateKind.WishConfirm:
                 OnWishConfirm(player, update);

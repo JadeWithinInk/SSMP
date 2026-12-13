@@ -812,21 +812,23 @@ internal static class CoopHostSync {
         }
 
         /// <summary>
-        /// The wish items that a boss drops once, which the host has and the joining player hasn't, while their wish is
-        /// still open in the merged save. The boss is beaten in the host's world, so they couldn't get them any more.
+        /// The host may already have picked up a unique drop before accepting its wish.
         /// </summary>
         private void GiveOnceDrops() {
             var quests = ByName(NamedList(_merged, "QuestCompletionData"));
             foreach (var pair in _data.Items) {
                 if (pair.Value.OnceFor == null || Amount(_merged, pair.Key) > 0 || Amount(_host, pair.Key) <= 0 ||
-                    !pair.Value.OnceFor.Any(quest => quests.TryGetValue(quest, out var entry) && !IsCompleted(entry))) {
+                    Int(CollectableEntry(pair.Key, false)?["Data"], "AmountWhileHidden") > 0 ||
+                    !BossWishDrops.CanShare(pair.Key, pair.Value, Completed, Bool(_merged, "GourmandGivenEgg"))) {
                     continue;
                 }
 
-                if (Give(pair.Key, Amount(_host, pair.Key))) {
+                if (Give(pair.Key, 1)) {
                     _report.Lines.Add($"once dropped: {pair.Key}");
                 }
             }
+
+            bool Completed(string quest) => quests.TryGetValue(quest, out var entry) && IsCompleted(entry);
         }
 
         /// <summary>
