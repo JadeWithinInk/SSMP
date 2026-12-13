@@ -1196,12 +1196,12 @@ internal partial class CoopSave {
         if (firstTime) {
             parts.Add(Lang.Pick(
                 $"This save becomes a co-op save that follows the world of {hostName}: their beaten bosses, story, " +
-                "wishes, doors and mechanisms. What they found that matters, like abilities, upgrades, tools and keys, " +
-                "is added to yours, and keys and story items that their world has used up are used up for you too. " +
-                "Your money, materials, purchases and loadout stay yours. The save is backed up first.",
+                "wishes, doors and mechanisms. You keep your progress and gain missing abilities, maps, " +
+                "exploration, permanent tools, upgrades and keys, including purchases. Keys and story items used " +
+                "in their world are spent here too. Money, materials and loadout stay yours. We back up this save first.",
                 $"这个存档会变成联机存档，世界按 {hostName} 的进度走：打过的 Boss、剧情、愿望、门和机关都以房主为准。" +
-                "房主找到的重要东西（能力、升级、工具、钥匙等）会补给你；房主那边已经用掉的钥匙和剧情道具，你这边也算用掉了。" +
-                "钱、材料、买的东西和装备搭配都还是你的。进去之前会先备份。"
+                "会补齐房主的能力、地图和探索记录、永久工具、升级和钥匙，包括商店购买的部分。房主用掉的钥匙和剧情道具也算用掉了。" +
+                "钱、材料和装备搭配都还是你的。进去之前会先备份。"
             ));
         }
 

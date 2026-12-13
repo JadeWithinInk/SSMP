@@ -66,11 +66,14 @@ internal static class HostSyncCheck {
         }
 
         CheckRewards(rules);
-        Console.WriteLine("Bay host save sync passed.");
+        CheckPermanentProgress(rules);
+        CheckUpgradeSources(rules);
+        CheckPouchAlternatives(rules);
+        Console.WriteLine("Bay and permanent host save sync passed.");
     }
 
     private static int Amount(JToken data, string name) =>
-        (int?) data["Collectables"]!["savedData"]!.SingleOrDefault(entry => (string?) entry["Name"] == name)?
+        (int?) data["Collectables"]?["savedData"]?.SingleOrDefault(entry => (string?) entry["Name"] == name)?
             ["Data"]?["Amount"] ?? 0;
 
     private static void CheckRewards(CoopHostSyncData rules) {
@@ -109,7 +112,7 @@ internal static class HostSyncCheck {
             .Select(t => (string) t["Name"]!).ToHashSet();
         if (report.Rewards != 4 || Amount(data, "Rosary_Set_Large") != 4 ||
             Amount(data, "Rosary_Set_Huge_White") != 1 || Amount(data, "Crest Socket Unlocker") != 3 ||
-            !tools.SetEquals(["Deep Pearl", "Salt Satchel"]) || Amount(data, "Bay Island Lab Key") != 0 ||
+            !tools.SetEquals(["Deep Pearl", "Salt Satchel", "Treasure Tracker"]) || Amount(data, "Bay Island Lab Key") != 0 ||
             !JToken.DeepEquals(merged, CoopHostSync.Merge(host, merged, rules, out _))) {
             throw new Exception("Missing or repeated Bay wish reward, equipment or spent key.");
         }
@@ -117,10 +120,143 @@ internal static class HostSyncCheck {
         if ((bool?) quests["Bay Linecaster"]["HasBeenSeen"] != true ||
             (bool?) quests["Bay Gull Eggs"]["HasBeenSeen"] != false ||
             (bool?) quests["Courier Delivery Bay"]["IsAccepted"] != true ||
-            (bool?) data["PurchasedBayTreasureTracker"] != false || (int?) data["LinecasterToolState"] != 1 ||
+            (bool?) data["PurchasedBayTreasureTracker"] != true || (int?) data["LinecasterToolState"] != 1 ||
             (bool?) data["HasLocketLure"] != true || (bool?) data["hasLavaLure"] != true ||
             Amount(data, "Reelbug Kite") != 1 || data["ReelbugsDeposited"] != null) {
-            throw new Exception("Bay journal, courier, purchases or personal catches changed.");
+            throw new Exception("Incorrect Bay journal, courier, tool purchase or personal catch state.");
+        }
+    }
+
+    private static void CheckPermanentProgress(CoopHostSyncData rules) {
+        var host = JObject.Parse("""
+            {"playerData":{
+              "geo":123,"completionPercentage":100,"hasQuill":true,"QuillState":1,"hasPinShop":true,
+              "hasMarker_d":true,"scenesVisited":["Town","Lake","Lake"],"scenesMapped":["Lake"],
+              "scenesEncounteredBench":["Town"],"placedMarkers":[1],"nailUpgrades":4,"ToolPouchUpgrades":4,
+              "ToolKitUpgrades":4,"silkMax":18,"silkSpoolParts":0,"maxHealthBase":10,"heartPieces":0,
+              "Tools":{"savedData":[{"Name":"Ladybug Straight Pin","Data":{"IsUnlocked":true}},
+                {"Name":"Unknown","Data":{"IsUnlocked":true}},{"Name":"Longneedle","Data":{"IsUnlocked":false}},
+                {"Name":"Dazzle Bind","Data":{"IsUnlocked":true,"IsHidden":true}},
+                {"Name":"WebShot Forge","Data":{"IsUnlocked":true}},
+                {"Name":"Tack","Data":{"IsUnlocked":true,"AmountLeft":9}}]}
+            }}
+            """);
+        var maps = "MossGrotto Wilds Boneforest Docks Greymoor Bellhart Shellwood Crawl HuntersNest JudgeSteps " +
+                   "Dustpens Peak Coral Swamp";
+        var fields = maps.Split(' ').Select(area => $"Has{area}Map").ToList();
+        foreach (var field in fields) {
+            host["playerData"]![field] = true;
+        }
+
+        string[] purchases = ["Compass", "Rosary Magnet", "Sting Shard", "Lava Charm", "Multibind", "Thief Claw",
+            "Thief Charm", "Wallcling", "Musician Charm", "Spool Extender", "Cogwork Saw", "Brolly Spike", "Scuttlebrace"];
+        foreach (var name in purchases) {
+            ((JArray) host["playerData"]!["Tools"]!["savedData"]!).Add(new JObject {
+                ["Name"] = name, ["Data"] = new JObject { ["IsUnlocked"] = true, ["AmountLeft"] = 7 }
+            });
+        }
+
+        var guest = JObject.Parse("""
+            {"playerData":{
+              "geo":42,"completionPercentage":74,"hasQuill":false,"QuillState":3,"HasAbyssMap":true,
+              "scenesVisited":["Mine","Town"],"scenesMapped":["Mine"],"placedMarkers":[2],
+              "nailUpgrades":0,"ToolPouchUpgrades":1,"ToolKitUpgrades":1,"maxHealthBase":9,"maxHealth":8,
+              "heartPieces":2,"silkMax":16,"silkSpoolParts":0,"CurrentCrestID":"Hunter",
+              "Tools":{"savedData":[{"Name":"Tack","Data":{"IsUnlocked":true,"AmountLeft":2}},
+                {"Name":"WebShot Weaver","Data":{"IsUnlocked":true}}]}
+            }}
+            """);
+        var originalHost = host.DeepClone();
+        var originalGuest = guest.DeepClone();
+        foreach (var input in new[] { guest, JObject.Parse("""{"playerData":{}}""") }) {
+            var merged = CoopHostSync.Merge(host, input, rules, out var report)!;
+            var data = merged["playerData"]!;
+            var tools = data["Tools"]!["savedData"]!.ToDictionary(t => (string) t["Name"]!, t => t["Data"]!);
+            var empty = input != guest;
+            if (fields.Any(field => (bool?) data[field] != true) || (bool?) data["hasQuill"] != true ||
+                (bool?) data["hasPinShop"] != true || (bool?) data["hasMarker_d"] != true ||
+                (string?) data["scenesEncounteredBench"]!.Single() != "Town" ||
+                !data["scenesVisited"]!.Values<string>().SequenceEqual(empty ? ["Town", "Lake"] : ["Mine", "Town", "Lake"]) ||
+                !data["scenesMapped"]!.Values<string>().SequenceEqual(empty ? ["Lake"] : ["Mine", "Lake"])) {
+                throw new Exception("Missing maps, quill, pin or unique scene history.");
+            }
+
+            if (purchases.Any(name => (bool?) tools[name]["IsUnlocked"] != true) || tools.Count != purchases.Length + 2 ||
+                !tools.ContainsKey(empty ? "WebShot Forge" : "WebShot Weaver") || (int?) tools["Compass"]["AmountLeft"] != 0 ||
+                (int?) tools["Tack"]["AmountLeft"] != (empty ? 0 : 2) ||
+                (int?) data["nailUpgrades"] != 4 || (int?) data["ToolPouchUpgrades"] != 4 ||
+                (int?) data["ToolKitUpgrades"] != 4 || (int?) data["maxHealthBase"] != 10 ||
+                (int?) data["maxHealth"] != (empty ? 10 : 9) || (int?) data["silkMax"] != 18 ||
+                (int?) data["heartPieces"] != 0 || (int?) data["silkSpoolParts"] != 0 ||
+                report.Shards != (empty ? 20 : 2) || report.Spools != (empty ? 18 : 4)) {
+                throw new Exception("Incorrect permanent tools, personal charges or upgrade totals.");
+            }
+
+            foreach (var field in new[] { "geo", "completionPercentage", "placedMarkers", "CurrentCrestID" }) {
+                if (!JToken.DeepEquals(data[field], input["playerData"]![field])) {
+                    throw new Exception($"Overwrote personal field {field}.");
+                }
+            }
+
+            if ((!empty && ((int?) data["QuillState"] != 3 || (bool?) data["HasAbyssMap"] != true)) ||
+                !JToken.DeepEquals(merged, CoopHostSync.Merge(host, merged, rules, out _)) ||
+                !JToken.DeepEquals(host, originalHost) || !JToken.DeepEquals(guest, originalGuest)) {
+                throw new Exception("Joining lost local progress, mutated input or changed on retry.");
+            }
+        }
+    }
+
+    private static void CheckUpgradeSources(CoopHostSyncData rules) {
+        var host = JObject.Parse("""
+            {"playerData":{"nailUpgrades":1,"ToolKitUpgrades":2,"ToolPouchUpgrades":1,"PurchasedForgeToolKit":true,
+              "PurchasedPilgrimsRestToolPouch":true,"PurchasedBonebottomHeartPiece":true,"maxHealthBase":5,
+              "heartPieces":3,"silkMax":10,"MetCaravanTroupeLeaderJudge":true,"MerchantEnclaveSpoolPiece":true,
+              "QuestCompletionData":{"savedData":[{"Name":"Crow Feathers","Data":{"IsCompleted":true}},
+                {"Name":"Ant Trapper","Data":{"IsCompleted":true}}]}},
+             "sceneData":{"persistentBools":{"serializedList":[{"SceneName":"Dock_08","ID":"Heart Piece","Value":true}]}}}
+            """);
+        var guest = JObject.Parse("""
+            {"playerData":{"nailUpgrades":3,"ToolKitUpgrades":1,"ToolPouchUpgrades":1,"PurchasedArchitectToolKit":true,
+              "PurchasedBelltownToolPouch":true,"MerchantEnclaveShellFragment":true,"maxHealthBase":5,"maxHealth":5,
+              "heartPieces":1,"silkMax":9,"silkSpoolParts":1,"PurchasedBelltownSpoolSegment":true}}
+            """);
+        var merged = CoopHostSync.Merge(host, guest, rules, out _)!;
+        var data = merged["playerData"]!;
+        if ((int?) data["ToolPouchUpgrades"] != 2 || (int?) data["ToolKitUpgrades"] != 3 ||
+            (int?) data["nailUpgrades"] != 3 || (int?) data["maxHealthBase"] != 6 || (int?) data["heartPieces"] != 0 ||
+            (int?) data["silkMax"] != 10 || (int?) data["silkSpoolParts"] != 1 ||
+            (bool?) data["PurchasedForgeToolKit"] != true || (bool?) data["PurchasedArchitectToolKit"] != true ||
+            (bool?) data["MerchantEnclaveSpoolPiece"] != true || (bool?) data["PurchasedBonebottomHeartPiece"] != true) {
+            throw new Exception("Distinct upgrade purchases, pickups or wishes were lost or counted twice.");
+        }
+
+        var earlier = CoopHostSync.Merge(guest, merged, rules, out _)!;
+        if (!JToken.DeepEquals(merged, CoopHostSync.Merge(host, earlier, rules, out _))) {
+            throw new Exception("Rejoining after a host change duplicated an upgrade.");
+        }
+    }
+
+    private static void CheckPouchAlternatives(CoopHostSyncData rules) {
+        var host = JObject.Parse("""
+            {"playerData":{"pinGalleriesCompleted":1,"ToolPouchUpgrades":1,
+              "Tools":{"savedData":[{"Name":"WebShot Architect","Data":{"IsUnlocked":true}}]}}}
+            """);
+        var guest = JObject.Parse("""
+            {"playerData":{"pinGalleriesCompleted":0,"PurchasedBelltownToolPouch":true,"ToolPouchUpgrades":1}}
+            """);
+        var first = CoopHostSync.Merge(host, guest, rules, out _)!;
+        host["sceneData"] = JObject.Parse("""
+            {"persistentBools":{"serializedList":[
+             {"SceneName":"Bone_12","ID":"Ladybug Craft Pickup","Value":true},
+             {"SceneName":"Shadow_Weavehome","ID":"Collectable Item Pickup","Value":true}]}}
+            """);
+        var second = CoopHostSync.Merge(host, first, rules, out _)!;
+        if ((int?) first["playerData"]!["ToolPouchUpgrades"] != 2 ||
+            (int?) second["playerData"]!["ToolPouchUpgrades"] != 2 ||
+            (int?) second["playerData"]!["pinGalleriesCompleted"] != 0 ||
+            Amount(second["playerData"]!, "Broken SilkShot") != 0 ||
+            !JToken.DeepEquals(second, CoopHostSync.Merge(host, second, rules, out _))) {
+            throw new Exception("Repeated an alternate pouch reward or restored a spent Silkshot component.");
         }
     }
 }
