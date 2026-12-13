@@ -14,10 +14,13 @@ namespace SSMP.Game.Client.Save;
 internal sealed class CoopHostSyncData {
     /// <summary>
     /// The fields of the player data by how they merge: "host" takes the host's value, "or" either player's true, "max"
-    /// the larger number and "bits" the flags of both. Every other field stays the joining player's.
+    /// the larger number, "bits" the flags of both and "union" the distinct scene names in either save.
     /// </summary>
     [JsonProperty("fields")]
     public Dictionary<string, List<string>> Fields { get; set; } = new();
+
+    [JsonProperty("upgradeFlags")]
+    public Dictionary<string, List<string>> UpgradeFlags { get; set; } = new();
 
     /// <summary>
     /// The saved booleans of the world by scene in lower case and ID: "h" for the host's state, "a" for set in either
@@ -339,17 +342,16 @@ internal static class CoopHostSync {
         private readonly JObject _clientScenes;
         private readonly JObject _mergedScenes;
 
-        /// <summary>
-        /// The mask shards and spool pieces that the joining player gets.
-        /// </summary>
-        private int _shards;
-        private int _pieces;
+        private readonly Dictionary<string, JObject> _hostTools;
+        private readonly Dictionary<string, int> _upgradeCounts = new(StringComparer.Ordinal);
+        private static readonly string[] SilkShots = { "WebShot Architect", "WebShot Forge", "WebShot Weaver" };
 
         public Merger(JObject host, JObject client, CoopHostSyncData data, CoopHostSyncReport report) {
             _data = data;
             _report = report;
             _host = host["playerData"] as JObject ?? new JObject();
             _hostScenes = host["sceneData"] as JObject ?? new JObject();
+            _hostTools = ByName(NamedList(_host, "Tools"));
             var merged = (JObject) client.DeepClone();
             _merged = merged["playerData"] as JObject ?? (JObject) (merged["playerData"] = new JObject());
             _mergedScenes = merged["sceneData"] as JObject ?? (JObject) (merged["sceneData"] = new JObject());
@@ -380,9 +382,10 @@ internal static class CoopHostSync {
             var takenByHost = MergeWorld();
             MergeQuests();
             MergeJournal();
-            MergeCollectables();
             MergeTools();
+            MergeCollectables();
             MergeCrests();
+            CountExistingUpgrades();
             GivePickups(takenByHost);
             GiveRewards();
             GiveOnceDrops();
@@ -421,6 +424,23 @@ internal static class CoopHostSync {
                     _merged[name] = Int(_host, name);
                     _report.AddedFields++;
                 }
+            }
+
+            foreach (var name in List("union")) {
+                if (_host[name] is not JArray scenes || scenes.Count == 0) {
+                    continue;
+                }
+
+                var mine = _merged[name] as JArray ?? new JArray();
+                var seen = new HashSet<string>(mine.Values<string>().OfType<string>(), StringComparer.Ordinal);
+                foreach (var scene in scenes.OfType<JValue>()) {
+                    if (scene.Value is string { Length: > 0 } id && seen.Add(id)) {
+                        mine.Add(id);
+                        _report.AddedFields++;
+                    }
+                }
+
+                _merged[name] = mine;
             }
 
             foreach (var name in List("bits")) {
@@ -747,13 +767,8 @@ internal static class CoopHostSync {
             }
         }
 
-        /// <summary>
-        /// The important tools that the host has and the joining player hasn't. Their pickups in the world aren't
-        /// saved, and a shop that also sells one keeps no flag of its own, so the host's tool is given however they got
-        /// it.
-        /// </summary>
         private void MergeTools() {
-            foreach (var entry in ByName(NamedList(_host, "Tools")).Values) {
+            foreach (var entry in _hostTools.Values) {
                 if ((string?) entry["Name"] is not { } name || !IsOnlyAdd(name, "tool", out _) ||
                     !Bool(entry["Data"], "IsUnlocked")) {
                     continue;
@@ -924,6 +939,10 @@ internal static class CoopHostSync {
                 return false;
             }
 
+            if (name == "Broken SilkShot" && HasSilkShot()) {
+                return false;
+            }
+
             switch (item.In) {
                 case "col": {
                     var data = (JObject) CollectableEntry(name, true)!["Data"]!;
@@ -967,13 +986,8 @@ internal static class CoopHostSync {
                     return true;
                 }
                 case "pd":
-                    if (item.Shards) {
-                        _shards += count;
-                        return true;
-                    }
-
-                    if (item.Spools) {
-                        _pieces += count;
+                    if (_upgradeCounts.ContainsKey(name)) {
+                        _upgradeCounts[name] += count;
                         return true;
                     }
 
@@ -1002,10 +1016,17 @@ internal static class CoopHostSync {
             }
         }
 
-        /// <summary>
-        /// Unlocks a tool for the joining player, as the host has it, or as ToolItem.Unlock makes it.
-        /// </summary>
+        private bool HasSilkShot() => SilkShots.Any(name => IsUnlocked(_merged, "Tools", name));
+
         private bool UnlockTool(string name) {
+            if (SilkShots.Contains(name) && HasSilkShot()) {
+                return false;
+            }
+
+            if (_hostTools.TryGetValue(name, out var theirs) && Bool(theirs["Data"], "IsHidden")) {
+                return false;
+            }
+
             var list = NamedList(_merged, "Tools", true)!;
             var entries = ByName(list);
             if (entries.TryGetValue(name, out var mine)) {
@@ -1018,7 +1039,6 @@ internal static class CoopHostSync {
                 return true;
             }
 
-            var hostEntry = ByName(NamedList(_host, "Tools")).TryGetValue(name, out var theirs) ? theirs : null;
             list.Add(new JObject {
                 ["Name"] = name,
                 ["Data"] = new JObject {
@@ -1026,7 +1046,7 @@ internal static class CoopHostSync {
                     ["IsHidden"] = false,
                     ["HasBeenSeen"] = false,
                     ["HasBeenSelected"] = false,
-                    ["AmountLeft"] = hostEntry == null ? 0 : Int(hostEntry["Data"], "AmountLeft")
+                    ["AmountLeft"] = 0
                 }
             });
             return true;
@@ -1101,29 +1121,85 @@ internal static class CoopHostSync {
 
         #region Counts and specials
 
-        /// <summary>
-        /// Puts the mask shards and spool pieces that the joining player got into their masks and spools.
-        /// </summary>
-        private void SetCounts() {
-            if (_shards > 0) {
-                var masks = Int(_merged, "maxHealthBase");
-                var before = (masks - BaseMasks) * ShardsPerMask + Int(_merged, "heartPieces");
-                var after = System.Math.Min(MaxShards, before + _shards);
-                var newMasks = BaseMasks + after / ShardsPerMask;
-                _merged["maxHealthBase"] = newMasks;
-                _merged["heartPieces"] = after % ShardsPerMask;
-                _merged["maxHealth"] = Int(_merged, "maxHealth") + newMasks - masks;
-                _report.Shards = after - before;
+        private void CountExistingUpgrades() {
+            foreach (var pair in _data.UpgradeFlags) {
+                foreach (var flag in pair.Value) {
+                    if (Bool(_host, flag) && !Bool(_merged, flag)) {
+                        _merged[flag] = true;
+                        _report.AddedFields++;
+                    }
+                }
+
+                _upgradeCounts[pair.Key] = pair.Value.Count(flag => Bool(_merged, flag));
             }
 
-            if (_pieces > 0) {
-                var silk = Int(_merged, "silkMax");
-                var before = (silk - BaseSilk) * PiecesPerSpool + Int(_merged, "silkSpoolParts");
-                var after = System.Math.Min(MaxPieces, before + _pieces);
-                _merged["silkMax"] = BaseSilk + after / PiecesPerSpool;
-                _merged["silkSpoolParts"] = after % PiecesPerSpool;
-                _report.Spools = after - before;
+            // GivePickups and GiveRewards will add only sources missing from the joining save.
+            foreach (var pair in Entries(_clientScenes, "persistentBools")) {
+                var (scene, id) = pair.Key;
+                if (Bool(pair.Value, "Value") && _data.Sources.TryGetValue(scene, out var objects) &&
+                    objects.TryGetValue(id, out var items) && items.Count == 1 && _upgradeCounts.ContainsKey(items[0])) {
+                    _upgradeCounts[items[0]]++;
+                }
             }
+
+            foreach (var pair in ByName(NamedList(_client, "QuestCompletionData"))) {
+                if (!IsCompleted(pair.Value) || IsOwnQuest(pair.Key) ||
+                    !_data.Rewards.TryGetValue(pair.Key, out var rewards)) {
+                    continue;
+                }
+
+                foreach (var reward in rewards) {
+                    if (_upgradeCounts.ContainsKey(reward.Item)) {
+                        _upgradeCounts[reward.Item] += reward.Count;
+                    }
+                }
+            }
+        }
+
+        private void SetCounts() {
+            MergeLevel("nailUpgrades", 0);
+            MergeLevel("ToolKitUpgrades", _upgradeCounts.GetValueOrDefault("Tool Kit Pickup"));
+            var pouches = _upgradeCounts.GetValueOrDefault("Tool Pouch Pickup");
+            if ((Int(_host, "pinGalleriesCompleted") > 0 || Int(_client, "pinGalleriesCompleted") > 0) &&
+                !IsSet(_mergedScenes, "bone_12", "Ladybug Craft Pickup")) {
+                pouches++;
+            }
+
+            MergeLevel("ToolPouchUpgrades", pouches);
+            _report.Shards = MergeParts(
+                "Heart Piece", "maxHealthBase", "heartPieces", BaseMasks, ShardsPerMask, MaxShards
+            );
+            _report.Spools = MergeParts(
+                "Silk Spool", "silkMax", "silkSpoolParts", BaseSilk, PiecesPerSpool, MaxPieces
+            );
+        }
+
+        private void MergeLevel(string field, int sources) {
+            var level = System.Math.Min(4, System.Math.Max(sources, Int(_host, field)));
+            if (level > Int(_client, field)) {
+                _merged[field] = level;
+                _report.AddedFields++;
+            }
+        }
+
+        private int MergeParts(string item, string whole, string parts, int start, int perUnit, int limit) {
+            int Total(JObject player) =>
+                (System.Math.Max(start, Int(player, whole)) - start) * perUnit + Int(player, parts);
+
+            var before = Total(_client);
+            var after = System.Math.Min(limit, System.Math.Max(Total(_host), _upgradeCounts.GetValueOrDefault(item)));
+            if (after <= before) {
+                return 0;
+            }
+
+            _merged[whole] = start + after / perUnit;
+            _merged[parts] = after % perUnit;
+            if (whole == "maxHealthBase") {
+                var previous = _client["maxHealth"] == null ? start + before / perUnit : Int(_client, "maxHealth");
+                _merged["maxHealth"] = previous + after / perUnit - before / perUnit;
+            }
+
+            return after - before;
         }
 
         /// <summary>
