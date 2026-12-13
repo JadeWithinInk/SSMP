@@ -767,8 +767,8 @@ internal class UiManager : IUiManager {
         var pingGroup = new ComponentGroup(parent: _inGameGroup);
         _pingInterface = new PingInterface(pingGroup, _modSettings, _netClient);
 
-        var speedrunTimer = new SpeedrunTimerHud(UiGameObject!, _modSettings);
-        MonoBehaviourUtil.Instance.OnLateUpdateEvent += speedrunTimer.Tick;
+        var topRightHud = new TopRightHud(UiGameObject!, _modSettings);
+        MonoBehaviourUtil.Instance.OnLateUpdateEvent += topRightHud.Tick;
 
         var coopPromptGroup = new ComponentGroup(parent: _inGameGroup);
         _coopPromptInterface = new CoopPromptInterface(coopPromptGroup);

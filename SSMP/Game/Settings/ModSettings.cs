@@ -72,6 +72,7 @@ internal class ModSettings : IModSettings {
         }
     } = true;
 
+    public bool ShowEncounterDps { get; set; } = true;
     public bool ShowSpeedrunTimer { get; set; }
     public SpeedrunTarget SpeedrunTarget { get; set; } = SpeedrunTarget.FiveHours;
     public int SpeedrunCustomMinutes { get; set; } = SpeedrunGoal.FiveHours;

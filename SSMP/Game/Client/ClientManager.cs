@@ -418,6 +418,7 @@ internal class ClientManager : IClientManager {
         OwnCreatures.SceneRole = () => _entityManager.SceneRole;
 
         _pauseManager = new PauseManager(netClient, uiManager);
+        EncounterDps.Paused = () => _pauseManager.EncounterPaused;
         _gamePatcher = new GamePatcher(netClient);
         _benchCoop = new BenchCoop(
             netClient, _playerData, () => _isHostingServer, () => AuthUtil.GetSaveKey(_modSettings.AuthKey)
@@ -452,6 +453,7 @@ internal class ClientManager : IClientManager {
             MarkTalkStoryPaidInSave = story => _coopSave!.MarkTalkStoryPaid(story)
         };
         _coopSave = new CoopSave(netClient, _playerData, modSettings, uiManager) {
+            LocalDpsName = () => _username ?? _modSettings.Username,
             IsHeroLockedInArena = _arenaCoop.IsLocalHeroLockedIn,
             IsHeroInWaitingBossRoom = _bossRoomCoop.IsLocalHeroInWaitingRoom,
             IsReadingMissedWords = () => _bossRoomCoop.ShowsMissedWords,

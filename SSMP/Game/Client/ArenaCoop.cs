@@ -667,6 +667,7 @@ internal partial class ArenaCoop {
 
         var state = GetState(self);
         state.LockedIn = true;
+        StartArenaDps(self, state);
         foreach (var gate in state.HeldGates) {
             if (gate != null) {
                 Logger.Info($"Closing gate '{gate.name}' of arena '{state.Path}' behind the local player");
@@ -737,6 +738,7 @@ internal partial class ArenaCoop {
         }
 
         state.Wave = waveNumber;
+        StartArenaDps(self, state);
         var routine = orig(self, waveNumber);
 
         if (!isRemote && SendsHowItGoes(self)) {
@@ -744,6 +746,17 @@ internal partial class ArenaCoop {
         }
 
         return routine;
+    }
+
+    private static void StartArenaDps(BattleScene arena, ArenaState state) {
+        if (state.DpsId != null || !EncounterRound.CanEnterArena(state.Started, state.LockedIn, state.Wave,
+                state.Ended || state.LiveEndOwed || state.LiveEndPlayed) || IsCompleted(arena) ||
+            arena.gameObject.scene != SceneManager.GetActiveScene()) {
+            return;
+        }
+
+        state.DpsId = BossRoomCoop.ArenaPartyPath(state.Path);
+        EncounterDps.Begin(state.DpsId);
     }
 
     /// <summary>
@@ -798,6 +811,11 @@ internal partial class ArenaCoop {
     /// arena counts as one.
     /// </summary>
     private void ReportArenaWon(BattleScene battleScene, ArenaState state) {
+        if (state.DpsId is { } id) {
+            state.DpsId = null;
+            EncounterDps.Finish(id);
+        }
+
         try {
             ArenaWonEvent?.Invoke(battleScene.gameObject.scene.name);
         } catch (Exception e) {
@@ -1399,6 +1417,11 @@ internal partial class ArenaCoop {
     /// Opens the gates of an arena for the local player again.
     /// </summary>
     private static void Release(BattleScene battleScene, ArenaState state) {
+        if (state.DpsId is { } id) {
+            state.DpsId = null;
+            EncounterDps.Cancel(id);
+        }
+
         state.StartRequest = default;
         state.LockedIn = false;
         CallArenaMethod(SendEventToChildrenMethod!, battleScene, OpenGatesEvent);
@@ -1746,6 +1769,7 @@ internal partial class ArenaCoop {
         /// The last wave that this game started, or -1 if it didn't start one yet.
         /// </summary>
         public int Wave = -1;
+        public string? DpsId;
 
         public readonly ArenaWaveProgress<HealthManager, GameObject> Progress =
             new(health => health != null && !health.isDead);

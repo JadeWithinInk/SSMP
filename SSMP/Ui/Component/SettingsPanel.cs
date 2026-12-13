@@ -122,6 +122,7 @@ internal class SettingsPanel : IRootedComponent {
 
 
     private readonly NativeMenuOption _healthBarsAction;
+    private readonly NativeMenuOption _dpsAction;
 
     private readonly NativeMenuOption _teammateEffectAction;
 
@@ -456,7 +457,7 @@ internal class SettingsPanel : IRootedComponent {
             TextAnchor.UpperLeft
         );
 
-        var enemyArea = CreateSection("EnemySettings", 0f, EnemySectionHeight, _ownContent);
+        var enemyArea = CreateSection("EnemySettings", 0f, EnemySectionHeight + RowHeight, _ownContent);
         _enemyArea = (RectTransform) enemyArea;
 
         _healthBarsAction = CreateToggleRow(enemyArea, "HealthBars", Lang.Pick("Enemy health bars", "怪物血条"), 0f,
@@ -477,6 +478,9 @@ internal class SettingsPanel : IRootedComponent {
             Muted,
             TextAnchor.UpperLeft
         );
+
+        _dpsAction = CreateToggleRow(enemyArea, "EncounterDps", Lang.Pick("Boss & arena DPS", "首领战与竞技场 DPS"),
+            EnemySectionHeight, on => _modSettings.ShowEncounterDps = on);
 
         var teammateArea = CreateSection("TeammateSettings", 0f, TeammateNoteTop, _ownContent);
         _teammateArea = (RectTransform) teammateArea;
@@ -995,7 +999,7 @@ internal class SettingsPanel : IRootedComponent {
         var enemyTop = mapTop + mapHeight + SectionGap;
         _enemyArea.anchoredPosition = new Vector2(_enemyArea.anchoredPosition.x, -enemyTop);
 
-        var teammateTop = enemyTop + EnemySectionHeight + SectionGap;
+        var teammateTop = enemyTop + _enemyArea.sizeDelta.y + SectionGap;
         var teammateNoteHeight = NoteHeightOf(_teammateNoteText);
         var teammateNote = _teammateNoteText.rectTransform;
         teammateNote.sizeDelta = new Vector2(teammateNote.sizeDelta.x, teammateNoteHeight);
@@ -2124,6 +2128,7 @@ internal class SettingsPanel : IRootedComponent {
         LayOutOwnPage(cloakShown);
 
         _healthBarsAction.SetIndex(_modSettings.ShowEnemyHealthBars ? 1 : 0);
+        _dpsAction.SetIndex(_modSettings.ShowEncounterDps ? 1 : 0);
         _pingAction.SetIndex(_modSettings.DisplayPing ? 1 : 0);
         _teammateEffectAction.SetIndex(selectedEffect);
 

@@ -834,6 +834,11 @@ internal partial class BossRoomCoop {
     /// that a boss writes, like an ability it gives.
     /// </summary>
     private void ShareRecord(string name, Fsm? fsm) {
+        if (_dpsBossPath != null && fsm != null && CoopHostSync.IsDefeatRecord(name) &&
+            GetBossRoom(fsm) is { } room) {
+            FinishBossDps(GetRoomPath(room));
+        }
+
         if (fsm == null || TryShareHeartEnd(name, fsm) || !IsCoopActive()) {
             return;
         }
@@ -1974,6 +1979,8 @@ internal partial class BossRoomCoop {
     /// Forgets everything about the rooms of the current scene.
     /// </summary>
     private void ClearScene() {
+        _dpsBossPath = null;
+        _dpsDefeats = null;
         _joinAngelIntro = false;
         _partyStarts.Clear();
         _partyRequested.Clear();

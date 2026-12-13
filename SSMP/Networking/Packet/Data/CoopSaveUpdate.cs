@@ -1005,5 +1005,6 @@ internal enum CoopSaveUpdateKind : byte {
     LarvaRound,
     RosaryLoan,
     QuickSession,
-    BossWishDrops
+    BossWishDrops,
+    EncounterDps
 }

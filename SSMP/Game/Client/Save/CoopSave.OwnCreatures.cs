@@ -1646,6 +1646,7 @@ internal partial class CoopSave {
         // A boss that dies here, at a blow or as told, stands the local player up if they lie in their cocoon (see
         // StandUpAsABossDies): the end of a boss that takes the character found the player lying there, as each game
         // plays it on its own player (see BossRoomCoop.Endings)
+        if (died) EncounterDps.FinishTitle(self);
         if (OwnCreatures.Has(self.gameObject) && died) {
             StandUpAsABossDies(self);
         }

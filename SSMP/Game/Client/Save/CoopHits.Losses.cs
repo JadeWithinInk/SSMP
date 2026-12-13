@@ -2,8 +2,10 @@ using System;
 using HutongGames.PlayMaker;
 using Mono.Cecil.Cil;
 using MonoMod.Cil;
+using SSMP.Animation.Effects;
 using SSMP.Game.Client.Entity;
 using SSMP.Networking.Packet.Data;
+using SSMP.Util;
 using UnityEngine;
 using Logger = SSMP.Logging.Logger;
 
@@ -169,9 +171,17 @@ internal partial class CoopHits {
             c.Emit(OpCodes.Ldarg_0);
             c.Emit(OpCodes.Ldarg_1);
             c.EmitDelegate<Func<int, HealthManager, HitInstance, int>>(
-                (lost, struck, hit) => struck.sendDamageTo != null
-                    ? TakeLoss(struck, struck.sendDamageTo, lost)
-                    : TakeLoss(struck, struck, hit.NonLethal ? Mathf.Min(lost, struck.hp - 1) : lost)
+                (lost, struck, hit) => {
+                    var target = struck.sendDamageTo;
+                    if (target == null) {
+                        target = struck;
+                        if (hit.NonLethal) {
+                            lost = Mathf.Min(lost, struck.hp - 1);
+                        }
+                    }
+
+                    return MeasureLoss(struck, target, lost, hit.Source, hit.IsHeroDamage);
+                }
             );
             c.Emit(OpCodes.Stloc, il.Body.Variables[amount]);
         } catch (Exception e) {
@@ -188,10 +198,41 @@ internal partial class CoopHits {
             var c = new ILCursor(il);
             c.GotoNext(MoveType.Before, i => i.MatchSub());
             c.Emit(OpCodes.Ldarg_0);
-            c.EmitDelegate<Func<int, HealthManager, int>>((lost, struck) => TakeLoss(struck, struck, lost));
+            if (il.Method.Parameters[0].ParameterType.FullName == typeof(HitInstance).FullName) {
+                c.Emit(OpCodes.Ldarg_1);
+                c.EmitDelegate<Func<int, HealthManager, HitInstance, int>>(
+                    (lost, struck, hit) => MeasureLoss(struck, struck, lost, hit.Source, hit.IsHeroDamage)
+                );
+            } else {
+                c.EmitDelegate<Func<int, HealthManager, int>>((lost, struck) => MeasureLoss(struck, struck, lost));
+            }
         } catch (Exception e) {
             Logger.Error($"Could not change what a creature loses with no blow:\n{e}");
         }
+    }
+
+    private int MeasureLoss(
+        HealthManager struck,
+        HealthManager health,
+        int amount,
+        GameObject? source = null,
+        bool heroDamage = false
+    ) {
+        var resolved = TakeLoss(struck, health, amount);
+        if (!EncounterDps.Active || resolved <= 0 || health.hp <= 0 || health.isDead) {
+            return resolved;
+        }
+
+        bool? localStrike = _loss is { } loss && loss.Struck == struck ? loss.Told == null : null;
+        var remote = _isReplaying || _isMakingRemoteHit || _playingTick || RemoteAttackComponent.IsRemoteAttack(source);
+        var localSource = _soloTagTarget == struck || heroDamage || LocalToolComponent.IsLocalTool(source) ||
+                          source != null && HeroHarpoon.IsLocalNeedlePart(source.transform);
+        var damage = EncounterDamage.Credited(health.hp, resolved, localStrike, localSource, remote);
+        if (damage > 0 && !IsHeroCocoon(health)) {
+            EncounterDps.Record(damage);
+        }
+
+        return resolved;
     }
 
     /// <summary>
