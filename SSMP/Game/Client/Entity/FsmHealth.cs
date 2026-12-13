@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using HutongGames.PlayMaker;
 using UnityEngine;
 
 namespace SSMP.Game.Client.Entity;
@@ -129,6 +130,20 @@ internal class FsmHealth {
     /// Whether the object has the FSMs of such a boss: burning parts and a core.
     /// </summary>
     public bool KeepsHealth => _core != null && _parts.Count > 0;
+
+    internal FsmInt? HealthOf(GameObject target) {
+        if (_core != null && _core.gameObject == target) {
+            return _core.FsmVariables.GetFsmInt(HealthVariable);
+        }
+
+        foreach (var (part, _) in _parts) {
+            if (part != null && part.gameObject == target) {
+                return part.FsmVariables.GetFsmInt(HealthVariable);
+            }
+        }
+
+        return null;
+    }
 
     /// <summary>
     /// Reads the health and whether the core is open from the FSMs, returning whether either changed.

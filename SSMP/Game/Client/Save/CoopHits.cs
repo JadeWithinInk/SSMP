@@ -1637,7 +1637,23 @@ internal partial class CoopHits {
             ? health
             : null;
 
+        FsmInt? partHealth = null;
+        if (EncounterDps.Active && responder is ReceivedDamageProxy proxy && OwnCreatures.FsmHealths.Count != 0 &&
+            !isRemote && !_isReplaying && !_isMakingRemoteHit &&
+            (IsOwnPlayerBlow(hit) || HeroHarpoon.IsLocalNeedlePart(damager.transform))) {
+            foreach (var boss in OwnCreatures.FsmHealths) {
+                partHealth = boss.HealthOf(proxy.gameObject);
+                if (partHealth != null) {
+                    break;
+                }
+            }
+        }
+
+        var before = partHealth?.Value ?? 0;
         var response = MakeDamagerHit(responder, hit, damager);
+        if (partHealth != null && before > 0 && partHealth.Value < before) {
+            EncounterDps.Record(before - Mathf.Max(0, partHealth.Value));
+        }
 
         // Whatever took the hit, a block too. A copy of another player's attack counts as it reaches the creature,
         // although the creature takes their hit as a replay of it rather than from the copy (see MakeDamagerHit)

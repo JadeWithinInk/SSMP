@@ -49,6 +49,7 @@ internal partial class CoopHits {
     /// Whether a tick that came from another game is played here now.
     /// </summary>
     private static bool _playingTick;
+    private HealthManager? _soloTagTarget;
 
     /// <summary>
     /// Registers the hooks on what puts tags on creatures and on their ticks.
@@ -258,7 +259,14 @@ internal partial class CoopHits {
         }
 
         if (!IsAnyMemberInRoom()) {
-            orig(self, owner);
+            var previous = _soloTagTarget;
+            _soloTagTarget = creature;
+            try {
+                orig(self, owner);
+            } finally {
+                _soloTagTarget = previous;
+            }
+
             return;
         }
 

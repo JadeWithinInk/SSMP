@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Reflection;
 using GlobalEnums;
 using MonoMod.RuntimeDetour;
+using SSMP.Game.Client;
 using SSMP.Game.Client.Entity;
 using SSMP.Game.Client.Entity.Action;
 using SSMP.Game.Settings;
@@ -332,7 +333,9 @@ internal class EnemyHealthBars(ModSettings modSettings) {
     /// Takes it that the fight of a boss started in the room (see <see cref="_fightStarted"/>).
     /// </summary>
     /// <param name="what">What started it, for the log.</param>
-    internal static void NoteFightStarted(string what) {
+    /// <param name="arena">An arena starts its own clock when the local player enters the waves.</param>
+    internal static void NoteFightStarted(string what, bool arena = false) {
+        if (!arena) EncounterDps.Begin(EncounterRound.Title);
         if (_fightStarted && !_fightOver) {
             return;
         }
@@ -352,6 +355,7 @@ internal class EnemyHealthBars(ModSettings modSettings) {
         }
 
         _fightOver = true;
+        EncounterDps.FinishBoss();
         Logger.Info($"[Bars] The fight of a boss here is over: {what}");
     }
 
@@ -369,6 +373,7 @@ internal class EnemyHealthBars(ModSettings modSettings) {
             return;
         }
 
+        EncounterDps.FinishTitle(healthManager);
         Logger.Info($"[Bars] '{healthManager.name}' recorded its own kill, so its health bar goes");
     }
 

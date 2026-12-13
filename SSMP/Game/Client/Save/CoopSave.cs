@@ -265,6 +265,8 @@ internal partial class CoopSave {
     /// Registers the hooks, which stay for as long as the game runs because the save menu is used before connecting.
     /// </summary>
     public void Initialize() {
+        EncounterDps.CreateRound = CreateDpsRound;
+        MonoBehaviourUtil.Instance.OnLateUpdateEvent += TickDps;
         var buttonType = typeof(UnityEngine.UI.SaveSlotButton);
         _saveFileStateField = buttonType.GetField("saveFileState", InstanceFlags);
         _slotSubmitHook = CreateHook(
@@ -810,6 +812,7 @@ internal partial class CoopSave {
     /// </summary>
     /// <param name="notifyPartner">Whether to tell the partner that the local player left the save.</param>
     private void ResetSession(bool notifyPartner) {
+        EncounterDps.Reset();
         ResetLoanWallet();
         // Every member of the round, and every member that the saves were checked with, hears it
         if (notifyPartner) {
@@ -1021,6 +1024,7 @@ internal partial class CoopSave {
     /// Called when a player disconnects, after which the loaded save waits for them again if they are a member of it.
     /// </summary>
     public void OnPlayerDisconnect(ushort id, string username) {
+        EncounterDps.Current?.Leave(id);
         QuickPlayerLeft(id);
         _stepsCame.Forget(id);
         _hostSaveRequests.Remove(id);
@@ -1132,6 +1136,7 @@ internal partial class CoopSave {
     /// Called when the local player disconnects from the server.
     /// </summary>
     public void OnLocalDisconnect() {
+        EncounterDps.Reset();
         if (Logging.CombatSurvey.Enabled) ResetSurveyWaits("disconnect");
         ResetQuickConnection();
         ForgetPartLooks(finishLocally: true);
@@ -1197,6 +1202,15 @@ internal partial class CoopSave {
     /// ……不用敲环就在，但是我朋友那边需要敲").
     /// </summary>
     public void OnCoopSaveUpdate(CoopSaveUpdate update) {
+        if (update.Kind == CoopSaveUpdateKind.EncounterDps) {
+            if (_checkedMembers.Contains(update.PlayerId) && _playerData.TryGetValue(update.PlayerId, out var member) &&
+                member.IsInLocalScene) {
+                EncounterDps.Current?.Receive(update);
+            }
+
+            return;
+        }
+
         if (update.Kind == CoopSaveUpdateKind.QuickSession) {
             if (_playerData.TryGetValue(update.PlayerId, out var sender)) {
                 ReceiveQuick(sender, update);

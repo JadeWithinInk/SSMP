@@ -1193,6 +1193,7 @@ internal partial class CoopSave {
 
             Logger.Info($"Telling {GetCheckedNames()} that nobody is coming, because this player has died as well");
 
+            EncounterDps.Reset();
             SendToMembers(NobodyIsComing(lethal));
 
             // Their cocoons go now rather than when they answer: this player is on their way to a bench either way.
@@ -1281,6 +1282,7 @@ internal partial class CoopSave {
     /// <param name="rescue">The wait.</param>
     /// <param name="name">The name of the member who went down last.</param>
     private void EndWaitEveryoneDown(PendingRescue rescue, string name) {
+        EncounterDps.Reset();
         rescue.Outcome = RescueOutcome.Ended;
         rescue.EveryoneDown = true;
         Logger.Info($"{name} went down as well, so this wait is over and the game's own death plays out for everyone");
@@ -1488,6 +1490,7 @@ internal partial class CoopSave {
         }
 
         if (lying.SteelWipe is { } wipe) {
+            EncounterDps.Reset();
             if (lying.Effect != null) UnityEngine.Object.Destroy(lying.Effect);
             hero.RemoveInvulnerabilitySource(RescueInvulnerability);
             EndRescueWait(announce: false);
@@ -1884,6 +1887,7 @@ internal partial class CoopSave {
     /// their cocoon, as at the blow that killed the boss (see <see cref="StandUpAsABossDies"/>).
     /// </summary>
     private void EndFightOfFallenBoss() {
+        EncounterDps.FinishBoss();
         _quickFightScene = null;
         if (GetCurrentMarker() is { BossScene: { } bossScene } marker && bossScene == SceneUtil.GetCurrentSceneName()) {
             Logger.Info($"The boss in '{bossScene}' fell, so its checkpoint ends");

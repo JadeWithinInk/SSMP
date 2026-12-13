@@ -20,6 +20,31 @@ internal partial class BossRoomCoop {
     internal static string ArenaPartyPath(string path) => ArenaPrefix + path;
     private HashSet<string> _partyDefeats = [];
     private float _checkPartyDefeats;
+    private string? _dpsBossPath;
+    private HashSet<string>? _dpsDefeats;
+
+    private void BeginBossDps(BossRoom room) {
+        if (room.Root == null || room.Root.gameObject.scene != SceneManager.GetActiveScene()) {
+            return;
+        }
+
+        var path = GetRoomPath(room);
+        if (_partyStarts.TryGetValue(path, out var fight) && _partyFinished.Contains(fight)) {
+            return;
+        }
+
+        _dpsBossPath = path;
+        _dpsDefeats = HasParty(path) ? null : new HashSet<string>(Save.CoopSave.GetDefeatRecords());
+        EncounterDps.Begin(path);
+    }
+
+    private void FinishBossDps(string path) {
+        if (_dpsBossPath == path) {
+            _dpsBossPath = null;
+            _dpsDefeats = null;
+            EncounterDps.Finish(path);
+        }
+    }
 
     private bool WaitForPartyReply(Fsm fsm, FsmState state, string eventName) {
         if (StartParty(fsm)) {
@@ -63,7 +88,8 @@ internal partial class BossRoomCoop {
                 }
             }
         }
-        if (_partyStarts.Count == _partyFinished.Count || Time.unscaledTime < _checkPartyDefeats) {
+        if ((_partyStarts.Count == _partyFinished.Count && _dpsDefeats == null) ||
+            Time.unscaledTime < _checkPartyDefeats) {
             return;
         }
         _checkPartyDefeats = Time.unscaledTime + 1f;
@@ -71,6 +97,14 @@ internal partial class BossRoomCoop {
             FinishParty(path);
         }
         var defeats = Save.CoopSave.GetDefeatRecords();
+        if (_dpsBossPath is { } pathInFight && _dpsDefeats is { } before && defeats.Any(name => !before.Contains(name))) {
+            FinishBossDps(pathInFight);
+        }
+
+        if (_partyStarts.Count == _partyFinished.Count) {
+            return;
+        }
+
         var newDefeat = defeats.FirstOrDefault(name => !_partyDefeats.Contains(name));
         if (newDefeat == null) {
             return;
@@ -102,6 +136,7 @@ internal partial class BossRoomCoop {
     }
 
     internal void FinishParty(string path, string defeat = "") {
+        FinishBossDps(path);
         if (!_partyStarts.TryGetValue(path, out var fight) || !_partyFinished.Add(fight)) {
             return;
         }

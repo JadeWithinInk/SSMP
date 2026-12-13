@@ -479,7 +479,7 @@ internal partial class ArenaCoop {
             return;
         }
 
-        Ui.EnemyHealthBars.NoteFightStarted($"the arena '{state.Path}' starts its fight");
+        Ui.EnemyHealthBars.NoteFightStarted($"the arena '{state.Path}' starts its fight", arena: true);
 
         try {
             BossFightStartedEvent?.Invoke();

@@ -408,6 +408,7 @@ internal partial class BossRoomCoop {
 
         room.FightBegan = true;
         room.Started = true;
+        BeginBossDps(room);
         OnBossFightStarting(room);
     }
 

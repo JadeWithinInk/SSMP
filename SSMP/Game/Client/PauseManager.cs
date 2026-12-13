@@ -108,6 +108,8 @@ internal sealed class PauseManager(NetClient netClient, UiManager uiManager) {
 
     internal void OnRoomPauseUpdate(RoomPauseUpdate update) => _roomPause = _roomPause.Accept(update.State);
 
+    internal bool EncounterPaused => IsRoomPaused || _quickTime != null;
+
     private bool IsRoomPaused => _roomPause.IsPaused && netClient.IsConnected;
 
     private void PauseSessionTimer(ILContext il) {
