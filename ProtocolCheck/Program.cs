@@ -26,6 +26,7 @@ internal static class Program {
         ("--bay-encounters", BayEncounterCheck.Run),
         ("--steel-soul-decision", SteelSoulDecisionCheck.Run),
         ("--steel-rescue-team", SteelRescueTeamCheck.Run),
+        ("--rescue-view", RescueViewCheck.Run),
         ("--host-sync", HostSyncCheck.Run),
         ("--encounter-dps", EncounterDpsCheck.Run),
         ("--boss-wish-drops", BossWishDropCheck.Run),
