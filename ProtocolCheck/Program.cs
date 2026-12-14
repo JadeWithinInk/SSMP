@@ -82,6 +82,7 @@ internal static class Program {
         ("--machine-keys", MachineKeyCheck.Run),
         ("--creature-replay-snapshot", CreatureReplaySnapshotCheck.Run),
         ("--creature-motion", CreatureMotionCheck.Run),
+        ("--coral-hazards", CoralHazardCheck.Run),
         ("--creature-step-targets", CreatureStepTargetCheck.Run),
         ("--boss-party", CoopEventOrderCheck.RunBossParty),
         ("--encounter-catchup", EncounterCatchUpCheck.Run),

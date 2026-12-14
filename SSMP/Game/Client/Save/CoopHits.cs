@@ -536,6 +536,7 @@ internal partial class CoopHits {
     /// Registers the hooks that send, filter and replay hits.
     /// </summary>
     public void RegisterHooks() {
+        RegisterCoralHazards();
         AddILHook(
             typeof(DamageEnemies).GetMethod("ProcessDamageBuffer", InstanceFlags),
             DamageEnemiesOnProcessDamageBuffer
