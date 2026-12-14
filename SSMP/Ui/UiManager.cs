@@ -67,6 +67,7 @@ internal partial class UiManager : IUiManager {
     private const string PersonalSettingsButtonKey = "SSMPPersonalSettings";
     private const string RoomSettingsButtonKey = "SSMPRoomSettings";
     private const string ReturnRoomButtonKey = "SSMPReturnRoom";
+    private const string ReportButtonKey = "SSMPEncounterReport";
     private const string QuickSaveButtonKey = "SSMPQuickSave";
     
     /// <summary>
@@ -346,7 +347,8 @@ internal partial class UiManager : IUiManager {
     private RoomSettingsLink? _roomSettingsLink;
     private PauseSettingsMenu? _pauseSettings;
     private QuickSaveInterface? _quickSave;
-    private MenuButton? _quickEntry;
+    private MenuButton? _quickEntry, _reportEntry;
+    private EncounterReportMenu? _battleReport;
     private LastRoom? _returnAfterSave;
     private bool _pauseEntryReturns;
     private BugReportMenu? _bugReportMenu;
@@ -584,7 +586,8 @@ internal partial class UiManager : IUiManager {
     /// <param name="eventData">The event.</param>
     private void OnMenuCancel(Action<MenuSelectable, BaseEventData> orig, MenuSelectable self, BaseEventData eventData) {
         if (_updateMenu is { IsOpen: true }) return;
-        if (self == _quickEntry && UM.uiState == UIState.PAUSED) {
+        if (_battleReport is { IsOpen: true }) return;
+        if ((self == _quickEntry || self == _reportEntry) && UM.uiState == UIState.PAUSED) {
             UM.TogglePauseGame();
             return;
         }
@@ -613,6 +616,7 @@ internal partial class UiManager : IUiManager {
     /// Handles scene changes to manage UI visibility and event system state.
     /// </summary>
     private void OnSceneChanged(UnityEngine.SceneManagement.Scene oldScene, UnityEngine.SceneManagement.Scene newScene) {
+        _battleReport?.Close();
         _quickSave?.Reset();
         _updateMenu?.Close();
         _bugReportMenu?.Close();
@@ -636,7 +640,8 @@ internal partial class UiManager : IUiManager {
     /// Handles language system queries for custom text keys.
     /// </summary>
     private bool? OnLanguageHas(string key, string sheet) =>
-        sheet == MainMenuSheet && key is MultiplayerButtonKey or RosaryLoansButtonKey or RoomSettingsButtonKey or PersonalSettingsButtonKey or QuickSaveButtonKey or ReturnRoomButtonKey ? true : null;
+        sheet == MainMenuSheet && key is MultiplayerButtonKey or RosaryLoansButtonKey or RoomSettingsButtonKey or PersonalSettingsButtonKey or
+            QuickSaveButtonKey or ReportButtonKey or ReturnRoomButtonKey ? true : null;
 
     /// <summary>
     /// Provides localized text for custom UI elements.
@@ -647,6 +652,7 @@ internal partial class UiManager : IUiManager {
         PersonalSettingsButtonKey => Lang.Pick("Personal settings", "个人设置"),
         RoomSettingsButtonKey => Lang.Pick("Room settings", "房间设置"),
         ReturnRoomButtonKey => Lang.Pick("Save and rejoin room", "保存并回到房间"),
+        ReportButtonKey => Lang.Pick("Last battle", "最近战报"),
         QuickSaveButtonKey => Lang.Pick("Co-op save", "联机存档"),
         _ => null
     };
@@ -1478,6 +1484,32 @@ internal partial class UiManager : IUiManager {
         var optionsNav = options.navigation;
         Selectable next = visible ? _quickEntry : options;
         Selectable previous = visible ? _quickEntry : resume;
+        var showReport = online && EncounterDps.LastReport != null;
+        if (showReport && _reportEntry == null) {
+            var button = Object.Instantiate(_quickEntry, options.transform.parent);
+            button.gameObject.name = ReportButtonKey;
+            button.transform.SetSiblingIndex(options.transform.GetSiblingIndex());
+            _reportEntry = ConfigureOptionsEntry(button, ReportButtonKey, () => {
+                if (_quickSave is { IsOpen: true } || _loanInterface is { IsOpen: true } || !_netClient.IsConnected) return;
+                _battleReport ??= new EncounterReportMenu(UiGameObject!.transform);
+                _battleReport.Open(button);
+            });
+            var reportNav = button.navigation;
+            reportNav.selectOnUp = _quickEntry;
+            reportNav.selectOnDown = options;
+            button.navigation = reportNav;
+        }
+        if (_reportEntry != null && _reportEntry.gameObject.activeSelf != showReport) {
+            if (!showReport && EventSystem.current?.currentSelectedGameObject == _reportEntry.gameObject) next.Select();
+            _reportEntry.gameObject.SetActive(showReport);
+        }
+        var quickNav = _quickEntry.navigation;
+        var afterSave = showReport ? _reportEntry! : options;
+        if (quickNav.selectOnDown != afterSave) {
+            quickNav.selectOnDown = afterSave;
+            _quickEntry.navigation = quickNav;
+        }
+        if (showReport) previous = _reportEntry!;
         if (resumeNav.selectOnDown != next) {
             resumeNav.selectOnDown = next;
             resume.navigation = resumeNav;
@@ -1790,6 +1822,7 @@ internal partial class UiManager : IUiManager {
         JoinRequestedRoomWhenReady();
         if (_quickSave != null && (_coopSave?.SteelPending == true || _quickSave.ShowsSteel)) {
             if (!_quickSave.ShowsSteel) {
+                _battleReport?.Close();
                 _updateMenu?.Close();
                 _bugReportMenu?.Close();
                 _pauseSettings?.Close();
@@ -1813,6 +1846,11 @@ internal partial class UiManager : IUiManager {
         if (_bugReportMenu is { IsOpen: true }) {
             if (_bugReportMenu.SourceVisible) _bugReportMenu.Tick();
             else _bugReportMenu.Close();
+            return;
+        }
+        if (_battleReport is { IsOpen: true }) {
+            if (_netClient.IsConnected && !CoopMessageBox.IsOpen) _battleReport.Tick();
+            else _battleReport.Close();
             return;
         }
         if (_quickSave is not { IsOpen: true }) _loanInterface?.Tick();

@@ -814,7 +814,7 @@ internal partial class CoopSave {
     /// <param name="notifyPartner">Whether to tell the partner that the local player left the save.</param>
     private void ResetSession(bool notifyPartner) {
         ResetTeammateVitals();
-        EncounterDps.Reset();
+        EncounterDps.ClearHistory();
         ResetLoanWallet();
         // Every member of the round, and every member that the saves were checked with, hears it
         if (notifyPartner) {
@@ -1026,7 +1026,7 @@ internal partial class CoopSave {
     /// Called when a player disconnects, after which the loaded save waits for them again if they are a member of it.
     /// </summary>
     public void OnPlayerDisconnect(ushort id, string username) {
-        EncounterDps.Current?.Leave(id);
+        EncounterDps.Leave(id);
         QuickPlayerLeft(id);
         _stepsCame.Forget(id);
         _hostSaveRequests.Remove(id);
@@ -1140,7 +1140,7 @@ internal partial class CoopSave {
     /// </summary>
     public void OnLocalDisconnect() {
         ResetTeammateVitals();
-        EncounterDps.Reset();
+        EncounterDps.ClearHistory();
         if (Logging.CombatSurvey.Enabled) ResetSurveyWaits("disconnect");
         ResetQuickConnection();
         ForgetPartLooks(finishLocally: true);
@@ -1214,7 +1214,7 @@ internal partial class CoopSave {
         if (update.Kind == CoopSaveUpdateKind.EncounterDps) {
             if (_checkedMembers.Contains(update.PlayerId) && _playerData.TryGetValue(update.PlayerId, out var member) &&
                 member.IsInLocalScene) {
-                EncounterDps.Current?.Receive(update);
+                EncounterDps.Receive(update);
             }
 
             return;

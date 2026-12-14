@@ -1,6 +1,8 @@
 using System.Collections.Generic;
 using System.Globalization;
+using SSMP.Game.Client;
 using SSMP.Ui.Util;
+using SSMP.Util;
 using TMProOld;
 using UnityEngine;
 
@@ -16,6 +18,7 @@ internal sealed class EncounterDpsHud(GameObject canvasRoot) {
     private readonly List<Row> _rows = [];
     private RectTransform _panel = null!;
     private CanvasGroup _group = null!;
+    private TextMeshProUGUI _notice = null!;
 
     internal void Hide() {
         if (_panel != null && _panel.gameObject.activeSelf) _panel.gameObject.SetActive(false);
@@ -28,7 +31,14 @@ internal sealed class EncounterDpsHud(GameObject canvasRoot) {
         if (_panel.anchoredPosition != position) _panel.anchoredPosition = position;
         if (_group.alpha != opacity) _group.alpha = opacity;
 
-        var height = TitleHeight + RowHeight * players.Count;
+        var finished = EncounterDps.Current is { Running: false } && EncounterDps.LastReport != null;
+        var rowsHeight = TitleHeight + RowHeight * players.Count;
+        var height = rowsHeight + (finished ? TitleHeight : 0f);
+        if (_notice.gameObject.activeSelf != finished) _notice.gameObject.SetActive(finished);
+        if (finished) {
+            _notice.rectTransform.anchoredPosition = new Vector2(0, -rowsHeight);
+            _notice.text = Lang.Pick("Pause · Last battle", "暂停菜单 · 最近战报");
+        }
         if (_panel.sizeDelta.y != height) _panel.sizeDelta = new Vector2(Width, height);
         var scale = Mathf.Clamp01(availableHeight / height);
         if (_panel.localScale.x != scale) _panel.localScale = Vector3.one * scale;
@@ -57,6 +67,8 @@ internal sealed class EncounterDpsHud(GameObject canvasRoot) {
         _panel.SetAsFirstSibling();
         _group = _panel.gameObject.AddComponent<CanvasGroup>();
         _group.interactable = _group.blocksRaycasts = false;
+        _notice = TopRightHud.CreateText(_panel, "Report", Lang.Pick("Pause · Last battle", "暂停菜单 · 最近战报"),
+            Vector2.zero, new Vector2(Width, TitleHeight), 20f);
 
         var title = TopRightHud.CreateText(_panel, "Title", "DPS", Vector2.zero, new Vector2(Width, TitleHeight), 20f);
         var rect = title.rectTransform;

@@ -207,6 +207,26 @@ internal partial class CoopHits {
         _grabFrame = -1;
     }
 
+    private static bool _measuringHealth;
+
+    private static void OnEncounterHealth(Action<PlayerData, int, bool, bool> orig, PlayerData self, int amount,
+        bool damagedBlue, bool allowFracturedMaskBreak) {
+        if (!EncounterDps.Active || _measuringHealth || amount <= 0 || self != PlayerData.instance) {
+            orig(self, amount, damagedBlue, allowFracturedMaskBreak);
+            return;
+        }
+
+        var before = self.health + self.healthBlue;
+        _measuringHealth = true;
+        try {
+            orig(self, amount, damagedBlue, allowFracturedMaskBreak);
+        } finally {
+            _measuringHealth = false;
+        }
+
+        if (self.health + self.healthBlue < before) EncounterDps.Hit();
+    }
+
     private static void OnCheckParry(
         Action<HeroController, DamageHero?> orig,
         HeroController self,

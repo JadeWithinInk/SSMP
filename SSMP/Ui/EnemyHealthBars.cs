@@ -355,7 +355,7 @@ internal class EnemyHealthBars(ModSettings modSettings) {
         }
 
         _fightOver = true;
-        EncounterDps.FinishBoss();
+        EncounterDps.CancelBoss();
         Logger.Info($"[Bars] The fight of a boss here is over: {what}");
     }
 
