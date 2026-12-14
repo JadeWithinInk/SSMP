@@ -2,6 +2,7 @@ using System.Collections.Generic;
 using System.IO;
 using Newtonsoft.Json;
 using SSMP.Api.Client;
+using SSMP.Game.Client.Save;
 using SSMP.Serialization;
 using SSMP.Ui.Menu;
 using SSMP.Util;
@@ -79,6 +80,7 @@ internal class ModSettings : IModSettings {
     public string LastPromptedVersion { get; set; } = "";
     public string SkippedVersion { get; set; } = "";
     public bool ShowEncounterDps { get; set; } = true;
+    public VitalsMode TeammateVitals { get; set; } = VitalsMode.Combat;
     public bool ShowSpeedrunTimer { get; set; }
     public SpeedrunTarget SpeedrunTarget { get; set; } = SpeedrunTarget.FiveHours;
     public int SpeedrunCustomMinutes { get; set; } = SpeedrunGoal.FiveHours;

@@ -36,6 +36,8 @@ Hosts can open **Pause → Options → Room settings** during a game or **Settin
 
 While waiting in a rescue cocoon, press Jump to watch a surviving teammate in the same room. Use Left or Right to switch, then Jump to return. Only the camera moves. Rescuers see off-screen directions and the team's hit count above each cocoon.
 
+In **Pause → Options → Personal settings**, choose when to see teammate health and silk. The default is in combat. You can also choose always, low health only, or off. Distant teammates are dimmed, stale readings are marked unknown and rescue progress replaces vitals while a teammate is in a cocoon. PvP shares vitals only within a team.
+
 During a boss fight or arena, the top-right HUD shows each participant’s average damage per second. The filled diamond marks your row. Phases and waves share one clock, excluding room pauses and cinematics. Results stay for eight seconds. A retry starts a fresh count. Turn off **Boss & arena DPS** in personal settings to hide it. Exploration is never counted.
 
 Hosts and guests can open **Pause → Options → Personal settings** and choose **Mine only** to adjust their own name's weight and colour, their map icon and combat outlines, enemy health bars, the opacity of teammates' tool and Silk Skill effects, and whether to display ping and packet loss. These choices affect only their own screen.

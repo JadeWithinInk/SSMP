@@ -1274,6 +1274,9 @@ internal abstract partial class ServerManager : IServerManager {
 
         update.PlayerId = id;
         foreach (var target in GetCoopTargets(id, update.TargetId, update.RoomTargets)) {
+            if (update.Kind == CoopSaveUpdateKind.TeammateVitals && ServerSettings.IsPvpEnabled &&
+                (!ServerSettings.TeamsEnabled || playerData.Team == Team.None ||
+                 !_playerData.TryGetValue(target, out var peer) || peer.Team != playerData.Team)) continue;
             _netServer.GetUpdateManagerForClient(target)?.AddCoopSaveUpdateData(update, target);
         }
     }

@@ -1,0 +1,59 @@
+using System.Collections.Generic;
+
+namespace SSMP.Game.Client.Save;
+
+internal enum VitalsMode {
+    Always,
+    Combat,
+    Low,
+    Off
+}
+
+internal readonly record struct TeammateVitals(int Health, int MaxHealth, int Blue, int Silk, int MaxSilk) {
+    internal bool Low => Health + Blue <= 2;
+
+    internal bool Valid => MaxHealth is > 0 and <= 64 && Health >= 0 && Health <= MaxHealth &&
+                           Blue is >= 0 and <= 64 && MaxSilk is >= 0 and <= 128 && Silk >= 0 && Silk <= MaxSilk;
+
+    internal static bool Show(VitalsMode mode, bool combat, bool rescue, TeammateVitals? reading) => mode switch {
+        VitalsMode.Off => false,
+        VitalsMode.Always => true,
+        VitalsMode.Low => rescue || reading is { Low: true },
+        _ => combat || rescue
+    };
+
+    internal List<int> Pack() => [Health, MaxHealth, Blue, Silk, MaxSilk];
+}
+
+internal sealed class VitalsSample {
+    internal const float Heartbeat = 1f;
+    private const float Timeout = 3f;
+    private ulong _sequence;
+    private long _roomOrder;
+    private float _received;
+    private TeammateVitals? _value;
+    internal float AlertUntil { get; private set; }
+
+    internal bool Receive(ulong currentCheck, string currentRoom, long roomOrder, ulong check, string room,
+        ulong sequence, IReadOnlyList<int> data, float now) {
+        if (check == 0 || check != currentCheck || string.IsNullOrEmpty(room) || room != currentRoom ||
+            sequence <= _sequence || data.Count != 5) return false;
+        var value = new TeammateVitals(data[0], data[1], data[2], data[3], data[4]);
+        if (!value.Valid) return false;
+        if (!value.Low) AlertUntil = 0f;
+        else if (Read(roomOrder, now) is not { Low: true }) AlertUntil = now + .8f;
+        _sequence = sequence;
+        _roomOrder = roomOrder;
+        _received = now;
+        _value = value;
+        return true;
+    }
+
+    internal TeammateVitals? Read(long roomOrder, float now) =>
+        _roomOrder == roomOrder && now - _received < Timeout ? _value : null;
+
+    internal void Invalidate() {
+        _value = null;
+        AlertUntil = 0f;
+    }
+}
