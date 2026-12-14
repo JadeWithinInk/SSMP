@@ -563,22 +563,8 @@ internal partial class CoopSave {
     /// <param name="silkGained">Whether the local player gained silk by the hit, which the flash and the sound are
     /// about.</param>
     private static void PlaySilkHitEffect(GameObject cocoon, bool silkGained) {
-        if (_strikeEffect == null || _silkBurstEffect == null) {
-            foreach (var startup in ObjectPool.instance.startupPools) {
-                if (startup.prefab == null) {
-                    continue;
-                }
+        FindSilkEffects();
 
-                if (startup.prefab.name == StrikeEffectName) {
-                    _strikeEffect = startup.prefab;
-                } else if (startup.prefab.name == SilkBurstEffectName) {
-                    _silkBurstEffect = startup.prefab;
-                }
-            }
-        }
-
-        // Where the cocoon is rather than where its feet are. A cocoon is drawn from the ground up, so its own
-        // position is the bottom of it, and an effect put there would go off under the blow.
         var at = cocoon.GetComponentInChildren<Collider2D>() is { } body
             ? (Vector3) body.bounds.center
             : cocoon.transform.position;
@@ -593,6 +579,31 @@ internal partial class CoopSave {
 
         if (silkGained && Effects.RageHitHealthEffectPrefab is { } silkGet) {
             silkGet.Spawn(at);
+        }
+    }
+
+    private static void FindSilkEffects() {
+        if (_strikeEffect == null || _silkBurstEffect == null) {
+            foreach (var startup in ObjectPool.instance.startupPools) {
+                if (startup.prefab == null) {
+                    continue;
+                }
+
+                if (startup.prefab.name == StrikeEffectName) {
+                    _strikeEffect = startup.prefab;
+                } else if (startup.prefab.name == SilkBurstEffectName) {
+                    _silkBurstEffect = startup.prefab;
+                }
+            }
+        }
+    }
+
+    private void ShowRescueBurst(Vector3 at) {
+        try {
+            FindSilkEffects();
+            if (_silkBurstEffect != null) _silkBurstEffect.Spawn(at);
+        } catch (Exception e) {
+            ReportRescueViewError(e);
         }
     }
 
@@ -651,6 +662,7 @@ internal partial class CoopSave {
     /// </summary>
     private void RegisterRescueHooks() {
         RegisterSteelRuntime();
+        MonoBehaviourUtil.Instance.OnLateUpdateEvent += TickRescueView;
         EventHooks.HeroControllerDieWrapper = WrapDeath;
         _hazardRespawnHook = WatchForTheRoomPuttingThePlayerBack();
         _burnHook = WatchForBurns();
@@ -1454,6 +1466,8 @@ internal partial class CoopSave {
             yield return null;
         }
 
+        StopRescueWatch();
+
         // Said here because this is the one place that knows which of the ways out of a wait was taken, and a player
         // left standing in neither their own body nor at their bench has no way of telling us which it was
         Logger.Info(
@@ -1936,6 +1950,7 @@ internal partial class CoopSave {
     /// stops being shown to them.
     /// </summary>
     private void EndRescueWait(bool announce = true) {
+        StopRescueWatch();
         // Marked as over on the way out, not just dropped. What is watching the death play out so it can give the
         // screen back holds on to this and asks it whether the wait is still on before it touches anything, and one
         // way out of a wait - the room being loaded again underneath it - ends it from here without going anywhere
@@ -2620,6 +2635,9 @@ internal partial class CoopSave {
             BringBackOwnThings();
 
             _lastStoodBackUpTime = Time.unscaledTime;
+            if (!rescue.KnockedOut && !rescue.Chase && rescue.Hits >= RescueHits) {
+                ShowRescueBurst(hero.transform.position);
+            }
 
             Chat(
                 rescue.StandUpNote ?? (
@@ -3084,6 +3102,9 @@ internal partial class CoopSave {
     /// </summary>
     /// <param name="playerId">The member.</param>
     private void MarkPulledUp(ushort playerId) {
+        if (_rescueTargets.TryGetValue(playerId, out var target) && !target.KnockedOut && target.Cocoon != null) {
+            ShowRescueBurst(target.Cocoon.transform.position + Vector3.up);
+        }
         _waitingMembers.Remove(playerId);
         RemoveRescueTarget(playerId);
     }
@@ -3649,6 +3670,7 @@ internal partial class CoopSave {
     /// Shows or takes away the cocoons of waiting members when the local player changes rooms.
     /// </summary>
     private void OnRescueSceneChanged() {
+        ResetRescueView();
         try {
             foreach (var target in _rescueTargets.Values.ToList()) {
                 if (SceneUtil.GetCurrentSceneName() != target.Scene) {
@@ -3668,6 +3690,7 @@ internal partial class CoopSave {
     /// waiting for a rescue of its own.
     /// </summary>
     private void ResetRescue() {
+        ResetRescueView();
         if (_rescue is { Outcome: RescueOutcome.Waiting } rescue) {
             rescue.Outcome = RescueOutcome.Ended;
         }

@@ -453,6 +453,8 @@ internal class ClientManager : IClientManager {
             MarkTalkStoryPaidInSave = story => _coopSave!.MarkTalkStoryPaid(story)
         };
         _coopSave = new CoopSave(netClient, _playerData, modSettings, uiManager) {
+            IsFriendlyPlayer = player => !_serverSettings.IsPvpEnabled ||
+                _serverSettings.TeamsEnabled && Team != Team.None && player.Team == Team,
             LocalDpsName = () => _username ?? _modSettings.Username,
             IsHeroLockedInArena = _arenaCoop.IsLocalHeroLockedIn,
             IsHeroInWaitingBossRoom = _bossRoomCoop.IsLocalHeroInWaitingRoom,
@@ -1296,7 +1298,8 @@ internal class ClientManager : IClientManager {
 
     private void UpdateTeammateNeedle() {
         var player = _uiManager.NeedleSelection.Target;
-        if (player != null && _mapManager.TryGetNeedleTarget(player, out var kind, out var target)) {
+        if (player != null && !_coopSave.ShowsRescueGuide(player.Id) &&
+            _mapManager.TryGetNeedleTarget(player, out var kind, out var target)) {
             _needleHud.Show(player.Username, kind, target);
         } else {
             _needleHud.Hide();
