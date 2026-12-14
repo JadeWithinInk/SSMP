@@ -540,6 +540,7 @@ internal partial class CoopSave {
 
     private void ClearQuickWorldState() {
         _bossWishDrops = null;
+        ResetBoardAvailability();
         _worldStateSends.Clear();
         _mergedWishKeys.Clear();
         _giftedWishKeys.Clear();

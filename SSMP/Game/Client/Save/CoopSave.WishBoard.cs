@@ -80,6 +80,11 @@ internal partial class CoopSave {
     /// </summary>
     private void RegisterWishBoardHooks() {
         AddWishTalkHook(
+            typeof(QuestBoardInteractable).GetMethod("GetDisplayedQuests", InstanceFlags),
+            new Func<Func<QuestBoardInteractable, IReadOnlyCollection<QuestGroupBase>>, QuestBoardInteractable,
+                IReadOnlyCollection<QuestGroupBase>>(OnDisplayedQuests)
+        );
+        AddWishTalkHook(
             typeof(QuestBoardInteractable).GetMethod(
                 "OnStartDialogue", InstanceFlags | BindingFlags.DeclaredOnly, null, Type.EmptyTypes, null
             ),
@@ -139,6 +144,12 @@ internal partial class CoopSave {
             // Handing wishes in without having checked the partner's copy would give them the wish for nothing
             holdTurnIns = _everChecked;
             leftOut = null;
+        }
+
+        try {
+            RefreshBoard(self, opening: true);
+        } catch (Exception e) {
+            LogWishTalkError(e);
         }
 
         if (!holdTurnIns && leftOut == null) {
@@ -351,8 +362,13 @@ internal partial class CoopSave {
                 BoardQuestActionedMethod.Invoke(self, null);
                 return;
             }
+            if (_checkedMembers.Count > 0 && !IsBoardWishAvailable(quest)) {
+                if (BoardFadeRoutineField?.GetValue(self) == null) BoardQuestActionedMethod?.Invoke(self, null);
+                return;
+            }
         } catch (Exception e) {
             LogWishTalkError(e);
+            return;
         }
 
         orig(self, quest);
@@ -377,7 +393,8 @@ internal partial class CoopSave {
         _donationPrompt = null;
         var resumed = _resumedDonation;
         try {
-            if (BoardYesNoQuestField?.GetValue(self) is FullQuestBase { IsCompleted: true } done && done != null) {
+            if (BoardYesNoQuestField?.GetValue(self) is FullQuestBase done && done != null &&
+                (done.IsCompleted || _checkedMembers.Count > 0 && !IsBoardWishAvailable(done))) {
                 self.DeclineDonation();
                 return;
             }

@@ -1256,7 +1256,8 @@ internal abstract partial class ServerManager : IServerManager {
              update.Kind == CoopSaveUpdateKind.TeammateVitals && (Client.Save.CarrySignal.IsAction(update.Part) ||
                  update.Part is Client.Save.SilkSignal.Offer or Client.Save.SilkSignal.Live)) &&
             (update.RoomTargets != null || update.TargetId == CoopTargets.Everyone)) return;
-        if (update.Kind == CoopSaveUpdateKind.HostSave && !IsRoomHost(playerData)) return;
+        if (update.Kind is CoopSaveUpdateKind.HostSave or CoopSaveUpdateKind.WishBoardAvailability &&
+            !IsRoomHost(playerData)) return;
 
         SceneHandoffTrace.Record("server-received", update, id, playerData.IsSceneHost);
         switch (update.Kind) {

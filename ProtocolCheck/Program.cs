@@ -44,6 +44,7 @@ internal static class Program {
         ("--host-sync", HostSyncCheck.Run),
         ("--encounter-dps", EncounterDpsCheck.Run),
         ("--boss-wish-drops", BossWishDropCheck.Run),
+        ("--wish-board", WishBoardCheck.Run),
         ("--bay-world", BayWorldCheck.Run),
         ("--slot-continuation", SlotContinuationCheck.Run),
         ("--quick-save-store", QuickSaveStoreCheck.Run),
