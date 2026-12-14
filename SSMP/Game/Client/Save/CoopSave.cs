@@ -565,6 +565,7 @@ internal partial class CoopSave {
             UpdateWorldChanges();
             UpdateWishes();
             UpdateBossWishDrops();
+            UpdateBoardAvailability();
             UpdateStoryFlags();
             UpdateLifts();
             UpdateTrapdoors();
@@ -1106,6 +1107,7 @@ internal partial class CoopSave {
         // button that waited on them tells them it is over. Afterwards there is nobody left to address either to.
         ResetWishConfirm();
         _checkedMembers.Remove(id);
+        if (_boardHost == id) ResetBoardAvailability();
         _comersBeforeCheck.Remove(id);
         _memberChecks.Remove(id);
         ForgetDepartureReadinessOf(id);
@@ -1432,6 +1434,9 @@ internal partial class CoopSave {
                 break;
             case CoopSaveUpdateKind.StoryItem:
                 OnStoryItem(player, update);
+                break;
+            case CoopSaveUpdateKind.WishBoardAvailability:
+                OnBoardAvailability(player, update);
                 break;
             case CoopSaveUpdateKind.BossWishDrops:
                 OnBossWishDrops(player, update);

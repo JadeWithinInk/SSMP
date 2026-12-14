@@ -18,6 +18,8 @@
         <Compile Include="../SSMP/Ui/NeedleLayout.cs" Link="NeedleLayout.cs"/>
         <Compile Include="../SSMP/Ui/SpeedrunTime.cs" Link="SpeedrunTime.cs"/>
         <Compile Include="../SSMP/Game/Settings/SpeedrunGoal.cs" Link="SpeedrunGoal.cs"/>
+        <Compile Include="../SSMP/Game/Client/Save/CoopSave.WishBoardAvailability.cs" Link="CoopSave.WishBoardAvailability.cs"/>
+        <Compile Include="../SSMP/Game/Client/Save/WishBoardAvailability.cs" Link="WishBoardAvailability.cs"/>
         <Compile Include="../SSMP/Game/Client/Save/SteelDeathGate.cs" Link="SteelDeathGate.cs"/>
         <Compile Include="../SSMP/Game/Client/Save/SteelRescueTeam.cs" Link="SteelRescueTeam.cs"/>
         <Compile Include="../SSMP/Game/Client/Save/CoopSave.SteelDecision.cs" Link="CoopSave.SteelDecision.cs"/>

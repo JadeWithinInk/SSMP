@@ -235,6 +235,7 @@ internal partial class CoopSave {
     /// </summary>
     private void ResetCheck() {
         _bossWishDrops = null;
+        ResetBoardAvailability();
         _checkedMembers.Clear();
         _memberChecks.Clear();
         _checkKey = 0;

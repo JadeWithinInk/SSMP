@@ -4,6 +4,7 @@ using SSMP.Networking.Packet.Data;
 namespace UnityEngine {
     internal static class Time {
         internal static float realtimeSinceStartup { get; set; }
+        internal static float unscaledTime { get; set; }
     }
 
     internal static class Application {
@@ -54,7 +55,7 @@ namespace SSMP.Util {
 }
 
 namespace SSMP.Networking.Packet.Data {
-    internal enum CoopSaveUpdateKind { QuickSession }
+    internal enum CoopSaveUpdateKind { QuickSession, WishBoardAvailability }
     internal static class CoopTargets {
         internal const ushort Everyone = ushort.MaxValue;
     }
@@ -204,6 +205,7 @@ namespace SSMP.Game.Client.Save {
         }
 
         private sealed class FakeUpdates {
+            internal bool RestoringQuickWorld { get; set; }
             internal void SetSceneResyncRequest() { }
         }
     }
