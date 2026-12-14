@@ -610,6 +610,12 @@ internal partial class CoopHits {
             typeof(HeroController).GetMethod("CheckParry", InstanceFlags, null, [typeof(DamageHero)], null),
             new Action<Action<HeroController, DamageHero?>, HeroController, DamageHero?>(OnCheckParry)
         );
+        var hooksBeforeHealth = _hooks.Count;
+        AddHook(
+            typeof(PlayerData).GetMethod("TakeHealth", InstanceFlags, null, [typeof(int), typeof(bool), typeof(bool)], null),
+            new Action<Action<PlayerData, int, bool, bool>, PlayerData, int, bool, bool>(OnEncounterHealth)
+        );
+        EncounterDps.TracksHealth = _hooks.Count > hooksBeforeHealth;
         AddHook(
             typeof(HeroController).GetMethod(
                 nameof(HeroController.TakeDamage),
@@ -719,6 +725,7 @@ internal partial class CoopHits {
     /// </summary>
     public void DeregisterHooks() {
         GamePatcher.HitInDirectionDetour = null;
+        EncounterDps.TracksHealth = false;
 
         foreach (var hook in _hooks) {
             hook.Dispose();
@@ -2610,6 +2617,13 @@ internal partial class CoopHits {
     /// to go to the partner.
     /// </summary>
     private void OnFsmSendEvent(Action<PlayMakerFSM, string> orig, PlayMakerFSM self, string eventName) {
+        if (eventName is "PARRIED" or "NAIL CLASH" && EncounterDps.Active && !_isReplaying && !_isMakingRemoteHit &&
+            HeroController.SilentInstance is { } hero && hero != null &&
+            (eventName == "PARRIED" && self == hero.silkSpecialFSM && hero.cState.parrying ||
+             eventName == "NAIL CLASH" && self == hero.sprintFSM && Clashing && !_grabWonClash)) {
+            EncounterDps.Parry();
+        }
+
         // Told here as usual, and written down with the dice it rolled, for the partner's game to be told the same with
         // the same dice. An event that leads nowhere from where the state machine is does nothing. What the state
         // machine tells itself on the way is not the tink's: over there it follows from this again by itself.

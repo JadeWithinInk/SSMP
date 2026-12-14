@@ -14,7 +14,8 @@ internal static class EncounterDpsCheck {
     }
 
     internal static void Run() {
-        Require(ModVersion.HandshakeVersion != $"{ModVersion.Short}-8mr", "Old peers cannot exchange DPS totals.");
+        Require(ModVersion.HandshakeVersion != $"{ModVersion.Short}-9mr" &&
+                ModVersion.HandshakeVersion != $"{ModVersion.Short}-10mr", "Old peers cannot exchange battle reports.");
         Require(EncounterDamage.Credited(10, 19, true, false, false) == 10 &&
                 EncounterDamage.Credited(12, 4, null, true, false) == 4 &&
                 EncounterDamage.Credited(12, 4, null, false, false) == 0 &&
@@ -33,7 +34,10 @@ internal static class EncounterDpsCheck {
         CheckRetry();
         CheckDelayedEntry();
         CheckQuickWin();
-        Console.WriteLine("Encounter DPS passed: effective damage, shared clock, waves, pause, retry, final hits and fade.");
+        CheckReport();
+        CheckIncomplete();
+        CheckWipe();
+        Console.WriteLine("Encounter DPS passed: effective damage, shared clock, waves, retry, final hits, reports and titles.");
     }
 
     private static void CheckTiming() {
@@ -97,6 +101,21 @@ internal static class EncounterDpsCheck {
         Step(0);
         Step(0);
         Step(4);
+        scores[2].Down();
+        scores[3].Down();
+        scores[0].Help(2, 125);
+        scores[0].Help(3, 241);
+        scores[1].Help(2, 125);
+        scores[1].Help(2, 125);
+        scores[1].ConfirmRescue(3, 241);
+        scores[0].ConfirmRescue(3, 241);
+        scores[3].Revived();
+        foreach (var helper in scores.Take(2)) {
+            helper.ConfirmRescue(2, 125);
+            helper.ConfirmRescue(2, 125);
+        }
+
+        scores[2].Revived();
         Step(0);
         for (var i = 0; i < scores.Length; ++i) {
             var score = scores[i];
@@ -110,6 +129,9 @@ internal static class EncounterDpsCheck {
         Step(0);
         Step(.25f);
         foreach (var score in scores) {
+            Require(score.Report is { Complete: true } report &&
+                    report.Rows.OrderBy(row => row.Name).Select(row => row.Rescues).SequenceEqual([2, 1, 0, 0]),
+                "Four-player assist counts diverged after overlapping cocoons and duplicate confirmations.");
             for (var i = 0; i < scores.Length; i++) {
                 Require(score.Rows.Single(r => r.Name == $"p{i}").Dps == (100 * (i + 1) + 50) / 5d,
                     "Late final hit lost, counted twice or divided by a different battle duration.");
@@ -122,7 +144,7 @@ internal static class EncounterDpsCheck {
         round.Add(2, "partner", "b");
         var data = new CoopSaveUpdate {
             Kind = CoopSaveUpdateKind.EncounterDps, PlayerId = 2, Scene = "A", ObjectPath = "Arena",
-            Key = 33, Sequence = 6, Amounts = [100], PlayTime = 10f
+            Key = 33, Sequence = 6, Amounts = [100, 0, 0, 0, 0, 0, 24], PlayTime = 10f
         };
         round.Receive(data);
         data.Sequence = 7;
@@ -140,12 +162,12 @@ internal static class EncounterDpsCheck {
         round.Tick(1, _ => { });
         Require(round.Rows[1].Dps == 0, "Stale room, round or nonparticipant contributed.");
         data.PlayerId = 2;
-        data.Amounts = [40];
+        data.Amounts[0] = 40;
         round.Receive(data);
-        data.Amounts = [30];
+        data.Amounts[0] = 30;
         round.Receive(data);
         data.Key++;
-        data.Amounts = [120];
+        data.Amounts[0] = 120;
         round.Receive(data);
         round.Tick(1, _ => { });
         Require(round.Rows[1].Dps == 20, "Out of order totals, round or echo replaced newer data.");
@@ -195,5 +217,114 @@ internal static class EncounterDpsCheck {
         early.Tick(.25f, _ => { });
         Require(early.Rows[1].Dps == 4 && late.Rows[1].Dps == 30 && late.Rows[0].Dps == 4,
             "A late start lost earlier hits or replaced the shared clock.");
+        Require((late.Report!.Rows[0].Awards & EncounterTitle.Untouched) == 0, "Late player earned a full-round title.");
+    }
+
+    private static void CheckReport() {
+        var a = new EncounterRound("A", "Boss", 7, "A", "a");
+        var b = new EncounterRound("A", "Boss", 9, "B", "b");
+        a.Add(2, "B", "b");
+        b.Add(1, "A", "a");
+        a.Record(60);
+        b.Record(40);
+        a.Help(2, 15);
+        a.Help(2, 15);
+        a.ConfirmRescue(2, 14);
+        a.ConfirmRescue(2, 15);
+        a.Help(2, 15);
+        a.ConfirmRescue(2, 15);
+        b.ConfirmRescue(1, 12);
+        b.Help(1, 12);
+        b.ConfirmRescue(1, 12);
+        b.Parry();
+        b.Parry();
+        b.Hit();
+        b.Parry();
+        b.Down();
+        b.Down();
+        b.Hit();
+        b.Revived();
+        b.Hit();
+        b.Down();
+        a.Parry();
+        a.Parry();
+        a.Parry();
+        a.Tick(2, data => b.Receive(Wire(data, 1)));
+        b.Tick(2, data => a.Receive(Wire(data, 2)));
+        a.Tick(0, data => b.Receive(Wire(data, 1)));
+        Require(a.Report == null && b.Report == null, "Live totals appeared as a final report.");
+        a.FinalBlow(true);
+        a.Tick(2, data => b.Receive(Wire(data, 1)), true);
+        var partial = a.Report!;
+        Require(!partial.Complete && partial.Rows.All(row => row.Awards == EncounterTitle.None),
+            "Incomplete team earned titles before the final totals arrived.");
+        b.Record(20);
+        b.Tick(2, _ => { }, true);
+        CoopSaveUpdate? retransmit = null;
+        b.Tick(.5f, data => retransmit = Wire(data, 2));
+        Require(retransmit != null, "Final contribution was not retransmitted.");
+        a.Receive(retransmit!);
+        var report = a.Report!;
+        a.Receive(retransmit!);
+        a.Tick(1, _ => { });
+        Require(ReferenceEquals(report, a.Report) && !ReferenceEquals(report, partial) && partial.Rows[1].Damage == 40,
+            "Late packet mutated a snapshot or duplicated a report.");
+        var first = report.Rows[0];
+        var second = report.Rows[1];
+        Require(report.Complete && report.Victory && !report.Arena && report.Seconds == 4 &&
+                first.Local && !second.Local && first.Share == .5 && second.Share == .5 && second.Dps == 15 &&
+                first.Damage == 60 && second.Damage == 60 && first.Parries == 3 && second.Parries == 3 &&
+                first.Rescues == 1 && second.Rescues == 1 && second.Downs == 2 && second.Hits == 2,
+            "Report counters, shares, assisted rescue or terminal clock incorrect.");
+        Require(first.Awards == (EncounterTitle.Untouched | EncounterTitle.Healer | EncounterTitle.LastStanding |
+                EncounterTitle.CloseCall | EncounterTitle.Butterfly) && second.Awards == EncounterTitle.Healer &&
+                b.Report!.Rows[1].Awards == first.Awards, "Missing or duplicated awards, ties or broken parry streak.");
+    }
+
+    private static void CheckIncomplete() {
+        var round = new EncounterRound("A", "Boss", 8, "A", "a");
+        round.Add(2, "B", "b");
+        var packet = new CoopSaveUpdate {
+            Kind = CoopSaveUpdateKind.EncounterDps, Scene = "A", ObjectPath = "Boss", PlayerId = 2,
+            Sequence = 8, Key = 12, PlayTime = 1, Amounts = [5, 1, 1, 2, 1, 1, 24]
+        };
+        round.Receive(packet);
+        packet.Part = 1;
+        foreach (var totals in new List<int>[] {
+            [99], [99, 0, 1, 2, 1, 1, 24], [99, 1, 1, 2, 1, 2, 24], [99, 1, 1, 2, -1, 1, 24],
+            [99, 1, 1, 2, 1, 1, 28], [99, 1, 1, 2, 1, 1, 32]
+        }) {
+            packet.Amounts = totals;
+            round.Receive(packet);
+        }
+
+        round.Leave(2);
+        packet.Amounts = [99, 1, 1, 2, 1, 1, 24];
+        round.Receive(packet);
+        round.Finish();
+        var report = round.Report!;
+        Require(!report.Complete && report.Rows[1].Damage == 5 && !report.Rows[1].Complete &&
+                report.Rows.All(row => row.Awards == EncounterTitle.None), "Malformed totals or recycled player earned titles.");
+        var retry = new EncounterRound("A", "Boss", 9, "A", "a");
+        retry.Add(2, "B", "b");
+        retry.Receive(packet);
+        retry.Finish();
+        Require(!retry.Report!.Complete && retry.Report.Rows[1].Damage == 0, "Final totals crossed round boundary.");
+    }
+
+    private static void CheckWipe() {
+        var round = new EncounterRound("A", "BattleScene:test", 1, "A", "a");
+        round.Down();
+        round.Finish(false);
+        round.Finish();
+        round.ConfirmRescue(2, 1);
+        round.Parry();
+        round.Revived();
+        round.Record(10);
+        var report = round.Report!;
+        var row = report.Rows.Single();
+        Require(!report.Victory && report.Arena && row.Damage == 0 && row.Share == 0 && row.Dps == 0 &&
+                row.Hits == 0 && row.Downs == 1 && row.Rescues == 0 && row.Parries == 0 && row.Awards == EncounterTitle.None,
+            "Wipe awarded victory, changed counters, or divided by zero.");
     }
 }

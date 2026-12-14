@@ -1128,6 +1128,7 @@ internal partial class CoopSave {
             return death;
         }
 
+        EncounterDps.Down();
         _deathPassesNoTime = false;
 
         // A member who lies in their cocoon under a lava that has just started stands up with it in their own game,
@@ -1205,7 +1206,7 @@ internal partial class CoopSave {
 
             Logger.Info($"Telling {GetCheckedNames()} that nobody is coming, because this player has died as well");
 
-            EncounterDps.Reset();
+            EncounterDps.Defeat();
             SendToMembers(NobodyIsComing(lethal));
 
             // Their cocoons go now rather than when they answer: this player is on their way to a bench either way.
@@ -1294,7 +1295,7 @@ internal partial class CoopSave {
     /// <param name="rescue">The wait.</param>
     /// <param name="name">The name of the member who went down last.</param>
     private void EndWaitEveryoneDown(PendingRescue rescue, string name) {
-        EncounterDps.Reset();
+        EncounterDps.Defeat();
         rescue.Outcome = RescueOutcome.Ended;
         rescue.EveryoneDown = true;
         Logger.Info($"{name} went down as well, so this wait is over and the game's own death plays out for everyone");
@@ -1504,7 +1505,7 @@ internal partial class CoopSave {
         }
 
         if (lying.SteelWipe is { } wipe) {
-            EncounterDps.Reset();
+            EncounterDps.Defeat();
             if (lying.Effect != null) UnityEngine.Object.Destroy(lying.Effect);
             hero.RemoveInvulnerabilitySource(RescueInvulnerability);
             EndRescueWait(announce: false);
@@ -2635,6 +2636,7 @@ internal partial class CoopSave {
             BringBackOwnThings();
 
             _lastStoodBackUpTime = Time.unscaledTime;
+            if (rescue.StandUpNote == null) EncounterDps.Revived();
             if (!rescue.KnockedOut && !rescue.Chase && rescue.Hits >= RescueHits) {
                 ShowRescueBurst(hero.transform.position);
             }
@@ -2648,11 +2650,12 @@ internal partial class CoopSave {
             );
             Logger.Info("Pulled back up after a death instead of going to the bench");
 
-            // The member whose hit pulled this player up hears it only now that they stand
-            if (GetCheckedMembers().Count > 0) {
-                SendToMembers(new CoopSaveUpdate {
-                    Kind = CoopSaveUpdateKind.RescueStoodUp,
-                    Key = rescue.Key
+            foreach (var member in GetCheckedMembers()) {
+                var helped = !rescue.Chase && !rescue.KnockedOut && rescue.StandUpNote == null &&
+                    rescue.Hits >= RescueHits && rescue.HitsBy.GetValueOrDefault(member.Id) > 0;
+                Send(new CoopSaveUpdate {
+                    Kind = CoopSaveUpdateKind.RescueStoodUp, TargetId = member.Id,
+                    Key = rescue.Key, Part = (ushort) (helped ? 1 : 0)
                 });
             }
 
@@ -3245,6 +3248,7 @@ internal partial class CoopSave {
         }
 
         waiting.OwnHits++;
+        EncounterDps.Current?.Help(playerId, waiting.Key);
 
         if (HeroController.instance is { } hero) {
             hero.SilkGain(hit);
@@ -3286,6 +3290,9 @@ internal partial class CoopSave {
     /// <param name="update">The rescue generation the player stood up from.</param>
     private void OnRescueStoodUp(ClientPlayerData player, CoopSaveUpdate update) {
         if (update.Key != 0 && update.Key < _rescueUpdateKeys.GetValueOrDefault(player.Id)) return;
+        if (update.Part == 1 && _checkedMembers.Contains(player.Id)) {
+            EncounterDps.Current?.ConfirmRescue(player.Id, update.Key);
+        }
         if (!_membersBeingPulledUp.TryGetValue(player.Id, out var time)) {
             return;
         }

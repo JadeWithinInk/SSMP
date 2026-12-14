@@ -9,34 +9,44 @@ internal sealed class EncounterRound(string scene, string id, ulong round, strin
         internal readonly string Name = name;
         internal readonly string Key = key;
         internal ulong Round;
-        internal int Damage;
+        internal readonly EncounterStats Stats = new();
         internal float Seconds;
         internal double ReceivedAt;
         internal bool Confirmed;
-        internal bool Finished;
+        internal ushort Outcome;
         internal bool Left;
+        internal ulong Helping, Assisted;
         internal bool Reply;
+        internal bool Finished => Outcome != 0;
     }
 
     internal const string Title = "Title";
     private readonly Dictionary<ushort, Peer> _peers = new();
     private readonly List<(string Name, double Dps, bool Local)> _rows = [];
+    private readonly EncounterStats _local = new();
     private double _elapsed;
     private double _sinceFinish;
     private double _sinceSend = 1;
     private double _sinceRefresh;
-    private int _damage;
+    private int _streak;
     private bool _dirty = true;
-    private bool _ended;
+    private ushort _outcome;
+    private EncounterReport? _report;
 
     internal string Id { get; private set; } = id;
-    internal bool Running => !_ended;
+    internal bool Running => _outcome == 0;
     internal bool Arena => Id.StartsWith("BattleScene:", StringComparison.Ordinal);
     internal float Opacity => (float) System.Math.Min(1d, System.Math.Max(0d, (8.5d - _sinceFinish) * 2d));
     internal IReadOnlyList<(string Name, double Dps, bool Local)> Rows => _rows;
+    internal EncounterReport? Report => Running ? null : _report ??= Snapshot();
 
     internal static bool CanEnterArena(bool started, bool lockedIn, int wave, bool ending) =>
         started && lockedIn && wave >= 0 && !ending;
+
+    internal void StartTracking(bool fromStart, bool reliable) {
+        _local.FromStart = fromStart;
+        _local.Reliable = reliable;
+    }
 
     internal void Add(ushort player, string username, string saveKey) =>
         _peers.TryAdd(player, new Peer(username, saveKey));
@@ -55,13 +65,61 @@ internal sealed class EncounterRound(string scene, string id, ulong round, strin
 
     internal void Record(int amount) {
         if (!Running || amount <= 0) return;
-        _damage += System.Math.Min(amount, int.MaxValue - _damage);
+        _local.Damage += System.Math.Min(amount, int.MaxValue - _local.Damage);
         _dirty = true;
     }
 
-    internal void Finish() {
-        if (_ended) return;
-        _ended = true;
+    internal void Hit() {
+        if (!Running || _local.Down) return;
+        _local.Hits++;
+        _streak = 0;
+        _dirty = true;
+    }
+
+    internal void Parry() {
+        if (!Running || _local.Down) return;
+        _local.Parries++;
+        _local.BestStreak = System.Math.Max(_local.BestStreak, ++_streak);
+        _dirty = true;
+    }
+
+    internal void Down() {
+        if (!Running || _local.Down) return;
+        _local.Down = true;
+        _local.Downs++;
+        _streak = 0;
+        _dirty = true;
+    }
+
+    internal void Revived() {
+        if (!Running || !_local.Down) return;
+        _local.Down = false;
+        _dirty = true;
+    }
+
+    internal void Help(ushort id, ulong cocoon) {
+        if (Running && _peers.TryGetValue(id, out var peer) && !peer.Left && cocoon > peer.Assisted) {
+            peer.Helping = cocoon;
+        }
+    }
+
+    internal void ConfirmRescue(ushort id, ulong cocoon) {
+        if (!Running || cocoon == 0 || !_peers.TryGetValue(id, out var peer) || peer.Left || peer.Helping != cocoon) return;
+        peer.Assisted = cocoon;
+        peer.Helping = 0;
+        _local.Rescues++;
+        _dirty = true;
+    }
+
+    internal void FinalBlow(bool oneMask) {
+        if (!Running || _local.Damage <= 0) return;
+        _local.Finisher = true;
+        _local.OneMask = oneMask;
+    }
+
+    internal void Finish(bool victory = true) {
+        if (!Running) return;
+        _outcome = victory ? (ushort) 1 : (ushort) 2;
         _dirty = true;
     }
 
@@ -69,7 +127,7 @@ internal sealed class EncounterRound(string scene, string id, ulong round, strin
         if (update.Kind != CoopSaveUpdateKind.EncounterDps || update.Scene != scene ||
             (update.ObjectPath != Id && Id != Title && update.ObjectPath != Title) ||
             !_peers.TryGetValue(update.PlayerId, out var peer) || peer.Left || update.Key == 0 ||
-            update.Part > 1 || update.Amounts.Count != 1 || update.Amounts[0] < 0 ||
+            update.Part > 2 || !EncounterStats.Valid(update.Amounts) ||
             !float.IsFinite(update.PlayTime) || update.PlayTime < 0 || update.PlayTime > 86400) {
             return;
         }
@@ -86,15 +144,39 @@ internal sealed class EncounterRound(string scene, string id, ulong round, strin
 
         if (update.Sequence != round || peer.Confirmed && peer.Round != update.Key ||
             update.Key < peer.Round || peer.Finished || update.PlayTime < peer.Seconds ||
-            update.Amounts[0] < peer.Damage) return;
+            !peer.Stats.Accept(update.Amounts)) return;
 
-        peer.Reply |= !peer.Confirmed;
+        peer.Reply |= !peer.Confirmed || !Running && update.Part != 0;
         peer.Round = update.Key;
         if (!peer.Confirmed || update.PlayTime > peer.Seconds) peer.ReceivedAt = _elapsed;
         peer.Seconds = update.PlayTime;
         peer.Confirmed = true;
-        peer.Damage = update.Amounts[0];
-        peer.Finished = update.Part == 1;
+        peer.Outcome = update.Part;
+        _report = null;
+        _sinceRefresh = .2d;
+    }
+
+    private double Duration() {
+        var leader = key;
+        var duration = _elapsed;
+        foreach (var peer in _peers.Values) {
+            if ((!peer.Left || peer.Finished) && peer.Confirmed && peer.Key.Length > 0 &&
+                string.CompareOrdinal(peer.Key, leader) < 0 && (Running || peer.Finished)) {
+                leader = peer.Key;
+                duration = peer.Seconds + (peer.Finished ? 0 : _elapsed - peer.ReceivedAt);
+            }
+        }
+
+        return duration;
+    }
+
+    private EncounterReport Snapshot() {
+        List<(string, EncounterStats, bool, double)> players = [(name, _local, _local.Reliable, _elapsed)];
+        foreach (var peer in _peers.Values) {
+            players.Add((peer.Name, peer.Stats, peer.Outcome == _outcome && peer.Stats.Reliable, peer.Seconds));
+        }
+
+        return new EncounterReport(scene, Id, Arena, _outcome == 1, Duration(), players);
     }
 
     internal void Tick(float seconds, Action<CoopSaveUpdate> send, bool finish = false) {
@@ -104,39 +186,32 @@ internal sealed class EncounterRound(string scene, string id, ulong round, strin
 
         _sinceSend += seconds;
         _sinceRefresh += seconds;
-        var publish = _dirty && (_ended || _sinceSend >= .5d) || Running && _sinceSend >= 1d;
+        var publish = _dirty && (!Running || _sinceSend >= .5d) || Running && _sinceSend >= 1d ||
+                      !Running && _sinceFinish <= 2d && _sinceSend >= .5d;
         if (publish) {
             _dirty = false;
             _sinceSend = 0;
         }
 
-        // Use one clock for all rows. The same member leads on each client regardless of packet order.
-        var leader = key;
-        var duration = _elapsed;
         foreach (var (player, peer) in _peers) {
-            if (peer.Left) continue;
-            if (peer.Confirmed && peer.Key.Length > 0 && string.CompareOrdinal(peer.Key, leader) < 0 &&
-                (Running || peer.Finished)) {
-                leader = peer.Key;
-                duration = peer.Seconds + (peer.Finished ? 0 : _elapsed - peer.ReceivedAt);
-            }
-            if (!publish && !peer.Reply) continue;
+            if (peer.Left || !publish && !peer.Reply) continue;
             var echo = peer.Confirmed || peer.Reply ? peer.Round : 0;
             peer.Reply = false;
             send(new CoopSaveUpdate {
                 Kind = CoopSaveUpdateKind.EncounterDps, TargetId = player, Scene = scene, ObjectPath = Id,
-                Key = round, Sequence = echo, Part = (ushort) (_ended ? 1 : 0),
-                PlayTime = (float) _elapsed, Amounts = [_damage]
+                Key = round, Sequence = echo, Part = _outcome,
+                PlayTime = (float) _elapsed, Amounts = _local.Pack()
             });
         }
 
         if (_rows.Count > 0 && _sinceRefresh < .2d && !publish) return;
         _sinceRefresh = 0;
         _rows.Clear();
+        var duration = Duration();
         double Average(int total) => duration > 0 ? total / duration : 0;
-        _rows.Add((name, Average(_damage), true));
+        _rows.Add((name, Average(_local.Damage), true));
         foreach (var peer in _peers.Values) {
-            _rows.Add((peer.Name, Average(peer.Damage), false));
+            _rows.Add((peer.Name, Average(peer.Stats.Damage), false));
         }
     }
 }
