@@ -598,7 +598,7 @@ internal class CoopAttackCheck {
     /// The names of a thing that can hurt, each the same in every game: the one that tells it apart, the one it is
     /// counted under in the log, and what it is a part of.
     /// </summary>
-    private static (string Pair, string Name, string What) NamesOf(GameObject gameObject) {
+    private (string Pair, string Name, string What) NamesOf(GameObject gameObject) {
         // Each throw has a key of its own, which tells it apart; in the log the throws of a kind count as one
         if (ThrownThings.TryGetMark(gameObject, out var mark)) {
             var part = ScenePath.GetUnder(mark.transform, gameObject.transform);
@@ -630,7 +630,7 @@ internal class CoopAttackCheck {
         if (spawned != null) {
             var name = $"spawned {WithoutClone(spawned.name)}/" +
                        WithoutClone(ScenePath.GetUnder(spawned, gameObject.transform));
-            return (name, name, "a part of something spawned");
+            return (DelayedSpawn.PairKey(_visitScene, name, spawned.position.x), name, "a part of something spawned");
         }
 
         var path = $"room {gameObject.scene.name}|{ScenePath.Get(gameObject.transform)}";
