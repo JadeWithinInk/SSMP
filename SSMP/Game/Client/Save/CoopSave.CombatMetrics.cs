@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using SSMP.Game.Client.Entity;
 using SSMP.Logging;
 using UnityEngine;
 using Location = SSMP.Logging.CombatMetrics.Location;
@@ -14,6 +15,20 @@ internal partial class CoopSave {
 
     private static Location SurveyLocation(Fsm fsm, string state) =>
         new(fsm.GameObject.scene.name, CombatSurvey.InstanceOf(fsm.FsmComponent), fsm.Name, state);
+
+    private static void TracePatrol(Fsm fsm, string stage) {
+        var obj = fsm.GameObject;
+        if (obj == null || PatrolSnapshot.ExtraValues(fsm, obj.scene.name, obj.name) == null) {
+            return;
+        }
+
+        var destination = fsm.Variables.FindFsmGameObject("Destination")?.Value;
+        var returning = fsm.Variables.FindFsmBool("Returning")?.Value;
+        Logging.Logger.Info(
+            $"[CombatFlow] patrol-{stage} object='{OwnCreatures.PlaceOf(obj)}' state='{fsm.ActiveStateName}' " +
+            $"returning={returning} destination='{(destination != null ? destination.name : "")}'"
+        );
+    }
 
     private void SurveyWaitDecision(Fsm fsm, bool held) {
         var where = SurveyLocation(fsm, fsm.ActiveStateName);
