@@ -28,7 +28,7 @@ using SteamManager = SSMP.Game.SteamManager;
 namespace SSMP.Ui;
 
 /// <inheritdoc />
-internal class UiManager : IUiManager {
+internal partial class UiManager : IUiManager {
     #region Constants
     
     /// <summary>
@@ -583,6 +583,7 @@ internal class UiManager : IUiManager {
     /// <param name="self">The menu button that was cancelled on.</param>
     /// <param name="eventData">The event.</param>
     private void OnMenuCancel(Action<MenuSelectable, BaseEventData> orig, MenuSelectable self, BaseEventData eventData) {
+        if (_updateMenu is { IsOpen: true }) return;
         if (self == _quickEntry && UM.uiState == UIState.PAUSED) {
             UM.TogglePauseGame();
             return;
@@ -613,6 +614,7 @@ internal class UiManager : IUiManager {
     /// </summary>
     private void OnSceneChanged(UnityEngine.SceneManagement.Scene oldScene, UnityEngine.SceneManagement.Scene newScene) {
         _quickSave?.Reset();
+        _updateMenu?.Close();
         _bugReportMenu?.Close();
         _loanInterface?.Reset();
         _pauseSettings?.Close();
@@ -787,6 +789,8 @@ internal class UiManager : IUiManager {
     /// Registers callbacks for interface button events.
     /// </summary>
     private void RegisterInterfaceCallbacks() {
+        _connectInterface.UpdatesRequested += check => OpenUpdates(check);
+        _connectInterface.VersionRejected += conflict => OpenUpdates(false, conflict);
         _connectInterface.ConnectButtonPressed += OnConnectRequested;
         _connectInterface.StartHostWithoutSavePressed += StartHostWithoutSave;
         _connectInterface.HostSaveSelectionRequested += OpenHostSaveSelection;
@@ -938,6 +942,7 @@ internal class UiManager : IUiManager {
     /// </summary>
     /// <param name="newGame">True to start a new game, false to continue existing save</param>
     public void EnterGameFromMultiplayerMenu(bool newGame) {
+        _updateMenu?.Close();
         _bugReportMenu?.Close();
         IH.StopUIInput();
         _connectGroup.SetActive(false);
@@ -1607,12 +1612,15 @@ internal class UiManager : IUiManager {
     private void ShowMultiplayerMenu() {
         _connectGroup.SetActive(true);
         _connectInterface.SetMenuActive(true);
+        RefreshUpdateLabel();
+        if (_requestedSteamLobby == null && _returnAfterSave == null) _promptUntil = Time.unscaledTime + 4f;
     }
 
     /// <summary>
     /// Hides the multiplayer connection interface.
     /// </summary>
     private void HideMultiplayerMenu() {
+        _updateMenu?.Close();
         _bugReportMenu?.Close();
         _connectGroup.SetActive(false);
         _connectInterface.SetMenuActive(false);
@@ -1778,9 +1786,11 @@ internal class UiManager : IUiManager {
     /// Called every frame by Unity's update system.
     /// </summary>
     private void CheckKeyBinds() {
+        if (_requestedSteamLobby != null || _returnAfterSave != null) _updateMenu?.Close();
         JoinRequestedRoomWhenReady();
         if (_quickSave != null && (_coopSave?.SteelPending == true || _quickSave.ShowsSteel)) {
             if (!_quickSave.ShowsSteel) {
+                _updateMenu?.Close();
                 _bugReportMenu?.Close();
                 _pauseSettings?.Close();
                 if (_loanInterface?.IsOpen == true) _loanInterface.Reset();
@@ -1791,8 +1801,14 @@ internal class UiManager : IUiManager {
         }
         if (_pauseSettings is { IsOpen: true } && ((!_pauseSettings.IsPersonal && !_netClient.IsConnected) || UM == null ||
             UM.uiState != UIState.PAUSED || UM.menuState != MainMenuState.OPTIONS_MENU)) {
+            _updateMenu?.Close();
             _bugReportMenu?.Close();
             _pauseSettings.Close();
+        }
+        CheckForUpdates();
+        if (_updateMenu is { IsOpen: true }) {
+            _updateMenu.Tick();
+            return;
         }
         if (_bugReportMenu is { IsOpen: true }) {
             if (_bugReportMenu.SourceVisible) _bugReportMenu.Tick();

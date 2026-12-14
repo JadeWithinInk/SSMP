@@ -56,6 +56,12 @@ A clash or a parry gives the striker half-length hitstop. The striker resumes co
 
 ## Updates and troubleshooting
 
+Select the version in the multiplayer menu to read the five most recent releases. Notes are bundled in Chinese and work offline. Scroll with the mouse wheel, Page Up/Down or the on-screen arrows.
+
+By default SSMP checks this fork’s GitHub Releases once at the title screen. Prompts appear on the idle multiplayer home screen. **Later** leaves the update indicator visible. **Skip this release** hides it too. Personal settings include **Check now** and separate switches for automatic checks, prompts and notes after an upgrade.
+
+GitHub offers the full package. Nexus and Heybox require BepInEx 5 and may lag behind. Heybox copies the mod name for you to search. Check the version before downloading and exit the game before installing.
+
 | Situation | What to do |
 | --- | --- |
 | Update to this fork's latest stable release | Close the game and run the fork package's `UPDATE.bat`. It checks GitHub Releases online. If your old package lacks this updater or you're adding Player Color for the first time, extract the new full ZIP and run its `INSTALL.bat`. |

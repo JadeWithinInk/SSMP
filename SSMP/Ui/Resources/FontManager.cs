@@ -40,7 +40,9 @@ internal static class FontManager {
     /// Asked for each time rather than settled once, because the language can be changed in the game's own options
     /// while it runs, and because it is not worth depending on whether fonts are loaded before the language is known.
     /// </summary>
-    public static Font UIFontRegular => Lang.IsChinese ? FindChineseFont() ?? _latinFont : _latinFont;
+    public static Font UIFontRegular => Lang.IsChinese ? ChineseFont : _latinFont;
+
+    internal static Font ChineseFont => FindChineseFont() ?? _latinFont;
 
     /// <summary>
     /// The font used for usernames above player objects. The game's own, which cannot draw Chinese - a name it

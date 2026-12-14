@@ -21,6 +21,7 @@ internal sealed class PauseSettingsMenu {
     private bool _wasInteractable, _closing;
     private int _openedFrame;
 
+    internal GameObject Root => _root;
     internal bool IsOpen => _root.activeSelf;
     internal bool IsPersonal => _personalBox.gameObject.activeSelf;
 

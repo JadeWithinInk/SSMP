@@ -72,6 +72,12 @@ internal class ModSettings : IModSettings {
         }
     } = true;
 
+    public bool CheckModUpdates { get; set; } = true;
+    public bool ShowUpdatePrompt { get; set; } = true;
+    public bool ShowInstalledChanges { get; set; } = true;
+    public string LastInstalledVersion { get; set; } = "";
+    public string LastPromptedVersion { get; set; } = "";
+    public string SkippedVersion { get; set; } = "";
     public bool ShowEncounterDps { get; set; } = true;
     public bool ShowSpeedrunTimer { get; set; }
     public SpeedrunTarget SpeedrunTarget { get; set; } = SpeedrunTarget.FiveHours;
