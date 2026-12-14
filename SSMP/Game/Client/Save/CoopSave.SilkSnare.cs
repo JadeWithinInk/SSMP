@@ -21,7 +21,20 @@ internal partial class CoopSave {
         internal readonly SilkSnareView View = new();
         internal bool Released;
         private bool _ended;
+        private bool _viewFailed;
         internal float Age => Time.time - Started;
+
+        internal void Draw(Vector2 position, float age) {
+            if (_viewFailed) return;
+            try {
+                var centre = new Vector3(position.x, position.y, Victim.transform.position.z);
+                View.Draw(centre, left, right, age, age - Touchdown, Radius);
+            } catch (Exception error) {
+                _viewFailed = true;
+                View.Clear();
+                Logger.Warn($"Silk snare display unavailable: {error.Message}");
+            }
+        }
 
         internal bool Step() {
             var age = Age;
@@ -34,7 +47,7 @@ internal partial class CoopSave {
             var tilt = (16f + 9f * Mathf.Sin(age * 22.8f)) * Mathf.SmoothStep(0, 1, age / SilkSnareRules.Windup);
             if (!Released && !hold.Move(position, tilt)) return false;
             if (floor >= SilkSnareRules.Finish) return false;
-            View.Draw(new Vector3(position.x, position.y, Victim.transform.position.z), left, right, age, floor, Radius);
+            Draw(position, age);
             return true;
         }
 
@@ -139,6 +152,8 @@ internal partial class CoopSave {
             SilkPrisoner.Catch(enemy, start, landing) is not { } hold) return false;
         try {
             var trap = new SilkTrap(enemy, hold, token, source, start, landing, left, right, delay);
+            var entry = start - Vector2.up * SilkSnareRules.Drop(start.y - landing.y, delay);
+            trap.Draw(entry, delay);
             _silkTraps.Add(enemy, trap);
             _silkLandings[enemy] = trap.Started + trap.Touchdown;
             return true;

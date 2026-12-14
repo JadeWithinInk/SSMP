@@ -11,19 +11,22 @@ internal partial class CoopSave {
     internal Func<HeroController, HealthManager, bool> SilkStrike { private get; set; } = null!;
     private readonly CrossSilk _cross = new();
     private readonly SilkContacts _silkContacts = new();
-    private readonly TetherThread _silkThread = new();
+    private readonly CrossSilkView _silkThread = new();
     private readonly List<RaycastHit2D> _silkHits = [];
     private readonly List<Collider2D> _silkEnemies = [];
     private Func<bool>? _paySilk;
-    private readonly Dictionary<ushort, TetherThread> _seenSilk = [];
+    private readonly Dictionary<ushort, CrossSilkView> _seenSilk = [];
     private readonly List<ushort> _endedSilk = [];
     private HeroController? _silkHero;
     private float _silkHintUntil;
     private ushort? _silkInvitation;
     private bool _silkCancelReady;
+    private bool _answeringSilk;
 
     private void StopCrossSilk() {
+        if (_silkInvitation == null && _cross.Peer == null) return;
         _silkInvitation = null;
+        _silkThread.Clear();
         if (_cross.Peer == null) return;
         if (_silkHero != null) _silkHero.OnTakenDamage -= StopCrossSilk;
         _silkHero = null;
@@ -32,7 +35,6 @@ internal partial class CoopSave {
         _silkContacts.Clear();
         _silkEnemies.Clear();
         _silkHits.Clear();
-        _silkThread.Clear();
         _vitalsNext = _vitalsRefresh = 0f;
     }
 
@@ -91,8 +93,17 @@ internal partial class CoopSave {
             var actions = InputHandler.Instance.inputActions;
             var start = CoopHeld() && actions.Attack.WasPressed && !actions.Down.IsPressed && !actions.Up.IsPressed &&
                 !actions.Cast.IsPressed && !_bracing && !_releaseTetherKey;
-            _silkInvitation = PlayerData.instance.silk > 0 ? SilkTarget(hero, now, start) : null;
-            if (!start || _silkInvitation is not { } target) return false;
+            var candidate = PlayerData.instance.silk > 0 ? SilkTarget(hero, now, start) : null;
+            if (candidate is not { } target || !ActionPeer(target, out var other)) {
+                StopCrossSilk();
+                return false;
+            }
+            _silkInvitation = target;
+            var offer = _vitals[target];
+            _answeringSilk = offer.Silk is { Token: not null, Echo: "" } &&
+                offer.RecentSilk(_playerData[target].LastRoomOrder, now);
+            DrawOwnSilk(hero, other, target, false);
+            if (!start) return false;
             _cross.Offer(target, now);
             _silkHero = hero;
             hero.OnTakenDamage += StopCrossSilk;
@@ -118,9 +129,9 @@ internal partial class CoopSave {
             return true;
         }
         if (before != _cross.Signal || joined != _cross.Joined) _vitalsNext = _vitalsRefresh = 0f;
+        DrawOwnSilk(hero, partner, id, _cross.Joined);
         if (!_cross.Joined) return true;
         if (!joined) _silkHintUntil = now + 1.2f;
-        _silkThread.DrawCross(hero, a, b);
         var delta = (Vector2) (b - a);
         if (now < _snareRequestedUntil) return true;
         if (_cross.Signal.Leader && delta.sqrMagnitude >= 1f) {
@@ -143,6 +154,20 @@ internal partial class CoopSave {
         }
         _silkContacts.EndFrame();
         return true;
+    }
+
+    private static Vector3 SilkOrigin(GameObject actor) {
+        var p = SilkHand(actor);
+        var clip = actor.GetComponent<tk2dSpriteAnimator>()?.CurrentClip?.name;
+        if (clip is "Run" or "Sprint" or "Sprint Lv2" or "Sprint Lv3") p.y -= .15f;
+        return p;
+    }
+
+    private void DrawOwnSilk(HeroController hero, GameObject partner, ushort peer, bool joined) {
+        var local = SilkOrigin(hero.gameObject);
+        var other = SilkOrigin(partner);
+        if (_answeringSilk) _silkThread.Draw(other, local, peer, joined);
+        else _silkThread.Draw(local, other, peer, joined);
     }
 
     private bool ShowCrossSilkPrompt(HeroController hero, float now) {
@@ -170,7 +195,7 @@ internal partial class CoopSave {
         _vitals.TryGetValue(id, out var sample) && _playerData.TryGetValue(id, out var member) &&
         sample.RecentSilk(member.LastRoomOrder, now) ? sample.Seen : default;
 
-    private void DrawSeenSilk(HeroController hero, bool enabled, float now) {
+    private void DrawSeenSilk(bool enabled, float now) {
         _endedSilk.Clear();
         _endedSilk.AddRange(_seenSilk.Keys);
         if (enabled && _checkedMembers.Count > 1) {
@@ -179,11 +204,9 @@ internal partial class CoopSave {
                 if (id >= link.Peer || _silkHistory.IsSpentPair(link.Pair, now) ||
                     !link.Matches(id, SilkAt(link.Peer, now)) ||
                     !ActionPeer(id, out var left) || !ActionPeer(link.Peer, out var right)) continue;
-                var a = SilkHand(left);
-                var b = SilkHand(right);
                 if (!SilkPath(left, right)) continue;
-                if (!_seenSilk.TryGetValue(id, out var line)) _seenSilk[id] = line = new TetherThread();
-                line.DrawCross(hero, a, b);
+                if (!_seenSilk.TryGetValue(id, out var line)) _seenSilk[id] = line = new CrossSilkView();
+                line.Draw(SilkOrigin(left), SilkOrigin(right), link.Peer, true, link.Pair);
                 _endedSilk.Remove(id);
             }
         }

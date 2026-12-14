@@ -162,7 +162,7 @@ internal partial class CoopSave {
             DrawTether(hero, tether && _carry.Peer == null && !_bracing);
             DrawObservedTethers(hero, tether);
             DrawObservedCarries(carry, now);
-            DrawSeenSilk(hero, silk, now);
+            DrawSeenSilk(silk, now);
             TickNeedleClash(hero, active && rules.CoopClash && playing, now);
             NeedolinDuet.Update(rules.CoopActions && rules.CoopDuet && _rescue == null);
 
