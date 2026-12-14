@@ -82,16 +82,6 @@ internal partial class ConnectInterface {
 
     private const float GameTooOldNoteHeight = 60f;
 
-    /// <summary>
-    /// How far the name and version of the mod are in from the right edge of the menu's frame and up from its bottom
-    /// edge, of which 6 units are its border, in the strip along its bottom; and the size of their letters.
-    /// </summary>
-    private const float VersionLabelRightInset = 18f;
-
-    private const float VersionLabelBottomInset = 7f;
-
-    private const int VersionLabelFontSize = 18;
-
     private const float TitleToIdentitySpacing = 108f;
 
     /// <summary>
@@ -446,6 +436,18 @@ internal partial class ConnectInterface {
     private readonly ComponentGroup _backgroundGroup;
 
     private readonly NativeMenuAction _bugReportButton;
+    private readonly NativeMenuAction _updatesButton;
+    internal event Action<bool>? UpdatesRequested;
+    internal event Action<VersionConflict>? VersionRejected;
+    internal GameObject MenuRoot => _backgroundPanel;
+    internal bool CanPromptForUpdate => _backgroundPanel.activeInHierarchy && _activeTab == Tab.Home &&
+        _canJoin() && !_waitingRoomActive && !_isLobbyJoinInProgress && _joiningSteamLobby == CSteamID.Nil;
+
+    internal void UpdateVersionLabel(bool available) {
+        var text = available ? Lang.Pick("Update", "发现新版本") : Lang.Pick("Notes", "更新日志");
+        _updatesButton.SetText($"{text}   SSMP v{ModVersion.Short}");
+        _updatesButton.SetColor(available ? Color.white : CenteredMenuStyle.Muted);
+    }
 
     // Tab content groups
     /// <summary>
@@ -822,7 +824,9 @@ internal partial class ConnectInterface {
         _menuFleur = ConnectInterfaceHelpers.AddNativeFleur(_menuHeading, 35f);
         CreateGameTooOldNote(connectGroup);
 
-        CreateVersionLabel(frame);
+        _updatesButton = CreateFooterButton("Mod updates", "", 1f, -118f,
+            () => UpdatesRequested?.Invoke(false), 200f, 18);
+        UpdateVersionLabel(false);
         _bugReportButton = CreateFooterButton("Report a bug", "", 0f, 76f, () => reportBug(_backgroundPanel));
         _backButton = CreateFooterButton("Back", Lang.Pick("Back", "返回"), .5f, 0f, () => {
             if (!TryGoBack()) back();
@@ -927,7 +931,8 @@ internal partial class ConnectInterface {
             new Vector2(ContentWidth, SettingsPanel.Height),
             _modSettings,
             _backgroundPanel.GetComponent<RectTransform>(),
-            () => _usernameInput.GetInput()
+            () => _usernameInput.GetInput(),
+            check => UpdatesRequested?.Invoke(check)
         );
 
         var steamComponents = CreateSteamTab(currentY);
@@ -1084,40 +1089,13 @@ internal partial class ConnectInterface {
         note.SetColor(Color.red);
     }
 
-    /// <summary>
-    /// The name and version of the mod, as npm names its package, at the bottom right of the menu's frame, in the strip
-    /// along its bottom, so that a player can say which one they have (USER 10-25: "版本字段在联机界面显示吧，可以显示在
-    /// 右下角之类的，标注silksong-coop-mod@0.4.132之类的"; it was at the bottom right of the screen, then: "我版本号让你
-    /// 放在联机界面的那个UI里面（，不是放在整个屏幕的右下角！").
-    /// </summary>
-    /// <param name="frame">The frame of the menu, with which it shows and hides; what is put on it later is drawn over
-    /// it.</param>
-    private static void CreateVersionLabel(Transform frame) {
-        var label = WaitingRoomPanel.CreateLabel(
-            frame,
-            "Mod Version",
-            $"{ModVersion.PackageName}@{ModVersion.Short}",
-            new Vector2(0f, 0f),
-            new Vector2(1f, 0f),
-            new Vector2(
-                -2f * VersionLabelRightInset,
-                ConnectInterfaceHelpers.PanelFooterHeight - VersionLabelBottomInset
-            ),
-            new Vector2(0f, ConnectInterfaceHelpers.PanelFooterHeight),
-            VersionLabelFontSize,
-            new Color(1f, 1f, 1f, 0.6f),
-            TextAnchor.LowerRight
-        );
-        label.horizontalOverflow = HorizontalWrapMode.Overflow;
-        label.verticalOverflow = VerticalWrapMode.Overflow;
-        label.raycastTarget = false;
-    }
-
-    private NativeMenuAction CreateFooterButton(string name, string text, float anchorX, float x, Action onClick) {
-        var action = NativeMenuAction.Create(_backgroundPanel.transform, name, text, onClick, 21);
+    private NativeMenuAction CreateFooterButton(
+        string name, string text, float anchorX, float x, Action onClick, float width = 150f, int size = 21
+    ) {
+        var action = NativeMenuAction.Create(_backgroundPanel.transform, name, text, onClick, size);
         var rect = (RectTransform) action.Root.transform;
         rect.anchorMin = rect.anchorMax = new Vector2(anchorX, 0f);
-        rect.sizeDelta = new Vector2(150f, ConnectInterfaceHelpers.PanelFooterHeight);
+        rect.sizeDelta = new Vector2(width, ConnectInterfaceHelpers.PanelFooterHeight);
         rect.anchoredPosition = new Vector2(x, ConnectInterfaceHelpers.PanelFooterHeight / 2f);
         return action;
     }
@@ -2345,10 +2323,16 @@ internal partial class ConnectInterface {
         if (hostVersion.Length > 0 && hostVersion != SteamManager.LocalModVersion) {
             Logger.Warn($"Lobby runs '{hostVersion}', this game runs '{SteamManager.LocalModVersion}'");
 
+            var conflict = VersionMismatch.FromSteam(hostVersion, SteamManager.LocalModVersion);
             // Counted before leaving, with the local player among them
             var twoPlayers = SteamMatchmaking.GetNumLobbyMembers(lobbyId) <= 2;
             SteamManager.LeaveLobby();
             ResetConnectionButtons();
+            if (conflict != null) {
+                VersionRejected?.Invoke(conflict);
+                ShowFeedback(Color.red, UpdateMenu.ConflictAdvice(conflict), stays: true);
+                return;
+            }
             ShowFeedback(Color.red, twoPlayers
                 ? Lang.Pick(
                     "You are on different versions of the mod. Both players need the same one.",
@@ -2497,7 +2481,9 @@ internal partial class ConnectInterface {
         }
 
         // If we have a fallback connection to try, we do so now
-        if (!string.IsNullOrEmpty(fallbackAddress) &&
+        var conflict = result is ConnectionFailedMessageResult failed
+            ? VersionMismatch.FromRejection(failed.Message, ModVersion.HandshakeVersion) : null;
+        if (conflict == null && !string.IsNullOrEmpty(fallbackAddress) &&
             TryParseConnectionData(fallbackAddress, out var address, out var port)) {
             ShowFeedback(
                 Color.yellow, Lang.Pick("LAN failed, retrying Public...", "局域网连接失败，正在改用公开方式重试……"),
@@ -2540,6 +2526,11 @@ internal partial class ConnectInterface {
 
         // Stays until something else is shown: gone after ten seconds, it was easily missed, with the friends list
         // open over the game or anywhere else, and the join looked as if it had never ended
+        if (conflict != null) {
+            VersionRejected?.Invoke(conflict);
+            ShowFeedback(Color.red, UpdateMenu.ConflictAdvice(conflict), stays: true);
+            return;
+        }
         var message = GetFailureMessage(result, waitedForHost);
         if (result.DirectJoin is { } directJoin) {
             var stage = result.Reason == ConnectionFailedReason.TimedOut

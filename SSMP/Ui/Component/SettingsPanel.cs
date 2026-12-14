@@ -115,6 +115,7 @@ internal class SettingsPanel : IRootedComponent {
     private readonly RectTransform _enemyArea;
     private readonly RectTransform _teammateArea;
     private readonly SpeedrunTimerSettings _speedrunTimer;
+    private readonly NativeMenuOption _checkUpdates, _updatePrompt, _installedChanges;
     private readonly NativeMenuOption _pingAction;
 
     /// <summary>This player's Hornet, who sits on the bottom of the menu while this page is open.</summary>
@@ -345,13 +346,15 @@ internal class SettingsPanel : IRootedComponent {
     /// <param name="modSettings">The settings of this machine.</param>
     /// <param name="menu">The menu the page is in, on whose bottom edge this player's Hornet sits.</param>
     /// <param name="username">The name that this player goes by, as it stands in the menu.</param>
+    /// <param name="openUpdates">Opens the release notes and optionally checks for updates.</param>
     public SettingsPanel(
         ComponentGroup parent,
         Vector2 position,
         Vector2 size,
         Game.Settings.ModSettings modSettings,
         RectTransform menu,
-        Func<string> username
+        Func<string> username,
+        Action<bool> openUpdates
     ) {
         _modSettings = modSettings;
         SlashSkin.Start(modSettings);
@@ -505,9 +508,22 @@ internal class SettingsPanel : IRootedComponent {
             TextAnchor.UpperLeft
         );
 
-        var pingArea = CreateSection("NetworkSettings", 0f, RowHeight, _ownContent);
+        var pingArea = CreateSection("NetworkSettings", 0f, NetworkHeight, _ownContent);
         _pingAction = CreateToggleRow(pingArea, "DisplayPing",
             Lang.Pick("Show latency and packet loss", "显示延迟和丢包率"), 0f, on => _modSettings.DisplayPing = on);
+
+        _checkUpdates = CreateToggleRow(pingArea, "CheckUpdates", Lang.Pick("Check for updates automatically", "自动检查更新"),
+            RowHeight + SectionGap, on => _modSettings.CheckModUpdates = on);
+        _updatePrompt = CreateToggleRow(pingArea, "UpdatePrompt", Lang.Pick("New version prompt", "新版本弹窗提醒"),
+            2 * RowHeight + SectionGap, on => _modSettings.ShowUpdatePrompt = on);
+        _installedChanges = CreateToggleRow(pingArea, "InstalledChanges", Lang.Pick("Show notes after updating", "更新后展示日志"),
+            3 * RowHeight + SectionGap, on => _modSettings.ShowInstalledChanges = on);
+        var check = CreateAction(pingArea, "CheckNow", Lang.Pick("Check now", "手动检查更新"),
+            new Vector2(.03f, 1f), new Vector2(.48f, 1f), () => openUpdates(true));
+        var notes = CreateAction(pingArea, "ReleaseNotes", Lang.Pick("Release notes", "查看更新日志"),
+            new Vector2(.52f, 1f), new Vector2(.97f, 1f), () => openUpdates(false));
+        PlaceInRow(check.Root, NetworkHeight - RowHeight, RowHeight);
+        PlaceInRow(notes.Root, NetworkHeight - RowHeight, RowHeight);
 
         var roomArea = new GameObject("RoomSettings", typeof(RectTransform)).GetComponent<RectTransform>();
         StretchUnder(roomArea, _pages, 0f);
@@ -1008,8 +1024,10 @@ internal class SettingsPanel : IRootedComponent {
         var pingTop = teammateTop + TeammateNoteTop + teammateNoteHeight + SectionGap;
         var pingArea = (RectTransform) _pingAction.Root.transform.parent;
         pingArea.anchoredPosition = new Vector2(0f, -pingTop);
-        _ownContent.sizeDelta = new Vector2(0f, pingTop + RowHeight);
+        _ownContent.sizeDelta = new Vector2(0f, pingTop + NetworkHeight);
     }
+
+    private const float NetworkHeight = 5 * RowHeight + 2 * SectionGap;
 
     private NativeMenuOption CreateToggleRow(Transform parent, string name, string label, float top, Action<bool> change) =>
         CreateOptionRow(parent, name, label, top, ToggleValues(), index => {
@@ -2128,6 +2146,9 @@ internal class SettingsPanel : IRootedComponent {
         LayOutOwnPage(cloakShown);
 
         _healthBarsAction.SetIndex(_modSettings.ShowEnemyHealthBars ? 1 : 0);
+        _checkUpdates.SetIndex(_modSettings.CheckModUpdates ? 1 : 0);
+        _updatePrompt.SetIndex(_modSettings.ShowUpdatePrompt ? 1 : 0);
+        _installedChanges.SetIndex(_modSettings.ShowInstalledChanges ? 1 : 0);
         _dpsAction.SetIndex(_modSettings.ShowEncounterDps ? 1 : 0);
         _pingAction.SetIndex(_modSettings.DisplayPing ? 1 : 0);
         _teammateEffectAction.SetIndex(selectedEffect);

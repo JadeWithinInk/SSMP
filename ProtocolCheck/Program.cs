@@ -19,6 +19,9 @@ namespace ProtocolCheck;
 /// </summary>
 internal static class Program {
     private static readonly (string Option, Action Run)[] RegressionChecks = [
+        ("--release-feed", ReleaseFeedCheck.Run),
+        ("--version-mismatch", VersionMismatchChecks.Run),
+        ("--mod-updates", ModUpdatesCheck.Run),
         ("--room-rejoin", RoomRejoinCheck.Run),
         ("--bay-encounters", BayEncounterCheck.Run),
         ("--steel-soul-decision", SteelSoulDecisionCheck.Run),
