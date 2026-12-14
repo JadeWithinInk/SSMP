@@ -1239,7 +1239,8 @@ internal abstract partial class ServerManager : IServerManager {
 
         if (update.Kind == CoopSaveUpdateKind.CoopGuard &&
             (!ServerSettings.CoopActions || !ServerSettings.CoopGuard || ServerSettings.IsPvpEnabled)) return;
-        if (update.Kind is CoopSaveUpdateKind.CoopAid or CoopSaveUpdateKind.CoopGuard &&
+        if ((update.Kind is CoopSaveUpdateKind.CoopAid or CoopSaveUpdateKind.CoopGuard ||
+             update.Kind == CoopSaveUpdateKind.TeammateVitals && Client.Save.CarrySignal.IsAction(update.Part)) &&
             (update.RoomTargets != null || update.TargetId == CoopTargets.Everyone)) return;
         if (update.Kind == CoopSaveUpdateKind.HostSave && !IsRoomHost(playerData)) return;
 

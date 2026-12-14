@@ -35,7 +35,7 @@ internal partial class CoopSave {
 
     private bool HoldCoopBind(Fsm bind) {
         if (!AidEnabled || !_modSettings.Keybinds.CoopAction.IsPressed) return false;
-        if (_tether.Mode != TetherMode.Idle) return true;
+        if (_tether.Mode != TetherMode.Idle || _carry.Peer != null) return true;
         var hero = HeroController.instance;
         if (bind.GameObject != hero.gameObject) return false;
         var data = PlayerData.instance;

@@ -1079,7 +1079,7 @@ internal partial class CoopSave {
         _vitals.Remove(id);
         ForgetCoopPartner(id);
         _guards.Forget(id);
-        if (_handhold.Peer == id || _handTap?.Id == id) ReleaseHands();
+        if (_carry.Peer == id || _carryTap?.Id == id) ReleaseCarry();
         if (_tether.Peer == id || _tetherTap?.Id == id) StopTether();
         ForgetLoanPeer(id);
         var wasChecked = _checkedMembers.Contains(id);

@@ -59,10 +59,13 @@ internal partial class CoopSave {
         if (!sample.Receive(_checkKey, player.Room, player.LastRoomOrder, update.Key, update.Scene, update.Sequence,
                 update.Amounts, now, update.Part == 1, update.PartnerKey, update.PlayTime,
                 TetherSignal.Decode(update.Part, update.ObjectPath, update.FsmName),
-                HandholdSignal.Decode(update.Part, update.ObjectPath, update.FsmName), update.PartCount == 1)) return;
+                CarrySignal.Decode(update.Part, update.ObjectPath, update.FsmName), update.Part == 0 && update.PartCount == CarrySession.Ready)) return;
         if (update.Part == 1 && Guid.TryParseExact(update.ObjectPath, "N", out _))
             sample.BraceToken = update.ObjectPath;
-        if (update.Part == 0) sample.Observed = ObservedTether.Decode(update.FlagValues);
+        if (update.Part == 0) {
+            sample.Observed = ObservedTether.Decode(update.FlagValues);
+            sample.CarryView = ObservedCarry.Decode(update.FlagValues);
+        }
         if (BraceImpact.Read(update) is { } hit) ReceiveBraceImpact(player.Id, hit, now);
     }
 
@@ -131,7 +134,7 @@ internal partial class CoopSave {
         var stats = new TeammateVitals(down ? 0 : Mathf.Clamp(data.health, 0, health), health,
             down ? 0 : data.healthBlue, down ? 0 : Mathf.Clamp(data.silk, 0, silk), silk);
         if (!stats.Valid || scene == _vitalsScene && stats == _lastVitals && now < _vitalsRefresh) return;
-        var interval = _handhold.Peer != null ? HandholdSession.Pulse : _bracing ? .25f : VitalsSample.Heartbeat;
+        var interval = _carry.Peer != null ? CarrySession.Pulse : _bracing ? .25f : VitalsSample.Heartbeat;
         _vitalsRefresh = now + (_tether.Mode != TetherMode.Idle ? TetherSession.Pulse : interval);
         _lastVitals = stats;
         _vitalsScene = scene;
@@ -142,18 +145,20 @@ internal partial class CoopSave {
             if (!SharesVitals(id)) continue;
             var sameRoom = !down && _playerData[id].IsInLocalScene;
             var link = sameRoom ? _tether.For(id) : default;
-            var hand = sameRoom ? _handhold.For(id) : default;
+            var carry = sameRoom ? _carry.For(id) : default;
             var update = new CoopSaveUpdate {
                 TargetId = id, Kind = CoopSaveUpdateKind.TeammateVitals, Key = _checkKey,
                 Sequence = serial, Scene = scene, Amounts = stats.Pack(),
-                Part = _bracing ? (ushort) 1 : link != default ? (ushort) link.Mode : (ushort) hand.Mode,
-                PartCount = (ushort) (sameRoom && _handReady && _handhold.Peer == null ? 1 : 0),
+                Part = _bracing ? (ushort) 1 : link != default ? (ushort) link.Mode : (ushort) carry.Mode,
+                PartCount = (ushort) (sameRoom && _carryReady && _carry.Peer == null ? CarrySession.Ready : 0),
                 PartnerKey = _aidToken, PlayTime = now,
-                ObjectPath = _bracing && sameRoom ? _braceToken : link.Offer ?? hand.Offer ?? "",
-                FsmName = link.Request ?? hand.Reply ?? ""
+                ObjectPath = _bracing && sameRoom ? _braceToken : link.Offer ?? carry.Offer ?? "",
+                FsmName = link.Request ?? carry.Reply ?? ""
             };
             if (sameRoom && link == default && _tether.Peer is { } partner)
                 update.FlagValues = [(int) _tether.Mode, partner, _tether.PairId];
+            if (sameRoom && carry == default && (_carry.Linked || _carry.Throwing) && _carry.Peer is { } peer)
+                update.FlagValues = [(int) _carry.Mode, peer, _carry.PairId];
             if (sameRoom) lift?.WriteTo(update);
             Send(update);
         }

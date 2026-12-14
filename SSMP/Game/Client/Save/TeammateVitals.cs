@@ -39,15 +39,33 @@ internal sealed class VitalsSample {
     internal ObservedTether ViewOfPair(long order, float now) =>
         now - _received is >= 0f and < TetherSession.Lease && Read(order, now) is { Health: > 0 }
             ? Observed : default;
-    private HandholdSignal _handhold;
-    private bool _canInvite;
 
-    internal bool CanInvite(long roomOrder, float now) =>
-        _canInvite && now - _received < Heartbeat + .4f && Read(roomOrder, now) is { Health: > 0 };
+    internal ObservedCarry CarryView { get; set; }
 
-    internal HandholdSignal Handhold(long roomOrder, float now) =>
-        now - _received is >= 0f and < HandholdSession.Lease && Read(roomOrder, now) is { Health: > 0 }
-            ? _handhold : default;
+    internal ObservedCarry ViewOfCarry(long order, float now) =>
+        now - _received is >= 0f and < CarrySession.Lease && Read(order, now) is { Health: > 0 }
+            ? CarryView : default;
+
+    private CarrySignal _carry;
+    private bool _grabbable;
+    private string? _lastGrab;
+
+    internal bool NewGrab(CarrySignal signal) {
+        if (signal.Mode != CarryMode.Grab || signal.Offer == _lastGrab) return false;
+        _lastGrab = signal.Offer;
+        return true;
+    }
+
+    internal bool CanBeGrabbed(long roomOrder, float now) =>
+        _grabbable && now - _received < Heartbeat + .4f && Read(roomOrder, now) is { Health: > 0 };
+
+    internal bool ReleasedCarry(long roomOrder, float now) =>
+        _carry == default && !_bracing && _tether == default && now - _received is >= 0f and < CarrySession.Lease &&
+        Read(roomOrder, now) is { Health: > 0 };
+
+    internal CarrySignal Carry(long roomOrder, float now) =>
+        now - _received is >= 0f and < CarrySession.Lease && Read(roomOrder, now) is { Health: > 0 }
+            ? _carry : default;
 
     internal TetherSignal Tether(long roomOrder, float now) =>
         now - _received is >= 0f and < TetherSession.Lease && Read(roomOrder, now) is { Health: > 0 }
@@ -65,7 +83,7 @@ internal sealed class VitalsSample {
 
     internal bool Receive(ulong currentCheck, string currentRoom, long roomOrder, ulong check, string room,
         ulong sequence, IReadOnlyList<int> data, float now, bool bracing = false, string aidToken = "", float issued = 0f,
-        TetherSignal tether = default, HandholdSignal handhold = default, bool canInvite = false) {
+        TetherSignal tether = default, CarrySignal carry = default, bool grabbable = false) {
         if (check == 0 || check != currentCheck || string.IsNullOrEmpty(room) || room != currentRoom ||
             sequence <= _sequence || data.Count != 5) return false;
         var value = new TeammateVitals(data[0], data[1], data[2], data[3], data[4]);
@@ -78,10 +96,11 @@ internal sealed class VitalsSample {
         _value = value;
         _bracing = bracing;
         Observed = default;
+        CarryView = default;
         BraceToken = "";
         _tether = bracing ? default : tether;
-        _handhold = bracing || tether != default ? default : handhold;
-        _canInvite = canInvite && !bracing && tether == default && handhold == default;
+        _carry = bracing || tether != default ? default : carry;
+        _grabbable = grabbable && !bracing && tether == default && carry == default;
         AidToken = aidToken;
         Issued = issued;
         return true;

@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Runtime.CompilerServices;
 using SSMP.Ui;
 using SSMP.Util;
 using UnityEngine;
@@ -27,14 +26,14 @@ internal partial class CoopSave {
     private GameObject? _tetherHint;
     private bool _tetherError;
 
-    private bool FreeForPair(HeroController hero) {
+    private bool FreeForPair(HeroController hero, bool running = false) {
         var state = hero.cState;
         if (hero.rb2d == null || !CoopInput(hero) || hero.IsInputBlocked() ||
             hero.IsStunned || state.isInCutsceneMovement || state.recoiling || state.recoilFrozen || state.swimming ||
-            state.attacking || state.isBinding || state.casting || state.GetState("isUsingSilkSkill") || state.dashing ||
-            state.GetState("isHarpoonDashing") || state.superDashing || state.backDashing || state.evading || state.mantling ||
-            state.GetState("isCaptured") || state.isToolThrowing || state.isSprinting || state.downSpiking ||
-            state.airDashing || state.spellQuake ||
+            state.attacking || state.isBinding || state.casting || state.GetState("isUsingSilkSkill") ||
+            state.GetState("isHarpoonDashing") || state.superDashing || state.backDashing || state.evading ||
+            state.GetState("isCaptured") || state.isToolThrowing || state.downSpiking ||
+            !running && (state.dashing || state.airDashing || state.isSprinting || state.mantling) || state.spellQuake ||
             QuickBusy || EncounterDps.Active || IsHeroLockedInArena?.Invoke() == true ||
             IsHeroInWaitingBossRoom?.Invoke() == true || _quickFightScene == SceneUtil.GetCurrentSceneName() ||
             IsInBossFight()) return false;
@@ -109,16 +108,10 @@ internal partial class CoopSave {
         return false;
     }
 
-    [MethodImpl(MethodImplOptions.NoInlining)]
-    private bool TetherHeld() => _modSettings.Keybinds.CoopAction.IsPressed;
-
-    [MethodImpl(MethodImplOptions.NoInlining)]
-    private bool TetherPressed() => _modSettings.Keybinds.CoopAction.WasPressed;
-
     private void TickTether(HeroController hero, bool enabled, float now) {
         _tetherHint = null;
         _canOfferTether = false;
-        var held = TetherHeld();
+        var held = CoopHeld();
         if (!held) _releaseTetherKey = false;
         if (!enabled || (_tether.Mode == TetherMode.Idle && !held && _tetherTap == null &&
             !HasTetherOffer(now)) || !CanTether(hero)) {
@@ -150,7 +143,7 @@ internal partial class CoopSave {
             return;
         }
         if (_tether.Peer is { } anchor) {
-            if (TetherPressed() || actions.Jump.WasPressed || actions.Attack.WasPressed ||
+            if (CoopPressed() || actions.Jump.WasPressed || actions.Attack.WasPressed ||
                 !LiveAnchor(hero, anchor, out var body, out var signal)) {
                 StopTether();
                 return;
@@ -187,7 +180,7 @@ internal partial class CoopSave {
         }
         _tetherHint = provider;
         _hintOffer = offer.Offer;
-        if (TetherPressed()) _tetherTap = (id, offer, now);
+        if (CoopPressed()) _tetherTap = (id, offer, now);
         if (_tetherTap is not { } tap) return;
         if (tap.Id != id || tap.Signal != offer || now - tap.Time > .35f) {
             _tetherTap = null;
@@ -216,7 +209,7 @@ internal partial class CoopSave {
                 _actionRoom != ClientManager.RoomsEntered || !PlayingActions(hero) ||
                 ActionSettings() is not { CoopActions: true, CoopTether: true, IsPvpEnabled: false } ||
                 !CanTether(hero) || InputHandler.Instance.inputActions.Jump.WasPressed ||
-                TetherPressed() || _tether.Peer is not { } id ||
+                CoopPressed() || _tether.Peer is not { } id ||
                 !LiveAnchor(hero, id, out _, out _)) {
                 StopTether();
                 return;

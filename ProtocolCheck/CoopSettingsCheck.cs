@@ -19,7 +19,7 @@ internal static class CoopSettingsCheck {
         Require(Flags(previous) == 116, "Adding tethers must preserve the previous master switch and individual choices.");
         var withTethers = JsonConvert.DeserializeObject<ServerSettings>(
             "{\"CoopActions\":false,\"CoopHeal\":false,\"CoopTether\":false}")!;
-        Require(Flags(withTethers) == 106, "Handholding and parries must preserve disabled actions and the master switch.");
+        Require(Flags(withTethers) == 106, "Carrying and parries must preserve disabled actions and the master switch.");
         Require(ModVersion.HandshakeVersion != $"{ModVersion.Short}-13mr" && ModVersion.HandshakeVersion.Length <= 10,
             "Peers using the previous room settings layout must be rejected at the handshake.");
 

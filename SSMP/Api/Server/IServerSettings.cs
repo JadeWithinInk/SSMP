@@ -180,7 +180,7 @@ public interface IServerSettings {
     /// <summary>Whether teammates can accept a silk tether outside PvP, bosses and locked encounters.</summary>
     bool CoopTether { get; }
 
-    /// <summary>Whether nearby teammates can agree to hold hands in safe areas.</summary>
+    /// <summary>Whether players can grab, carry and throw nearby teammates.</summary>
     bool CoopHandhold { get; }
 
     /// <summary>Whether a successful parry protects a close teammate from the same confirmed strike.</summary>
