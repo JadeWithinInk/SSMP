@@ -74,6 +74,8 @@ internal partial class CoopSave {
 
     private void ResetCoopActions(bool endSession = false) {
         StopTether();
+        _tetherView.Clear();
+        ClearObservedTethers();
         ReleaseHands();
         ClearGuards();
         _handReady = false;
@@ -141,6 +143,8 @@ internal partial class CoopSave {
                 }
             }
             UpdateCoopBounce(hero, _bracing, _bouncePartners);
+            DrawTether(hero, tether && _handhold.Peer == null && !_bracing);
+            DrawObservedTethers(hero, tether);
             NeedolinDuet.Update(rules.CoopActions && rules.CoopDuet && _rescue == null);
 
             if (!_modSettings.CoopActionsHintShown) {

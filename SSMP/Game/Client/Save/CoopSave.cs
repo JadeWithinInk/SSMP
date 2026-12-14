@@ -216,6 +216,7 @@ internal partial class CoopSave {
         _playerData = playerData;
         _modSettings = modSettings;
         _uiManager = uiManager;
+        _tetherView = new TetherView(ShowRescueBurst);
     }
 
     /// <summary>

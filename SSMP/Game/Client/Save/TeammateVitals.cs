@@ -34,6 +34,11 @@ internal sealed class VitalsSample {
     private TeammateVitals? _value;
     private bool _bracing;
     private TetherSignal _tether;
+    internal ObservedTether Observed { get; set; }
+
+    internal ObservedTether ViewOfPair(long order, float now) =>
+        now - _received is >= 0f and < TetherSession.Lease && Read(order, now) is { Health: > 0 }
+            ? Observed : default;
     private HandholdSignal _handhold;
     private bool _canInvite;
 
@@ -72,6 +77,7 @@ internal sealed class VitalsSample {
         _received = now;
         _value = value;
         _bracing = bracing;
+        Observed = default;
         BraceToken = "";
         _tether = bracing ? default : tether;
         _handhold = bracing || tether != default ? default : handhold;

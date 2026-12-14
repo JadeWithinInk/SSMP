@@ -62,6 +62,7 @@ internal partial class CoopSave {
                 HandholdSignal.Decode(update.Part, update.ObjectPath, update.FsmName), update.PartCount == 1)) return;
         if (update.Part == 1 && Guid.TryParseExact(update.ObjectPath, "N", out _))
             sample.BraceToken = update.ObjectPath;
+        if (update.Part == 0) sample.Observed = ObservedTether.Decode(update.FlagValues);
         if (BraceImpact.Read(update) is { } hit) ReceiveBraceImpact(player.Id, hit, now);
     }
 
@@ -151,6 +152,8 @@ internal partial class CoopSave {
                 ObjectPath = _bracing && sameRoom ? _braceToken : link.Offer ?? hand.Offer ?? "",
                 FsmName = link.Request ?? hand.Reply ?? ""
             };
+            if (sameRoom && link == default && _tether.Peer is { } partner)
+                update.FlagValues = [(int) _tether.Mode, partner, _tether.PairId];
             if (sameRoom) lift?.WriteTo(update);
             Send(update);
         }

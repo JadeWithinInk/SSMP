@@ -34,6 +34,7 @@ internal static class Program {
         ("--handhold", HandholdSessionCheck.Run),
         ("--tether-session", TetherSessionCheck.Run),
         ("--tether-path", TetherPathCheck.Run),
+        ("--tether-motion", TetherMotionCheck.Run),
         ("--teammate-vitals", TeammateVitalsCheck.Run),
         ("--host-sync", HostSyncCheck.Run),
         ("--encounter-dps", EncounterDpsCheck.Run),

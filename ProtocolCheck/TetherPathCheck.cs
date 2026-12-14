@@ -45,7 +45,45 @@ internal static class TetherPathCheck {
                 "Bad coordinates must clear old waypoints and fail before any physics query.");
         }
         Require(TetherRoute.TryPlan(start, new Vector2(6f, 8f), Platform, path), "The reach boundary must be inclusive.");
-        Console.WriteLine("Tether paths passed: reach, direct travel, ledge, blocked legs, forbidden areas and stale paths.");
+        CheckLanding(path);
+        Console.WriteLine("Tether paths passed: reach, ledges, barriers, stale paths, spacing and narrow landings.");
+    }
+
+    private static void CheckLanding(List<Vector2> path) {
+        static TetherClearance Clear(Vector2 _, Vector2 __) => TetherClearance.Clear;
+        static TetherClearance Ledge(Vector2 a, Vector2 b) =>
+            a.Y < 7f && MathF.Abs(a.X - b.X) > .1f ? TetherClearance.Terrain : TetherClearance.Clear;
+        var high = new Vector2(200f, 7.56f);
+        foreach (var side in new[] { -1f, 1f }) {
+            var from = new Vector2(high.X + 8f * side, 5.57f);
+            var expected = high + new Vector2(2.1f * side, .08f);
+            Require(TetherRoute.TryApproach(from, high, Ledge, _ => true, path) && path.Count == 3 &&
+                Vector2.Distance(path[^1], expected) < .001f && path[1].X == path[2].X && path[0].X == from.X,
+                "The final rise and landing must stay on the approaching player's side of the anchor.");
+            Require(TetherRoute.TryApproach(from, high, Ledge, p => MathF.Abs(p.X - high.X) <= 1f, path) &&
+                (path[^1].X - high.X) * side is > .55f and <= 1f,
+                "A narrow ledge must draw the landing inward without putting it across the anchor.");
+            Require(TetherRoute.TryApproach(from, high, Ledge, p => p.X == high.X, path) && path[^1].X == high.X,
+                "The original safe landing must still work when only one player fits.");
+            Require(!TetherRoute.TryApproach(from, high, Ledge, _ => false, path) && path.Count == 0,
+                "An unsupported ledge must leave no path.");
+        }
+
+        var flat = new Vector2(8f, 0f);
+        Require(TetherRoute.TryApproach(Vector2.Zero, flat, Clear, _ => true, path) &&
+            path.Count == 1 && MathF.Abs(path[0].X - 5.9f) < .001f, "Flat ground lost its direct route.");
+        Require(TetherRoute.TryApproach(Vector2.Zero, Vector2.UnitX, Clear, _ => true, path) &&
+            path[0].X > 0f, "A nearby teammate pulled the player backwards.");
+        Require(TetherRoute.TryApproach(Vector2.Zero, Vector2.UnitY, Clear, _ => true, path) && path[0].X == 0f,
+            "A vertical pull must not introduce a sideways move.");
+        Require(!TetherRoute.TryApproach(Vector2.Zero, new Vector2(11f, 0f), Clear, _ => true, path) &&
+            path.Count == 0, "The shorter landing must not extend invitation reach.");
+        Require(!TetherRoute.TryApproach(Vector2.Zero, flat,
+            (_, b) => b.X > 7f ? TetherClearance.Forbidden : TetherClearance.Clear, _ => true, path) &&
+            path.Count == 0, "A shorter landing let the tether target someone behind a gate.");
+        Require(TetherRoute.TryApproach(Vector2.Zero, flat,
+            (a, b) => a == Vector2.Zero && b.X < 6f ? TetherClearance.Forbidden : TetherClearance.Clear,
+            _ => true, path) && path[0].X >= 6f, "The shorter route must also pass collision checks.");
     }
 
     private static void Require(bool condition, string message) {

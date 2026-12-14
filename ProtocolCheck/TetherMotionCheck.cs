@@ -1,0 +1,77 @@
+extern alias production;
+
+using production::SSMP.Networking.Packet;
+using production::SSMP.Networking.Packet.Data;
+using SSMP.Game.Client.Save;
+using Motion = production::SSMP.Game.Client.Save.TetherMotion;
+
+namespace ProtocolCheck;
+
+internal static class TetherMotionCheck {
+    internal static void Run() {
+        Require(Motion.OfferFrame(0) == 20 && Motion.OfferFrame(8) < Motion.Reach &&
+            Motion.CatchFrame(0) == Motion.Reach && Motion.CatchFrame(8) < Motion.Launch &&
+            Motion.PullFrame(0) == Motion.Launch && Motion.Windup == 41f / 60f &&
+            Motion.Launch - Motion.Join == 16, "Waiting or network latency skipped the catch or moved too soon.");
+
+        static void Frame(float frame, string upper, string? lower, float release = -1) {
+            Require(Motion.Upper(frame, release)?.Clip == upper && Motion.Lower(frame, release)?.Clip == lower,
+                $"Unexpected tether clips at {frame} (release {release}).");
+        }
+        Frame(20, "LookDown", null);
+        Frame(31, "Harpoon Antic", "Look Up Half");
+        Frame(46, "Harpoon Throw", "Look Up Half");
+        Frame(76, "Harpoon Throw", "NeedleThrow AnticG");
+        Frame(90, "Harpoon Throw", "NeedleThrow Throwing");
+        Frame(101, "Harpoon Throw", "Super Jump Jump Antic");
+        Frame(108, "Harpoon Antic", "Super Jump Jump Antic");
+        Frame(117, "Harpoon Antic", "Super Jump Loop");
+        Frame(119, "NeedleThrow AnticG", "Super Jump Loop");
+        Frame(128, "NeedleThrow AnticG", "Harpoon Dash");
+        Frame(135, "NeedleThrow Catch", "Harpoon Dash");
+        Frame(154, "NeedleThrow Catch", null, 0);
+        Frame(158, "Hop Land", null, 4);
+        Require(Motion.Upper(180, 26) == null && Motion.Lower(180, 26) == null,
+            "The landing kept an overlay on a player.");
+
+        var top = new TetherSession();
+        var below = new TetherSession();
+        top.Offer();
+        Require(below.Accept(1, top.For(2), 1f) && top.Grant(2, below.For(1), 1.1f) &&
+            top.PairId == below.PairId, "The two observers disagree on the pair.");
+        var a = Observe(top, 1);
+        var b = Observe(below, 2);
+        Require(a.With(1, b) && !a.With(3, b) && !a.With(1, b with { PairId = b.PairId ^ 1 }) &&
+            !b.With(2, a) && !a.With(1, default), "Mixed, reversed or missing grants were displayed.");
+        Require(below.BeginPull(1, top.For(2), 1f + Motion.Windup) && a.With(1, Observe(below, 2)),
+            "The upward dash broke a valid spectator pair.");
+        var sample = new VitalsSample();
+        Require(sample.Receive(1, "A", 7, 1, "A", 1, [3, 5, 0, 4, 9], 4f), "Missing peer vitals.");
+        sample.Observed = a;
+        Require(sample.Tether(7, 4f) == default && sample.ViewOfPair(7, 4f) == a &&
+            sample.ViewOfPair(8, 4f) == default && sample.ViewOfPair(7, 5f) == default,
+            "A visual became a control signal or outlived its room.");
+        sample.Invalidate();
+        Require(sample.ViewOfPair(7, 4f) == default && ObservedTether.Decode([4, -1, 1]) == default &&
+            ObservedTether.Decode([4, ushort.MaxValue, 1]) == default && ObservedTether.Decode([2, 3, 1]) == default &&
+            ObservedTether.Decode([3, 4]) == default, "Invalid spectator metadata was accepted.");
+        Console.WriteLine("Tether motion passed: offer, two silk ends, windup, dash, release and spectator isolation.");
+    }
+
+    private static ObservedTether Observe(TetherSession session, ushort from) {
+        Require(session.For(3) == default, "Observers received a private control signal.");
+        var packet = new Packet();
+        new CoopSaveUpdate {
+            Kind = CoopSaveUpdateKind.TeammateVitals, PlayerId = from, TargetId = 3, Scene = "A",
+            Amounts = [4, 5, 0, 9, 9], FlagValues = [(int) session.Mode, session.Peer!.Value, session.PairId]
+        }.Copy().WriteData(packet);
+        var update = new CoopSaveUpdate(new Packet(packet.ToArray()));
+        Require(update.Part == 0 && update.ObjectPath == "" && update.FsmName == "",
+            "Spectator data must not convey a usable invitation.");
+        return ObservedTether.Decode(update.FlagValues);
+    }
+
+    private static void Require(bool ok, string reason) {
+        if (!ok) throw new InvalidOperationException(reason);
+    }
+}
