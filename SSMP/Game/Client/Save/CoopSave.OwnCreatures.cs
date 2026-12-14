@@ -250,6 +250,7 @@ internal partial class CoopSave {
     /// moves of it (see MakesMoves).
     /// </summary>
     private readonly Dictionary<Fsm, bool> _makesMoves = new();
+    private readonly Dictionary<Fsm, FsmStateAction[]?> _guideMoves = new();
 
     /// <summary>
     /// The kinds of actions that look where the players are and move nothing, and those that do nothing to the body of
@@ -2823,7 +2824,9 @@ internal partial class CoopSave {
                 SharedDice.PutPastPicks(reader, fsm);
                 SharedDice.SetBounces(creature, reader.ReadInt32());
                 SkipChildPicks(reader);
-                GamePatcher.PutWalk(reader, creature);
+                if (!IsGuideStep(fsm, update)) {
+                    GamePatcher.PutWalk(reader, creature);
+                }
                 LetPutBack(PutSwitches(fsm, update), true);
             }
 
@@ -3071,7 +3074,9 @@ internal partial class CoopSave {
         var beside = new Vector3(step.Values[OwnBesideValue], step.Values[OwnBesideValue + 1], 0f);
         var stood = new Vector3(step.Values[0], step.Values[1], here.z) + beside;
         var seen = here + beside;
-        if (step.PartCount == 0 && MovesAt(fsm, step)) {
+        if (step.PartCount == 0 && IsGuideStep(fsm, step)) {
+            seen = stood;
+        } else if (step.PartCount == 0 && MovesAt(fsm, step)) {
             seen = KeepsItsPlace(fsm, step) || PlacesByPlayer(fsm.GetState(step.StateName))
                 ? stood
                 : OwnCreatures.OnTheSideTold(here, stood, beside);
@@ -4765,9 +4770,27 @@ internal partial class CoopSave {
         return MakesMoves(fsm) && update.PartCount != OwnStruckPart && !IsAuxiliaryStep(fsm, update);
     }
 
-    private bool IsAuxiliaryStep(Fsm fsm, CoopSaveUpdate update) =>
-        CreatureMotion.IsAuxiliary(fsm.Name, update, update.PartCount is 0 or OwnStruckPart or OwnHostStruckPart) &&
-        HasSeparateControl(fsm);
+    private bool IsAuxiliaryStep(Fsm fsm, CoopSaveUpdate update) {
+        var stateStep = update.PartCount is 0 or OwnStruckPart or OwnHostStruckPart;
+        return CreatureMotion.IsAuxiliary(fsm.Name, update, stateStep)
+            ? HasSeparateControl(fsm)
+            : IsGuideStep(fsm, update);
+    }
+
+    private bool IsGuideStep(Fsm fsm, CoopSaveUpdate update) {
+        if (update.PartCount is not (0 or OwnStruckPart or OwnHostStruckPart) || fsm.Name == "Control" ||
+            !fsm.Initialized || fsm.States is not { Length: > 0 }) {
+            return false;
+        }
+
+        if (!_guideMoves.TryGetValue(fsm, out var actions)) {
+            actions = GuideMotion.Find(fsm.States, WatchingActionTypes);
+            _guideMoves[fsm] = actions;
+        }
+
+        return actions != null && HasSeparateControl(fsm) &&
+               GuideMotion.OnlyExternal(fsm, actions, OwnCreatures.Owning(fsm.GameObject));
+    }
 
     // The host samples scale before SwitchState runs the previous state's exit actions.
     private static float FacingBeforeMove(Fsm fsm, CoopSaveUpdate step) {
