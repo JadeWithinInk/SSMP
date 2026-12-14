@@ -180,6 +180,12 @@ public interface IServerSettings {
     /// <summary>Whether teammates can accept a silk tether outside PvP, bosses and locked encounters.</summary>
     bool CoopTether { get; }
 
+    /// <summary>Whether nearby teammates can agree to hold hands in safe areas.</summary>
+    bool CoopHandhold { get; }
+
+    /// <summary>Whether a successful parry protects a close teammate from the same confirmed strike.</summary>
+    bool CoopGuard { get; }
+
     /// <summary>The multiplier for ordinary enemy rosary drops: 0 original, 1 ×1.5, 2 ×2.</summary>
     byte EnemyRosaryDropMultiplier { get; }
 

@@ -14,6 +14,7 @@ namespace SSMP.Game.Client.Save;
 using Fsm = HutongGames.PlayMaker.Fsm;
 
 internal partial class CoopHits {
+    internal Action<GameObject>? SuccessfulGuard { get; set; }
     private readonly CoopAttackCheck _attackCheck;
     private const string CreatureMoment = "creature-hitstop";
     private readonly Dictionary<GameObject, CreatureHold> _clashHolds = new();
@@ -242,18 +243,19 @@ internal partial class CoopHits {
     }
 
     private static void OnHeroTakeDamage(
-        Action<HeroController, GameObject, CollisionSide, int, HazardType, DamagePropertyFlags> orig,
+        Action<HeroController, GameObject, CollisionSide, int, HazardType, DamagePropertyFlags, bool> orig,
         HeroController self,
         GameObject go,
         CollisionSide damageSide,
         int damageAmount,
         HazardType hazardType,
-        DamagePropertyFlags damagePropertyFlags
+        DamagePropertyFlags damagePropertyFlags,
+        bool playWoundAudio
     ) {
         var previous = _parryAttack;
         _parryAttack = go;
         try {
-            orig(self, go, damageSide, damageAmount, hazardType, damagePropertyFlags);
+            orig(self, go, damageSide, damageAmount, hazardType, damagePropertyFlags, playWoundAudio);
         } finally {
             _parryAttack = previous;
         }

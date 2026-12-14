@@ -816,8 +816,10 @@ internal partial class CoopSave {
                 }
 
                 try {
-                    FollowsSilkLookAsTold(machine, toState, _wayInStep!, _stepsHost);
+                    var entering = _wayInStep!;
+                    FollowsSilkLookAsTold(machine, toState, entering, _stepsHost);
                     EnterOwnState(orig, self, toState);
+                    RememberGuardStep(self, toState, entering, false);
                 } finally {
                     LetPutBack(keptOn, true);
                 }
@@ -877,6 +879,7 @@ internal partial class CoopSave {
             SeeTargetAsTold(self, through);
             try {
                 EnterOwnState(orig, self, toState);
+                RememberGuardStep(self, toState, through, false);
             } finally {
                 OwnCreatures.SeeTargetHere();
             }
@@ -1230,6 +1233,7 @@ internal partial class CoopSave {
         // fly, at whose feet the player stood, turned to one side of itself in each game and rolled off that way, and
         // was put back 11.1 at its next move (the user's log of 11-29, 20:15:36.375; USER 11-25 "看人的部分听房主")
         var kept = ReachKeptStep(self, toState.Name);
+        CoopSaveUpdate? guardStep = kept;
         if (kept != null) {
             steps.Clear();
             if (!SharedDice.SameRollsOf(self, step.Counts, kept.Amounts)) {
@@ -1344,6 +1348,7 @@ internal partial class CoopSave {
                 );
             } else if (update is { PartCount: 0, Sequence: 0 }) {
                 TellInARow(self, toState, setOnIt, update, rounds);
+                guardStep = update;
             } else {
                 SendToRoomMembers(update);
             }
@@ -1376,6 +1381,7 @@ internal partial class CoopSave {
 
         try {
             EnterOwnState(orig, self, toState);
+            if (guardStep != null) RememberGuardStep(self, toState, guardStep, kept == null);
         } finally {
             if (lookAt != null || kept != null) {
                 OwnCreatures.SeeTargetHere(outer);
@@ -2743,6 +2749,11 @@ internal partial class CoopSave {
         }
 
         if (found is { } took) {
+            if (newest && !resumingLeap && fsm.Name == "Control" && fsm.ActiveState is { } activeGuardState &&
+                activeGuardState.Name == took.State && took.From == update.PartnerKey &&
+                Mathf.Abs(Time.unscaledTime - took.At - TimeIn(activeGuardState)) < .035f) {
+                RememberGuardStep(fsm, activeGuardState, update, false);
+            }
             if (update.PartCount == OwnToldPart) {
                 // This machine already played its entry. Only machines without their own snapshot still need updating.
                 SharedDice.RollByName(creature, OwnCreatures.RollName(creature));

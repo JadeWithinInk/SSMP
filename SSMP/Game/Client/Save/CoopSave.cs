@@ -267,6 +267,8 @@ internal partial class CoopSave {
     public void Initialize() {
         EncounterDps.CreateRound = CreateDpsRound;
         MonoBehaviourUtil.Instance.OnLateUpdateEvent += TickDps;
+        _guardActivationHook = CreateHook(typeof(DamageHero).GetMethod("OnEnable", InstanceFlags, null, Type.EmptyTypes, null),
+            new Action<Action<DamageHero>, DamageHero>(OnGuardActivation));
         _aidHook = CreateHook(typeof(FsmState).GetMethod("OnEnter", InstanceFlags, null, Type.EmptyTypes, null),
             new Action<Action<FsmState>, FsmState>(OnAidState));
         MonoBehaviourUtil.Instance.OnLateUpdateEvent += TickCoopActions;
@@ -1075,6 +1077,8 @@ internal partial class CoopSave {
     private void PartnerLeft(ushort id, string? how, string? username = null) {
         _vitals.Remove(id);
         ForgetCoopPartner(id);
+        _guards.Forget(id);
+        if (_handhold.Peer == id || _handTap?.Id == id) ReleaseHands();
         if (_tether.Peer == id || _tetherTap?.Id == id) StopTether();
         ForgetLoanPeer(id);
         var wasChecked = _checkedMembers.Contains(id);
@@ -1216,6 +1220,11 @@ internal partial class CoopSave {
     /// ……不用敲环就在，但是我朋友那边需要敲").
     /// </summary>
     public void OnCoopSaveUpdate(CoopSaveUpdate update) {
+        if (update.Kind == CoopSaveUpdateKind.CoopGuard) {
+            ReceiveGuard(update);
+            return;
+        }
+
         if (update.Kind == CoopSaveUpdateKind.CoopAid) {
             ReceiveAid(update);
             return;

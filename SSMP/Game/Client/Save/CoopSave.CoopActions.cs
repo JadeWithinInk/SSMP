@@ -73,6 +73,9 @@ internal partial class CoopSave {
 
     private void ResetCoopActions(bool endSession = false) {
         StopTether();
+        ReleaseHands();
+        ClearGuards();
+        _handReady = false;
         _blockedUntil = 0f;
         InvalidateAid(endSession);
         _actionCheck = 0;
@@ -101,9 +104,12 @@ internal partial class CoopSave {
             var rules = ActionSettings();
             var active = rules.CoopActions && !rules.IsPvpEnabled;
             var playing = PlayingActions(hero);
+            if (!active || !rules.CoopGuard || !playing) ClearGuards();
+            else if (_guards.Pending) _guards.Expire(Time.unscaledTime);
             var bounce = active && rules.CoopBounce && playing;
             var heal = active && rules.CoopHeal && _aidHook != null;
             var tether = active && rules.CoopTether && playing;
+            var handhold = active && rules.CoopHandhold && playing;
             var ready = playing && CoopInput(hero);
             var held = ready && _modSettings.Keybinds.CoopAction.IsPressed;
             var now = Time.unscaledTime;
@@ -119,8 +125,9 @@ internal partial class CoopSave {
                 InvalidateAid();
             }
             TickAid(hero, now);
-            TickTether(hero, tether, now);
-            var free = _tether.Mode == TetherMode.Idle;
+            TickTether(hero, tether && _handhold.Peer == null, now);
+            TickHandhold(hero, handhold, now);
+            var free = _tether.Mode == TetherMode.Idle && _handhold.Peer == null;
             SetBracing(free && bounce && held && hero.cState.onGround && !hero.cState.attacking && !hero.cState.isBinding &&
                 !hero.cState.recoiling && !hero.cState.dashing && !hero.cState.swimming &&
                 InputHandler.Instance.inputActions.Down.IsPressed && hero.CheckTouchingGround());
@@ -136,7 +143,7 @@ internal partial class CoopSave {
             NeedolinDuet.Update(rules.CoopActions && rules.CoopDuet && _rescue == null);
 
             if (!_modSettings.CoopActionsHintShown) {
-                if (!ready || !rules.CoopActions || !(rules.CoopDuet || bounce || heal || tether) || !hero.cState.onGround ||
+                if (!ready || !rules.CoopActions || !(rules.CoopDuet || bounce || heal || tether || handhold || active && rules.CoopGuard) || !hero.cState.onGround ||
                     EncounterDps.Active || Time.time < _vitalsCombatUntil || IsHeroLockedInArena?.Invoke() == true ||
                     HudGlobalHide.IsHidden || GameCameras.SilentInstance?.IsHudVisible != true) {
                     _safeSince = 0f;
@@ -154,11 +161,12 @@ internal partial class CoopSave {
                 }
             }
 
-            if (!playing || HudGlobalHide.IsHidden || (!bounce && !heal && !tether)) {
+            if (!playing || HudGlobalHide.IsHidden || (!bounce && !heal && !tether && !handhold)) {
                 _actionHud.Hide();
                 return;
             }
             if (tether && ShowTetherPrompt(hero, held)) return;
+            if (handhold && ShowHandholdPrompt(hero, held)) return;
             ShowActionPrompt(hero, held, bounce, heal, _canOfferTether);
         } catch (Exception error) {
             ResetCoopActions();

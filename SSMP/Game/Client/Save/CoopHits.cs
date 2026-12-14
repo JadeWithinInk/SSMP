@@ -623,12 +623,12 @@ internal partial class CoopHits {
                 null,
                 [
                     typeof(GameObject), typeof(CollisionSide), typeof(int), typeof(HazardType),
-                    typeof(DamagePropertyFlags)
+                    typeof(DamagePropertyFlags), typeof(bool)
                 ],
                 null
             ),
-            new Action<Action<HeroController, GameObject, CollisionSide, int, HazardType, DamagePropertyFlags>,
-                HeroController, GameObject, CollisionSide, int, HazardType, DamagePropertyFlags>(OnHeroTakeDamage)
+            new Action<Action<HeroController, GameObject, CollisionSide, int, HazardType, DamagePropertyFlags, bool>,
+                HeroController, GameObject, CollisionSide, int, HazardType, DamagePropertyFlags, bool>(OnHeroTakeDamage)
         );
         AddHook(
             typeof(RecoilEnemiesToRadius).GetMethod("FixedUpdate", InstanceFlags, null, Type.EmptyTypes, null),
@@ -2617,11 +2617,13 @@ internal partial class CoopHits {
     /// to go to the partner.
     /// </summary>
     private void OnFsmSendEvent(Action<PlayMakerFSM, string> orig, PlayMakerFSM self, string eventName) {
-        if (eventName is "PARRIED" or "NAIL CLASH" && EncounterDps.Active && !_isReplaying && !_isMakingRemoteHit &&
+        if (eventName is "PARRIED" or "NAIL CLASH" && !_isReplaying && !_isMakingRemoteHit &&
             HeroController.SilentInstance is { } hero && hero != null &&
             (eventName == "PARRIED" && self == hero.silkSpecialFSM && hero.cState.parrying ||
              eventName == "NAIL CLASH" && self == hero.sprintFSM && Clashing && !_grabWonClash)) {
-            EncounterDps.Parry();
+            if (EncounterDps.Active) EncounterDps.Parry();
+            var source = eventName == "NAIL CLASH" ? _clashAttack?.gameObject : _parryAttack;
+            if (source != null && !TakesAnothersBlow) SuccessfulGuard?.Invoke(source);
         }
 
         // Told here as usual, and written down with the dice it rolled, for the partner's game to be told the same with

@@ -34,6 +34,15 @@ internal sealed class VitalsSample {
     private TeammateVitals? _value;
     private bool _bracing;
     private TetherSignal _tether;
+    private HandholdSignal _handhold;
+    private bool _canInvite;
+
+    internal bool CanInvite(long roomOrder, float now) =>
+        _canInvite && now - _received < Heartbeat + .4f && Read(roomOrder, now) is { Health: > 0 };
+
+    internal HandholdSignal Handhold(long roomOrder, float now) =>
+        now - _received is >= 0f and < HandholdSession.Lease && Read(roomOrder, now) is { Health: > 0 }
+            ? _handhold : default;
 
     internal TetherSignal Tether(long roomOrder, float now) =>
         now - _received is >= 0f and < TetherSession.Lease && Read(roomOrder, now) is { Health: > 0 }
@@ -49,7 +58,7 @@ internal sealed class VitalsSample {
 
     internal bool Receive(ulong currentCheck, string currentRoom, long roomOrder, ulong check, string room,
         ulong sequence, IReadOnlyList<int> data, float now, bool bracing = false, string aidToken = "", float issued = 0f,
-        TetherSignal tether = default) {
+        TetherSignal tether = default, HandholdSignal handhold = default, bool canInvite = false) {
         if (check == 0 || check != currentCheck || string.IsNullOrEmpty(room) || room != currentRoom ||
             sequence <= _sequence || data.Count != 5) return false;
         var value = new TeammateVitals(data[0], data[1], data[2], data[3], data[4]);
@@ -62,6 +71,8 @@ internal sealed class VitalsSample {
         _value = value;
         _bracing = bracing;
         _tether = bracing ? default : tether;
+        _handhold = bracing || tether != default ? default : handhold;
+        _canInvite = canInvite && !bracing && tether == default && handhold == default;
         AidToken = aidToken;
         Issued = issued;
         return true;
