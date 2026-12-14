@@ -177,6 +177,9 @@ public interface IServerSettings {
     /// <summary>Whether nearby needolin performers share additional audiovisual effects.</summary>
     bool CoopDuet { get; }
 
+    /// <summary>Whether teammates can accept a silk tether outside PvP, bosses and locked encounters.</summary>
+    bool CoopTether { get; }
+
     /// <summary>The multiplier for ordinary enemy rosary drops: 0 original, 1 ×1.5, 2 ×2.</summary>
     byte EnemyRosaryDropMultiplier { get; }
 

@@ -46,9 +46,10 @@ Hosts and guests can open **Pause → Options → Personal settings** and choose
 
 Under **Skin**, players can change their character and slash appearance. When the room allows teammate skins, other players with the same skin assets can see the chosen look. Players using the game's original appearance can also recolour their cloak with Player Color. Teammates need Player Color to see the cloak colour.
 
-Co-op actions are on by default. The host can disable all or individual actions in **Pause → Options → Room settings → Co-op actions**. Rebind the co-op key (default `G` or click the left stick) in **Pause → Co-op save → Co-op key**. PvP disables teammate bounces and healing.
+Co-op actions are on by default. The host can disable all or individual actions in **Pause → Options → Room settings → Co-op actions**. Rebind the co-op key (default `G` or click the left stick) in **Pause → Co-op save → Co-op key**. PvP disables teammate bounces, healing and silk tethers.
 
 - Hold the co-op key and Down on solid ground. A teammate can bounce off you with a downstrike once per jump, without gaining silk or hurting you.
+- After bouncing up, stand still near the ledge and hold the co-op key and Up to offer silk. The teammate below can tap and release the co-op key to catch it. Release the offer or tap the key again as the receiver to cancel. Walls, closed gates and room exits block the pull. Damage, cutscenes and disconnects interrupt it. Tethers are unavailable during boss fights and locked encounters.
 - Hold the co-op key and face an injured teammate nearby. Press Bind when the prompt appears over them to spend one bind and restore up to two masks, even at full health yourself. Getting hit interrupts the bind as usual. If the teammate moves out of range, goes down or reaches full health, the silk is refunded.
 - Play the needolin together nearby for a thread of silk and a short harmony. This adds no gameplay bonuses.
 

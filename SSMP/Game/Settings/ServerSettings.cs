@@ -396,6 +396,16 @@ public class ServerSettings : IServerSettings, IEquatable<ServerSettings> {
     } = true;
 
     /// <inheritdoc />
+    public bool CoopTether {
+        get;
+        set {
+            if (field == value) return;
+            field = value;
+            ChangeEvent?.Invoke(nameof(CoopTether));
+        }
+    } = true;
+
+    /// <inheritdoc />
     public byte EnemyRosaryDropMultiplier {
         get;
         set {
@@ -424,7 +434,7 @@ public class ServerSettings : IServerSettings, IEquatable<ServerSettings> {
         name is nameof(EnemyRosaryDropMultiplier) or nameof(EnemyShellShardDropMultiplier);
 
     internal static bool IsCoopRule(string name) =>
-        name is nameof(CoopActions) or nameof(CoopBounce) or nameof(CoopHeal) or nameof(CoopDuet);
+        name is nameof(CoopActions) or nameof(CoopBounce) or nameof(CoopHeal) or nameof(CoopDuet) or nameof(CoopTether);
 
     internal static bool IsHostRule(string name) =>
         name == nameof(AskBeforeSteelSoulDeath) || IsEnemyDropRule(name) || IsCoopRule(name);

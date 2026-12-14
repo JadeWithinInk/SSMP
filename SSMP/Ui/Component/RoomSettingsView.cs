@@ -219,17 +219,25 @@ internal sealed class RoomSettingsView {
         AddSwitch(page, nameof(IServerSettings.CoopBounce), "Teammate bounce", "借力跳跃");
         AddSwitch(page, nameof(IServerSettings.CoopHeal), "Heal a teammate", "援助回血");
         AddSwitch(page, nameof(IServerSettings.CoopDuet), "Needolin duet effects", "合奏共鸣特效");
-        var note = Label(page.Root, "CoopHelp", "", .03f, .97f, page.Height, TextAnchor.UpperLeft, height: 3 * RowHeight);
+        AddSwitch(page, nameof(IServerSettings.CoopTether), "Silk tether", "灵丝牵引");
+        const float helpHeight = 5 * RowHeight;
+        var note = Label(page.Root, "CoopHelp", "", .03f, .97f, page.Height, TextAnchor.UpperLeft, height: helpHeight);
         page.RefreshRows.Add((settings, _) => {
             note.text = (!settings.CoopActions
                 ? Pick("Actions off. Your choices above are saved.", "合作动作已关闭，保留各项设置。")
                 : settings.IsPvpEnabled
-                    ? Pick("Bounce and healing are disabled in PvP.", "玩家对战中无法借力跳跃或援助回血。")
-                    : Pick("Hold the co-op key with Down to brace or Bind to heal a teammate.",
-                        "按住合作键和下方向让队友借力，按合作键和回血键为队友治疗。")) +
+                    ? Pick("PvP disables teammate bounces, healing and tethers.", "玩家对战中无法借力、援助回血或牵引。")
+                    : Pick("Hold the co-op key with Down to brace or Bind to heal.\n" +
+                        "Stand still and hold the co-op key + Up to offer silk. Release to stop.\n" +
+                        "Your teammate presses the co-op key to accept and again to cancel.\n" +
+                        "Tethers are disabled during boss fights and locked encounters.",
+                        "合作键＋下提供借力，合作键＋回血为队友治疗。\n" +
+                        "站稳后按住合作键＋上伸出灵丝，松开即结束。\n" +
+                        "队友单按合作键接住，再按一次取消。\n" +
+                        "首领战和锁门遭遇战中无法牵引。")) +
                 "\n" + Pick("Rebind in Pause → Co-op save → Co-op key.", "改键请前往「暂停 → 联机存档 → 合作键」。");
         });
-        page.Height += 3 * RowHeight;
+        page.Height += helpHeight;
     }
 
     private void AddDropMultiplier(Page page, string key, string english, string chinese) =>

@@ -747,7 +747,9 @@ internal partial class CoopSave {
     /// <param name="orig">The original method.</param>
     /// <param name="self">The hero controller.</param>
     private void OnHeroFixedUpdate(Action<HeroController> orig, HeroController self) {
+        if (_tether.Mode == TetherMode.Pull && _tetherHero == self) StopTetherVelocity(self);
         orig(self);
+        if (_tether.Mode == TetherMode.Pull && _tetherHero == self) StepTether(self);
 
         if (_rescue is not { } lying || self.cState.dead || self.rb2d == null) {
             return;

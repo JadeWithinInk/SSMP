@@ -30,6 +30,8 @@ internal static class Program {
         ("--coop-settings", CoopSettingsCheck.Run),
         ("--coop-aid", CoopAidCheck.Run),
         ("--coop-bounce", CoopBounceChecks.Run),
+        ("--tether-session", TetherSessionCheck.Run),
+        ("--tether-path", TetherPathCheck.Run),
         ("--teammate-vitals", TeammateVitalsCheck.Run),
         ("--host-sync", HostSyncCheck.Run),
         ("--encounter-dps", EncounterDpsCheck.Run),

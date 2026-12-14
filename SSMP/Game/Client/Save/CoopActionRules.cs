@@ -11,9 +11,9 @@ internal struct CoopTarget {
 
     internal readonly ushort? Id => _tied ? null : _player;
 
-    internal void Consider(ushort id, float x, float y, bool right) {
+    internal void Consider(ushort id, float x, float y, bool right, float reach = Reach) {
         var distance = x * x + y * y;
-        if (!(distance <= Reach * Reach)) return;
+        if (!(distance <= reach * reach)) return;
         var ahead = MathF.Abs(x) < .15f || (x > 0) == right;
         if (_player.HasValue) {
             if (ahead == _ahead) {

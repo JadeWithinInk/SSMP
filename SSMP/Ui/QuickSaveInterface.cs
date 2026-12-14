@@ -299,8 +299,10 @@ internal sealed partial class QuickSaveInterface {
         } else if (_page == Page.CoopKey) {
             _title.text = Pick("Co-op key", "合作键");
             _hint.text = _bindingFeedback.Length > 0 ? _bindingFeedback :
-                Pick("Hold with Down to brace for a teammate or Bind to heal them.",
-                    "按住合作键和下方向让队友借力，按合作键和回血键为队友治疗。");
+                Pick("Hold with Down to brace, Bind to heal or Up to offer silk. Release to stop.\n" +
+                    "Press the co-op key alone to accept silk. Press again to cancel.",
+                    "合作键＋下提供借力，合作键＋回血援助队友。按住合作键＋上伸丝，松开结束。\n" +
+                    "队友单按合作键接住，再按一次取消。");
             BindRow(_settings.Keybinds.CoopAction, false);
             BindRow(_settings.Keybinds.CoopAction, true);
             Add(Pick("Restore co-op key defaults", "恢复默认合作键"), () => {
@@ -405,7 +407,7 @@ internal sealed partial class QuickSaveInterface {
                 var keys = _settings.Keybinds;
                 if (target != keys.CoopAction) return true;
                 var controls = InputHandler.Instance.inputActions;
-                if (controls.Down.HasBinding(source) || controls.Cast.HasBinding(source) ||
+                if (controls.Down.HasBinding(source) || controls.Up.HasBinding(source) || controls.Cast.HasBinding(source) ||
                     source is KeyBindingSource keyboard && keyboard.Control.GetInclude(0) == Key.F8) {
                     _bindingFeedback = Pick("Binding already in use", "该按键已被占用");
                     EndBinding();
