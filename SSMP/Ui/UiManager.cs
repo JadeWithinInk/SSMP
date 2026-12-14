@@ -30,7 +30,7 @@ namespace SSMP.Ui;
 /// <inheritdoc />
 internal partial class UiManager : IUiManager {
     #region Constants
-    
+
     /// <summary>
     /// The font size for normal text elements (24 pixels).
     /// Used for general UI labels and buttons.

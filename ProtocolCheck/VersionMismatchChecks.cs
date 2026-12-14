@@ -11,8 +11,10 @@ internal static class VersionMismatchChecks {
         const string guest = "0.0.1-1";
         var rejection = ModVersion.RejectionForJoining(guest);
         foreach (var text in rejection.Split('\n').Append(rejection).Append(rejection.Replace("\n", "\r\n"))) {
-            if (VersionMismatch.FromRejection(text, guest) is not { Difference: VersionDifference.LocalOlder,
-                    LocalVersion: "0.0.1" } conflict || conflict.HostVersion != ModVersion.Short) {
+            if (VersionMismatch.FromRejection(text, guest) is not {
+                Difference: VersionDifference.LocalOlder,
+                LocalVersion: "0.0.1"
+            } conflict || conflict.HostVersion != ModVersion.Short) {
                 throw new InvalidOperationException("The host's actual version rejection was not recognized.");
             }
         }
@@ -25,8 +27,10 @@ internal static class VersionMismatchChecks {
             VersionMismatch.FromRejection(legacy, local)?.Difference != VersionDifference.HostOlder ||
             VersionMismatch.FromRejection(ModVersion.RejectionForJoining(null), guest)?.HostVersion != ModVersion.Short ||
             VersionMismatch.FromRejection(same.Replace("0.7.3-8mr", "0.6.5"), local)?.Difference != VersionDifference.HostOlder ||
-            VersionMismatch.FromSteam("0.7.10.0+abcdef", steam) is not { HostVersion: "0.7.10",
-                LocalVersion: "0.7.3", Difference: VersionDifference.LocalOlder } ||
+            VersionMismatch.FromSteam("0.7.10.0+abcdef", steam) is not {
+                HostVersion: "0.7.10",
+                LocalVersion: "0.7.3", Difference: VersionDifference.LocalOlder
+            } ||
             VersionMismatch.FromSteam("0.7.2.0", steam)?.Difference != VersionDifference.HostOlder ||
             VersionMismatch.FromSteam("0.7.3.0+abcdef", steam)?.Difference != VersionDifference.DifferentBuild ||
             VersionMismatch.FromSteam("<b>0.9.0</b>", steam) is not { HostVersion: null, Difference: VersionDifference.Unknown }) {
