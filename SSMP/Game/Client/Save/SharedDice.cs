@@ -116,7 +116,8 @@ internal static partial class SharedDice {
         "SpawnFromPool", "SpawnFromPoolV2", "CreatePoolObjects", "FlingObject", "FlingObjects", "FlingObjectsV2",
         "FlingObjectsFromGlobalPool", "FlingObjectsFromGlobalPoolV2", "FlingObjectsFromGlobalPoolV3",
         "FlingObjectsFromGlobalPoolVel", "AudioPlayerOneShot", "AudioPlayerOneShotSingle", "AudioPlayRandom",
-        "AudioPlayRandomSingle", "PlayRandomSound", "PlayRandomAnimation", "Tk2dSpriteSetIdRandom", "WalkLeftRight"
+        "AudioPlayRandomSingle", "PlayRandomSound", "PlayRandomAnimation", "Tk2dSpriteSetIdRandom", "WalkLeftRight",
+        nameof(WallClingerSetMovementState)
     ];
 
     /// <summary>
@@ -977,6 +978,11 @@ internal static partial class SharedDice {
     /// roll in the same moment, and none of that is done again in the other game: the player is that game's own.
     /// </summary>
     private static void OnRollingActionEnter(Action<FsmStateAction> orig, FsmStateAction self) {
+        if (self is WallClingerSetMovementState climb && !WallClingerRoll.StartsRandomMove(climb)) {
+            orig(self);
+            return;
+        }
+
         // The start of the action as it would be is made into an action apart from this hook (EnterCall): a lambda in
         // it made its parameters into a closure on every start of an action that rolls, in the whole game
         // A thing that a creature threw rolls by its name, the same in every game (ThrownThings), whatever set it off

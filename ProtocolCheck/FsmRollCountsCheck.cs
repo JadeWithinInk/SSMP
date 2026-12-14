@@ -7,6 +7,7 @@ namespace ProtocolCheck;
 
 internal static class FsmRollCountsCheck {
     public static void Run() {
+        WallClingerRollCheck.Run();
         const int attack = 1, spike = 2, attackTell = 3, counterTell = 4, passive = 5, nestedAttack = 6;
         HashSet<int> hunter = [attack, attackTell, nestedAttack];
         HashSet<int> counter = [spike, counterTell];
