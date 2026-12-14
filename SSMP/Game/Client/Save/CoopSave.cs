@@ -947,7 +947,6 @@ internal partial class CoopSave {
         _lookStates.Clear();
         _ownLeaps.Clear();
         _othersCatchWay = null;
-        ChildPicks.Clear();
         _toolChecks.Clear();
         _extractStates.Clear();
         _heroMovesKeptOff.Clear();

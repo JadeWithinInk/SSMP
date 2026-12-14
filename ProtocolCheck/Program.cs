@@ -81,6 +81,7 @@ internal static class Program {
         ("--rescue-cocoon", RescueCocoonCheck.Run),
         ("--machine-keys", MachineKeyCheck.Run),
         ("--creature-replay-snapshot", CreatureReplaySnapshotCheck.Run),
+        ("--room-choices", RoomChoiceCheck.Run),
         ("--creature-motion", CreatureMotionCheck.Run),
         ("--coral-hazards", CoralHazardCheck.Run),
         ("--creature-step-targets", CreatureStepTargetCheck.Run),

@@ -203,7 +203,7 @@ internal partial class CoopSave {
         }
 
         picksByPlayer = false;
-        return ChildPicksIn(state).Any();
+        return ChildPicksIn(state).Any() || IsVineSummon(state);
     }
 
     /// <summary>
@@ -219,6 +219,13 @@ internal partial class CoopSave {
     private static IEnumerable<int> ChildPicksIn(FsmState state) {
         var actions = state.Actions;
         for (var i = 0; i < actions.Length; i++) {
+            if (_markerHooked && actions[i] is GetRandomChildOffScreen {
+                Enabled: true, StoreObject: { UseVariable: true, Name.Length: > 0 }
+            }) {
+                yield return i;
+                continue;
+            }
+
             if (actions[i] is not GetRandomChild {
                     Enabled: true, storeResult: { UseVariable: true, Name.Length: > 0 } kept
                 }) {
@@ -259,8 +266,14 @@ internal partial class CoopSave {
     /// which the game may pick again for the third, sending out two: here it sends out three.
     /// </summary>
     private static void PickChildren(Fsm fsm, FsmState state) {
-        Dictionary<int, GameObject?>? picks = null;
+        var picks = IsVineSummon(state) ? PlanVineChoices(fsm) : null;
         foreach (var index in ChildPicksIn(state)) {
+            if (state.Actions[index] is GetRandomChildOffScreen marker) {
+                picks ??= new Dictionary<int, GameObject?>();
+                picks[index] = ChooseOffScreen(marker);
+                continue;
+            }
+
             var from = fsm.GetOwnerDefaultTarget(((GetRandomChild) state.Actions[index]).gameObject);
             var left = new List<GameObject>();
             if (from != null) {
@@ -331,7 +344,7 @@ internal partial class CoopSave {
 
             var name = reader.ReadString();
             var child = kind == ChildByPlace ? OwnCreatures.Find(null, name) : ScenePath.Find(name, step.Scene);
-            if (child != null) {
+            if (child != null || index < 0 || IsMarkerIndex(fsm, step.StateName, index)) {
                 picks[index] = child;
             }
 
@@ -339,6 +352,10 @@ internal partial class CoopSave {
                 $"[Own creatures] '{step.ObjectPath}' picks '{name}' at '{step.StateName}' of '{fsm.Name}', the " +
                 "child that the scene host's game picked" + (child != null ? "" : ", which is not here")
             );
+        }
+
+        if (step.StateName == VineRoar && VineFolder(fsm) is { } folder) {
+            RememberVines(folder, picks);
         }
 
         if (picks.Count > 0) {
@@ -374,20 +391,33 @@ internal partial class CoopSave {
             return;
         }
 
-        if (ChildPicks.Count == 0 || self.Fsm is not { } fsm || !ChildPicks.TryGetValue(fsm, out var pending) ||
-            pending.State != self.State.Name ||
-            !pending.Picks.Remove(Array.IndexOf(self.State.Actions, self), out var child)) {
+        if (!TakeChildChoice(self, out var child)) {
             orig(self);
             return;
+        }
+
+        if (child != null) {
+            self.storeResult.Value = child;
+        }
+    }
+
+    private static bool TakeChildChoice(FsmStateAction self, out GameObject? child) {
+        child = null;
+        if (ChildPicks.Count == 0 || self.Fsm is not { } fsm || !ChildPicks.TryGetValue(fsm, out var pending) ||
+            pending.State != self.State.Name) {
+            return false;
+        }
+
+        var index = Array.IndexOf(self.State.Actions, self);
+        if (index < 0 || !pending.Picks.Remove(index, out child)) {
+            return false;
         }
 
         if (pending.Picks.Count == 0) {
             ChildPicks.Remove(fsm);
         }
 
-        if (child != null) {
-            self.storeResult.Value = child;
-        }
+        return true;
     }
 
     /// <summary>
