@@ -68,6 +68,7 @@ internal partial class CoopSave {
     private void SetBracing(bool bracing) {
         if (_bracing == bracing) return;
         _bracing = bracing;
+        _braceToken = bracing ? Guid.NewGuid().ToString("N") : "";
         _vitalsRefresh = _vitalsNext = 0f;
     }
 

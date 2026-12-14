@@ -10,6 +10,9 @@ internal partial class CoopSave {
     private HashSet<GameObject> _currentBraces = [];
     private HashSet<GameObject> _previousBraces = [];
     private CoopBounceWindow _coopBounce;
+    private readonly Dictionary<GameObject, BracePose> _bracePoses = [];
+    private string _braceToken = "";
+    private BraceImpact? _outgoingLift;
 
     private void ClearCoopBounce() {
         _bounceOverlap.Clear();
@@ -17,6 +20,11 @@ internal partial class CoopSave {
         _currentBraces.Clear();
         _previousBraces.Clear();
         _coopBounce = default;
+        _outgoingLift = null;
+        foreach (var pose in _bracePoses.Values) {
+            if (pose != null) pose.End();
+        }
+        _bracePoses.Clear();
     }
 
     private void UpdateCoopBounce(HeroController? hero, bool bracing, Dictionary<ushort, GameObject> partners) {
@@ -30,6 +38,11 @@ internal partial class CoopSave {
             if (player != null && player.activeInHierarchy) {
                 ShowBrace(player);
             }
+        }
+
+        foreach (var player in _previousBraces) {
+            if (!_currentBraces.Contains(player) && _bracePoses.Remove(player, out var pose) && pose != null)
+                pose.End();
         }
 
         if (hero == null) {
@@ -83,12 +96,48 @@ internal partial class CoopSave {
         }
 
         ShowRescueBurst(contact);
+        LiftBrace(partners[partner]);
+        if (_vitals.TryGetValue(partner, out var sample) && sample.BraceToken.Length == 32) {
+            _outgoingLift = new BraceImpact(sample.BraceToken, sample.Issued);
+            _vitalsRefresh = _vitalsNext = 0f;
+        }
     }
 
     private void ShowBrace(GameObject player) {
-        if (_currentBraces.Add(player) && !_previousBraces.Contains(player)) {
+        if (!_currentBraces.Add(player)) return;
+        if (!_previousBraces.Contains(player)) {
             ShowRescueBurst(player.transform.position + Vector3.up * .5f);
+            var pose = BracePose.Begin(player);
+            if (pose != null) _bracePoses[player] = pose;
         }
+        if (_bracePoses.TryGetValue(player, out var current) && current != null) current.Draw();
+    }
+
+    private void LiftBrace(GameObject player) {
+        if (_bracePoses.TryGetValue(player, out var pose) && pose != null) pose.Draw(lift: true);
+    }
+
+    private void ReceiveBraceImpact(ushort jumper, BraceImpact impact, float now) {
+        if (!_bracing && _bouncePartners.Count == 0 || _checkKey == 0 || _checkKey != _actionCheck ||
+            _actionRoom != ClientManager.RoomsEntered || !ActionPeer(jumper, out var jumping) ||
+            ActionSettings() is not { CoopActions: true, CoopBounce: true, IsPvpEnabled: false }) return;
+        GameObject? support = null;
+        if (_bracing && impact.Matches(_braceToken, now)) {
+            support = HeroController.SilentInstance?.gameObject;
+        } else {
+            foreach (var (id, body) in _bouncePartners) {
+                if (id == jumper || !_vitals.TryGetValue(id, out var sample) ||
+                    !_playerData.TryGetValue(id, out var member) || member.PlayerObject != body ||
+                    !sample.Bracing(member.LastRoomOrder, now) ||
+                    !impact.Matches(sample.BraceToken, sample.EstimatedTime(now))) continue;
+                support = body;
+                break;
+            }
+        }
+        if (support == null || !support.activeInHierarchy || (jumping.transform.position - support.transform.position).sqrMagnitude >
+            CoopTarget.Reach * CoopTarget.Reach) return;
+        LiftBrace(support);
+        ShowRescueBurst(support.transform.position);
     }
 
     private static ushort? FindBouncePartner(HeroController hero, Dictionary<ushort, GameObject> partners) {

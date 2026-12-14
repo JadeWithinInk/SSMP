@@ -48,8 +48,10 @@ internal sealed class VitalsSample {
         now - _received is >= 0f and < TetherSession.Lease && Read(roomOrder, now) is { Health: > 0 }
             ? _tether : default;
 
+    internal string BraceToken { get; set; } = "";
     internal string AidToken { get; private set; } = "";
     internal float Issued { get; private set; }
+    internal float EstimatedTime(float now) => Issued + (now - _received);
 
     internal bool Bracing(long roomOrder, float now) =>
         _bracing && now - _received < .7f && Read(roomOrder, now) is { Health: > 0 };
@@ -70,6 +72,7 @@ internal sealed class VitalsSample {
         _received = now;
         _value = value;
         _bracing = bracing;
+        BraceToken = "";
         _tether = bracing ? default : tether;
         _handhold = bracing || tether != default ? default : handhold;
         _canInvite = canInvite && !bracing && tether == default && handhold == default;
@@ -82,6 +85,7 @@ internal sealed class VitalsSample {
         _roomOrder == roomOrder && now - _received < Timeout ? _value : null;
 
     internal void Invalidate() {
+        BraceToken = "";
         _value = null;
         AlertUntil = 0f;
     }

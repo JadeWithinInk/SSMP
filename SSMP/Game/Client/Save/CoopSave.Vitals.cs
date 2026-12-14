@@ -55,10 +55,14 @@ internal partial class CoopSave {
         if (!HasVitalsSession() || !SharesVitals(update.PlayerId)) return;
         var player = _playerData[update.PlayerId];
         if (!_vitals.TryGetValue(player.Id, out var sample)) _vitals[player.Id] = sample = new VitalsSample();
-        sample.Receive(_checkKey, player.Room, player.LastRoomOrder, update.Key, update.Scene, update.Sequence,
-            update.Amounts, Time.unscaledTime, update.Part == 1, update.PartnerKey, update.PlayTime,
-            TetherSignal.Decode(update.Part, update.ObjectPath, update.FsmName),
-            HandholdSignal.Decode(update.Part, update.ObjectPath, update.FsmName), update.PartCount == 1);
+        var now = Time.unscaledTime;
+        if (!sample.Receive(_checkKey, player.Room, player.LastRoomOrder, update.Key, update.Scene, update.Sequence,
+                update.Amounts, now, update.Part == 1, update.PartnerKey, update.PlayTime,
+                TetherSignal.Decode(update.Part, update.ObjectPath, update.FsmName),
+                HandholdSignal.Decode(update.Part, update.ObjectPath, update.FsmName), update.PartCount == 1)) return;
+        if (update.Part == 1 && Guid.TryParseExact(update.ObjectPath, "N", out _))
+            sample.BraceToken = update.ObjectPath;
+        if (BraceImpact.Read(update) is { } hit) ReceiveBraceImpact(player.Id, hit, now);
     }
 
     private void TickTeammateVitals() {
@@ -131,19 +135,24 @@ internal partial class CoopSave {
         _lastVitals = stats;
         _vitalsScene = scene;
         var serial = ++_vitalsSequence;
+        var lift = _outgoingLift;
+        _outgoingLift = null;
         foreach (var id in _checkedMembers) {
             if (!SharesVitals(id)) continue;
             var sameRoom = !down && _playerData[id].IsInLocalScene;
             var link = sameRoom ? _tether.For(id) : default;
             var hand = sameRoom ? _handhold.For(id) : default;
-            Send(new CoopSaveUpdate {
+            var update = new CoopSaveUpdate {
                 TargetId = id, Kind = CoopSaveUpdateKind.TeammateVitals, Key = _checkKey,
                 Sequence = serial, Scene = scene, Amounts = stats.Pack(),
                 Part = _bracing ? (ushort) 1 : link != default ? (ushort) link.Mode : (ushort) hand.Mode,
                 PartCount = (ushort) (sameRoom && _handReady && _handhold.Peer == null ? 1 : 0),
                 PartnerKey = _aidToken, PlayTime = now,
-                ObjectPath = link.Offer ?? hand.Offer ?? "", FsmName = link.Request ?? hand.Reply ?? ""
-            });
+                ObjectPath = _bracing && sameRoom ? _braceToken : link.Offer ?? hand.Offer ?? "",
+                FsmName = link.Request ?? hand.Reply ?? ""
+            };
+            if (sameRoom) lift?.WriteTo(update);
+            Send(update);
         }
     }
 }
