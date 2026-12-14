@@ -1,0 +1,214 @@
+using System;
+using System.Collections.Generic;
+using GlobalEnums;
+using SSMP.Game.Settings;
+using SSMP.Ui;
+using SSMP.Util;
+using UnityEngine;
+using Logger = SSMP.Logging.Logger;
+
+namespace SSMP.Game.Client.Save;
+
+internal partial class CoopSave {
+    internal Func<ServerSettings> ActionSettings { private get; set; } = null!;
+    private readonly CoopActionHud _actionHud = new();
+    private readonly Dictionary<ushort, GameObject> _bouncePartners = [];
+    private ulong _actionCheck;
+    private uint _actionRoom;
+    private string _aidToken = "";
+    private bool _bracing;
+    private bool _actionError;
+    private float _safeSince;
+    private float _nearHintUntil;
+
+    private bool InActionSession => _netClient.IsConnected && _sessionSlot > 0 && _checkKey != 0 &&
+        _checkedMembers.Count != 0 && !_netClient.UpdateManager.RestoringQuickWorld &&
+        global::GameManager.SilentInstance is { IsInSceneTransition: false } game &&
+        game.profileID == _sessionSlot && IsInGame();
+
+    private bool PlayingActions(HeroController hero) => _rescue == null && !_held && hero.isActiveAndEnabled &&
+        !hero.cState.dead && !hero.cState.hazardDeath && !hero.cState.hazardRespawning && !hero.cState.transitioning &&
+        global::GameManager.instance is {
+            GameState: GameState.PLAYING, isPaused: false,
+            playerData: { health: > 0, isInventoryOpen: false, atBench: false }
+        } &&
+        GameCameras.SilentInstance is { IsInCinematic: false } && UIManager.instance?.uiState == UIState.PLAYING &&
+        EncounterDps.Paused?.Invoke() != true;
+
+    private static bool CoopInput(HeroController hero) => hero.acceptingInput && !hero.controlReqlinquished &&
+        Application.isFocused && !CoopMessageBox.IsOpen && !UiManager.InternalChatBox.IsOpen && InputHandler.Instance != null;
+
+    private bool ActionPeer(ushort id, out GameObject body) {
+        body = null!;
+        if (!SharesVitals(id) || !_playerData.TryGetValue(id, out var player) || !player.IsInLocalScene ||
+            player.Room != SceneUtil.GetCurrentSceneName() || player.PlayerObject == null ||
+            !player.PlayerObject.activeInHierarchy || TryRescueProgress(id, out _, out _)) return false;
+        body = player.PlayerObject;
+        return true;
+    }
+
+    private bool AidCandidate(ushort id, HeroController hero, out Vector2 offset) {
+        offset = default;
+        if (!ActionPeer(id, out var body) || !_vitals.TryGetValue(id, out var sample) ||
+            sample.AidToken.Length == 0 ||
+            sample.Read(_playerData[id].LastRoomOrder, Time.unscaledTime) is not { } stats ||
+            AidReceipt.Recovery(stats.Health, stats.MaxHealth) == 0) return false;
+        offset = body.transform.position - hero.transform.position;
+        return offset.sqrMagnitude <= CoopTarget.Reach * CoopTarget.Reach;
+    }
+
+    private ushort? FindAidTarget(HeroController hero) {
+        var choice = new CoopTarget();
+        foreach (var id in _checkedMembers) {
+            if (AidCandidate(id, hero, out var delta)) choice.Consider(id, delta.x, delta.y, hero.cState.facingRight);
+        }
+        return choice.Id;
+    }
+
+    private void SetBracing(bool bracing) {
+        if (_bracing == bracing) return;
+        _bracing = bracing;
+        _vitalsRefresh = _vitalsNext = 0f;
+    }
+
+    private void ResetCoopActions(bool endSession = false) {
+        InvalidateAid(endSession);
+        _actionCheck = 0;
+        _safeSince = 0f;
+        if (_nearHintUntil > 0f) _nearHintUntil = -1f;
+        _aidToken = "";
+        SetBracing(false);
+        _bouncePartners.Clear();
+        ClearCoopBounce();
+        NeedolinDuet.Clear();
+        _actionHud.Hide();
+    }
+
+    private void TickCoopActions() {
+        try {
+            if (!InActionSession) {
+                if (_actionCheck != 0) ResetCoopActions();
+                return;
+            }
+            if (_actionCheck != _checkKey || _actionRoom != ClientManager.RoomsEntered) {
+                if (_actionCheck != 0) ResetCoopActions();
+                _actionCheck = _checkKey;
+                _actionRoom = ClientManager.RoomsEntered;
+            }
+            var hero = HeroController.instance;
+            var rules = ActionSettings();
+            var active = rules.CoopActions && !rules.IsPvpEnabled;
+            var playing = PlayingActions(hero);
+            var bounce = active && rules.CoopBounce && playing;
+            var heal = active && rules.CoopHeal && _aidHook != null;
+            var ready = playing && CoopInput(hero);
+            var held = ready && _modSettings.Keybinds.CoopAction.IsPressed;
+            var now = Time.unscaledTime;
+
+            if (heal && _rescue == null && PlayerData.instance is { health: > 0, IsAnyCursed: false }) {
+                if (_aidToken.Length == 0) {
+                    _aidToken = Guid.NewGuid().ToString("N");
+                    _vitalsRefresh = _vitalsNext = 0f;
+                }
+            } else if (_aidToken.Length != 0) {
+                _aidToken = "";
+                _vitalsRefresh = _vitalsNext = 0f;
+                InvalidateAid();
+            }
+            TickAid(hero, now);
+            SetBracing(bounce && held && hero.cState.onGround && !hero.cState.attacking && !hero.cState.isBinding &&
+                !hero.cState.recoiling && !hero.cState.dashing && !hero.cState.swimming &&
+                InputHandler.Instance.inputActions.Down.IsPressed && hero.CheckTouchingGround());
+
+            _bouncePartners.Clear();
+            if (bounce) {
+                foreach (var id in _checkedMembers) {
+                    if (_vitals.TryGetValue(id, out var sample) && ActionPeer(id, out var body) &&
+                        sample.Bracing(_playerData[id].LastRoomOrder, now)) _bouncePartners.Add(id, body);
+                }
+            }
+            UpdateCoopBounce(hero, _bracing, _bouncePartners);
+            NeedolinDuet.Update(rules.CoopActions && rules.CoopDuet && _rescue == null);
+
+            if (!_modSettings.CoopActionsHintShown) {
+                if (!ready || !rules.CoopActions || !(rules.CoopDuet || bounce || heal) || !hero.cState.onGround ||
+                    EncounterDps.Active || Time.time < _vitalsCombatUntil || IsHeroLockedInArena?.Invoke() == true ||
+                    HudGlobalHide.IsHidden || GameCameras.SilentInstance?.IsHudVisible != true) {
+                    _safeSince = 0f;
+                } else if (_safeSince == 0f) {
+                    _safeSince = Time.time;
+                } else if (Time.time - _safeSince >= 2f) {
+                    var key = ActionKey(_modSettings.Keybinds.CoopAction);
+                    Chat(QuickIsHost
+                        ? Lang.Pick($"Co-op actions on ({key}). Disable any or all in Room settings → Co-op actions.",
+                            $"合作动作已开启（合作键 {key}）。可在「房间设置 → 合作动作」中全部或逐项关闭。")
+                        : Lang.Pick($"Co-op actions on ({key}). The host can disable them in Room settings → Co-op actions.",
+                            $"合作动作已开启（合作键 {key}）。可在「房间设置 → 合作动作」中查看，房主可随时关闭。"));
+                    _modSettings.CoopActionsHintShown = true;
+                    _modSettings.Save();
+                }
+            }
+
+            if (!playing || HudGlobalHide.IsHidden || (!bounce && !heal)) {
+                _actionHud.Hide();
+                return;
+            }
+            ShowActionPrompt(hero, held, bounce, heal);
+        } catch (Exception error) {
+            ResetCoopActions();
+            if (_actionError) return;
+            _actionError = true;
+            Logger.Warn($"Co-op actions: {error}");
+        }
+    }
+
+    private static string ActionKey(InControl.PlayerAction action) {
+        var pad = action.GetControllerButtonBinding();
+        return InputHandler._controllerPressed && pad != InControl.InputControlType.None
+            ? ButtonName(pad) : action.GetKeyOrMouseBinding().ToString();
+    }
+
+    private void ShowActionPrompt(HeroController hero, bool held, bool bounce, bool heal) {
+        if (_bracing) {
+            _actionHud.Show(hero.gameObject, Lang.Pick("Ready to boost", "可借力"));
+            return;
+        }
+        if (heal && _sentAid == null && _aidCast is not { Payment.Cancelled: true } && (held || _aidCast != null) &&
+            (_aidCast?.Target ?? FindAidTarget(hero)) is { } id && ActionPeer(id, out var target) && InputHandler.Instance != null) {
+            var data = PlayerData.instance;
+            var hint = _aidCast != null ? Lang.Pick("Binding…", "援助中…") :
+                data.disableSilkAbilities || data.IsAnyCursed || hero.cState.isMaggoted ? Lang.Pick("Cannot bind", "暂时无法援助") :
+                data.silk < SilkSpool.BindCost ? Lang.Pick("Not enough silk", "灵丝不足") :
+                ActionKey(InputHandler.Instance.inputActions.Cast) + Lang.Pick("  Heal", "  援助回血");
+            _actionHud.Show(target, hint);
+            return;
+        }
+        if (bounce && _bouncePartners.Count != 0) {
+            if (FindBouncePartner(hero, _bouncePartners) is { } partner) {
+                _actionHud.Show(_bouncePartners[partner], Lang.Pick("Downstrike to bounce", "下劈借力"));
+                return;
+            }
+        }
+        if (!held && _nearHintUntil == 0f && _modSettings.CoopActionsHintShown &&
+            !EncounterDps.Active && Time.time >= _vitalsCombatUntil && CoopInput(hero)) {
+            foreach (var member in _checkedMembers) {
+                if (ActionPeer(member, out var nearby) &&
+                    ((Vector2) (nearby.transform.position - hero.transform.position)).sqrMagnitude <= 16f) {
+                    _nearHintUntil = Time.time + 3f;
+                    break;
+                }
+            }
+        }
+        if (!held && Time.time < _nearHintUntil && !EncounterDps.Active &&
+            Time.time >= _vitalsCombatUntil && CoopInput(hero)) {
+            var key = ActionKey(_modSettings.Keybinds.CoopAction);
+            _actionHud.Show(hero.gameObject, Lang.Pick($"Hold {key} to cooperate", $"按住 {key} 配合队友"));
+            return;
+        }
+        if (held && bounce && hero.cState.onGround) {
+            _actionHud.Show(hero.gameObject, Lang.Pick("↓  Brace", "↓  提供借力"));
+            return;
+        }
+        _actionHud.Hide();
+    }
+}

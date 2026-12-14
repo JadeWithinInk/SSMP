@@ -84,9 +84,7 @@ internal class SettingsCommand : IServerCommand, ICommandWithDescription {
 
         if (Settings.ServerSettings.IsHostRule(propName) &&
             commandSender is IPlayerCommandSender player && !_serverManager.IsRoomHost(player.Id)) {
-            commandSender.SendMessage(propName == nameof(ServerSettings.AskBeforeSteelSoulDeath)
-                ? "Only the room host may change Steel Soul protection."
-                : "Only the room host may change enemy drop multipliers.");
+            commandSender.SendMessage($"Only the room host may change {propName}.");
             return;
         }
 

@@ -267,6 +267,9 @@ internal partial class CoopSave {
     public void Initialize() {
         EncounterDps.CreateRound = CreateDpsRound;
         MonoBehaviourUtil.Instance.OnLateUpdateEvent += TickDps;
+        _aidHook = CreateHook(typeof(FsmState).GetMethod("OnEnter", InstanceFlags, null, Type.EmptyTypes, null),
+            new Action<Action<FsmState>, FsmState>(OnAidState));
+        MonoBehaviourUtil.Instance.OnLateUpdateEvent += TickCoopActions;
         MonoBehaviourUtil.Instance.OnLateUpdateEvent += TickTeammateVitals;
         var buttonType = typeof(UnityEngine.UI.SaveSlotButton);
         _saveFileStateField = buttonType.GetField("saveFileState", InstanceFlags);
@@ -781,6 +784,9 @@ internal partial class CoopSave {
         FsmEvent fsmEvent,
         FsmEventData eventData
     ) {
+        if (fsmEvent?.Name == "BUTTON DOWN" && self.Name == "Bind" && self.ActiveStateName == "Idle" &&
+            HoldCoopBind(self)) return;
+
         if (_held && fsmEvent != null && GetUpEventNames.Contains(fsmEvent.Name) && self.Name == BenchFsmName &&
             self.ActiveStateName == BenchRestingStateName) {
             return;
@@ -813,6 +819,7 @@ internal partial class CoopSave {
     /// </summary>
     /// <param name="notifyPartner">Whether to tell the partner that the local player left the save.</param>
     private void ResetSession(bool notifyPartner) {
+        ResetCoopActions(endSession: true);
         ResetTeammateVitals();
         EncounterDps.ClearHistory();
         ResetLoanWallet();
@@ -1067,6 +1074,7 @@ internal partial class CoopSave {
     /// <param name="username">Their name, for a member who is already gone from the players.</param>
     private void PartnerLeft(ushort id, string? how, string? username = null) {
         _vitals.Remove(id);
+        ForgetCoopPartner(id);
         ForgetLoanPeer(id);
         var wasChecked = _checkedMembers.Contains(id);
         var hadCheck = _memberChecks.TryGetValue(id, out var check);
@@ -1139,6 +1147,7 @@ internal partial class CoopSave {
     /// Called when the local player disconnects from the server.
     /// </summary>
     public void OnLocalDisconnect() {
+        ResetCoopActions(endSession: true);
         ResetTeammateVitals();
         EncounterDps.ClearHistory();
         if (Logging.CombatSurvey.Enabled) ResetSurveyWaits("disconnect");
@@ -1206,6 +1215,11 @@ internal partial class CoopSave {
     /// ……不用敲环就在，但是我朋友那边需要敲").
     /// </summary>
     public void OnCoopSaveUpdate(CoopSaveUpdate update) {
+        if (update.Kind == CoopSaveUpdateKind.CoopAid) {
+            ReceiveAid(update);
+            return;
+        }
+
         if (update.Kind == CoopSaveUpdateKind.TeammateVitals) {
             ReceiveTeammateVitals(update);
             return;

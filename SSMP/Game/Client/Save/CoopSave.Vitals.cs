@@ -56,7 +56,7 @@ internal partial class CoopSave {
         var player = _playerData[update.PlayerId];
         if (!_vitals.TryGetValue(player.Id, out var sample)) _vitals[player.Id] = sample = new VitalsSample();
         sample.Receive(_checkKey, player.Room, player.LastRoomOrder, update.Key, update.Scene, update.Sequence,
-            update.Amounts, Time.unscaledTime);
+            update.Amounts, Time.unscaledTime, update.Part == 1, update.PartnerKey, update.PlayTime);
     }
 
     private void TickTeammateVitals() {
@@ -124,7 +124,7 @@ internal partial class CoopSave {
         var stats = new TeammateVitals(down ? 0 : Mathf.Clamp(data.health, 0, health), health,
             down ? 0 : data.healthBlue, down ? 0 : Mathf.Clamp(data.silk, 0, silk), silk);
         if (!stats.Valid || scene == _vitalsScene && stats == _lastVitals && now < _vitalsRefresh) return;
-        _vitalsRefresh = now + VitalsSample.Heartbeat;
+        _vitalsRefresh = now + (_bracing ? .25f : VitalsSample.Heartbeat);
         _lastVitals = stats;
         _vitalsScene = scene;
         var serial = ++_vitalsSequence;
@@ -132,7 +132,8 @@ internal partial class CoopSave {
             if (!SharesVitals(id)) continue;
             Send(new CoopSaveUpdate {
                 TargetId = id, Kind = CoopSaveUpdateKind.TeammateVitals, Key = _checkKey,
-                Sequence = serial, Scene = scene, Amounts = stats.Pack()
+                Sequence = serial, Scene = scene, Amounts = stats.Pack(),
+                Part = (ushort) (_bracing ? 1 : 0), PartnerKey = _aidToken, PlayTime = now
             });
         }
     }

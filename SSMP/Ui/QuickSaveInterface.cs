@@ -16,7 +16,7 @@ using static SSMP.Util.Lang;
 namespace SSMP.Ui;
 
 internal sealed partial class QuickSaveInterface {
-    private enum Page { Saves, Bindings, Request, Steel, ConfirmSteelDeath }
+    private enum Page { Saves, Bindings, CoopKey, Request, Steel, ConfirmSteelDeath }
     private const float HoldTime = .8f;
     private readonly CoopSave _save;
     private readonly ModSettings _settings;
@@ -272,7 +272,7 @@ internal sealed partial class QuickSaveInterface {
             return;
         }
         if (actions.MenuCancel.WasPressed) {
-            if (_page == Page.Bindings) ChangePage(Page.Saves);
+            if (_page is Page.Bindings or Page.CoopKey) ChangePage(Page.Saves);
             else _leave = true;
             return;
         }
@@ -296,6 +296,20 @@ internal sealed partial class QuickSaveInterface {
             Add(Pick("Load for everyone", "确认全队读档"), () => FromMenu(() => {
                 if (_save.QuickRequester == requester) _save.QuickAnswerRequest(true);
             }));
+        } else if (_page == Page.CoopKey) {
+            _title.text = Pick("Co-op key", "合作键");
+            _hint.text = _bindingFeedback.Length > 0 ? _bindingFeedback :
+                Pick("Hold with Down to brace for a teammate or Bind to heal them.",
+                    "按住合作键和下方向让队友借力，按合作键和回血键为队友治疗。");
+            BindRow(_settings.Keybinds.CoopAction, false);
+            BindRow(_settings.Keybinds.CoopAction, true);
+            Add(Pick("Restore co-op key defaults", "恢复默认合作键"), () => {
+                _bindingFeedback = "";
+                _settings.Keybinds.CoopAction.ResetBindings();
+                _settings.Save();
+                Render();
+            });
+            Add(Pick("Back", "返回"), () => ChangePage(Page.Saves));
         } else if (_page == Page.Bindings) {
             _title.text = Pick("Shortcut bindings", "快捷键设置");
             _hint.text = _bindingFeedback;
@@ -320,6 +334,7 @@ internal sealed partial class QuickSaveInterface {
                 () => FromMenu(_save.QuickLoadNow), !_save.QuickBusy && slot.Length != 0);
             if (_save.QuickRequester.Length != 0) Add(Pick("Reply to load request", "答复读档请求"), () => ChangePage(Page.Request));
             Add(Pick("Shortcut bindings", "快捷键设置"), () => ChangePage(Page.Bindings));
+            Add(Pick("Co-op key", "合作键"), () => ChangePage(Page.CoopKey));
             Add(Pick("Back", "返回"), () => _leave = true);
         }
         for (var i = _rowsUsed; i < _rows.Length; i++) _rows[i].Button.gameObject.SetActive(false);
@@ -353,8 +368,13 @@ internal sealed partial class QuickSaveInterface {
     }
 
     private void BindRow(PlayerAction action, bool pad) {
-        var name = action == _settings.Keybinds.QuickSave ? Pick("Save", "存档") : Pick("Load", "读档");
-        var binding = pad ? action.GetControllerButtonBinding().ToString() : action.GetKeyOrMouseBinding().ToString();
+        var name = action == _settings.Keybinds.CoopAction ? Pick("Co-op key", "合作键") :
+            action == _settings.Keybinds.QuickSave ? Pick("Save", "存档") : Pick("Load", "读档");
+        var binding = !pad ? action.GetKeyOrMouseBinding().ToString() : action.GetControllerButtonBinding() switch {
+            InputControlType.LeftStickButton => Pick("L3 (click left stick)", "L3（按下左摇杆）"),
+            InputControlType.RightStickButton => Pick("R3 (click right stick)", "R3（按下右摇杆）"),
+            var button => button.ToString()
+        };
         if (binding == "None" || binding.Length == 0) binding = Pick("Unbound", "未绑定");
         Add(name + " · " + (pad ? Pick("Gamepad", "手柄") : Pick("Keyboard", "键盘")) + " · " + binding, () => {
             _listening = action;
@@ -379,8 +399,22 @@ internal sealed partial class QuickSaveInterface {
             IncludeKeys = !_listenOnPad,
             IncludeControllers = _listenOnPad,
             IncludeNonStandardControls = false,
-            OnBindingFound = (_, source) => source is DeviceBindingSource ||
-                source is KeyBindingSource { Control.IncludeCount: 1 } key && key.Control.GetInclude(0) != Key.Escape,
+            OnBindingFound = (target, source) => {
+                if (source is not DeviceBindingSource && (source is not KeyBindingSource { Control.IncludeCount: 1 } key ||
+                    key.Control.GetInclude(0) == Key.Escape)) return false;
+                var keys = _settings.Keybinds;
+                if (target != keys.CoopAction) return true;
+                var controls = InputHandler.Instance.inputActions;
+                if (controls.Down.HasBinding(source) || controls.Cast.HasBinding(source) ||
+                    source is KeyBindingSource keyboard && keyboard.Control.GetInclude(0) == Key.F8) {
+                    _bindingFeedback = Pick("Binding already in use", "该按键已被占用");
+                    EndBinding();
+                    return false;
+                }
+                target.ListenOptions.AllowDuplicateBindingsPerSet = keys.CoopLeave.HasBinding(source) &&
+                    !keys.QuickSave.HasBinding(source) && !keys.QuickLoad.HasBinding(source) && !keys.OpenChat.HasBinding(source);
+                return true;
+            },
             OnBindingAdded = (_, _) => {
                 _settings.Save();
                 EndBinding();

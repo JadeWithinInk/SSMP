@@ -1007,5 +1007,6 @@ internal enum CoopSaveUpdateKind : byte {
     QuickSession,
     BossWishDrops,
     EncounterDps,
-    TeammateVitals
+    TeammateVitals,
+    CoopAid
 }
