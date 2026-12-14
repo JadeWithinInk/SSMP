@@ -33,6 +33,12 @@ internal sealed class VitalsSample {
     private float _received;
     private TeammateVitals? _value;
     private bool _bracing;
+    private TetherSignal _tether;
+
+    internal TetherSignal Tether(long roomOrder, float now) =>
+        now - _received is >= 0f and < TetherSession.Lease && Read(roomOrder, now) is { Health: > 0 }
+            ? _tether : default;
+
     internal string AidToken { get; private set; } = "";
     internal float Issued { get; private set; }
 
@@ -42,7 +48,8 @@ internal sealed class VitalsSample {
     internal float AlertUntil { get; private set; }
 
     internal bool Receive(ulong currentCheck, string currentRoom, long roomOrder, ulong check, string room,
-        ulong sequence, IReadOnlyList<int> data, float now, bool bracing = false, string aidToken = "", float issued = 0f) {
+        ulong sequence, IReadOnlyList<int> data, float now, bool bracing = false, string aidToken = "", float issued = 0f,
+        TetherSignal tether = default) {
         if (check == 0 || check != currentCheck || string.IsNullOrEmpty(room) || room != currentRoom ||
             sequence <= _sequence || data.Count != 5) return false;
         var value = new TeammateVitals(data[0], data[1], data[2], data[3], data[4]);
@@ -54,6 +61,7 @@ internal sealed class VitalsSample {
         _received = now;
         _value = value;
         _bracing = bracing;
+        _tether = bracing ? default : tether;
         AidToken = aidToken;
         Issued = issued;
         return true;

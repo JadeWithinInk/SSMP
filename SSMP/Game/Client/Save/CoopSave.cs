@@ -1075,6 +1075,7 @@ internal partial class CoopSave {
     private void PartnerLeft(ushort id, string? how, string? username = null) {
         _vitals.Remove(id);
         ForgetCoopPartner(id);
+        if (_tether.Peer == id || _tetherTap?.Id == id) StopTether();
         ForgetLoanPeer(id);
         var wasChecked = _checkedMembers.Contains(id);
         var hadCheck = _memberChecks.TryGetValue(id, out var check);

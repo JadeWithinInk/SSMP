@@ -72,6 +72,8 @@ internal partial class CoopSave {
     }
 
     private void ResetCoopActions(bool endSession = false) {
+        StopTether();
+        _blockedUntil = 0f;
         InvalidateAid(endSession);
         _actionCheck = 0;
         _safeSince = 0f;
@@ -101,6 +103,7 @@ internal partial class CoopSave {
             var playing = PlayingActions(hero);
             var bounce = active && rules.CoopBounce && playing;
             var heal = active && rules.CoopHeal && _aidHook != null;
+            var tether = active && rules.CoopTether && playing;
             var ready = playing && CoopInput(hero);
             var held = ready && _modSettings.Keybinds.CoopAction.IsPressed;
             var now = Time.unscaledTime;
@@ -116,12 +119,14 @@ internal partial class CoopSave {
                 InvalidateAid();
             }
             TickAid(hero, now);
-            SetBracing(bounce && held && hero.cState.onGround && !hero.cState.attacking && !hero.cState.isBinding &&
+            TickTether(hero, tether, now);
+            var free = _tether.Mode == TetherMode.Idle;
+            SetBracing(free && bounce && held && hero.cState.onGround && !hero.cState.attacking && !hero.cState.isBinding &&
                 !hero.cState.recoiling && !hero.cState.dashing && !hero.cState.swimming &&
                 InputHandler.Instance.inputActions.Down.IsPressed && hero.CheckTouchingGround());
 
             _bouncePartners.Clear();
-            if (bounce) {
+            if (free && bounce) {
                 foreach (var id in _checkedMembers) {
                     if (_vitals.TryGetValue(id, out var sample) && ActionPeer(id, out var body) &&
                         sample.Bracing(_playerData[id].LastRoomOrder, now)) _bouncePartners.Add(id, body);
@@ -131,7 +136,7 @@ internal partial class CoopSave {
             NeedolinDuet.Update(rules.CoopActions && rules.CoopDuet && _rescue == null);
 
             if (!_modSettings.CoopActionsHintShown) {
-                if (!ready || !rules.CoopActions || !(rules.CoopDuet || bounce || heal) || !hero.cState.onGround ||
+                if (!ready || !rules.CoopActions || !(rules.CoopDuet || bounce || heal || tether) || !hero.cState.onGround ||
                     EncounterDps.Active || Time.time < _vitalsCombatUntil || IsHeroLockedInArena?.Invoke() == true ||
                     HudGlobalHide.IsHidden || GameCameras.SilentInstance?.IsHudVisible != true) {
                     _safeSince = 0f;
@@ -149,11 +154,12 @@ internal partial class CoopSave {
                 }
             }
 
-            if (!playing || HudGlobalHide.IsHidden || (!bounce && !heal)) {
+            if (!playing || HudGlobalHide.IsHidden || (!bounce && !heal && !tether)) {
                 _actionHud.Hide();
                 return;
             }
-            ShowActionPrompt(hero, held, bounce, heal);
+            if (tether && ShowTetherPrompt(hero, held)) return;
+            ShowActionPrompt(hero, held, bounce, heal, _canOfferTether);
         } catch (Exception error) {
             ResetCoopActions();
             if (_actionError) return;
@@ -168,7 +174,7 @@ internal partial class CoopSave {
             ? ButtonName(pad) : action.GetKeyOrMouseBinding().ToString();
     }
 
-    private void ShowActionPrompt(HeroController hero, bool held, bool bounce, bool heal) {
+    private void ShowActionPrompt(HeroController hero, bool held, bool bounce, bool heal, bool tether) {
         if (_bracing) {
             _actionHud.Show(hero.gameObject, Lang.Pick("Ready to boost", "可借力"));
             return;
@@ -205,8 +211,10 @@ internal partial class CoopSave {
             _actionHud.Show(hero.gameObject, Lang.Pick($"Hold {key} to cooperate", $"按住 {key} 配合队友"));
             return;
         }
-        if (held && bounce && hero.cState.onGround) {
-            _actionHud.Show(hero.gameObject, Lang.Pick("↓  Brace", "↓  提供借力"));
+        if (held && (bounce || tether) && hero.cState.onGround) {
+            var hint = bounce && tether ? Lang.Pick("↓  Brace    ↑  Offer silk", "↓  提供借力    ↑  伸出灵丝") :
+                bounce ? Lang.Pick("↓  Brace", "↓  提供借力") : Lang.Pick("↑  Offer silk", "↑  伸出灵丝");
+            _actionHud.Show(hero.gameObject, hint);
             return;
         }
         _actionHud.Hide();
