@@ -32,10 +32,17 @@ internal sealed class VitalsSample {
     private long _roomOrder;
     private float _received;
     private TeammateVitals? _value;
+    private bool _bracing;
+    internal string AidToken { get; private set; } = "";
+    internal float Issued { get; private set; }
+
+    internal bool Bracing(long roomOrder, float now) =>
+        _bracing && now - _received < .7f && Read(roomOrder, now) is { Health: > 0 };
+
     internal float AlertUntil { get; private set; }
 
     internal bool Receive(ulong currentCheck, string currentRoom, long roomOrder, ulong check, string room,
-        ulong sequence, IReadOnlyList<int> data, float now) {
+        ulong sequence, IReadOnlyList<int> data, float now, bool bracing = false, string aidToken = "", float issued = 0f) {
         if (check == 0 || check != currentCheck || string.IsNullOrEmpty(room) || room != currentRoom ||
             sequence <= _sequence || data.Count != 5) return false;
         var value = new TeammateVitals(data[0], data[1], data[2], data[3], data[4]);
@@ -46,6 +53,9 @@ internal sealed class VitalsSample {
         _roomOrder = roomOrder;
         _received = now;
         _value = value;
+        _bracing = bracing;
+        AidToken = aidToken;
+        Issued = issued;
         return true;
     }
 

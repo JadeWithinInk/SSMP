@@ -33,6 +33,8 @@ internal class ModSettings : IModSettings {
     [JsonProperty(NullValueHandling = NullValueHandling.Ignore)]
     public Keybinds Keybinds { get; private set; } = new();
 
+    public bool CoopActionsHintShown { get; set; }
+
     /// <inheritdoc/>
     public string ConnectAddress {
         get;

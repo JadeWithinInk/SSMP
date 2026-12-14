@@ -453,6 +453,7 @@ internal class ClientManager : IClientManager {
             MarkTalkStoryPaidInSave = story => _coopSave!.MarkTalkStoryPaid(story)
         };
         _coopSave = new CoopSave(netClient, _playerData, modSettings, uiManager) {
+            ActionSettings = () => _isHostingServer ? _modSettings.ServerSettings ?? _serverSettings : _serverSettings,
             IsFriendlyPlayer = player => !_serverSettings.IsPvpEnabled ||
                 _serverSettings.TeamsEnabled && Team != Team.None && player.Team == Team,
             LocalDpsName = () => _username ?? _modSettings.Username,

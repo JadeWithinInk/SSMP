@@ -165,6 +165,18 @@ public interface IServerSettings {
     /// <summary>Whether a clash or parry pauses only the game of the player who made it, which then catches up.</summary>
     bool LocalClashHitstop { get; }
 
+    /// <summary>Whether co-op actions are active. Switching this off keeps the individual choices.</summary>
+    bool CoopActions { get; }
+
+    /// <summary>Whether a downstrike can bounce off a braced teammate outside PvP.</summary>
+    bool CoopBounce { get; }
+
+    /// <summary>Whether a player can spend silk to heal a teammate outside PvP.</summary>
+    bool CoopHeal { get; }
+
+    /// <summary>Whether nearby needolin performers share additional audiovisual effects.</summary>
+    bool CoopDuet { get; }
+
     /// <summary>The multiplier for ordinary enemy rosary drops: 0 original, 1 ×1.5, 2 ×2.</summary>
     byte EnemyRosaryDropMultiplier { get; }
 

@@ -71,6 +71,7 @@ internal sealed class RoomSettingsView {
         AddSwitch(rules, nameof(IServerSettings.AlwaysShowMapIcons), "Share all map locations", "全员共享地图位置");
         AddSwitch(rules, nameof(IServerSettings.OnlyBroadcastMapIconWithCompass), "Share with compass if above is off", "关闭全员共享时，罗盘可共享");
 
+        AddCoopActions(AddPage("Co-op actions", "合作动作"));
         AddEnemyHealth(AddPage("Enemy health", "怪物血量"));
         var needle = AddPage("PvP · Needle and silk skills", "PvP · 织针与丝技");
         AddDamage(needle, nameof(IServerSettings.NeedleDamage), "Needle", "织针普攻");
@@ -211,6 +212,25 @@ internal sealed class RoomSettingsView {
         AddRuleOption<bool>(page, key, english, chinese, SwitchValues, value => value ? 1 : 0, index => index == 1);
 
     private static string[] SwitchValues() => [Pick("Off", "关闭"), Pick("On", "开启")];
+
+    private void AddCoopActions(Page page) {
+        AddSwitch(page, nameof(IServerSettings.CoopActions), "Enable co-op actions", "合作动作总开关");
+        page.Height += RuleGroupGap;
+        AddSwitch(page, nameof(IServerSettings.CoopBounce), "Teammate bounce", "借力跳跃");
+        AddSwitch(page, nameof(IServerSettings.CoopHeal), "Heal a teammate", "援助回血");
+        AddSwitch(page, nameof(IServerSettings.CoopDuet), "Needolin duet effects", "合奏共鸣特效");
+        var note = Label(page.Root, "CoopHelp", "", .03f, .97f, page.Height, TextAnchor.UpperLeft, height: 3 * RowHeight);
+        page.RefreshRows.Add((settings, _) => {
+            note.text = (!settings.CoopActions
+                ? Pick("Actions off. Your choices above are saved.", "合作动作已关闭，保留各项设置。")
+                : settings.IsPvpEnabled
+                    ? Pick("Bounce and healing are disabled in PvP.", "玩家对战中无法借力跳跃或援助回血。")
+                    : Pick("Hold the co-op key with Down to brace or Bind to heal a teammate.",
+                        "按住合作键和下方向让队友借力，按合作键和回血键为队友治疗。")) +
+                "\n" + Pick("Rebind in Pause → Co-op save → Co-op key.", "改键请前往「暂停 → 联机存档 → 合作键」。");
+        });
+        page.Height += 3 * RowHeight;
+    }
 
     private void AddDropMultiplier(Page page, string key, string english, string chinese) =>
         AddRuleOption<byte>(page, key, english, chinese, () => DropMultiplierValues,

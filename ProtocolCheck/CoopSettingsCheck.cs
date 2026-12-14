@@ -1,0 +1,66 @@
+extern alias production;
+
+using Newtonsoft.Json;
+using production::SSMP.Game.Settings;
+using production::SSMP.Networking;
+using production::SSMP.Networking.Packet;
+using production::SSMP.Networking.Packet.Data;
+using production::SSMP.Util;
+
+namespace ProtocolCheck;
+
+internal static class CoopSettingsCheck {
+    public static void Run() {
+        var legacy = JsonConvert.DeserializeObject<ServerSettings>("{\"LocalClashHitstop\":false}")!;
+        Require(Flags(new ServerSettings()) == 15 && Flags(legacy) == 15 && !legacy.LocalClashHitstop,
+            "New and upgraded rooms must enable every co-op action without resetting other rules.");
+        Require(ModVersion.HandshakeVersion != $"{ModVersion.Short}-11mr" && ModVersion.HandshakeVersion.Length <= 10,
+            "Peers using the previous room settings layout must be rejected at the handshake.");
+
+        for (var flags = 0; flags < 16; flags++) {
+            var host = new ServerSettings {
+                CoopActions = (flags & 1) != 0, CoopBounce = (flags & 2) != 0,
+                CoopHeal = (flags & 4) != 0, CoopDuet = (flags & 8) != 0
+            };
+            var saved = JsonConvert.DeserializeObject<ServerSettings>(JsonConvert.SerializeObject(host))!;
+            Require(Flags(saved) == flags, "Saving the master switch must retain each individual choice.");
+            var server = host.GetCopy();
+            server.SetAllProperties(legacy, includeHostRules: false);
+            Require(Flags(server) == flags && !server.LocalClashHitstop, "A non-host changed a co-op rule.");
+
+            var update = new ServerSettingsUpdate { ServerSettings = server };
+            var wire = new Packet();
+            update.WriteData(wire);
+            var incoming = new ServerSettingsUpdate();
+            incoming.ReadData(new Packet(wire.ToArray()));
+            var guest = new ServerSettings();
+            var changes = new List<string>();
+            guest.ChangeEvent += changes.Add;
+            guest.SetAllProperties(incoming.ServerSettings);
+            guest.SetAllProperties(incoming.ServerSettings);
+            Require(Flags(guest) == flags && changes.Count(ServerSettings.IsCoopRule) ==
+                4 - System.Numerics.BitOperations.PopCount((uint) flags),
+                "Live updates must apply once per changed co-op rule.");
+
+            var join = new ServerInfo {
+                ConnectionResult = ServerConnectionResult.Accepted, AddonOrder = [],
+                ServerSettingsUpdate = update, PlayerInfos = []
+            };
+            var packet = new Packet();
+            join.WriteData(packet);
+            var reader = new Packet(packet.ToArray());
+            var received = new ServerInfo();
+            received.ReadData(reader);
+            Require(Flags(received.ServerSettingsUpdate.ServerSettings) == flags && reader.RemainingBytes == 0,
+                "Joining a room must carry all four settings without shifting the roster.");
+        }
+        Console.WriteLine("Co-op actions passed: defaults, persistence, host control, live updates and late join.");
+    }
+
+    private static int Flags(ServerSettings s) =>
+        (s.CoopActions ? 1 : 0) | (s.CoopBounce ? 2 : 0) | (s.CoopHeal ? 4 : 0) | (s.CoopDuet ? 8 : 0);
+
+    private static void Require(bool condition, string message) {
+        if (!condition) throw new InvalidOperationException(message);
+    }
+}

@@ -183,6 +183,7 @@ internal static class NeedolinCoop {
     /// </summary>
     public static void ClearRemotePerformers() {
         RemotePerformers.Clear();
+        NeedolinDuet.Clear();
         NeedolinRemoteAudio.StopAll();
     }
 

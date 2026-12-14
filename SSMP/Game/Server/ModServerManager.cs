@@ -43,7 +43,7 @@ internal class ModServerManager : ServerManager {
         _modSettings = modSettings;
         _settingsCommand = new SettingsCommand(this, InternalServerSettings);
         serverSettings.ChangeEvent += name => {
-            if (name == nameof(ServerSettings.AskBeforeSteelSoulDeath)) {
+            if (name == nameof(ServerSettings.AskBeforeSteelSoulDeath) || Settings.ServerSettings.IsCoopRule(name)) {
                 SSMP.Util.ThreadUtil.RunActionOnMainThread(modSettings.Save);
             }
         };

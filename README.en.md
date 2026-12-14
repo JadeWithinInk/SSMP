@@ -46,6 +46,12 @@ Hosts and guests can open **Pause → Options → Personal settings** and choose
 
 Under **Skin**, players can change their character and slash appearance. When the room allows teammate skins, other players with the same skin assets can see the chosen look. Players using the game's original appearance can also recolour their cloak with Player Color. Teammates need Player Color to see the cloak colour.
 
+Co-op actions are on by default. The host can disable all or individual actions in **Pause → Options → Room settings → Co-op actions**. Rebind the co-op key (default `G` or click the left stick) in **Pause → Co-op save → Co-op key**. PvP disables teammate bounces and healing.
+
+- Hold the co-op key and Down on solid ground. A teammate can bounce off you with a downstrike once per jump, without gaining silk or hurting you.
+- Hold the co-op key and face an injured teammate nearby. Press Bind when the prompt appears over them to spend one bind and restore up to two masks, even at full health yourself. Getting hit interrupts the bind as usual. If the teammate moves out of range, goes down or reaches full health, the silk is refunded.
+- Play the needolin together nearby for a thread of silk and a short harmony. This adds no gameplay bonuses.
+
 To borrow rosaries, open **Pause → Options → Rosary loans**, choose a teammate and an amount, and send the request. Your teammate sees your name and the amount while playing and can keep fighting. Opening the pause menu brings up the choice to lend or decline. If the pause menu is already open, the choice appears immediately. To repay some or all of a loan, choose the same teammate in **Rosary loans** and select **Repay**.
 
 A red-threaded needle at the screen edge helps you regroup. A solid needle points to an off-screen teammate in your room or to a local exit leading directly to their room. A hollow needle shows their approximate map direction. With one teammate sharing their location, tracking starts automatically. To choose among several, select **Choose needle target** in **Rosary loans**.

@@ -32,6 +32,7 @@ internal class Keybinds : PlayerActionSet {
     /// lying in a cocoon can't pause either: the one way out would be shut at the one moment it is needed.
     /// </summary>
     public PlayerAction CoopLeave { get; }
+    public PlayerAction CoopAction { get; }
     public PlayerAction QuickSave { get; }
     public PlayerAction QuickLoad { get; }
 
@@ -42,6 +43,10 @@ internal class Keybinds : PlayerActionSet {
         CoopLeave = CreatePlayerAction("CoopLeave");
         CoopLeave.AddDefaultBinding(Key.K);
         CoopLeave.AddDefaultBinding(new DeviceBindingSource(CoopButton));
+
+        CoopAction = CreatePlayerAction(nameof(CoopAction));
+        CoopAction.AddDefaultBinding(Key.G);
+        CoopAction.AddDefaultBinding(new DeviceBindingSource(CoopButton));
 
         QuickSave = CreatePlayerAction("QuickSave");
         QuickSave.AddDefaultBinding(Key.F5);

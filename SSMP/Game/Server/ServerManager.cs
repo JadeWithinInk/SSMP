@@ -1237,6 +1237,8 @@ internal abstract partial class ServerManager : IServerManager {
             return;
         }
 
+        if (update.Kind == CoopSaveUpdateKind.CoopAid &&
+            (update.RoomTargets != null || update.TargetId == CoopTargets.Everyone)) return;
         if (update.Kind == CoopSaveUpdateKind.HostSave && !IsRoomHost(playerData)) return;
 
         SceneHandoffTrace.Record("server-received", update, id, playerData.IsSceneHost);
