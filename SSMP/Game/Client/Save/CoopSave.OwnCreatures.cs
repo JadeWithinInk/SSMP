@@ -577,6 +577,7 @@ internal partial class CoopSave {
             new Action<Action<HutongGames.PlayMaker.Actions.GetRandomChild>,
                 HutongGames.PlayMaker.Actions.GetRandomChild>(OnChildPick)
         ));
+        RegisterRoomChoiceHooks();
 
         // Its checks of what a player has on (see CoopSave.OwnToolChecks)
         _ownCreatureHooks.Add(CreateHook(
@@ -617,6 +618,16 @@ internal partial class CoopSave {
         var start = Diag.Start();
         var from = self.ActiveStateName;
         OnOwnCreatureStepTimed(orig, self, toState);
+        if (from == VineRoar && self.ActiveStateName != VineRoar &&
+            ChildPicks.TryGetValue(self, out var pending) && pending.State == VineRoar) {
+            ChildPicks.Remove(self);
+        }
+
+        if (VineChoices.Count > 0 && from is "Grow Front" or "Grow Back" && self.Name == "Control" &&
+            self.ActiveStateName is not ("Grow Front" or "Grow Back") && self.GameObject != null) {
+            VineChoices.Remove(self.GameObject);
+        }
+
         var ms = Diag.Ms(start);
         if (ms >= Diag.SlowHookMs) {
             Diag.Log(

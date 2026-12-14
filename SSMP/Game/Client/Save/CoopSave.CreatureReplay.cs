@@ -177,6 +177,8 @@ internal partial class CoopSave {
 
     private void ResetCreatureReplay() {
         _creatureReplayGeneration++;
+        ChildPicks.Clear();
+        VineChoices.Clear();
         foreach (var held in _heldStill.Values) {
             if (held.Body != null && held.Body.linearVelocity == Vector2.zero) {
                 held.Body.linearVelocity = held.Speed;
