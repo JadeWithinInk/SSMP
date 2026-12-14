@@ -203,6 +203,11 @@ internal static partial class SharedDice {
             yield return (onEnter, new Action<Action<FsmStateAction>, FsmStateAction>(OnRollingActionEnter));
         }
 
+        var delayed = typeof(SpawnObjectFromGlobalPoolDelay).GetMethod("OnEnter", flags);
+        if (delayed?.DeclaringType == typeof(SpawnObjectFromGlobalPoolDelay)) {
+            yield return (delayed, new Action<Action<FsmStateAction>, FsmStateAction>(OnDelayedSpawnEnter));
+        }
+
         foreach (var buzz in GetBuzzHooks()) {
             yield return buzz;
         }

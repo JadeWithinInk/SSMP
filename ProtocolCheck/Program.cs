@@ -74,6 +74,7 @@ internal static class Program {
         ("--direct-scheduling", CoopEventOrderCheck.RunDirectScheduling),
         ("--coop-event-order", CoopEventOrderCheck.Run),
         ("--fsm-roll-counts", FsmRollCountsCheck.Run),
+        ("--delayed-spawn", DelayedSpawnCheck.Run),
         ("--creature-blow-order", CreatureBlowOrderCheck.Run),
         ("--creature-lifecycle", CreatureLifecycleCheck.Run),
         ("--creature-first-display", CreatureFirstDisplayCheck.Run),
