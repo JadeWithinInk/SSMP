@@ -1,4 +1,6 @@
 using System;
+using System.Collections.Generic;
+using System.Globalization;
 
 namespace SSMP.Game.Client.Save;
 
@@ -23,6 +25,18 @@ internal readonly record struct TetherSignal(TetherMode Mode, string? Offer, str
     }
 }
 
+internal readonly record struct ObservedTether(TetherMode Mode, ushort Partner, int PairId) {
+    internal static ObservedTether Decode(IReadOnlyList<int> fields) {
+        if (fields is not [var mode, >= 0 and < ushort.MaxValue, var pair] ||
+            mode is not ((int) TetherMode.Anchor or (int) TetherMode.Request or (int) TetherMode.Pull)) return default;
+        return new ObservedTether((TetherMode) mode, (ushort) fields[1], pair);
+    }
+
+    internal bool With(ushort id, ObservedTether other) =>
+        Mode == TetherMode.Anchor && other.Mode is TetherMode.Request or TetherMode.Pull &&
+        Partner != id && other.Partner == id && other.PairId == PairId;
+}
+
 internal sealed class TetherSession {
     internal const float Reach = 10f;
     internal const float Pulse = .15f;
@@ -32,6 +46,7 @@ internal sealed class TetherSession {
     internal TetherSignal Signal { get; private set; }
     internal TetherMode Mode => Signal.Mode;
     internal ushort? Peer { get; private set; }
+    internal int PairId { get; private set; }
     private float _until;
 
     internal TetherSignal For(ushort peer) => Mode == TetherMode.Offer || peer == Peer ? Signal : default;
@@ -43,14 +58,19 @@ internal sealed class TetherSession {
     internal bool Accept(ushort id, TetherSignal invitation, float now) {
         if (Mode != TetherMode.Idle || invitation.Mode != TetherMode.Offer) return false;
         Peer = id;
-        Signal = new(TetherMode.Request, invitation.Offer, Guid.NewGuid().ToString("N"));
+        var request = Guid.NewGuid().ToString("N");
+        PairId = int.Parse(request.AsSpan(0, 8), NumberStyles.HexNumber, CultureInfo.InvariantCulture);
+        Signal = new(TetherMode.Request, invitation.Offer, request);
         _until = now + MaxWait;
         return true;
     }
 
     internal bool Grant(ushort id, TetherSignal request, float now) {
         if (Mode != TetherMode.Offer || request.Mode != TetherMode.Request || request.Offer != Signal.Offer) return false;
+        if (request.Request is not { Length: 32 } token || !int.TryParse(token.AsSpan(0, 8), NumberStyles.HexNumber,
+                CultureInfo.InvariantCulture, out var pair)) return false;
         Peer = id;
+        PairId = pair;
         Signal = request with { Mode = TetherMode.Anchor };
         _until = now + MaxWait + MaxPull;
         return true;
@@ -76,6 +96,7 @@ internal sealed class TetherSession {
 
     internal void Clear() {
         Peer = null;
+        PairId = 0;
         Signal = default;
         _until = 0f;
     }

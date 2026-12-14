@@ -18,11 +18,35 @@ internal partial class CoopSave {
         if (!TetherRoute.InReach(start, end) || GetGroundRightBelow(hero, anchor) is not { } ground ||
             IsTheRoomsHarm(ground)) return false;
 
+        bool Safe(Point point) => SafeTetherLanding(hero, new Vector2(point.X, point.Y));
         TetherClearance Sweep(Point a, Point b) => SweepTether(hero, new Vector2(a.X, a.Y) + offset,
             new Vector2(b.X, b.Y) + offset, size);
-        if (!TetherRoute.TryPlan(start, end, Sweep, _tetherRoute)) return false;
+        if (!TetherRoute.TryApproach(start, end, Sweep, Safe, _tetherRoute)) return false;
         foreach (var point in _tetherRoute) points.Add(new Vector2(point.X, point.Y));
         return true;
+    }
+
+    private bool SafeTetherLanding(HeroController hero, Vector2 landing) {
+        if (hero == null || hero.rb2d == null || !hero.TryGetComponent<Collider2D>(out var body) ||
+            !body.isActiveAndEnabled || body.isTrigger) return false;
+        var bounds = body.bounds;
+        var feet = hero.rb2d.position.y - bounds.min.y;
+        var edge = Vector2.right * (bounds.extents.x * .8f);
+        landing.x += bounds.center.x - hero.rb2d.position.x;
+        return Supported(landing) && Supported(landing - edge) && Supported(landing + edge);
+
+        bool Supported(Vector2 point) {
+            Physics2D.Raycast(point, Vector2.down, new ContactFilter2D().NoFilter(), _tetherHits,
+                feet + PutBackGroundSlack);
+            foreach (var hit in _tetherHits) {
+                var obstacle = TetherObstacle(hero, hit.collider);
+                if (obstacle == TetherClearance.Clear) continue;
+                return obstacle == TetherClearance.Terrain && hit.normal.y >= .65f &&
+                    (PutBackGroundLayerMask & (1 << hit.collider.gameObject.layer)) != 0 &&
+                    !IsTheRoomsHarm(hit.collider) && !PersonalPlaces.Contains(hit.collider.gameObject);
+            }
+            return false;
+        }
     }
 
     private bool ClearTetherStep(HeroController hero, Vector2 destination) =>
@@ -82,6 +106,8 @@ internal partial class CoopSave {
 
         if (!other.isTrigger) return IsGroundForThePlayer(other) ? TetherClearance.Terrain : TetherClearance.Clear;
         var layer = (PhysLayers) other.gameObject.layer;
+        if (layer == PhysLayers.ACTIVE_REGION && other.TryGetComponent<ActiveRegion>(out _) &&
+            other.GetComponentInParent<CameraController>() != null) return TetherClearance.Clear;
         if (layer is PhysLayers.TERRAIN or PhysLayers.HERO_ONLY or PhysLayers.WATER ||
             other.GetComponentInParent<PlayMakerFSM>() is { isActiveAndEnabled: true } &&
             layer is PhysLayers.HERO_DETECTOR or PhysLayers.DEFAULT or PhysLayers.ACTIVE_REGION) {

@@ -1,10 +1,11 @@
-using TMProOld;
+using SSMP.Ui.Component;
 using UnityEngine;
+using UnityEngine.UI;
 
 namespace SSMP.Ui;
 
 internal sealed class CoopActionHud {
-    private TextMeshProUGUI? _label;
+    private Text? _label;
     private Canvas? _canvas;
 
     internal void Hide() {
@@ -24,12 +25,17 @@ internal sealed class CoopActionHud {
         }
         if (_label == null || _canvas == null) {
             _canvas = root.GetComponent<Canvas>();
-            _label = TopRightHud.CreateText((RectTransform) root.transform, "Co-op action", text, Vector2.zero,
-                new Vector2(460f, 42f), 25f);
+            _label = WaitingRoomPanel.CreateLabel(root.transform, "Co-op action", "", Vector2.one, Vector2.one,
+                new Vector2(560f, 44f), Vector2.zero, 25, new Color32(248, 226, 186, 255), TextAnchor.MiddleCenter);
             _label.rectTransform.pivot = new Vector2(.5f, .5f);
-            _label.alignment = TextAlignmentOptions.Center;
-            _label.color = new Color32(248, 226, 186, 255);
+            _label.supportRichText = false;
+            _label.raycastTarget = false;
+            _label.resizeTextForBestFit = true;
+            _label.resizeTextMinSize = 16;
+            _label.resizeTextMaxSize = 25;
+            _label.gameObject.AddComponent<Outline>().effectColor = new Color(0f, 0f, 0f, .8f);
         }
+        if (_label.font != Resources.FontManager.UIFontRegular) _label.font = Resources.FontManager.UIFontRegular;
         if (_label.text != text) _label.text = text;
         _label.rectTransform.anchoredPosition = ((Vector2) point - _canvas.pixelRect.max) / _canvas.scaleFactor;
         if (!_label.gameObject.activeSelf) _label.gameObject.SetActive(true);
