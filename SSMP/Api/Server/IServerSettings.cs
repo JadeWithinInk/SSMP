@@ -186,6 +186,12 @@ public interface IServerSettings {
     /// <summary>Whether a successful parry protects a close teammate from the same confirmed strike.</summary>
     bool CoopGuard { get; }
 
+    /// <summary>Whether a downed player can move their rescue cocoon.</summary>
+    bool CoopCrawl { get; }
+
+    /// <summary>Whether teammates can touch needles for a harmless clash.</summary>
+    bool CoopClash { get; }
+
     /// <summary>The multiplier for ordinary enemy rosary drops: 0 original, 1 ×1.5, 2 ×2.</summary>
     byte EnemyRosaryDropMultiplier { get; }
 

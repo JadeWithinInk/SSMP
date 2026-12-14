@@ -78,6 +78,7 @@ internal partial class CoopSave {
         _tetherView.Clear();
         ClearObservedTethers();
         ClearObservedCarries();
+        ClearNeedleClash();
         ReleaseCarry();
         ClearGuards();
         _carryReady = false;
@@ -155,10 +156,13 @@ internal partial class CoopSave {
             DrawTether(hero, tether && _carry.Peer == null && !_bracing);
             DrawObservedTethers(hero, tether);
             DrawObservedCarries(carry, now);
+            TickNeedleClash(hero, active && rules.CoopClash && playing, now);
             NeedolinDuet.Update(rules.CoopActions && rules.CoopDuet && _rescue == null);
 
             if (!_modSettings.CoopActionsHintShown) {
-                if (!ready || !rules.CoopActions || !(rules.CoopDuet || bounce || heal || tether || carry || active && rules.CoopGuard) || !hero.cState.onGround ||
+                var available = rules.CoopDuet || bounce || heal || tether || carry ||
+                    active && (rules.CoopGuard || rules.CoopClash || rules.CoopCrawl);
+                if (!ready || !rules.CoopActions || !available || !hero.cState.onGround ||
                     EncounterDps.Active || Time.time < _vitalsCombatUntil || IsHeroLockedInArena?.Invoke() == true ||
                     HudGlobalHide.IsHidden || GameCameras.SilentInstance?.IsHudVisible != true) {
                     _safeSince = 0f;

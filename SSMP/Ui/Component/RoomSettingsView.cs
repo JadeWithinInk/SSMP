@@ -222,7 +222,9 @@ internal sealed class RoomSettingsView {
         AddSwitch(page, nameof(IServerSettings.CoopTether), "Silk tether", "灵丝牵引");
         AddSwitch(page, nameof(IServerSettings.CoopHandhold), "Grab and throw", "抓起队友");
         AddSwitch(page, nameof(IServerSettings.CoopGuard), "Shared parry", "协同格挡");
-        const float helpHeight = 8 * RowHeight;
+        AddSwitch(page, nameof(IServerSettings.CoopCrawl), "Cocoon crawl", "救援茧蠕动");
+        AddSwitch(page, nameof(IServerSettings.CoopClash), "Needle clash", "互相碰针");
+        const float helpHeight = 10 * RowHeight;
         var note = Label(page.Root, "CoopHelp", "", .03f, .97f, page.Height, TextAnchor.UpperLeft, height: helpHeight);
         page.RefreshRows.Add((settings, _) => {
             note.text = (!settings.CoopActions
@@ -235,14 +237,18 @@ internal sealed class RoomSettingsView {
                         "Tethers are disabled during boss fights and locked encounters.\n" +
                         "Tap the co-op key to grab a nearby teammate without asking.\n" +
                         "Tap again to throw forward. The rider can jump to break free.\n" +
-                        "A parry protects a nearby teammate only from the same confirmed hit.",
+                        "A parry protects a nearby teammate only from the same confirmed hit.\n" +
+                        "In a cocoon, move sideways, tap Up to hop or attack to wiggle.\n" +
+                        "Face each other and swing horizontally to clash without taking damage.",
                         "合作键＋下提供借力，合作键＋回血为队友治疗。\n" +
                         "站稳后按住合作键＋上伸出灵丝，松开即结束。\n" +
                         "队友单按合作键接住，再按一次取消。\n" +
                         "首领战和锁门遭遇战中无法牵引。\n" +
                         "靠近队友，轻按合作键直接抓起，用灵丝挂在身侧。\n" +
                         "再按一次向前扔出。被抓的队友可按跳跃或合作键挣脱。\n" +
-                        "格挡成功后，若确认队友也受到同一击，可为紧挨着的队友挡下。")) +
+                        "格挡成功后，若确认队友也受到同一击，可为紧挨着的队友挡下。\n" +
+                        "在茧里左右移动，按上轻蹦，按攻击晃动。\n" +
+                        "面对面横挥织针可碰出火花，双方都不会因此受伤。")) +
                 "\n" + Pick("Rebind in Pause → Co-op save → Co-op key.", "改键请前往「暂停 → 联机存档 → 合作键」。");
         });
         page.Height += helpHeight;
