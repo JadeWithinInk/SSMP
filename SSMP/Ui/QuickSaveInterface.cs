@@ -300,9 +300,9 @@ internal sealed partial class QuickSaveInterface {
             _title.text = Pick("Co-op key", "合作键");
             _hint.text = _bindingFeedback.Length > 0 ? _bindingFeedback :
                 Pick("Hold with Down to brace, Bind to heal or Up to offer silk. Release to stop.\n" +
-                    "Tap to catch silk or hold hands with a teammate nearby. Tap again to let go.",
+                    "Tap to catch silk or grab a teammate. Tap again to throw. Jump to break free.",
                     "合作键＋下提供借力，合作键＋回血援助队友。按住合作键＋上伸丝，松开结束。\n" +
-                    "轻按合作键接丝。在安全处靠近站稳，双方各按一次牵手，再按即可松开。");
+                    "轻按合作键接丝或抓起身边的队友，再按向前扔出。被抓时可按跳跃挣脱。");
             BindRow(_settings.Keybinds.CoopAction, false);
             BindRow(_settings.Keybinds.CoopAction, true);
             Add(Pick("Restore co-op key defaults", "恢复默认合作键"), () => {

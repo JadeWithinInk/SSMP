@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Runtime.CompilerServices;
 using GlobalEnums;
 using SSMP.Game.Settings;
 using SSMP.Ui;
@@ -76,9 +77,11 @@ internal partial class CoopSave {
         StopTether();
         _tetherView.Clear();
         ClearObservedTethers();
-        ReleaseHands();
+        ClearObservedCarries();
+        ReleaseCarry();
         ClearGuards();
-        _handReady = false;
+        _carryReady = false;
+        _grabbableAfter = 0f;
         _blockedUntil = 0f;
         InvalidateAid(endSession);
         _actionCheck = 0;
@@ -91,6 +94,12 @@ internal partial class CoopSave {
         NeedolinDuet.Clear();
         _actionHud.Hide();
     }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private bool CoopHeld() => _modSettings.Keybinds.CoopAction.IsPressed;
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private bool CoopPressed() => _modSettings.Keybinds.CoopAction.WasPressed;
 
     private void TickCoopActions() {
         try {
@@ -112,9 +121,9 @@ internal partial class CoopSave {
             var bounce = active && rules.CoopBounce && playing;
             var heal = active && rules.CoopHeal && _aidHook != null;
             var tether = active && rules.CoopTether && playing;
-            var handhold = active && rules.CoopHandhold && playing;
+            var carry = active && rules.CoopHandhold && playing;
             var ready = playing && CoopInput(hero);
-            var held = ready && _modSettings.Keybinds.CoopAction.IsPressed;
+            var held = ready && CoopHeld();
             var now = Time.unscaledTime;
 
             if (heal && _rescue == null && PlayerData.instance is { health: > 0, IsAnyCursed: false }) {
@@ -128,9 +137,9 @@ internal partial class CoopSave {
                 InvalidateAid();
             }
             TickAid(hero, now);
-            TickTether(hero, tether && _handhold.Peer == null, now);
-            TickHandhold(hero, handhold, now);
-            var free = _tether.Mode == TetherMode.Idle && _handhold.Peer == null;
+            TickTether(hero, tether && _carry.Peer == null, now);
+            TickCarry(hero, carry, now);
+            var free = _tether.Mode == TetherMode.Idle && _carry.Peer == null;
             SetBracing(free && bounce && held && hero.cState.onGround && !hero.cState.attacking && !hero.cState.isBinding &&
                 !hero.cState.recoiling && !hero.cState.dashing && !hero.cState.swimming &&
                 InputHandler.Instance.inputActions.Down.IsPressed && hero.CheckTouchingGround());
@@ -143,12 +152,13 @@ internal partial class CoopSave {
                 }
             }
             UpdateCoopBounce(hero, _bracing, _bouncePartners);
-            DrawTether(hero, tether && _handhold.Peer == null && !_bracing);
+            DrawTether(hero, tether && _carry.Peer == null && !_bracing);
             DrawObservedTethers(hero, tether);
+            DrawObservedCarries(carry, now);
             NeedolinDuet.Update(rules.CoopActions && rules.CoopDuet && _rescue == null);
 
             if (!_modSettings.CoopActionsHintShown) {
-                if (!ready || !rules.CoopActions || !(rules.CoopDuet || bounce || heal || tether || handhold || active && rules.CoopGuard) || !hero.cState.onGround ||
+                if (!ready || !rules.CoopActions || !(rules.CoopDuet || bounce || heal || tether || carry || active && rules.CoopGuard) || !hero.cState.onGround ||
                     EncounterDps.Active || Time.time < _vitalsCombatUntil || IsHeroLockedInArena?.Invoke() == true ||
                     HudGlobalHide.IsHidden || GameCameras.SilentInstance?.IsHudVisible != true) {
                     _safeSince = 0f;
@@ -166,12 +176,12 @@ internal partial class CoopSave {
                 }
             }
 
-            if (!playing || HudGlobalHide.IsHidden || (!bounce && !heal && !tether && !handhold)) {
+            if (!playing || HudGlobalHide.IsHidden || (!bounce && !heal && !tether && !carry)) {
                 _actionHud.Hide();
                 return;
             }
             if (tether && ShowTetherPrompt(hero, held)) return;
-            if (handhold && ShowHandholdPrompt(hero, held)) return;
+            if (carry && ShowCarryPrompt(hero, held)) return;
             ShowActionPrompt(hero, held, bounce, heal, _canOfferTether);
         } catch (Exception error) {
             ResetCoopActions();
