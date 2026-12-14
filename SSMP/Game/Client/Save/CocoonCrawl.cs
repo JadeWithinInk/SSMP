@@ -15,7 +15,19 @@ internal sealed class CocoonCrawl {
 
     private (float X, float Y, float Angle) _rest;
 
-    internal void Anchor(float x, float y, float angle) => _rest = (x, y, angle);
+    private bool _anchored;
+    private float _spawnOffset;
+
+    internal void Spawn() {
+        _spawnOffset = Offset;
+        _anchored = false;
+    }
+
+    internal void Anchor(float x, float y, float angle) {
+        if (_anchored) return;
+        _rest = (x - _spawnOffset, y, angle);
+        _anchored = true;
+    }
 
     internal (float X, float Y, float Angle) At(float angle, float height) =>
         (_rest.X + Offset, _rest.Y + height, _rest.Angle + angle);

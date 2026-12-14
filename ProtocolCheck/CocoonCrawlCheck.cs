@@ -51,7 +51,10 @@ internal static class CocoonCrawlCheck {
         crawl.Anchor(192f, 6.70f, 7.5f);
         Require(crawl.At(0f, 0f) == (196.75f, 6.70f, 7.5f) && crawl.At(5f, .2f) == (196.75f, 6.70f + .2f, 12.5f),
             "Crawling or hopping discarded the native height or tilt.");
-        crawl.Anchor(192f, 6.5f, 2f);
+        crawl.Anchor(196.75f, 6.9f, 12.5f);
+        Require(crawl.At(0f, 0f) == (196.75f, 6.70f, 7.5f), "Animated offsets drifted into the resting pose.");
+        crawl.Spawn();
+        crawl.Anchor(196.75f, 6.5f, 2f);
         Require(crawl.At(0f, 0f) == (196.75f, 6.5f, 2f), "Re-entering applied the crawl twice or reused an old pose.");
         Console.WriteLine("Rescue cocoon crawl passed.");
     }

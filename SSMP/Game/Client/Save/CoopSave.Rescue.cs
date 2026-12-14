@@ -3212,9 +3212,8 @@ internal partial class CoopSave {
         );
 
         cocoon.SetActive(true);
-        var rest = cocoon.transform.position;
-        crawl.Anchor(rest.x, rest.y, cocoon.transform.eulerAngles.z);
-        if (crawl.Offset != 0f) cocoon.transform.position = rest + Vector3.right * crawl.Offset;
+        crawl.Spawn();
+        if (crawl.Offset != 0f) cocoon.transform.position += Vector3.right * crawl.Offset;
 
         // The one a player is shown of their own takes no hits. They are lying in it, they cannot swing at anything
         // while they are, and the way out of it is the other players - not themselves.

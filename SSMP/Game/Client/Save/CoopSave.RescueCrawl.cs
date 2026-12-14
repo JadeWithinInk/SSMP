@@ -46,9 +46,11 @@ internal partial class CoopSave {
 
     private static void DrawCocoonCrawl(GameObject cocoon, CocoonCrawl crawl, bool enabled) {
         if (!crawl.Pose(Time.time, enabled, out var angle, out var height)) return;
+        var body = cocoon.transform;
+        var current = body.position;
+        crawl.Anchor(current.x, current.y, body.eulerAngles.z);
         var pose = crawl.At(angle, height);
-        var position = new Vector3(pose.X, pose.Y, cocoon.transform.position.z);
-        cocoon.transform.SetPositionAndRotation(position, Quaternion.Euler(0f, 0f, pose.Angle));
+        body.SetPositionAndRotation(new Vector3(pose.X, pose.Y, current.z), Quaternion.Euler(0f, 0f, pose.Angle));
     }
 
     private bool TryStandAtCocoon(HeroController hero, PendingRescue rescue, out Vector2 landing) {
