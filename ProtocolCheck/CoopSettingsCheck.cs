@@ -22,8 +22,9 @@ internal static class CoopSettingsCheck {
         Require(Flags(withTethers) == 1002, "Carrying and parries must preserve disabled actions and the master switch.");
         Require(ModVersion.HandshakeVersion != $"{ModVersion.Short}-14mr" &&
             ModVersion.HandshakeVersion != $"{ModVersion.Short}-15mr" &&
-            ModVersion.HandshakeVersion != $"{ModVersion.Short}-16mr" && ModVersion.HandshakeVersion.Length <= 10,
-            "Peers using the previous room settings layout must be rejected at the handshake.");
+            ModVersion.HandshakeVersion != $"{ModVersion.Short}-16mr" &&
+            ModVersion.HandshakeVersion != $"{ModVersion.Short}-17mr" && ModVersion.HandshakeVersion.Length <= 10,
+            "Peers with incompatible room settings or silk reach must be rejected at the handshake.");
 
         for (var flags = 0; flags < 1024; flags++) {
             var host = new ServerSettings {

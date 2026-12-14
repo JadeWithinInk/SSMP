@@ -29,7 +29,7 @@ internal readonly record struct SeenSilk(ushort Peer, int Pair) {
 }
 
 internal sealed class CrossSilk {
-    internal const float Reach = 12f;
+    internal const float Reach = 19.2f;
     internal const float Lease = .75f;
     internal const float Pulse = .15f;
     private float _expires;
