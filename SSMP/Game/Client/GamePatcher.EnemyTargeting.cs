@@ -878,7 +878,12 @@ internal partial class GamePatcher {
             }
         }
 
-        orig(self);
+        if (self is FireAtTarget aim && Save.AimSpread.RollsForSelf(aim) && Entity.OwnCreatures.Has(self.Fsm.GameObject)) {
+            Save.SharedDice.OnRollingActionEnter(orig, self);
+        } else {
+            orig(self);
+        }
+
         if (atDeath != null) {
             Entity.OwnCreatures.LookedAtDeath(self.Fsm.GameObject);
         }

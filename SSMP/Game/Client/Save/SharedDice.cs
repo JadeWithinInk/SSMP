@@ -977,7 +977,7 @@ internal static partial class SharedDice {
     /// Only the actions of objects of the room count. A hit also moves the player who struck, whose state machines may
     /// roll in the same moment, and none of that is done again in the other game: the player is that game's own.
     /// </summary>
-    private static void OnRollingActionEnter(Action<FsmStateAction> orig, FsmStateAction self) {
+    internal static void OnRollingActionEnter(Action<FsmStateAction> orig, FsmStateAction self) {
         if (self is WallClingerSetMovementState climb && !WallClingerRoll.StartsRandomMove(climb)) {
             orig(self);
             return;

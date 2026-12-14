@@ -8,6 +8,7 @@ namespace ProtocolCheck;
 internal static class FsmRollCountsCheck {
     public static void Run() {
         WallClingerRollCheck.Run();
+        AimSpreadCheck.Run();
         const int attack = 1, spike = 2, attackTell = 3, counterTell = 4, passive = 5, nestedAttack = 6;
         HashSet<int> hunter = [attack, attackTell, nestedAttack];
         HashSet<int> counter = [spike, counterTell];
@@ -54,7 +55,7 @@ internal static class FsmRollCountsCheck {
             "A state already played locally must retain subsequent rolls and still receive current passive counts.");
 
         Require(ModVersion.HandshakeVersion.Split('-')[^1].Contains('r'), "The handshake must advertise per-machine rolls.");
-        Console.WriteLine("FSM roll counts passed: reordered summons, queued correction and room snapshots.");
+        Console.WriteLine("FSM roll counts passed: climb, aim spread, retargeting, summons, correction and snapshots.");
     }
 
     private static void Require(bool condition, string message) {
