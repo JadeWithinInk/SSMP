@@ -34,6 +34,8 @@ internal static class Program {
         ("--carry", CarrySessionCheck.Run),
         ("--cocoon-crawl", CocoonCrawlCheck.Run),
         ("--needle-clash", NeedleClashCheck.Run),
+        ("--cross-silk", CrossSilkCheck.Run),
+        ("--silk-snare", SilkSnareCheck.Run),
         ("--tether-session", TetherSessionCheck.Run),
         ("--tether-path", TetherPathCheck.Run),
         ("--tether-motion", TetherMotionCheck.Run),

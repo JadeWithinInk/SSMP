@@ -192,6 +192,9 @@ public interface IServerSettings {
     /// <summary>Whether teammates can touch needles for a harmless clash.</summary>
     bool CoopClash { get; }
 
+    /// <summary>Whether teammates may link silk to hit enemies and bring down flying creatures.</summary>
+    bool CoopCrossSilk { get; }
+
     /// <summary>The multiplier for ordinary enemy rosary drops: 0 original, 1 ×1.5, 2 ×2.</summary>
     byte EnemyRosaryDropMultiplier { get; }
 

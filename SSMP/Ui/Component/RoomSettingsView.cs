@@ -224,7 +224,8 @@ internal sealed class RoomSettingsView {
         AddSwitch(page, nameof(IServerSettings.CoopGuard), "Shared parry", "协同格挡");
         AddSwitch(page, nameof(IServerSettings.CoopCrawl), "Cocoon crawl", "救援茧蠕动");
         AddSwitch(page, nameof(IServerSettings.CoopClash), "Needle clash", "互相碰针");
-        const float helpHeight = 10 * RowHeight;
+        AddSwitch(page, nameof(IServerSettings.CoopCrossSilk), "Crossed silk", "交叉丝线");
+        const float helpHeight = 13 * RowHeight;
         var note = Label(page.Root, "CoopHelp", "", .03f, .97f, page.Height, TextAnchor.UpperLeft, height: helpHeight);
         page.RefreshRows.Add((settings, _) => {
             note.text = (!settings.CoopActions
@@ -239,7 +240,9 @@ internal sealed class RoomSettingsView {
                         "Tap again to throw forward. The rider can jump to break free.\n" +
                         "A parry protects a nearby teammate only from the same confirmed hit.\n" +
                         "In a cocoon, move sideways, tap Up to hop or attack to wiggle.\n" +
-                        "Face each other and swing horizontally to clash without taking damage.",
+                        "Face each other and swing horizontally to clash without taking damage.\n" +
+                        "Both hold co-op and tap Attack to link. Tap co-op again to cut.\n" +
+                        "The link drains silk. It binds a flyer for 1.2s on landing.",
                         "合作键＋下提供借力，合作键＋回血为队友治疗。\n" +
                         "站稳后按住合作键＋上伸出灵丝，松开即结束。\n" +
                         "队友单按合作键接住，再按一次取消。\n" +
@@ -248,7 +251,9 @@ internal sealed class RoomSettingsView {
                         "再按一次向前扔出。被抓的队友可按跳跃或合作键挣脱。\n" +
                         "格挡成功后，若确认队友也受到同一击，可为紧挨着的队友挡下。\n" +
                         "在茧里左右移动，按上轻蹦，按攻击晃动。\n" +
-                        "面对面横挥织针可碰出火花，双方都不会因此受伤。")) +
+                        "面对面横挥织针可碰出火花，双方都不会因此受伤。\n" +
+                        "双方按住合作键并轻按攻击拉起交叉丝线，再按合作键断开。\n" +
+                        "连线持续耗丝。缠住飞怪后自动收丝，落地束缚 1.2 秒。")) +
                 "\n" + Pick("Rebind in Pause → Co-op save → Co-op key.", "改键请前往「暂停 → 联机存档 → 合作键」。");
         });
         page.Height += helpHeight;

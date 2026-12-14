@@ -1695,6 +1695,20 @@ internal partial class CoopHits {
         OnDamagerHit(responder, held, damager);
     }
 
+    internal bool StrikeWithSilk(HeroController hero, HealthManager enemy) {
+        if (!HasMembers || _isReplaying || _isMakingRemoteHit || enemy.isDead || enemy.hp <= 0 ||
+            IsHeroCocoon(enemy) || PersonalPlaces.Contains(enemy.gameObject)) return false;
+        var hit = new HitInstance {
+            Source = hero.gameObject, IsHeroDamage = true, IsFirstHit = true,
+            AttackType = AttackTypes.Generic, DamageDealt = 5, Multiplier = 1f,
+            Direction = enemy.transform.position.x >= hero.transform.position.x ? 0f : 180f
+        };
+        var response = MakeDamagerHit(enemy, hit, hero);
+        if (response.response == IHitResponder.Response.None) return false;
+        CreatureHitEvent?.Invoke(enemy, hit.Source);
+        return true;
+    }
+
     /// <summary>
     /// Makes a hit of an attack on an object. In a checked two-player save, hits of the local player on shared objects
     /// go to the partner, and copies of remote attacks don't hit those objects, because their players send their hits.
@@ -1703,7 +1717,7 @@ internal partial class CoopHits {
     /// <param name="hit">The hit.</param>
     /// <param name="damager">The attack that hits the object.</param>
     /// <returns>How the object responded to the hit.</returns>
-    private IHitResponder.HitResponse MakeDamagerHit(IHitResponder responder, HitInstance hit, DamageEnemies damager) {
+    private IHitResponder.HitResponse MakeDamagerHit(IHitResponder responder, HitInstance hit, Component damager) {
         // A thrown tool is set off by the attacks of the player who threw it only, in the game and here: the copies
         // of the partner's attacks leave this player's tools alone, and this player's attacks leave the partner's.
         // That holds in any game with other players, not only in a two-player save.
@@ -2679,7 +2693,7 @@ internal partial class CoopHits {
     /// <param name="tink">The tink that the copy strikes.</param>
     /// <param name="hit">The hit of the copy.</param>
     /// <param name="damager">The attack of the copy.</param>
-    private static void TinkTheCopy(IHitResponder tink, HitInstance hit, DamageEnemies damager) {
+    private static void TinkTheCopy(IHitResponder tink, HitInstance hit, Component damager) {
         IHitResponder.HitResponse response;
         TinksTheCopyOnly = true;
         try {

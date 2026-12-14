@@ -1036,6 +1036,7 @@ internal partial class CoopSave {
     /// Called when a player disconnects, after which the loaded save waits for them again if they are a member of it.
     /// </summary>
     public void OnPlayerDisconnect(ushort id, string username) {
+        _silkHistory.Forget(id);
         EncounterDps.Leave(id);
         QuickPlayerLeft(id);
         _stepsCame.Forget(id);
@@ -1221,6 +1222,11 @@ internal partial class CoopSave {
     /// ……不用敲环就在，但是我朋友那边需要敲").
     /// </summary>
     public void OnCoopSaveUpdate(CoopSaveUpdate update) {
+        if (update.Kind == CoopSaveUpdateKind.SilkSnare) {
+            ReceiveSilkSnare(update);
+            return;
+        }
+
         if (update.Kind == CoopSaveUpdateKind.CoopGuard) {
             ReceiveGuard(update);
             return;

@@ -12,24 +12,26 @@ namespace ProtocolCheck;
 internal static class CoopSettingsCheck {
     public static void Run() {
         var legacy = JsonConvert.DeserializeObject<ServerSettings>("{\"LocalClashHitstop\":false}")!;
-        Require(Flags(new ServerSettings()) == 511 && Flags(legacy) == 511 && !legacy.LocalClashHitstop,
+        Require(Flags(new ServerSettings()) == 1023 && Flags(legacy) == 1023 && !legacy.LocalClashHitstop,
             "New and upgraded rooms must enable every co-op action without resetting other rules.");
         var previous = JsonConvert.DeserializeObject<ServerSettings>(
             "{\"CoopActions\":false,\"CoopBounce\":false,\"CoopHeal\":true,\"CoopDuet\":false}")!;
-        Require(Flags(previous) == 500, "Adding tethers must preserve the previous master switch and individual choices.");
+        Require(Flags(previous) == 1012, "Adding tethers must preserve the previous master switch and individual choices.");
         var withTethers = JsonConvert.DeserializeObject<ServerSettings>(
             "{\"CoopActions\":false,\"CoopHeal\":false,\"CoopTether\":false}")!;
-        Require(Flags(withTethers) == 490, "Carrying and parries must preserve disabled actions and the master switch.");
+        Require(Flags(withTethers) == 1002, "Carrying and parries must preserve disabled actions and the master switch.");
         Require(ModVersion.HandshakeVersion != $"{ModVersion.Short}-14mr" &&
-            ModVersion.HandshakeVersion != $"{ModVersion.Short}-15mr" && ModVersion.HandshakeVersion.Length <= 10,
+            ModVersion.HandshakeVersion != $"{ModVersion.Short}-15mr" &&
+            ModVersion.HandshakeVersion != $"{ModVersion.Short}-16mr" && ModVersion.HandshakeVersion.Length <= 10,
             "Peers using the previous room settings layout must be rejected at the handshake.");
 
-        for (var flags = 0; flags < 512; flags++) {
+        for (var flags = 0; flags < 1024; flags++) {
             var host = new ServerSettings {
                 CoopActions = (flags & 1) != 0, CoopBounce = (flags & 2) != 0,
                 CoopHeal = (flags & 4) != 0, CoopDuet = (flags & 8) != 0, CoopTether = (flags & 16) != 0,
                 CoopHandhold = (flags & 32) != 0, CoopGuard = (flags & 64) != 0,
-                CoopCrawl = (flags & 128) != 0, CoopClash = (flags & 256) != 0
+                CoopCrawl = (flags & 128) != 0, CoopClash = (flags & 256) != 0,
+                CoopCrossSilk = (flags & 512) != 0
             };
             var saved = JsonConvert.DeserializeObject<ServerSettings>(JsonConvert.SerializeObject(host))!;
             Require(Flags(saved) == flags, "Saving the master switch must retain each individual choice.");
@@ -48,7 +50,7 @@ internal static class CoopSettingsCheck {
             guest.SetAllProperties(incoming.ServerSettings);
             guest.SetAllProperties(incoming.ServerSettings);
             Require(Flags(guest) == flags && changes.Count(ServerSettings.IsCoopRule) ==
-                9 - System.Numerics.BitOperations.PopCount((uint) flags),
+                10 - System.Numerics.BitOperations.PopCount((uint) flags),
                 "Live updates must apply once per changed co-op rule.");
 
             var join = new ServerInfo {
@@ -61,7 +63,7 @@ internal static class CoopSettingsCheck {
             var received = new ServerInfo();
             received.ReadData(reader);
             Require(Flags(received.ServerSettingsUpdate.ServerSettings) == flags && reader.RemainingBytes == 0,
-                "Joining a room must carry all nine settings without shifting the roster.");
+                "Joining a room must carry all ten settings without shifting the roster.");
         }
         Console.WriteLine("Co-op actions passed: defaults, persistence, host control, live updates and late join.");
     }
@@ -69,7 +71,7 @@ internal static class CoopSettingsCheck {
     private static int Flags(ServerSettings s) =>
         (s.CoopActions ? 1 : 0) | (s.CoopBounce ? 2 : 0) | (s.CoopHeal ? 4 : 0) | (s.CoopDuet ? 8 : 0) |
         (s.CoopTether ? 16 : 0) | (s.CoopHandhold ? 32 : 0) | (s.CoopGuard ? 64 : 0) |
-        (s.CoopCrawl ? 128 : 0) | (s.CoopClash ? 256 : 0);
+        (s.CoopCrawl ? 128 : 0) | (s.CoopClash ? 256 : 0) | (s.CoopCrossSilk ? 512 : 0);
 
     private static void Require(bool condition, string message) {
         if (!condition) throw new InvalidOperationException(message);

@@ -114,6 +114,27 @@ internal sealed class TetherThread {
         _lastRelease = releaseFrame;
     }
 
+    internal void DrawCross(HeroController hero, Vector3 a, Vector3 b) {
+        if (_root == null && !Prepare(hero)) return;
+        _reach.enabled = _reachHalo.enabled = _glint.enabled = _glintHalo.enabled = false;
+        a.z = b.z = hero.transform.position.z - .03f;
+        var normal = Vector3.Cross(b - a, Vector3.forward).normalized;
+        for (var i = 0; i <= Segments; i++) {
+            var t = (float) i / Segments;
+            var p = Vector3.Lerp(a, b, t);
+            _core.SetPosition(i, p);
+            _halo.SetPosition(i, p);
+            _tail.SetPosition(i, p + normal * (.09f * Mathf.Sin(t * Mathf.PI) * Mathf.Sin(19f * t - 8f * Time.time)));
+        }
+        if (Time.time < _nextMote) return;
+        var phase = Mathf.Repeat(Time.time * .9f, 1f);
+        Spark(Vector3.Lerp(a, b, phase), 1, .45f);
+        Spark(Vector3.Lerp(b, a, phase), 1, .45f);
+        _nextMote = Time.time + .06f;
+    }
+
+    internal void CrossFlash(Vector2 point) => Spark(point, 12, 2f);
+
     private bool Prepare(HeroController hero) {
         Clear();
         var shader = Shader.Find("Sprites/Default");

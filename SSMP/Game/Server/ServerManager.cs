@@ -1237,10 +1237,24 @@ internal abstract partial class ServerManager : IServerManager {
             return;
         }
 
+        if (update.Kind == CoopSaveUpdateKind.SilkSnare) {
+            if (!ServerSettings.CoopActions || !ServerSettings.CoopCrossSilk || ServerSettings.IsPvpEnabled ||
+                string.IsNullOrEmpty(playerData.CurrentScene) || update.Scene != SceneOf(playerData.CurrentScene)) return;
+            update.PlayerId = id;
+            foreach (var target in GetCoopTargets(id, update.TargetId, update.RoomTargets)) {
+                if (!_playerData.TryGetValue(target, out var recipient) ||
+                    recipient.CurrentScene != playerData.CurrentScene ||
+                    !Client.Save.SilkSnareRules.Route(update.Part, playerData.IsSceneHost, recipient.IsSceneHost)) continue;
+                _netServer.GetUpdateManagerForClient(target)?.AddCoopSaveUpdateData(update, target);
+            }
+            return;
+        }
+
         if (update.Kind == CoopSaveUpdateKind.CoopGuard &&
             (!ServerSettings.CoopActions || !ServerSettings.CoopGuard || ServerSettings.IsPvpEnabled)) return;
         if ((update.Kind is CoopSaveUpdateKind.CoopAid or CoopSaveUpdateKind.CoopGuard ||
-             update.Kind == CoopSaveUpdateKind.TeammateVitals && Client.Save.CarrySignal.IsAction(update.Part)) &&
+             update.Kind == CoopSaveUpdateKind.TeammateVitals && (Client.Save.CarrySignal.IsAction(update.Part) ||
+                 update.Part is Client.Save.SilkSignal.Offer or Client.Save.SilkSignal.Live)) &&
             (update.RoomTargets != null || update.TargetId == CoopTargets.Everyone)) return;
         if (update.Kind == CoopSaveUpdateKind.HostSave && !IsRoomHost(playerData)) return;
 
