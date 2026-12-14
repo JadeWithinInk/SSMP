@@ -27,6 +27,7 @@ internal static class Program {
         ("--steel-soul-decision", SteelSoulDecisionCheck.Run),
         ("--steel-rescue-team", SteelRescueTeamCheck.Run),
         ("--rescue-view", RescueViewCheck.Run),
+        ("--teammate-vitals", TeammateVitalsCheck.Run),
         ("--host-sync", HostSyncCheck.Run),
         ("--encounter-dps", EncounterDpsCheck.Run),
         ("--boss-wish-drops", BossWishDropCheck.Run),

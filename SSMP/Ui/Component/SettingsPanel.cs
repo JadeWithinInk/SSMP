@@ -4,6 +4,7 @@ using System.Globalization;
 using SSMP.Animation.Effects;
 using SSMP.Api.Server;
 using SSMP.Game.Client;
+using SSMP.Game.Client.Save;
 using SSMP.Game.Client.Skin;
 using SSMP.Game.Settings;
 using SSMP.Ui.Util;
@@ -124,6 +125,7 @@ internal class SettingsPanel : IRootedComponent {
 
     private readonly NativeMenuOption _healthBarsAction;
     private readonly NativeMenuOption _dpsAction;
+    private readonly NativeMenuOption _vitalsAction;
 
     private readonly NativeMenuOption _teammateEffectAction;
 
@@ -324,7 +326,7 @@ internal class SettingsPanel : IRootedComponent {
     /// <summary>
     /// How far below the top of its box the note under the choice of the other players' effects begins.
     /// </summary>
-    private const float TeammateNoteTop = 34f;
+    private const float TeammateNoteTop = RowHeight + 34f;
 
     /// <summary>
     /// How much room the choices of the room take, in the place of this player's own choices, which scroll.
@@ -488,8 +490,16 @@ internal class SettingsPanel : IRootedComponent {
         var teammateArea = CreateSection("TeammateSettings", 0f, TeammateNoteTop, _ownContent);
         _teammateArea = (RectTransform) teammateArea;
 
+        _vitalsAction = CreateOptionRow(teammateArea, "TeammateVitals",
+            Lang.Pick("Teammate health and silk", "队友生命与灵丝"), 0f,
+            [Lang.Pick("Always", "始终显示"), Lang.Pick("In combat", "仅战斗"), Lang.Pick("Low health", "仅低血量"),
+                Lang.Pick("Off", "关闭")], index => {
+                    _modSettings.TeammateVitals = (VitalsMode) index;
+                    _modSettings.Save();
+                    Refresh();
+                });
         _teammateEffectAction = CreateOptionRow(teammateArea, "TeammateEffects", Lang.Pick("Teammate effects", "队友特效"),
-            0f, [Lang.Pick("Normal", "正常"), Lang.Pick("Faint", "淡化"), Lang.Pick("Fainter", "很淡")], index => {
+            RowHeight, [Lang.Pick("Normal", "正常"), Lang.Pick("Faint", "淡化"), Lang.Pick("Fainter", "很淡")], index => {
                 _modSettings.TeammateEffects = TeammateEffects.Choices[index].Name;
                 _modSettings.Save();
                 Refresh();
@@ -501,7 +511,7 @@ internal class SettingsPanel : IRootedComponent {
             "",
             new Vector2(0.03f, 1f),
             new Vector2(0.97f, 1f),
-            new Vector2(0f, TeammateNoteTop),
+            new Vector2(0f, TeammateNoteTop - RowHeight),
             new Vector2(0f, -TeammateNoteTop),
             13,
             Muted,
@@ -2150,6 +2160,8 @@ internal class SettingsPanel : IRootedComponent {
         _updatePrompt.SetIndex(_modSettings.ShowUpdatePrompt ? 1 : 0);
         _installedChanges.SetIndex(_modSettings.ShowInstalledChanges ? 1 : 0);
         _dpsAction.SetIndex(_modSettings.ShowEncounterDps ? 1 : 0);
+        _vitalsAction.SetIndex((int) _modSettings.TeammateVitals is >= 0 and <= 3
+            ? (int) _modSettings.TeammateVitals : (int) VitalsMode.Combat);
         _pingAction.SetIndex(_modSettings.DisplayPing ? 1 : 0);
         _teammateEffectAction.SetIndex(selectedEffect);
 

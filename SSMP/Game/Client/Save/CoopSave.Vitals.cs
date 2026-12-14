@@ -1,0 +1,139 @@
+using System;
+using System.Collections.Generic;
+using GlobalEnums;
+using SSMP.Networking.Packet.Data;
+using SSMP.Ui;
+using SSMP.Util;
+using UnityEngine;
+using Logger = SSMP.Logging.Logger;
+
+namespace SSMP.Game.Client.Save;
+
+internal partial class CoopSave {
+    private readonly TeammateVitalsHud _vitalsHud = new();
+    private readonly Dictionary<ushort, VitalsSample> _vitals = [];
+    private readonly List<ushort> _vitalsIds = [];
+    private readonly List<TeammateVitalsHud.Entry> _vitalsRows = [];
+    private ulong _vitalsCheck;
+    private ulong _vitalsSequence;
+    private float _vitalsNext;
+    private float _vitalsRefresh;
+    private string? _vitalsScene;
+    private TeammateVitals? _lastVitals;
+    private float _vitalsCombatUntil;
+    private bool _vitalsError;
+
+    internal void NoteVitalsCombat() => _vitalsCombatUntil = Time.time + 5f;
+
+    private void ResetTeammateVitals() {
+        if (_vitalsCheck != 0) HurtByCreature -= NoteVitalsCombat;
+        _vitalsCheck = 0;
+        _vitals.Clear();
+        _vitalsRows.Clear();
+        _vitalsIds.Clear();
+        _lastVitals = null;
+        _vitalsScene = null;
+        _vitalsCombatUntil = _vitalsNext = _vitalsRefresh = 0f;
+        _vitalsHud.Clear();
+    }
+
+    private bool HasVitalsSession() {
+        if (!_netClient.IsConnected || _sessionSlot <= 0 || _checkKey == 0 || _checkedMembers.Count == 0 ||
+            _netClient.UpdateManager.RestoringQuickWorld) return false;
+        if (_vitalsCheck != _checkKey) {
+            ResetTeammateVitals();
+            _vitalsCheck = _checkKey;
+            HurtByCreature += NoteVitalsCombat;
+        }
+        return true;
+    }
+
+    private bool SharesVitals(ushort id) => _checkedMembers.Contains(id) && _playerData.TryGetValue(id, out var player) &&
+        IsFriendlyPlayer?.Invoke(player) == true;
+
+    private void ReceiveTeammateVitals(CoopSaveUpdate update) {
+        if (!HasVitalsSession() || !SharesVitals(update.PlayerId)) return;
+        var player = _playerData[update.PlayerId];
+        if (!_vitals.TryGetValue(player.Id, out var sample)) _vitals[player.Id] = sample = new VitalsSample();
+        sample.Receive(_checkKey, player.Room, player.LastRoomOrder, update.Key, update.Scene, update.Sequence,
+            update.Amounts, Time.unscaledTime);
+    }
+
+    private void TickTeammateVitals() {
+        try {
+            if (!HasVitalsSession()) {
+                if (_vitalsCheck != 0) ResetTeammateVitals();
+                if (_netClient.IsConnected && UIManager.instance != null &&
+                    UIManager.instance.menuState == MainMenuState.SAVE_PROFILES) _vitalsHud.PrepareIcons();
+                return;
+            }
+
+            if (global::GameManager.SilentInstance is not { IsInSceneTransition: false, playerData: { } data } game ||
+                game.profileID != _sessionSlot || !IsInGame()) {
+                _vitalsHud.Hide();
+                _vitalsScene = null;
+                _vitalsCombatUntil = 0f;
+                return;
+            }
+
+            var now = Time.unscaledTime;
+            var scene = SceneUtil.GetCurrentSceneName();
+            if (now >= _vitalsNext || scene != _vitalsScene) SendTeammateVitals(data, scene, now);
+
+            _vitalsIds.Clear();
+            foreach (var id in _checkedMembers) {
+                if (SharesVitals(id)) _vitalsIds.Add(id);
+                else _vitals.Remove(id);
+            }
+            var mode = _modSettings.TeammateVitals;
+            if (mode == VitalsMode.Off || HudGlobalHide.IsHidden || game.GameState != GameState.PLAYING ||
+                data.isInventoryOpen || UIManager.instance?.uiState != UIState.PLAYING ||
+                GameCameras.SilentInstance is not { IsInCinematic: false, IsHudVisible: true, mainCamera: { } camera } ||
+                camera == null || UiManager.UiGameObject == null) {
+                _vitalsHud.Hide();
+                return;
+            }
+
+            _vitalsIds.Sort();
+            _vitalsRows.Clear();
+            var fighting = EncounterDps.Active || Time.time < _vitalsCombatUntil;
+            foreach (var id in _vitalsIds) {
+                var player = _playerData[id];
+                _vitals.TryGetValue(id, out var sample);
+                var rescue = TryRescueProgress(id, out var hits, out var needed);
+                if (rescue) sample?.Invalidate();
+                var value = sample?.Read(player.LastRoomOrder, now);
+                if (!TeammateVitals.Show(mode, fighting, rescue, value)) continue;
+                _vitalsRows.Add(new TeammateVitalsHud.Entry(id, player.Username, player.IsInLocalScene, value,
+                    hits, needed, sample?.AlertUntil ?? 0f));
+            }
+            _vitalsHud.Show(UiManager.UiGameObject, camera, _vitalsRows, now);
+        } catch (Exception error) {
+            _vitalsHud.Hide();
+            if (_vitalsError) return;
+            _vitalsError = true;
+            Logger.Warn($"Teammate HUD unavailable: {error.Message}");
+        }
+    }
+
+    private void SendTeammateVitals(PlayerData data, string scene, float now) {
+        _vitalsNext = now + .1f;
+        var down = _rescue != null;
+        var health = data.CurrentMaxHealth;
+        var silk = data.disableSilkAbilities ? 0 : data.CurrentSilkMax;
+        var stats = new TeammateVitals(down ? 0 : Mathf.Clamp(data.health, 0, health), health,
+            down ? 0 : data.healthBlue, down ? 0 : Mathf.Clamp(data.silk, 0, silk), silk);
+        if (!stats.Valid || scene == _vitalsScene && stats == _lastVitals && now < _vitalsRefresh) return;
+        _vitalsRefresh = now + VitalsSample.Heartbeat;
+        _lastVitals = stats;
+        _vitalsScene = scene;
+        var serial = ++_vitalsSequence;
+        foreach (var id in _checkedMembers) {
+            if (!SharesVitals(id)) continue;
+            Send(new CoopSaveUpdate {
+                TargetId = id, Kind = CoopSaveUpdateKind.TeammateVitals, Key = _checkKey,
+                Sequence = serial, Scene = scene, Amounts = stats.Pack()
+            });
+        }
+    }
+}
