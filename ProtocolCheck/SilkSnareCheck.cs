@@ -39,9 +39,24 @@ internal static class SilkSnareCheck {
         message.Values[6] = 2;
         message.Values[4] = 99;
         Require(!Valid(), "A distant target was accepted.");
-        message.Values[4] = 5;
-        message.Values[2] = 20;
+        var max = CrossSilk.Reach;
+        Require(max == 19.2f && Math.Abs(max / 28.79433f - 2f / 3f) < .0002f,
+            "The link no longer spans two thirds of a 16:9 view.");
+        var target = new CoopTarget();
+        target.Consider(1, max + .01f, 0f, true, max);
+        Require(!target.HasCandidate, "A distant teammate could start a link.");
+        target.Consider(2, max, 0f, true, max);
+        Require(target.Id == 2, "A teammate at maximum reach could not start a link.");
+        message.Values = [0, 0, max, 0, 10, 0, -2];
+        Require(Valid(), "The horizontal limit must be inclusive.");
+        message.Values[2] = max + .01f;
         Require(!Valid(), "An overlong thread was accepted.");
+        message.Values = [0, 0, 15, 11, 7.5f, 5.5f, 3];
+        Require(Valid(), "A valid diagonal beyond the former limit was rejected.");
+        message.Values[3] = 13;
+        Require(!Valid(), "Vertical separation was ignored.");
+        message.Values = [0, 0, .99f, 0, .5f, 0, -2];
+        Require(!Valid(), "The one-unit damage threshold changed.");
         message.Part = SilkSnareRules.Cut;
         Require(!Valid(), "A cut must not move an enemy.");
         message.Values.Clear();
