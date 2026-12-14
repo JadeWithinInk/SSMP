@@ -44,7 +44,7 @@ namespace ProtocolCheck {
             const string shrine = "Belltown_Shrine";
             var columns = new[] { 55f, 57f, 59f, 61f, 63f, 65f, 67f };
             var pairs = columns.Select(x => DelayedSpawn.PairKey(shrine, slash, x)).ToHashSet();
-            if (pairs.Count != 7 || !pairs.SetEquals(columns.Reverse().Select(x =>
+            if (pairs.Count != 7 || !pairs.SetEquals(Enumerable.Reverse(columns).Select(x =>
                     DelayedSpawn.PairKey(shrine, slash, x))) ||
                 pairs.Contains(DelayedSpawn.PairKey(shrine, slash, 61.5f)) ||
                 DelayedSpawn.PairKey("Other", slash, 55f) != slash ||
