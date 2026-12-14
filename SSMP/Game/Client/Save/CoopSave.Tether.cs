@@ -23,9 +23,9 @@ internal partial class CoopSave {
     private GameObject? _tetherHint;
     private bool _tetherError;
 
-    private bool CanTether(HeroController hero) {
+    private bool FreeForPair(HeroController hero) {
         var state = hero.cState;
-        if (_lyingBodyHook == null || hero.rb2d == null || !CoopInput(hero) || hero.IsInputBlocked() ||
+        if (hero.rb2d == null || !CoopInput(hero) || hero.IsInputBlocked() ||
             hero.IsStunned || state.isInCutsceneMovement || state.recoiling || state.recoilFrozen || state.swimming ||
             state.attacking || state.isBinding || state.casting || state.GetState("isUsingSilkSkill") || state.dashing ||
             state.GetState("isHarpoonDashing") || state.superDashing || state.backDashing || state.evading || state.mantling ||
@@ -34,9 +34,11 @@ internal partial class CoopSave {
             QuickBusy || EncounterDps.Active || IsHeroLockedInArena?.Invoke() == true ||
             IsHeroInWaitingBossRoom?.Invoke() == true || _quickFightScene == SceneUtil.GetCurrentSceneName() ||
             IsInBossFight()) return false;
-        return _tetherHero == null || _tetherHero == hero &&
-            _tetherHealth == PlayerData.instance.health + PlayerData.instance.healthBlue;
+        return true;
     }
+
+    private bool CanTether(HeroController hero) => _lyingBodyHook != null && FreeForPair(hero) &&
+        (_tetherHero == null || _tetherHero == hero && _tetherHealth == PlayerData.instance.health + PlayerData.instance.healthBlue);
 
     private bool TetherPeer(ushort id, HeroController hero, out GameObject player, out TetherSignal signal) {
         signal = default;

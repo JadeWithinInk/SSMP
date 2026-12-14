@@ -503,6 +503,8 @@ internal class ClientManager : IClientManager {
                 ? _modSettings.ServerSettings?.LocalClashHitstop != false
                 : _serverSettings.LocalClashHitstop
         );
+        _coopSave.GuardClock = _coopAttackCheck;
+        _coopHits.SuccessfulGuard = _coopSave.TellGuard;
         _coopHits.CreatureHitEvent += _fightOutline.NoteCreatureHit;
         _coopHits.CreatureHitEvent += (_, _) => _coopSave.NoteVitalsCombat();
         _minigameCoop = new MinigameCoop(netClient, _playerData, () => _coopSave.CheckedMemberIds, uiManager);

@@ -9,6 +9,7 @@ internal struct CoopTarget {
     private bool _ahead;
     private bool _tied;
 
+    internal readonly bool HasCandidate => _player.HasValue;
     internal readonly ushort? Id => _tied ? null : _player;
 
     internal void Consider(ushort id, float x, float y, bool right, float reach = Reach) {

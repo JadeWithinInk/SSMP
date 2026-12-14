@@ -57,7 +57,8 @@ internal partial class CoopSave {
         if (!_vitals.TryGetValue(player.Id, out var sample)) _vitals[player.Id] = sample = new VitalsSample();
         sample.Receive(_checkKey, player.Room, player.LastRoomOrder, update.Key, update.Scene, update.Sequence,
             update.Amounts, Time.unscaledTime, update.Part == 1, update.PartnerKey, update.PlayTime,
-            TetherSignal.Decode(update.Part, update.ObjectPath, update.FsmName));
+            TetherSignal.Decode(update.Part, update.ObjectPath, update.FsmName),
+            HandholdSignal.Decode(update.Part, update.ObjectPath, update.FsmName), update.PartCount == 1);
     }
 
     private void TickTeammateVitals() {
@@ -125,19 +126,23 @@ internal partial class CoopSave {
         var stats = new TeammateVitals(down ? 0 : Mathf.Clamp(data.health, 0, health), health,
             down ? 0 : data.healthBlue, down ? 0 : Mathf.Clamp(data.silk, 0, silk), silk);
         if (!stats.Valid || scene == _vitalsScene && stats == _lastVitals && now < _vitalsRefresh) return;
-        var interval = _bracing ? .25f : VitalsSample.Heartbeat;
+        var interval = _handhold.Peer != null ? HandholdSession.Pulse : _bracing ? .25f : VitalsSample.Heartbeat;
         _vitalsRefresh = now + (_tether.Mode != TetherMode.Idle ? TetherSession.Pulse : interval);
         _lastVitals = stats;
         _vitalsScene = scene;
         var serial = ++_vitalsSequence;
         foreach (var id in _checkedMembers) {
             if (!SharesVitals(id)) continue;
-            var link = !down && _playerData[id].IsInLocalScene ? _tether.For(id) : default;
+            var sameRoom = !down && _playerData[id].IsInLocalScene;
+            var link = sameRoom ? _tether.For(id) : default;
+            var hand = sameRoom ? _handhold.For(id) : default;
             Send(new CoopSaveUpdate {
                 TargetId = id, Kind = CoopSaveUpdateKind.TeammateVitals, Key = _checkKey,
                 Sequence = serial, Scene = scene, Amounts = stats.Pack(),
-                Part = _bracing ? (ushort) 1 : (ushort) link.Mode, PartnerKey = _aidToken, PlayTime = now,
-                ObjectPath = link.Offer ?? "", FsmName = link.Request ?? ""
+                Part = _bracing ? (ushort) 1 : link != default ? (ushort) link.Mode : (ushort) hand.Mode,
+                PartCount = (ushort) (sameRoom && _handReady && _handhold.Peer == null ? 1 : 0),
+                PartnerKey = _aidToken, PlayTime = now,
+                ObjectPath = link.Offer ?? hand.Offer ?? "", FsmName = link.Request ?? hand.Reply ?? ""
             });
         }
     }

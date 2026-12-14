@@ -220,21 +220,29 @@ internal sealed class RoomSettingsView {
         AddSwitch(page, nameof(IServerSettings.CoopHeal), "Heal a teammate", "援助回血");
         AddSwitch(page, nameof(IServerSettings.CoopDuet), "Needolin duet effects", "合奏共鸣特效");
         AddSwitch(page, nameof(IServerSettings.CoopTether), "Silk tether", "灵丝牵引");
-        const float helpHeight = 5 * RowHeight;
+        AddSwitch(page, nameof(IServerSettings.CoopHandhold), "Hold hands", "牵手同行");
+        AddSwitch(page, nameof(IServerSettings.CoopGuard), "Shared parry", "协同格挡");
+        const float helpHeight = 8 * RowHeight;
         var note = Label(page.Root, "CoopHelp", "", .03f, .97f, page.Height, TextAnchor.UpperLeft, height: helpHeight);
         page.RefreshRows.Add((settings, _) => {
             note.text = (!settings.CoopActions
                 ? Pick("Actions off. Your choices above are saved.", "合作动作已关闭，保留各项设置。")
                 : settings.IsPvpEnabled
-                    ? Pick("PvP disables teammate bounces, healing and tethers.", "玩家对战中无法借力、援助回血或牵引。")
+                    ? Pick("Only duet effects are available in PvP.", "玩家对战中仅可使用合奏共鸣特效。")
                     : Pick("Hold the co-op key with Down to brace or Bind to heal.\n" +
                         "Stand still and hold the co-op key + Up to offer silk. Release to stop.\n" +
                         "Your teammate presses the co-op key to accept and again to cancel.\n" +
-                        "Tethers are disabled during boss fights and locked encounters.",
+                        "Tethers are disabled during boss fights and locked encounters.\n" +
+                        "Stand close in a safe area. Tap the co-op key to offer or accept a hand.\n" +
+                        "Tap again to let go. Each player moves independently.\n" +
+                        "A parry protects a nearby teammate only from the same confirmed hit.",
                         "合作键＋下提供借力，合作键＋回血为队友治疗。\n" +
                         "站稳后按住合作键＋上伸出灵丝，松开即结束。\n" +
                         "队友单按合作键接住，再按一次取消。\n" +
-                        "首领战和锁门遭遇战中无法牵引。")) +
+                        "首领战和锁门遭遇战中无法牵引。\n" +
+                        "在安全处靠近站稳，轻按合作键邀请或接受牵手。\n" +
+                        "牵手时各自移动，再按一次即可松开。\n" +
+                        "格挡成功后，若确认队友也受到同一击，可为紧挨着的队友挡下。")) +
                 "\n" + Pick("Rebind in Pause → Co-op save → Co-op key.", "改键请前往「暂停 → 联机存档 → 合作键」。");
         });
         page.Height += helpHeight;
