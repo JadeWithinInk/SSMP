@@ -79,6 +79,9 @@ internal partial class CoopSave {
         ClearObservedTethers();
         ClearObservedCarries();
         ClearNeedleClash();
+        StopCrossSilk();
+        ClearSeenSilk();
+        ResetSilkTraps();
         ReleaseCarry();
         ClearGuards();
         _carryReady = false;
@@ -138,9 +141,12 @@ internal partial class CoopSave {
                 InvalidateAid();
             }
             TickAid(hero, now);
-            TickTether(hero, tether && _carry.Peer == null, now);
-            TickCarry(hero, carry, now);
-            var free = _tether.Mode == TetherMode.Idle && _carry.Peer == null;
+            var silk = active && rules.CoopCrossSilk && playing;
+            TickSilkTraps(active && rules.CoopCrossSilk);
+            var crossing = TickCrossSilk(hero, silk, now);
+            TickTether(hero, tether && _carry.Peer == null && !crossing, now);
+            TickCarry(hero, carry && !crossing, now);
+            var free = _tether.Mode == TetherMode.Idle && _carry.Peer == null && !crossing;
             SetBracing(free && bounce && held && hero.cState.onGround && !hero.cState.attacking && !hero.cState.isBinding &&
                 !hero.cState.recoiling && !hero.cState.dashing && !hero.cState.swimming &&
                 InputHandler.Instance.inputActions.Down.IsPressed && hero.CheckTouchingGround());
@@ -156,11 +162,12 @@ internal partial class CoopSave {
             DrawTether(hero, tether && _carry.Peer == null && !_bracing);
             DrawObservedTethers(hero, tether);
             DrawObservedCarries(carry, now);
+            DrawSeenSilk(silk, now);
             TickNeedleClash(hero, active && rules.CoopClash && playing, now);
             NeedolinDuet.Update(rules.CoopActions && rules.CoopDuet && _rescue == null);
 
             if (!_modSettings.CoopActionsHintShown) {
-                var available = rules.CoopDuet || bounce || heal || tether || carry ||
+                var available = rules.CoopDuet || bounce || heal || tether || carry || silk ||
                     active && (rules.CoopGuard || rules.CoopClash || rules.CoopCrawl);
                 if (!ready || !rules.CoopActions || !available || !hero.cState.onGround ||
                     EncounterDps.Active || Time.time < _vitalsCombatUntil || IsHeroLockedInArena?.Invoke() == true ||
@@ -180,13 +187,14 @@ internal partial class CoopSave {
                 }
             }
 
-            if (!playing || HudGlobalHide.IsHidden || (!bounce && !heal && !tether && !carry)) {
+            if (!playing || HudGlobalHide.IsHidden || (!bounce && !heal && !tether && !carry && !silk)) {
                 _actionHud.Hide();
                 return;
             }
+            if (silk && ShowCrossSilkPrompt(hero, now)) return;
             if (tether && ShowTetherPrompt(hero, held)) return;
             if (carry && ShowCarryPrompt(hero, held)) return;
-            ShowActionPrompt(hero, held, bounce, heal, _canOfferTether);
+            ShowActionPrompt(hero, held, bounce, heal, _canOfferTether, silk);
         } catch (Exception error) {
             ResetCoopActions();
             if (_actionError) return;
@@ -201,7 +209,7 @@ internal partial class CoopSave {
             ? ButtonName(pad) : action.GetKeyOrMouseBinding().ToString();
     }
 
-    private void ShowActionPrompt(HeroController hero, bool held, bool bounce, bool heal, bool tether) {
+    private void ShowActionPrompt(HeroController hero, bool held, bool bounce, bool heal, bool tether, bool silk) {
         if (_bracing) {
             _actionHud.Show(hero.gameObject, Lang.Pick("Ready to boost", "可借力"));
             return;
@@ -238,10 +246,12 @@ internal partial class CoopSave {
             _actionHud.Show(hero.gameObject, Lang.Pick($"Hold {key} to cooperate", $"按住 {key} 配合队友"));
             return;
         }
-        if (held && (bounce || tether) && hero.cState.onGround) {
-            var hint = bounce && tether ? Lang.Pick("↓  Brace    ↑  Offer silk", "↓  提供借力    ↑  伸出灵丝") :
-                bounce ? Lang.Pick("↓  Brace", "↓  提供借力") : Lang.Pick("↑  Offer silk", "↑  伸出灵丝");
-            _actionHud.Show(hero.gameObject, hint);
+        if (held && (bounce || tether || silk) && hero.cState.onGround) {
+            var hint = bounce ? Lang.Pick("↓  Brace", "↓  提供借力") : "";
+            if (tether) hint += Lang.Pick("    ↑  Offer silk", "    ↑  伸出灵丝");
+            if (silk && InputHandler.Instance is { } input) hint += "    " + ActionKey(input.inputActions.Attack) +
+                Lang.Pick("  Link silk", "  交叉丝线");
+            _actionHud.Show(hero.gameObject, hint.TrimStart());
             return;
         }
         _actionHud.Hide();

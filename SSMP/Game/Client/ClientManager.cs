@@ -504,6 +504,7 @@ internal class ClientManager : IClientManager {
                 : _serverSettings.LocalClashHitstop
         );
         _coopSave.GuardClock = _coopAttackCheck;
+        _coopSave.SilkStrike = _coopHits.StrikeWithSilk;
         _coopHits.SuccessfulGuard = _coopSave.TellGuard;
         _coopHits.CreatureHitEvent += _fightOutline.NoteCreatureHit;
         _coopHits.CreatureHitEvent += (_, _) => _coopSave.NoteVitalsCombat();

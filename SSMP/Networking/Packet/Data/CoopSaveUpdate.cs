@@ -1009,5 +1009,6 @@ internal enum CoopSaveUpdateKind : byte {
     EncounterDps,
     TeammateVitals,
     CoopAid,
-    CoopGuard
+    CoopGuard,
+    SilkSnare
 }

@@ -65,6 +65,10 @@ internal partial class CoopSave {
         if (update.Part == 0) {
             sample.Observed = ObservedTether.Decode(update.FlagValues);
             sample.CarryView = ObservedCarry.Decode(update.FlagValues);
+            sample.Seen = SeenSilk.Decode(update.FlagValues);
+        }
+        if (player.IsInLocalScene) {
+            sample.Silk = SilkSignal.Decode(update.Part, update.ObjectPath, update.FsmName);
         }
         if (BraceImpact.Read(update) is { } hit) ReceiveBraceImpact(player.Id, hit, now);
     }
@@ -130,11 +134,12 @@ internal partial class CoopSave {
         _vitalsNext = now + .1f;
         var down = _rescue != null;
         var health = data.CurrentMaxHealth;
-        var silk = data.disableSilkAbilities ? 0 : data.CurrentSilkMax;
+        var maxSilk = data.disableSilkAbilities ? 0 : data.CurrentSilkMax;
         var stats = new TeammateVitals(down ? 0 : Mathf.Clamp(data.health, 0, health), health,
-            down ? 0 : data.healthBlue, down ? 0 : Mathf.Clamp(data.silk, 0, silk), silk);
+            down ? 0 : data.healthBlue, down ? 0 : Mathf.Clamp(data.silk, 0, maxSilk), maxSilk);
         if (!stats.Valid || scene == _vitalsScene && stats == _lastVitals && now < _vitalsRefresh) return;
-        var interval = _carry.Peer != null ? CarrySession.Pulse : _bracing ? .25f : VitalsSample.Heartbeat;
+        var interval = _cross.Peer != null ? CrossSilk.Pulse :
+            _carry.Peer != null ? CarrySession.Pulse : _bracing ? .25f : VitalsSample.Heartbeat;
         _vitalsRefresh = now + (_tether.Mode != TetherMode.Idle ? TetherSession.Pulse : interval);
         _lastVitals = stats;
         _vitalsScene = scene;
@@ -159,7 +164,17 @@ internal partial class CoopSave {
                 update.FlagValues = [(int) _tether.Mode, partner, _tether.PairId];
             if (sameRoom && carry == default && (_carry.Linked || _carry.Throwing) && _carry.Peer is { } peer)
                 update.FlagValues = [(int) _carry.Mode, peer, _carry.PairId];
-            if (sameRoom) lift?.WriteTo(update);
+            if (sameRoom) {
+                lift?.WriteTo(update);
+                if (_cross.Peer == id) {
+                    var silk = _cross.Signal;
+                    update.Part = silk.Paid ? SilkSignal.Live : SilkSignal.Offer;
+                    update.ObjectPath = silk.Token!;
+                    update.FsmName = silk.Echo!;
+                } else if (_cross.Joined && _cross.Peer is { } end) {
+                    update.FlagValues = [SilkSignal.Live, end, _cross.Signal.Pair];
+                }
+            }
             Send(update);
         }
     }

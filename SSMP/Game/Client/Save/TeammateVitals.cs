@@ -46,6 +46,12 @@ internal sealed class VitalsSample {
         now - _received is >= 0f and < CarrySession.Lease && Read(order, now) is { Health: > 0 }
             ? CarryView : default;
 
+    internal SilkSignal Silk { get; set; }
+    internal SeenSilk Seen { get; set; }
+
+    internal bool RecentSilk(long order, float now) =>
+        now - _received is >= 0f and < CrossSilk.Lease && Read(order, now) is { Health: > 0 };
+
     private CarrySignal _carry;
     private bool _grabbable;
     private string? _lastGrab;
@@ -97,6 +103,8 @@ internal sealed class VitalsSample {
         _bracing = bracing;
         Observed = default;
         CarryView = default;
+        Silk = default;
+        Seen = default;
         BraceToken = "";
         _tether = bracing ? default : tether;
         _carry = bracing || tether != default ? default : carry;
