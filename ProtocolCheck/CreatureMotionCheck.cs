@@ -10,6 +10,7 @@ namespace ProtocolCheck;
 
 internal static class CreatureMotionCheck {
     public static void Run() {
+        GuideMotionCheck.Run();
         var boss = new GameObject();
         var circle = boss.AddMachine("Multicircle").Fsm;
         Require(MachineKeys.SeparateControl(circle) == null, "A lone movement machine retains its body.");

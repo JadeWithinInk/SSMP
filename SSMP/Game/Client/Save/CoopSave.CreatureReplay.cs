@@ -944,8 +944,8 @@ internal partial class CoopSave {
         CoopSaveUpdate first, int count, string reason
     ) {
         if (count < 2 || !_fightsOn.Contains(fsm) || !MakesMoves(fsm) ||
-            CreatureMotion.IsEffect(fsm.Name) || _ownWays.Contains(fsm) || _ledMoves.ContainsKey(fsm) ||
-            OwnCreatures.IsPart(fsm.GameObject) || fsm.ActiveState is not { } active ||
+            CreatureMotion.IsEffect(fsm.Name) || IsGuideStep(fsm, first) || _ownWays.Contains(fsm) ||
+            _ledMoves.ContainsKey(fsm) || OwnCreatures.IsPart(fsm.GameObject) || fsm.ActiveState is not { } active ||
             CatchStateOf(fsm, active) != null || Entity.Talks.Runs(active)) {
             return null;
         }
