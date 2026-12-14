@@ -249,6 +249,8 @@ internal partial class CoopSave {
             Position = position;
         }
 
+        public CocoonCrawl Crawl { get; } = new();
+        public float? CrawlFloor { get; set; }
         public SteelRescueTeam? SteelTeam { get; init; }
         public bool Lethal { get; init; }
         public CoopSaveUpdate? SteelWipe { get; set; }
@@ -428,6 +430,7 @@ internal partial class CoopSave {
             Lethal = lethal;
         }
 
+        public CocoonCrawl Crawl { get; } = new();
         public bool Lethal { get; }
 
         /// <summary>
@@ -1859,7 +1862,7 @@ internal partial class CoopSave {
         // Shown to the player themselves as well, not only to the ones who can open it. Watching the room you died in
         // with nothing where you fell reads as the game having lost you, rather than as you lying there waiting. A
         // player knocked out has their own body lying there for that (LieKnockedOut).
-        _rescueOwnCocoon = SpawnRescueCocoon(position, null, cursed);
+        _rescueOwnCocoon = SpawnRescueCocoon(position, null, cursed, _rescue.Crawl);
 
         Logger.Info($"Waiting for {standing} to open the cocoon in '{scene}'");
 
@@ -1871,6 +1874,7 @@ internal partial class CoopSave {
     /// </summary>
     private void RemoveOwnCocoon() {
         if (_rescueOwnCocoon != null) {
+            _rescueOwnCocoon.SetActive(false);
             UnityEngine.Object.Destroy(_rescueOwnCocoon);
         }
 
@@ -2496,6 +2500,8 @@ internal partial class CoopSave {
                 var mark = playerData.hazardRespawnLocation;
                 playerData.hazardRespawnLocation = new Vector3(standAt.x, standAt.y, mark.z);
                 HoldLavaForOwnPutBack(standAt);
+            } else if (!rescue.ByGrinder && TryStandAtCocoon(hero, rescue, out var crawled)) {
+                hero.transform.position = new Vector3(crawled.x, crawled.y, hero.transform.position.z);
             } else if (rescue.ByGrinder) {
                 var safe = playerData.hazardRespawnLocation;
                 Logger.Info(
@@ -2928,6 +2934,10 @@ internal partial class CoopSave {
     /// <param name="player">The player the update came from.</param>
     /// <param name="update">The update.</param>
     private void OnRescueOffer(ClientPlayerData player, CoopSaveUpdate update) {
+        if (update.Sequence != 0) {
+            ReceiveCocoonCrawl(player, update);
+            return;
+        }
         if (update.Values.Count < 5 || update.Key <= _rescueUpdateKeys.GetValueOrDefault(player.Id)) return;
         // Said either way, because this news is not sent again, and without a line here a member who went down
         // unseen could not be told from one whose news never arrived
@@ -3148,8 +3158,9 @@ internal partial class CoopSave {
     /// <param name="position">Where the player died.</param>
     /// <param name="openableFor">The member whom hits on it pull back up, or null for one that takes no hits.</param>
     /// <param name="cursed">Whether the player lying in it went down under the curse.</param>
+    /// <param name="crawl">Movement relative to the pose chosen on activation.</param>
     /// <returns>The object, or null if it could not be made.</returns>
-    private GameObject? SpawnRescueCocoon(Vector2 position, ushort? openableFor, bool cursed) {
+    private GameObject? SpawnRescueCocoon(Vector2 position, ushort? openableFor, bool cursed, CocoonCrawl crawl) {
         var gameManager = global::GameManager.instance;
         var sceneManager = gameManager == null ? null : gameManager.GetSceneManager();
         var prefab = sceneManager == null ? null : sceneManager.GetComponent<CustomSceneManager>()?.heroCorpsePrefab;
@@ -3201,6 +3212,9 @@ internal partial class CoopSave {
         );
 
         cocoon.SetActive(true);
+        var rest = cocoon.transform.position;
+        crawl.Anchor(rest.x, rest.y, cocoon.transform.eulerAngles.z);
+        if (crawl.Offset != 0f) cocoon.transform.position = rest + Vector3.right * crawl.Offset;
 
         // The one a player is shown of their own takes no hits. They are lying in it, they cannot swing at anything
         // while they are, and the way out of it is the other players - not themselves.
@@ -3331,7 +3345,7 @@ internal partial class CoopSave {
             return;
         }
 
-        if (SpawnRescueCocoon(waiting.Position, playerId, waiting.Cursed) is not { } cocoon) {
+        if (SpawnRescueCocoon(waiting.Position, playerId, waiting.Cursed, waiting.Crawl) is not { } cocoon) {
             return;
         }
 

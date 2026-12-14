@@ -32,6 +32,8 @@ internal static class Program {
         ("--coop-bounce", CoopBounceChecks.Run),
         ("--shared-guard", SharedGuardCheck.Run),
         ("--carry", CarrySessionCheck.Run),
+        ("--cocoon-crawl", CocoonCrawlCheck.Run),
+        ("--needle-clash", NeedleClashCheck.Run),
         ("--tether-session", TetherSessionCheck.Run),
         ("--tether-path", TetherPathCheck.Run),
         ("--tether-motion", TetherMotionCheck.Run),

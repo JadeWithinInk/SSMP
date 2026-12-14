@@ -1247,6 +1247,11 @@ internal abstract partial class ServerManager : IServerManager {
         SceneHandoffTrace.Record("server-received", update, id, playerData.IsSceneHost);
         switch (update.Kind) {
             case CoopSaveUpdateKind.RescueOffer:
+                if (update.Sequence != 0) {
+                    if (!playerData.Down || playerData.RescueKey != update.Key || !ServerSettings.CoopActions ||
+                        !ServerSettings.CoopCrawl || ServerSettings.IsPvpEnabled) return;
+                    break;
+                }
                 if (update.Key != 0 && update.Key <= playerData.RescueKey) break;
                 playerData.RescueKey = update.Key;
                 playerData.Down = true;
