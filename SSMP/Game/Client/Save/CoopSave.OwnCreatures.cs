@@ -618,6 +618,9 @@ internal partial class CoopSave {
         var start = Diag.Start();
         var from = self.ActiveStateName;
         OnOwnCreatureStepTimed(orig, self, toState);
+        if (CombatSurvey.Enabled && from is "Shift" or "Pick Destination") {
+            TracePatrol(self, from == "Shift" ? "shift" : "choice");
+        }
         if (from == VineRoar && self.ActiveStateName != VineRoar &&
             ChildPicks.TryGetValue(self, out var pending) && pending.State == VineRoar) {
             ChildPicks.Remove(self);
@@ -795,7 +798,8 @@ internal partial class CoopSave {
                 // The step itself, which a creature got up into, plays as the game has it (see WalkInto)
                 _gettingUpFrom = null;
                 if (_wayInStep != null) {
-                    PutAtSceneHostsStep(self, _wayInStep, StaysWhereItIs(self, _wayInStep), checkLanding: true);
+                    PutAtSceneHostsStep(self, _wayInStep, StaysWhereItIs(self, _wayInStep), checkLanding: true,
+                        entering: true);
                     if (_wayInStep.PartCount == OwnToldPart) {
                         keptOn = PutSwitches(self, _wayInStep);
                     }
@@ -885,7 +889,7 @@ internal partial class CoopSave {
             _ownWays.Remove(self);
             ReachKeptStep(self, toState.Name);
             _ownSteps.Remove(self);
-            PutAtSceneHostsStep(self, through, StaysWhereItIs(self, through), checkLanding: true);
+            PutAtSceneHostsStep(self, through, StaysWhereItIs(self, through), checkLanding: true, entering: true);
             StartsOwnLeap(machine, toState);
             FollowsSilkLookAsTold(machine, toState, through, _stepsHost);
             SeeTargetAsTold(self, through);
@@ -2234,10 +2238,12 @@ internal partial class CoopSave {
             : now;
         var update = OwnCreatureUpdate(
             machine,
-            new OwnStep(state.Name, counts, thing.transform.position, thing.transform.localScale.x)
+            new OwnStep(state.Name, counts, thing.transform.position, thing.transform.localScale.x),
+            PatrolSnapshot.ExtraValues(fsm, thing.scene.name, thing.name)
         );
         update.TargetId = player.Id;
         update.PartCount = OwnToldPart;
+        if (CombatSurvey.Enabled) TracePatrol(fsm, "sent");
 
         // The player whose move it is in here, which their own follows as it goes into it (see FollowExtractAsTold)
         update.Key = LeaderCodeOf(fsm);
@@ -2770,6 +2776,11 @@ internal partial class CoopSave {
                 // This machine already played its entry. Only machines without their own snapshot still need updating.
                 SharedDice.RollByName(creature, OwnCreatures.RollName(creature));
                 SharedDice.SetRollCountsAtJoin(creature, fsm, update.Amounts, matchedEntry: true);
+                if ((took.OwnWay || update.Values.Count <= OwnHealthValue) &&
+                    PatrolSnapshot.ExtraValues(fsm, creature.scene.name, creature.name) is { } patrol) {
+                    using var reader = new BinaryReader(new MemoryStream(update.Bytes));
+                    ToldValues.Read(reader).ApplyTo(fsm, patrol);
+                }
             }
 
             // Played here already, from a blow that came here at another moment: where it is and the way it faces are
@@ -2877,6 +2888,7 @@ internal partial class CoopSave {
                 TurnTo(creature, fsm.ActiveState, update.Values[2]);
             }
 
+            if (update.PartCount == OwnToldPart && CombatSurvey.Enabled) TracePatrol(fsm, "matched");
             if (update.PartCount == OwnToldPart && MakesMoves(fsm)) FinishInitialCreatureLook(creature, update);
 
             return;
@@ -3020,6 +3032,7 @@ internal partial class CoopSave {
             _takingKeptSteps || _takingStepsAfterMove ? "replay-result" : "step-result",
             update, player.Id, before: from, after: fsm.ActiveStateName
         );
+        if (update.PartCount == OwnToldPart && CombatSurvey.Enabled) TracePatrol(fsm, "restored");
         if (update.PartCount == OwnToldPart && moves) FinishInitialCreatureLook(creature, update);
 
         var how = way != null ? $"by '{way.Name}'" + (through ? $", on its way through '{fsm.ActiveStateName}'" : "")
@@ -3126,8 +3139,10 @@ internal partial class CoopSave {
     /// <param name="stays">Whether the creature stays where it is.</param>
     /// <param name="checkLanding">Whether to block a pose that would overlap the local player.</param>
     /// <param name="shiftHistory">Whether to move recorded step positions with the creature.</param>
+    /// <param name="entering">Whether the target state's entry actions will now run.</param>
     private bool PutAtSceneHostsStep(
-        Fsm fsm, CoopSaveUpdate update, bool stays, bool checkLanding = false, bool shiftHistory = false
+        Fsm fsm, CoopSaveUpdate update, bool stays, bool checkLanding = false, bool shiftHistory = false,
+        bool entering = false
     ) {
         GoOnFromCheck(fsm);
         var creature = fsm.GameObject;
@@ -3211,6 +3226,9 @@ internal partial class CoopSave {
 
         SharedDice.SetSong(creature, (int) update.Values[4]);
         worked.ApplyTo(fsm);
+        if (entering && update.PartCount == OwnToldPart && update.StateName == "Shift") {
+            PatrolSnapshot.BeforeEntry(fsm, creature.scene.name, creature.name, update.StateName, worked.Names);
+        }
         return stays;
     }
 

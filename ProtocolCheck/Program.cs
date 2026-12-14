@@ -77,6 +77,7 @@ internal static class Program {
         ("--creature-blow-order", CreatureBlowOrderCheck.Run),
         ("--creature-lifecycle", CreatureLifecycleCheck.Run),
         ("--creature-first-display", CreatureFirstDisplayCheck.Run),
+        ("--patrol-snapshot", PatrolSnapshotCheck.Run),
         ("--creature-recovery", CreatureRecoveryCheck.Run),
         ("--rescue-cocoon", RescueCocoonCheck.Run),
         ("--machine-keys", MachineKeyCheck.Run),
