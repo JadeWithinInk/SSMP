@@ -1,0 +1,56 @@
+# SSMP fork 协作规则
+
+## 仓库
+
+- 提交、PR 和发版只针对 `origin`（JadeWithinInk/SSMP），PR 目标分支为 `main`。未经用户明确要求，不向 `upstream`（Candy-649/SSMP）推送或提 PR。
+- 提交信息、PR 标题和正文用中文。
+- 代码风格见 `CONTRIBUTING.md`，但其中“必须写注释”不适用：非必要不加注释。
+
+## 验证
+
+只验证本次 diff 影响到的内容。按下表选择，表中没有列出的检查默认不跑：
+
+| 改动 | 本地验证 |
+| --- | --- |
+| 文档、`CHANGELOG.md`、`installer/INSTALL.txt` | 不跑测试 |
+| `SSMP/`、`ProtocolCheck/` | `dotnet run --project ProtocolCheck/ProtocolCheck.csproj -c Release -- --regressions` |
+| `MMS/` | `dotnet build MMS/MMS.csproj -c Release` |
+| `tools/*.py` | `python -B -m unittest discover -s tools` |
+| `.github/scripts/nexus_*.py` | `python -B -m unittest discover -s .github/scripts -p "test_nexus*.py"` |
+| `installer/release-changelog.ps1` | `pwsh -NoProfile -File installer/test-release-changelog.ps1` |
+| `installer/pack-*.ps1`、`installer/upload-github.ps1` | 只运行被改的脚本，上传脚本必须加 `-DryRun` |
+| Hook，或新增、修改对游戏成员的引用 | 另跑 `tools/Test-SilksongCompatibility.ps1 -GameRoot <游戏目录>` |
+
+- 回归命令会先编译 SSMP，不必再单独 build。
+- 改完后统一跑一轮。通过后代码没变就不重跑，后续小改只重跑受影响的项。
+- 子代理只跑与自己改动对应的单项回归，例如 `-- --cloak-colours`。完整回归由主代理合并改动后跑一次。
+- 提 PR 前，提交后运行一次 `python -B .github/scripts/check_format.py origin/main`。它只检查已提交的内容，结果以退出码为准。退出码为 0 时，输出中的 `WHITESPACE`、`CHARSET` 报错来自未改动的旧代码，不要去修。
+- PR 的 CI 会跑完整构建、回归、工具测试和格式检查，不要在本地照着 CI 全部重演。
+
+### 默认不做
+
+以下操作只在用户明确要求，或本次 diff 改了对应脚本的逻辑时进行：
+
+- 用 `pack-npm.ps1`、`pack-nexus.ps1` 或 `upload-github.ps1 -DryRun` 试打包，检查 ZIP 内容，运行 Nexus 测试。推送版本 tag 后，`publish.yml` 和 `nexus.yml` 会完成打包、校验和同步。
+- 启动游戏、安装 Mod 到游戏目录、录制或渲染预览。实机和联机测试由用户完成。
+
+改 `INSTALL.txt` 的文字、改 C# 代码或增加嵌入 DLL 的资源，都不算打包逻辑改动。
+
+### 回归用例
+
+- 联机时序、协议、存档和结算逻辑的改动可以补 ProtocolCheck 用例。文案、界面布局、资源替换和数值微调不补。
+- `ProtocolCheck` 不带参数或选项拼错时，会运行耗时很长的状态空间搜索。选项名以 `ProtocolCheck/Program.cs` 为准。
+
+### PR 中的验证说明
+
+只写实际跑过且与改动有关的检查，不要为了充实这一节而多跑测试。需要实机确认的内容列入“待实测”。
+
+## 更新日志
+
+影响玩家的改动写入 `CHANGELOG.md` 的 `Unreleased`，每条以 `- ` 开头。首次联机流程有变化时，同步修改 `installer/INSTALL.txt`、`README.md` 和 `README.en.md`。
+
+## 本地包与发版
+
+- 用户要本地包时，先提交改动，再依次运行 `installer/pack-npm.ps1` 和 `installer/upload-github.ps1 -DryRun`，交付 `dist-github/` 中的 ZIP。前者会自行编译。
+- 只有用户要求时才发版。步骤见 `installer/README.md`：更新版本号和更新日志，合并后向 `origin` 推送 `vX.Y.Z` tag，再确认 Release 和 Sync Nexus Mods 两个工作流成功。
+- 发版只发 GitHub Release，并由工作流同步 Nexus。不发 npm，不运行 `release-npm.ps1`、`sync-mirror.ps1` 或 `upload-nexus.ps1`。
