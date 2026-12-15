@@ -440,6 +440,7 @@ internal class ClientManager {
         );
         _coopSave.GuardClock = _coopAttackCheck;
         _coopSave.SilkStrike = _coopHits.StrikeWithSilk;
+        _coopHits.SilkDownstrike += _coopSave.OnSilkDownstrike;
         _coopHits.SuccessfulGuard = _coopSave.TellGuard;
         _coopHits.CreatureHitEvent += _coopSave.NoteVitalsCombat;
         _minigameCoop = new MinigameCoop(netClient, _playerData, () => _coopSave.CheckedMemberIds, uiManager);

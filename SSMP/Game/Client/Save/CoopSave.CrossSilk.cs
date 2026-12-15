@@ -8,7 +8,7 @@ using UnityEngine;
 namespace SSMP.Game.Client.Save;
 
 internal partial class CoopSave {
-    internal Func<HeroController, HealthManager, bool> SilkStrike { private get; set; } = null!;
+    internal Func<HeroController, HealthManager, int, float, bool> SilkStrike { private get; set; } = null!;
     private readonly CrossSilk _cross = new();
     private readonly SilkContacts _silkContacts = new();
     private readonly CrossSilkView _silkThread = new();
@@ -31,7 +31,7 @@ internal partial class CoopSave {
         if (_silkHero != null) _silkHero.OnTakenDamage -= StopCrossSilk;
         _silkHero = null;
         _cross.Clear();
-        _snareRequestedUntil = 0f;
+        _snareRequests = 0;
         _silkContacts.Clear();
         _silkEnemies.Clear();
         _silkHits.Clear();
@@ -49,13 +49,16 @@ internal partial class CoopSave {
             var c = hit.collider;
             if (c.gameObject.layer == (int) PhysLayers.ENEMIES ||
                 c.transform.IsChildOf(first.transform) || c.transform.IsChildOf(second.transform)) continue;
-            if (IsGroundForThePlayer(c) || c.GetComponentInParent<TransitionPoint>() != null ||
-                c.GetComponentInParent<SceneTransitionZoneBase>() != null ||
-                c.GetComponentInParent<Gate>() != null || c.GetComponentInParent<TempGate>() != null ||
-                c.GetComponentInParent<TimelineGate>() != null) return false;
+            if (BlocksSilk(c)) return false;
         }
         return true;
     }
+
+    private static bool BlocksSilk(Collider2D c) =>
+        IsGroundForThePlayer(c) || c.GetComponentInParent<TransitionPoint>() != null ||
+        c.GetComponentInParent<SceneTransitionZoneBase>() != null ||
+        c.GetComponentInParent<Gate>() != null || c.GetComponentInParent<TempGate>() != null ||
+        c.GetComponentInParent<TimelineGate>() != null;
 
     private ushort? SilkTarget(HeroController hero, float now, bool starting) {
         var offers = new CoopTarget();
@@ -121,6 +124,10 @@ internal partial class CoopSave {
         var a = SilkHand(hero.gameObject);
         var b = SilkHand(partner);
         var before = _cross.Signal;
+        if (before.Paid && _silkHistory.Spent(Guid.ParseExact(before.Leader ? before.Token! : before.Echo!, "N"), Time.time)) {
+            StopCrossSilk();
+            return true;
+        }
         var joined = _cross.Joined;
         var remote = sample.RecentSilk(_playerData[id].LastRoomOrder, now) ? sample.Silk : default;
         if (!SilkPath(hero.gameObject, partner) ||
@@ -133,8 +140,11 @@ internal partial class CoopSave {
         if (!_cross.Joined) return true;
         if (!joined) _silkHintUntil = now + 1.2f;
         var delta = (Vector2) (b - a);
-        if (now < _snareRequestedUntil) return true;
         if (_cross.Signal.Leader && delta.sqrMagnitude >= 1f) {
+            var token = Guid.ParseExact(_cross.Signal.Token!, "N");
+            if (_snareRequests > 0 && now >= _requestStarted + CrossSilk.Lease) _snareRequests = 0;
+            if (_silkHistory.Full(token) || _snareRequests >= SilkSnareRules.Limit ||
+                _snareRequests > 0 && Time.time >= _requestSweepEnd) return true;
             var filter = new ContactFilter2D { useTriggers = true };
             filter.SetLayerMask(1 << (int) PhysLayers.ENEMIES);
             Physics2D.OverlapBox((a + b) * .5f, new Vector2(delta.magnitude, .045f),
@@ -144,11 +154,12 @@ internal partial class CoopSave {
                     enemy.isDead || enemy.hp <= 0 || !_silkContacts.Enter(enemy.GetInstanceID(), Time.time)) continue;
                 var along = Mathf.Clamp01(Vector2.Dot(c.bounds.center - a, delta) / delta.sqrMagnitude);
                 var hp = enemy.hp;
-                var struck = SilkStrike(hero, enemy);
+                var struck = SilkStrike(hero, enemy, 5, hero.transform.position.x);
                 if (!_cross.Joined) return true;
                 if (struck) _silkThread.CrossFlash(Vector3.Lerp(a, b, along));
                 if (enemy != null && SilkSnareRules.CanBind(hp, enemy.hp, !enemy.isDead, struck) &&
-                    TrySilkCapture(enemy, a, b)) break;
+                    TrySilkCapture(enemy, token, a, b) &&
+                    (_silkHistory.Full(token) || _snareRequests >= SilkSnareRules.Limit)) break;
             }
             _silkEnemies.Clear();
         }
@@ -201,7 +212,7 @@ internal partial class CoopSave {
         if (enabled && _checkedMembers.Count > 1) {
             foreach (var id in _checkedMembers) {
                 var link = SilkAt(id, now);
-                if (id >= link.Peer || _silkHistory.IsSpentPair(link.Pair, now) ||
+                if (id >= link.Peer || _silkHistory.IsSpentPair(link.Pair, Time.time) ||
                     !link.Matches(id, SilkAt(link.Peer, now)) ||
                     !ActionPeer(id, out var left) || !ActionPeer(link.Peer, out var right)) continue;
                 if (!SilkPath(left, right)) continue;
