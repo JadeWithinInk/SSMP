@@ -32,11 +32,11 @@ During co-op, the host and any guest can press `F8` to pause or resume the room.
 
 Everyone shares their location by default, even without a compass equipped. Existing hosts automatically start with location sharing enabled after upgrading. Any sharing preference the host chooses afterward carries over to future sessions.
 
-Hosts can open **Pause → Options → Room settings** during a game or **Settings → Room (Host)** in the multiplayer lobby. The menu covers enemy health scaling, location sharing, overhead names, teammate cloak colours, teams, player-versus-player combat (PvP) and damage per PvP attack. Changes are saved on the host's machine and sent to the players in the room. Guests can view the room rules.
+Hosts can open **Pause → Options → Room settings** during a game or **Settings → Room (Host)** in the multiplayer lobby. The menu covers enemy health scaling, location sharing, overhead names, teammate cloak colours and co-op actions. Changes are saved on the host's machine and sent to the players in the room. Guests can view the room rules.
 
 While waiting in a rescue cocoon, press Jump to watch a surviving teammate in the same room. Use Left or Right to switch, then Jump to return. Only the camera moves. Rescuers see off-screen directions and the team's hit count above each cocoon.
 
-In **Pause → Options → Personal settings**, choose when to see teammate health and silk. The default is in combat. You can also choose always, low health only, or off. Distant teammates are dimmed, stale readings are marked unknown and rescue progress replaces vitals while a teammate is in a cocoon. PvP shares vitals only within a team.
+In **Pause → Options → Personal settings**, choose when to see teammate health and silk. The default is in combat. You can also choose always, low health only, or off. Distant teammates are dimmed, stale readings are marked unknown and rescue progress replaces vitals while a teammate is in a cocoon.
 
 During a boss fight or arena, the top-right HUD shows each participant’s average damage per second. The filled diamond marks your row. Phases and waves share one clock, excluding room pauses and cinematics. A retry starts a fresh count. Exploration is never counted.
 
@@ -48,7 +48,7 @@ Hosts and guests can open **Pause → Options → Personal settings** and choose
 
 In the multiplayer lobby, open **Settings → Cloak colour** to choose a preset or a custom colour. When the room allows it, teammates can see your cloak colour without installing another mod. The menu flags a colour already in use by a teammate. Map icons use each player's cloak colour for the outline. You can also match your name and combat outline to your cloak.
 
-Co-op actions are on by default. The host can disable all or individual actions in **Pause → Options → Room settings → Co-op actions**. Rebind the co-op key (default `G` or click the left stick) in **Pause → Co-op save → Co-op key**. Only duet effects remain available in PvP.
+Co-op actions are on by default. The host can disable all or individual actions in **Pause → Options → Room settings → Co-op actions**. Rebind the co-op key (default `G` or click the left stick) in **Pause → Co-op save → Co-op key**.
 
 - On the ground, hold the co-op key and Down to brace. Keep holding as you jump, or hold just the co-op key for 0.14 seconds in midair. A tap still catches silk. Bracing does not suspend gravity. A teammate above you can downstrike to bounce, then downstrike again after 0.3 seconds without landing. Each strike gives at most one bounce, with no silk gain or teammate damage.
 - After bouncing up, stand still near the ledge and hold the co-op key and Up to offer silk. The teammate below can tap and release the co-op key to cast a second thread. The strands meet and tighten before the upward dash. The landing leaves space beside the teammate when the ledge allows it. Release the offer or tap the key again as the receiver to cancel. Walls, closed gates and room exits block the pull. Damage, cutscenes and disconnects interrupt it. Tethers are unavailable during boss fights and locked encounters.
@@ -104,7 +104,6 @@ The chat input can be opened with a key-bind (`Y` by default), which features th
 - `/invite` or `/inv`: Open Steam's invite dialog to invite friends to your lobby.
 - `/addon <enable|disable|list> [addon(s)]`: Enable, disable, or list client addons.
 - `/set <setting name> [value]`: Read or change a room setting (authorized players only).
-- `/team <None|Moss|Hive|Grimm|Lifeblood>`: Change the team that the player is on.
 - `/announce <message>`: Broadcast a chat message to all connected players (Admin only).
 - `/kick <auth key|username|ip address>`: Kick a player (Admin only).
 - `/ban <auth key|username>`: Ban a player (Admin only).
@@ -133,8 +132,6 @@ Hosts can change these settings in the room menu. Authorized players can also us
 All names for the settings are case-insensitive, but are written in case for clarity.
 - `EnemyHealthMode` (`enemyhp`, `enemyhpmode`): `0` uses the default, adding 50% of solo health per additional connected player. `1` multiplies health per extra player, `2` adds a fraction of solo health per extra player, and `3` applies one fixed multiplier.
 - `EnemyHealthExponentialFactor` (`enemyhppower`, `enemyhpexp`), `EnemyHealthLinearFactor` (`enemyhplinear`) and `EnemyHealthFixedFactor` (`enemyhpfixed`) set the factors for modes 1, 2 and 3 respectively. The menu shows multipliers. The command uses tenths, with defaults of `15`, `5` and `15` and effective ranges of `10–30`, `0–30` and `5–50`.
-- `IsPvpEnabled` (default `false`): allows players to damage one another. The attack and damage settings below apply to PvP.
-    - Aliases: `pvp`
 - `LocalClashHitstop` (default `true`): a clash or a parry gives the striker half-length hitstop, followed by normal play speed.
     - Aliases: `localclash`, `clashhitstop`
 - `AlwaysShowMapIcons` (default `true`): shares all players' locations regardless of their equipped tools.
@@ -144,70 +141,8 @@ All names for the settings are case-insensitive, but are written in case for cla
     - Aliases: `compassicon`, `compassicons`
 - `DisplayNames` (default `true`): displays overhead player names.
     - Aliases: `names`
-- `TeamsEnabled` (default `false`): allows players to join teams with `/team`.
-  Players on the same team cannot damage each other.
-    - Aliases: `teams`
 - `AllowSkins` (default `true`): shows teammates' selected cloak colours. Turn this off to show teammates in the original red cloak.
     - Aliases: `skins`
-- `NeedleDamage`: The number of masks of damage that a player's needle swing deals.
-    - Aliases: `needledmg`
-    - Default: 1
-- `NeedleStrikeDamage`: The number of masks of damage that Needle Strikes deal.
-    - Aliases: `needlestrikedmg`, `strikedmg`, `artdmg`
-    - Default: 2
-- `VoltFilamentDamage`: The number of extra half-masks of damage that silk skills with volt filament should deal.
-  Damage is rounded down after modifiers.
-    - Aliases: `voltfilamentdmg`, `voltdmg`, `filamentdmg`, `voltmodifier`, `voltmod`
-    - Default: 1
-- `ShamanDamage`: The number of extra half-masks of damage that silk skills on shaman crest should deal.
-  Damage is rounded down after modifiers.
-    - Aliases: `shamandmg`, `shamanmodifier`, `shamanmod`
-    - Default: 1
-- `CrossStitchDamage`: The number of masks of damage that Cross Stitch deals.
-    - Aliases: `crossstitchdmg`, `stitchdmg`, `parrydmg`
-    - Default: 1
-- `PaleNailsDamage`: The number of masks of damage that Pale Nails deals.
-    - Aliases: `palenailsdmg`, `palenaildmg`, `paledmg`
-    - Default: 1
-- `RuneRageDamage`: The number of masks of damage that Rune Rage deals.
-    - Aliases: `runeragedmg`
-    - Default: 1
-- `SharpDartDamage`: The number of masks of damage that Sharpdart deals.
-    - Aliases: `sharpdartdmg`, `dartdmg`
-    - Default: 1
-- `SilkSpearDamage`: The number of masks of damage that Silk Spear deals.
-    - Aliases: `silkspeardmg`, `speardmg`
-    - Default: 1
-- `ThreadStormDamage`: The number of masks of damage that Thread Storm deals.
-    - Aliases: `threadstormdmg`, `stormdmg`
-    - Default: 1
-- `WardingBellDamage`: The number of masks of damage that the Warding Bell deals.
-    - Aliases: `wardingbelldmg`, `bindbelldmg`, `belldmg`
-    - Default: 1
-- `ClawMirrorDamage`: The number of masks of damage that the base Claw Mirror deals.
-    - Aliases: `clawmirrordmg`, `mirrordmg`, `mirror1dmg`
-    - Default: 1
-- `ClawMirrorUpgradedDamage`: The number of masks of damage that the upgraded Claw Mirrors deal.
-    - Aliases: `clawmirrorupgradeddmg`, `mirror2dmg`
-    - Default: 1
-- `SawtoothCircletDamage`: The number of masks of damage that Sawtooth Circlet deals.
-    - Aliases: `sawtoothcircletdmg`, `circletdmg`, `umbrelladmg`
-    - Default: 1
-- `PoisonBrewDamage`: The number of masks of damage that a cloud from the poisoned Flea Brew deals.
-    - Aliases: `poisonbrewdmg`, `brewdmg`, `fleabrewdmg`
-    - Default: 1
-- `StraightPinDamage`: The number of masks of damage that a Straight Pin deals.
-    - Aliases: `straightpindmg`, `pindmg`, `pindamage`
-    - Default: 1
-- `ThreefoldPinDamage`: The number of masks of damage that a Threefold Pin deals.
-    - Aliases: `threefoldpindmg`, `threepindmg`, `threepindamage`
-    - Default: 1
-- `LongpinDamage`: The number of masks of damage that a Longpin deals.
-    - Aliases: `longpindmg`
-    - Default: 1
-- `TacksDamage`: The number of masks of damage that Tacks deal.
-    - Aliases: `tackdmg`, `tacksdmg`, `tackdamage`
-    - Default: 1
 
 ## Copyright and license
 HKMP is a game modification for Hollow Knight that adds multiplayer.

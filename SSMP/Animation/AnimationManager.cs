@@ -8,11 +8,9 @@ using SSMP.Animation.Effects.SilkSkills;
 using SSMP.Animation.Effects.Tools;
 using SSMP.Collection;
 using SSMP.Fsm;
-using SSMP.Game;
 using SSMP.Game.Client;
 using SSMP.Game.Client.Save;
 using SSMP.Game.Client.Skin;
-using SSMP.Game.Settings;
 using SSMP.Hooks;
 using SSMP.Internals;
 using SSMP.Networking.Client;
@@ -818,16 +816,6 @@ internal class AnimationManager {
     private readonly PlayerManager _playerManager;
 
     /// <summary>
-    /// Copied instance of the player data to get positions for targeting of Silk Skills.
-    /// </summary>
-    private readonly Dictionary<ushort, ClientPlayerData> _playerData;
-
-    /// <summary>
-    /// Copied instance of the server settings for checking whether PvP, Teams, etc. are enabled.
-    /// </summary>
-    private ServerSettings _serverSettings;
-
-    /// <summary>
     /// The last animation clip sent.
     /// </summary>
     private string? _lastAnimationClip;
@@ -938,36 +926,13 @@ internal class AnimationManager {
     /// </summary>
     private bool _dashHasEnded = true;
 
-    public AnimationManager(
-        NetClient netClient,
-        PlayerManager playerManager,
-        ServerSettings serverSettings,
-        Dictionary<ushort, ClientPlayerData> playerData
-    ) {
+    public AnimationManager(NetClient netClient, PlayerManager playerManager) {
         _netClient = netClient;
         _playerManager = playerManager;
-        _playerData = playerData;
-        _serverSettings = serverSettings;
 
         HeroRoomFigure.DressCopy = CloakRenderer.FollowCopies;
         HeroCopies.Dress = CloakRenderer.FollowCopies;
         HeroCopies.CharacterOf = playerManager.CharacterOf;
-    }
-
-    /// <summary>
-    /// Initialize the animation manager by registering packet handlers and initializing animation effects.
-    /// </summary>
-    public void Initialize(ServerSettings serverSettings) {
-        _serverSettings = serverSettings;
-
-        // Set the server settings for all animation effects
-        foreach (var effect in AnimationEffects.Values) {
-            effect.SetServerSettings(serverSettings);
-        }
-
-        foreach (var effect in SubAnimationEffects.Values) {
-            effect.SetServerSettings(serverSettings);
-        }
     }
 
     #region Core Animation Hooks
@@ -1068,15 +1033,14 @@ internal class AnimationManager {
 
     /// <summary>
     /// Plays an effect on the character of another player: of a clip or a sub-animation of theirs, or of a clip change
-    /// of theirs that never arrived and was put right from what they play (see <see cref="OnPlayerClipState"/>). One
-    /// that can hurt hurts the local player only where the teams have it so.
+    /// of theirs that never arrived and was put right from what they play (see <see cref="OnPlayerClipState"/>).
     /// </summary>
     /// <param name="id">The ID of the player.</param>
     /// <param name="playerObject">Their character.</param>
     /// <param name="effect">The effect.</param>
     /// <param name="crestType">The crest they wear.</param>
     /// <param name="effectInfo">The effect info that came with it.</param>
-    private void PlayEffect(
+    private static void PlayEffect(
         ushort id,
         GameObject playerObject,
         IAnimationEffect effect,
@@ -1085,17 +1049,6 @@ internal class AnimationManager {
     ) {
         if (effect is ThreadStorm && CoopSave.IsBodyLyingDown(id)) {
             return;
-        }
-
-        if (effect is DamageAnimationEffect damageAnimationEffect) {
-            var localPlayerTeam = _playerManager.LocalPlayerTeam;
-            var otherPlayerTeam = _playerManager.GetPlayerTeam(id);
-
-            damageAnimationEffect.SetShouldDoDamage(
-                otherPlayerTeam != localPlayerTeam
-                || otherPlayerTeam.Equals(Team.None)
-                || localPlayerTeam.Equals(Team.None)
-            );
         }
 
         effect.Play(playerObject, crestType, effectInfo);
@@ -1743,7 +1696,7 @@ internal class AnimationManager {
 
         // Rune Rage
         var sonarBuildArray = silkSkillFsm.GetState("Build Enemy Array");
-        FsmStateActionInjector.Inject(sonarBuildArray, OnBuildRuneRageArray);
+        FsmStateActionInjector.Inject(sonarBuildArray, _ => RuneRolls.BeginCast());
 
         var blastFinished = silkSkillFsm.GetState("Silk Bomb Recover");
         FsmStateActionInjector.Inject(blastFinished, OnRuneBlastFinished);
@@ -1771,22 +1724,6 @@ internal class AnimationManager {
             List<FsmActionInjectorComponent.Injection> injections = [
                 new() {
                     fsmName = nailFsm.FsmName,
-                    fsmStateName = "Follow HeroFacingLeft",
-                    actionIndex = 12,
-                    Hook = OnPaleNailAttackCheck,
-                    hookName = "Nail Target"
-                },
-
-                new() {
-                    fsmName = nailFsm.FsmName,
-                    fsmStateName = "Follow HeroFacingRight",
-                    actionIndex = 12,
-                    Hook = OnPaleNailAttackCheck,
-                    hookName = "Nail Target"
-                },
-
-                new() {
-                    fsmName = nailFsm.FsmName,
                     fsmStateName = "Fire Antic",
                     actionIndex = 0,
                     Hook = OnPaleNailFire,
@@ -1804,71 +1741,6 @@ internal class AnimationManager {
     private void OnThreadStormExtend(PlayMakerFSM fsm) {
         var effectInfo = BaseSilkSkill.GetEffectFlags();
         _netClient.UpdateManager.UpdatePlayerAnimation(AnimationClip.AirSphereRefresh, 0, effectInfo);
-    }
-
-    /// <summary>
-    /// Influences Rune Rage to be able to target players that can be attacked.
-    /// </summary>
-    private void OnBuildRuneRageArray(PlayMakerFSM fsm) {
-        // The clusters that the cast puts down from here are numbered by it (see RuneRolls)
-        RuneRolls.BeginCast();
-
-        // If we are not connected, there is nothing to send to
-        if (!_netClient.IsConnected) {
-            return;
-        }
-
-        // Find tracker for Rune Rage
-        var sonarObject = HeroController.instance.gameObject
-            .FindGameObjectInChildren("Special Attacks")?
-            .FindGameObjectInChildren("Sonar Enemy Tracker");
-
-        if (sonarObject == null) return;
-
-        // Get needed components
-        var sonar = sonarObject.GetComponent<TrackTriggerObjects>();
-        if (sonar == null) return;
-
-        var sonarCollider = sonarObject.GetComponent<CircleCollider2D>();
-        if (sonarCollider == null) return;
-
-        // Remove any old player objects
-        sonar.Refresh();
-
-        // No need to target if pvp is off
-        if (!_serverSettings.IsPvpEnabled) {
-            return;
-        }
-
-        var radius = sonarCollider.radius * sonar.transform.GetScaleX();
-
-        var inSonar = sonar.insideObjectsList;
-
-        // Find all players within sonar
-        foreach (var player in _playerData.Values) {
-            if (!player.IsInLocalScene || !player.PlayerObject) {
-                continue;
-            }
-
-            // Don't bother to target players on same team
-            if (_serverSettings.TeamsEnabled && player.Team == _playerManager.LocalPlayerTeam && player.Team != Team.None) {
-                inSonar.Remove(player.PlayerObject);
-                continue;
-            }
-
-            var collider = player.PlayerObject.GetComponent<BoxCollider2D>();
-            if (!collider) continue;
-
-            // Determine if the player is within the sonar circle
-            var closestPlayerPoint = collider.ClosestPoint(sonarCollider.transform.position);
-            var distanceFromCenter = Vector2.Distance(closestPlayerPoint, sonarCollider.transform.position);
-
-            if (distanceFromCenter <= radius) {
-                inSonar.AddIfNotPresent(player.PlayerObject);
-            } else {
-                inSonar.Remove(player.PlayerObject);
-            }
-        }
     }
 
     /// <summary>
@@ -1895,59 +1767,6 @@ internal class AnimationManager {
             RuneRolls.TakeCastClusters()
         );
         _netClient.UpdateManager.UpdatePlayerAnimation(AnimationClip.SilkBombLocations, 0, effectInfo);
-    }
-
-    /// <summary>
-    /// Influences Pail Nails to be able to target players that can be attacked.
-    /// </summary>
-    private void OnPaleNailAttackCheck(PlayMakerFSM fsm) {
-        // If we are not connected, there is nothing to send to
-        if (!_netClient.IsConnected) {
-            return;
-        }
-
-        var sonarObject = fsm.gameObject;
-
-        // Get needed components
-        var sonar = sonarObject.GetComponentInChildren<TrackTriggerObjectsLineOfSight>();
-        if (sonar == null) return;
-
-        var sonarCollider = sonarObject.GetComponentInChildren<CircleCollider2D>();
-        if (sonarCollider == null) return;
-
-        // Remove any old player objects
-        sonar.Refresh();
-
-        // Don't bother targeting if PvP is off
-        if (!_serverSettings.IsPvpEnabled) {
-            return;
-        }
-
-        var radius = sonarCollider.radius * sonar.transform.GetScaleX();
-        var inSonar = sonar.insideObjectsList;
-
-        // Find all players within sonar
-        foreach (var player in _playerData.Values) {
-            if (!player.IsInLocalScene || !player.PlayerObject) {
-                continue;
-            }
-
-            // Don't bother to target players on same team
-            if (_serverSettings.TeamsEnabled && player.Team == _playerManager.LocalPlayerTeam && player.Team != Team.None) {
-                continue;
-            }
-
-            var collider = player.PlayerObject.GetComponent<BoxCollider2D>();
-            if (!collider) continue;
-
-            // Determine if the player is within the sonar circle and is not obstructed
-            var closestPlayerPoint = collider.ClosestPoint(sonarCollider.transform.position);
-            var distanceFromCenter = Vector2.Distance(closestPlayerPoint, sonarCollider.transform.position);
-
-            if (distanceFromCenter <= radius && sonar.IsCounted(collider.gameObject)) {
-                inSonar.AddIfNotPresent(player.PlayerObject);
-            }
-        }
     }
 
     /// <summary>

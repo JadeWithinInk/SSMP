@@ -122,7 +122,7 @@ internal partial class CoopSave {
             }
             var hero = HeroController.instance;
             var rules = ActionSettings();
-            var active = rules.CoopActions && !rules.IsPvpEnabled;
+            var active = rules.CoopActions;
             var playing = PlayingActions(hero);
             if (!active || !rules.CoopGuard || !playing) ClearGuards();
             else if (_guards.Pending) _guards.Expire(Time.unscaledTime);
@@ -175,12 +175,12 @@ internal partial class CoopSave {
             DrawObservedCarries(carry, now);
             DrawSeenSilk(silk, now);
             TickNeedleClash(hero, active && rules.CoopClash && playing, now);
-            NeedolinDuet.Update(rules.CoopActions && rules.CoopDuet && _rescue == null);
+            NeedolinDuet.Update(active && rules.CoopDuet && _rescue == null);
 
             if (!_modSettings.CoopActionsHintShown) {
                 var available = rules.CoopDuet || bounce || heal || tether || carry || silk ||
-                    active && (rules.CoopGuard || rules.CoopClash || rules.CoopCrawl);
-                if (!ready || !rules.CoopActions || !available || !hero.cState.onGround ||
+                    rules.CoopGuard || rules.CoopClash || rules.CoopCrawl;
+                if (!ready || !active || !available || !hero.cState.onGround ||
                     EncounterDps.Active || Time.time < _vitalsCombatUntil || IsHeroLockedInArena?.Invoke() == true ||
                     HudGlobalHide.IsHidden || GameCameras.SilentInstance?.IsHudVisible != true) {
                     _safeSince = 0f;

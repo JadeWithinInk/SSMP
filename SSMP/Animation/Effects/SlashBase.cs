@@ -16,7 +16,7 @@ namespace SSMP.Animation.Effects;
 /// <summary>
 /// Abstract base class for the animation effect of nail slashes.
 /// </summary>
-internal abstract class SlashBase : ParryableEffect {
+internal abstract class SlashBase : RemoteAttackEffect {
     /// <inheritdoc/>
     public abstract override void Play(GameObject playerObject, CrestType crestType, byte[]? effectInfo);
 
@@ -209,10 +209,6 @@ internal abstract class SlashBase : ParryableEffect {
         } else {
             // This method is in the else for the Shaman crest check, because Shaman crest handles Longclaw differently
             ApplyLongclawMultiplier(longclaw, type, slashObj, scale);
-        }
-
-        if (ServerSettings.IsPvpEnabled && ShouldDoDamage) {
-            AddDamageHeroComponent(slashObj, ServerSettings.NeedleDamage);
         }
 
         FixRemoteAttack(slashObj);

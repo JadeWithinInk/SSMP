@@ -1,6 +1,5 @@
 using System.Linq;
 using SSMP.Animation;
-using SSMP.Game;
 using SSMP.Game.Settings;
 using SSMP.Internals;
 using SSMP.Math;
@@ -474,47 +473,15 @@ internal class ClientUpdateManager : UpdateManager<ServerUpdatePacket, ServerUpd
     /// Add a player setting update to the current packet.
     /// </summary>
     /// <param name="version">How many updates of the player's settings this game has sent, this one included.</param>
-    /// <param name="skin">The encoded cloak colour, or null if
-    /// that need not be sent.</param>
+    /// <param name="skin">The encoded cloak colour.</param>
     /// <param name="crestType">The type of crest that the player has, or null if that need not be sent.</param>
-    /// <param name="team">The team that the player would like to switch to, or null, if the team does not need to be
-    /// updated.</param>
-    public void AddPlayerSettingUpdate(
-        ushort version,
-        string? skin = null,
-        CrestType? crestType = null,
-        Team? team = null
-    ) {
-        if (!team.HasValue && skin == null && !crestType.HasValue) {
-            return;
-        }
-
+    public void AddPlayerSettingUpdate(ushort version, string skin, CrestType? crestType) {
         lock (Lock) {
-            if (!CurrentUpdatePacket.TryGetSendingPacketData(
-                    ServerUpdatePacketId.PlayerSetting,
-                    out var packetData
-                )) {
-                packetData = new ServerPlayerSettingUpdate();
-                CurrentUpdatePacket.SetSendingPacketData(ServerUpdatePacketId.PlayerSetting, packetData);
-            }
-
-            var playerSettingUpdate = (ServerPlayerSettingUpdate) packetData;
-            playerSettingUpdate.Version = version;
-
-            if (team.HasValue) {
-                playerSettingUpdate.UpdateTypes.Add(PlayerSettingUpdateType.Team);
-                playerSettingUpdate.Team = team.Value;
-            }
-
-            if (skin != null) {
-                playerSettingUpdate.UpdateTypes.Add(PlayerSettingUpdateType.Skin);
-                playerSettingUpdate.Skin = skin;
-            }
-
-            if (crestType.HasValue) {
-                playerSettingUpdate.UpdateTypes.Add(PlayerSettingUpdateType.Crest);
-                playerSettingUpdate.CrestType = crestType.Value;
-            }
+            CurrentUpdatePacket.SetSendingPacketData(ServerUpdatePacketId.PlayerSetting, new ServerPlayerSettingUpdate {
+                Version = version,
+                Skin = skin,
+                CrestType = crestType
+            });
         }
     }
 }

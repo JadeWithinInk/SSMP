@@ -13,7 +13,7 @@ namespace SSMP.Animation.Effects;
 /// <summary>
 /// Class for the animation effect of bind (healing).
 /// </summary>
-internal class Bind : DamageAnimationEffect {
+internal class Bind : RemoteAttackEffect {
     // Effect object names
     protected const string BindBellObjectName = "bind_bell_appear_instance";
     protected const string BindSilkObjectName = "Bind Silk";

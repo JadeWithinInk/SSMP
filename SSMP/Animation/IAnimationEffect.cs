@@ -1,4 +1,3 @@
-using SSMP.Game.Settings;
 using SSMP.Internals;
 using UnityEngine;
 
@@ -21,10 +20,4 @@ internal interface IAnimationEffect {
     /// </summary>
     /// <returns>A byte array containing effect info.</returns>
     byte[]? GetEffectInfo();
-
-    /// <summary>
-    /// Set the server settings so we can access it while playing the animation.
-    /// </summary>
-    /// <param name="serverSettings">The <see cref="ServerSettings"/> instance.</param>
-    void SetServerSettings(ServerSettings serverSettings);
 }

@@ -207,7 +207,7 @@ internal partial class CoopSave {
         try {
             if (_tetherHero != hero || !InActionSession || _actionCheck != _checkKey ||
                 _actionRoom != ClientManager.RoomsEntered || !PlayingActions(hero) ||
-                ActionSettings() is not { CoopActions: true, CoopTether: true, IsPvpEnabled: false } ||
+                ActionSettings() is not { CoopActions: true, CoopTether: true } ||
                 !CanTether(hero) || InputHandler.Instance.inputActions.Jump.WasPressed ||
                 CoopPressed() || _tether.Peer is not { } id ||
                 !LiveAnchor(hero, id, out _, out _)) {

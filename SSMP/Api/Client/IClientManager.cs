@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using SSMP.Api.Server;
-using SSMP.Game;
 
 namespace SSMP.Api.Client;
 
@@ -9,11 +8,6 @@ namespace SSMP.Api.Client;
 /// Client manager that handles the local client and related data.
 /// </summary>
 public interface IClientManager {
-    /// <summary>
-    /// Class that handles information about players.
-    /// </summary>
-    IPlayerManager PlayerManager { get; }
-
     /// <summary>
     /// Class that manages player locations on the in-game map.
     /// </summary>
@@ -23,12 +17,6 @@ public interface IClientManager {
     /// The current username of the local player.
     /// </summary>
     string Username { get; }
-
-    /// <summary>
-    /// The current team of the local player.
-    /// </summary>
-    [Obsolete("Use PlayerManager.LocalPlayerTeam instead.")]
-    Team Team { get; }
 
     /// <summary>
     /// A read-only collection of all connected players.

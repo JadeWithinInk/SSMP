@@ -8,8 +8,6 @@ using Logger = SSMP.Logging.Logger;
 namespace SSMP.Game.Client.Save;
 
 internal partial class CoopSave {
-    internal Func<ClientPlayerData, bool>? IsFriendlyPlayer { get; set; }
-
     private readonly RescueGuideHud _rescueGuides = new();
     private readonly RescueWatch _rescueWatch = new();
     private readonly List<ushort> _rescueViewIds = [];
@@ -79,7 +77,7 @@ internal partial class CoopSave {
             }
             foreach (var target in _rescueTargets.Values) {
                 if (target.Scene == room && target.Cocoon != null && target.Cocoon.activeInHierarchy &&
-                    _playerData.TryGetValue(target.PlayerId, out var player) && IsFriendlyPlayer?.Invoke(player) == true) {
+                    _playerData.ContainsKey(target.PlayerId)) {
                     _rescueViewIds.Add(target.PlayerId);
                 }
             }
@@ -100,7 +98,7 @@ internal partial class CoopSave {
     private void UpdateRescueWatch(CameraController camera, bool playing, bool crawl) {
         foreach (var id in _checkedMembers) {
             if (_waitingMembers.ContainsKey(id) || !_playerData.TryGetValue(id, out var member) ||
-                !member.IsInLocalScene || IsFriendlyPlayer?.Invoke(member) != true) continue;
+                !member.IsInLocalScene) continue;
             var body = member.PlayerObject;
             if (body != null && body.activeInHierarchy && !PlayerTargetRegistry.IsPlayerDown(body)) {
                 _rescueViewIds.Add(id);

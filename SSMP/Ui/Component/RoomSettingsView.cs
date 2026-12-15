@@ -64,8 +64,6 @@ internal sealed class RoomSettingsView {
         AddDropMultiplier(rules, nameof(IServerSettings.EnemyShellShardDropMultiplier),
             "Enemy shell shard drops", "敌人甲壳碎片掉落量");
         rules.Height += RuleGroupGap;
-        AddSwitch(rules, nameof(IServerSettings.IsPvpEnabled), "Player vs player", "玩家对战（PvP）");
-        AddSwitch(rules, nameof(IServerSettings.TeamsEnabled), "Teams", "允许组队");
         AddSwitch(rules, nameof(IServerSettings.DisplayNames), "Player names", "显示玩家名称");
         AddSwitch(rules, nameof(IServerSettings.AllowSkins), "Cloak colours", "允许斗篷换色");
         AddSwitch(rules, nameof(IServerSettings.AlwaysShowMapIcons), "Share all map locations", "全员共享地图位置");
@@ -73,29 +71,6 @@ internal sealed class RoomSettingsView {
 
         AddCoopActions(AddPage("Co-op actions", "合作动作"));
         AddEnemyHealth(AddPage("Enemy health", "怪物血量"));
-        var needle = AddPage("PvP · Needle and silk skills", "PvP · 织针与丝技");
-        AddDamage(needle, nameof(IServerSettings.NeedleDamage), "Needle", "织针普攻");
-        AddDamage(needle, nameof(IServerSettings.NeedleStrikeDamage), "Needle Strike", "蓄力斩");
-        AddDamage(needle, nameof(IServerSettings.CrossStitchDamage), "Cross Stitch", "十字绣");
-        AddDamage(needle, nameof(IServerSettings.PaleNailsDamage), "Pale Nails", "苍白之爪");
-        AddDamage(needle, nameof(IServerSettings.RuneRageDamage), "Rune Rage", "符文之怒");
-        var silk = AddPage("PvP · Silk skills and bonuses", "PvP · 丝技与加成");
-        AddDamage(silk, nameof(IServerSettings.SharpDartDamage), "Sharpdart", "丝刃冲刺");
-        AddDamage(silk, nameof(IServerSettings.SilkSpearDamage), "Silkspear", "丝之矛");
-        AddDamage(silk, nameof(IServerSettings.ThreadStormDamage), "Thread Storm", "灵丝风暴");
-        AddDamage(silk, nameof(IServerSettings.VoltFilamentDamage), "Volt Filament (+½ masks)", "伏特丝加成（半面具）");
-        AddDamage(silk, nameof(IServerSettings.ShamanDamage), "Shaman crest (+½ masks)", "萨满纹章加成（半面具）");
-        var tools = AddPage("PvP · Tools", "PvP · 工具");
-        AddDamage(tools, nameof(IServerSettings.WardingBellDamage), "Warding Bell", "护佑钟");
-        AddDamage(tools, nameof(IServerSettings.ClawMirrorDamage), "Claw Mirror", "爪镜");
-        AddDamage(tools, nameof(IServerSettings.ClawMirrorUpgradedDamage), "Claw Mirrors", "双生爪镜");
-        AddDamage(tools, nameof(IServerSettings.SawtoothCircletDamage), "Sawtooth Circlet", "锯齿环");
-        AddDamage(tools, nameof(IServerSettings.PoisonBrewDamage), "Poisoned Flea Brew", "跳蚤秘酿（毒雾）");
-        var pins = AddPage("PvP · Pins and tacks", "PvP · 投针与钉刺");
-        AddDamage(pins, nameof(IServerSettings.StraightPinDamage), "Straight Pin", "直针");
-        AddDamage(pins, nameof(IServerSettings.ThreefoldPinDamage), "Threefold Pin", "三重镖");
-        AddDamage(pins, nameof(IServerSettings.LongpinDamage), "Longpin", "长针");
-        AddDamage(pins, nameof(IServerSettings.TacksDamage), "Tacks", "钉刺");
         _category = Option(box, "Category", CategoryNames(), .08f, .92f, 0f, SelectPage, fontSize: 21, height: 38f);
         Refresh();
     }
@@ -230,30 +205,28 @@ internal sealed class RoomSettingsView {
         page.RefreshRows.Add((settings, _) => {
             note.text = (!settings.CoopActions
                 ? Pick("Actions off. Your choices above are saved.", "合作动作已关闭，保留各项设置。")
-                : settings.IsPvpEnabled
-                    ? Pick("Only duet effects are available in PvP.", "玩家对战中仅可使用合奏共鸣特效。")
-                    : Pick("Hold co-op in air or with Down on ground to brace. Add Bind to heal.\n" +
-                        "Stand still and hold the co-op key + Up to offer silk. Release to stop.\n" +
-                        "Your teammate presses the co-op key to accept and again to cancel.\n" +
-                        "Tethers are disabled during boss fights and locked encounters.\n" +
-                        "Tap the co-op key to grab a nearby teammate without asking.\n" +
-                        "Tap again to throw forward. The rider can jump to break free.\n" +
-                        "A parry protects a nearby teammate only from the same confirmed hit.\n" +
-                        "In a cocoon, move sideways, tap Up to hop or attack to wiggle.\n" +
-                        "Face each other and swing horizontally to clash without taking damage.\n" +
-                        "Both hold co-op and tap Attack to link. Tap co-op again to cut.\n" +
-                        "The link drains silk. It binds a flyer for 1.2s on landing.",
-                        "空中长按合作键架针，地面加按下。队友可连续下劈借力。合作键＋回血援助。\n" +
-                        "站稳后按住合作键＋上伸出灵丝，松开即结束。\n" +
-                        "队友单按合作键接住，再按一次取消。\n" +
-                        "首领战和锁门遭遇战中无法牵引。\n" +
-                        "靠近队友，轻按合作键直接抓起，用灵丝挂在身侧。\n" +
-                        "再按一次向前扔出。被抓的队友可按跳跃或合作键挣脱。\n" +
-                        "格挡成功后，若确认队友也受到同一击，可为紧挨着的队友挡下。\n" +
-                        "在茧里左右移动，按上轻蹦，按攻击晃动。\n" +
-                        "面对面横挥织针可碰出火花，双方都不会因此受伤。\n" +
-                        "双方按住合作键并轻按攻击拉起交叉丝线，再按合作键断开。\n" +
-                        "连线持续耗丝。缠住飞怪后自动收丝，落地束缚 1.2 秒。")) +
+                : Pick("Hold co-op in air or with Down on ground to brace. Add Bind to heal.\n" +
+                    "Stand still and hold the co-op key + Up to offer silk. Release to stop.\n" +
+                    "Your teammate presses the co-op key to accept and again to cancel.\n" +
+                    "Tethers are disabled during boss fights and locked encounters.\n" +
+                    "Tap the co-op key to grab a nearby teammate without asking.\n" +
+                    "Tap again to throw forward. The rider can jump to break free.\n" +
+                    "A parry protects a nearby teammate only from the same confirmed hit.\n" +
+                    "In a cocoon, move sideways, tap Up to hop or attack to wiggle.\n" +
+                    "Face each other and swing horizontally to clash without taking damage.\n" +
+                    "Both hold co-op and tap Attack to link. Tap co-op again to cut.\n" +
+                    "The link drains silk. It binds a flyer for 1.2s on landing.",
+                    "空中长按合作键架针，地面加按下。队友可连续下劈借力。合作键＋回血援助。\n" +
+                    "站稳后按住合作键＋上伸出灵丝，松开即结束。\n" +
+                    "队友单按合作键接住，再按一次取消。\n" +
+                    "首领战和锁门遭遇战中无法牵引。\n" +
+                    "靠近队友，轻按合作键直接抓起，用灵丝挂在身侧。\n" +
+                    "再按一次向前扔出。被抓的队友可按跳跃或合作键挣脱。\n" +
+                    "格挡成功后，若确认队友也受到同一击，可为紧挨着的队友挡下。\n" +
+                    "在茧里左右移动，按上轻蹦，按攻击晃动。\n" +
+                    "面对面横挥织针可碰出火花，双方都不会因此受伤。\n" +
+                    "双方按住合作键并轻按攻击拉起交叉丝线，再按合作键断开。\n" +
+                    "连线持续耗丝。缠住飞怪后自动收丝，落地束缚 1.2 秒。")) +
                 "\n" + Pick("Rebind in Pause → Co-op save → Co-op key.", "改键请前往「暂停 → 联机存档 → 合作键」。");
         });
         page.Height += helpHeight;
@@ -280,27 +253,6 @@ internal sealed class RoomSettingsView {
             option.SetInteractable(editable);
         });
         page.Height += RuleRowHeight;
-    }
-
-    private void AddDamage(Page page, string key, string english, string chinese) {
-        var (read, write) = Bind<byte>(key);
-        var title = Label(page.Root, key + "Label", "", .03f, .46f, page.Height);
-        void Step(int delta) => Change(s => write(s, (byte) Mathf.Clamp(read(s) + delta, 0, byte.MaxValue)));
-        var downTen = Button(page.Root, key + "DownTen", "−10", .47f, .58f, page.Height, () => Step(-10));
-        var down = Button(page.Root, key + "Down", "−", .59f, .67f, page.Height, () => Step(-1));
-        var text = Label(page.Root, key, "", .67f, .77f, page.Height, TextAnchor.MiddleCenter);
-        var up = Button(page.Root, key + "Up", "+", .77f, .85f, page.Height, () => Step(1));
-        var upTen = Button(page.Root, key + "UpTen", "+10", .86f, .97f, page.Height, () => Step(10));
-        page.RefreshRows.Add((s, editable) => {
-            title.text = Pick(english, chinese);
-            var n = read(s);
-            text.text = n.ToString();
-            downTen.SetInteractable(editable && n > 0);
-            down.SetInteractable(editable && n > 0);
-            upTen.SetInteractable(editable && n < byte.MaxValue);
-            up.SetInteractable(editable && n < byte.MaxValue);
-        });
-        page.Height += RowHeight;
     }
 
     private void AddEnemyHealth(Page page) {

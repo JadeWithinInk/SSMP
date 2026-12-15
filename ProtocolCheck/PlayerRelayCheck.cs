@@ -16,6 +16,7 @@ namespace ProtocolCheck;
 internal static class PlayerRelayCheck {
     public static void Run() {
         foreach (var legacy in new[] { true, false }) {
+            CheckPlayerSettings(legacy);
             foreach (var start in new ushort[] { 100, ushort.MaxValue }) {
                 CheckMovement(legacy, start);
             }
@@ -73,18 +74,41 @@ internal static class PlayerRelayCheck {
             "An entirely stale position was offered to the next outgoing frame.");
     }
 
-    private static void CheckBayActions() {
+    private static void CheckPlayerSettings(bool legacy) {
+        var uplink = new CapturingTransport(legacy);
+        var sender = new ClientUpdateManager { Transport = uplink };
+        sender.AddPlayerSettingUpdate(1, "cloak", null);
+        Flush(sender);
+        var first = Read<ServerUpdatePacket, ServerUpdatePacketId>(uplink.Frames.Single()).Single().GetPacketData();
+        Require(first[ServerUpdatePacketId.PlayerSetting] is ServerPlayerSettingUpdate {
+            Version: 1, Skin: "cloak", CrestType: null
+        }, "A cloak sent before loading a save must not set a crest.");
+
+        var downlink = new CapturingTransport(legacy);
+        var server = new ServerUpdateManager { Transport = downlink };
         foreach (var name in new[] { "Seafarer", "Seafarer_v2" }) {
             var crest = CrestTypeExt.FromInternal(name);
-            var settings = new ServerPlayerSettingUpdate { CrestType = crest };
-            settings.UpdateTypes.Add(PlayerSettingUpdateType.Crest);
-            var packet = new Packet();
-            settings.WriteData(packet);
-            var received = new ServerPlayerSettingUpdate();
-            received.ReadData(new Packet(packet.ToArray()));
-            Require(received.CrestType.IsSeafarer() && received.CrestType.ToInternal() == name, "Wrong Seafarer crest.");
-        }
+            sender.AddPlayerSettingUpdate(2, "cloak", crest);
+            Flush(sender);
+            var data = Read<ServerUpdatePacket, ServerUpdatePacketId>(uplink.Frames[^1]).Single().GetPacketData();
+            Require(data[ServerUpdatePacketId.PlayerSetting] is ServerPlayerSettingUpdate {
+                Version: 2, Skin: "cloak", CrestType: { } worn
+            } && worn.IsSeafarer() && worn.ToInternal() == name, "Wrong Seafarer settings.");
 
+            server.AddOtherPlayerSettingUpdateData(42, 8, "", CrestType.Hunter);
+            server.AddOtherPlayerSettingUpdateData(13, 9, "second", CrestType.Hunter);
+            server.AddOtherPlayerSettingUpdateData(42, 10, "cloak", crest);
+            Flush(server);
+            var updates = Read<ClientUpdatePacket, ClientUpdatePacketId>(downlink.Frames[^1]).Single().GetPacketData();
+            var peers = (PacketDataCollection<ClientPlayerSettingUpdate>) updates[ClientUpdatePacketId.PlayerSetting];
+            var received = peers.DataInstances.Cast<ClientPlayerSettingUpdate>().ToDictionary(update => update.Id);
+            Require(received.Count == 2 && received[42] is { Version: 10, Skin: "cloak" } &&
+                received[42].CrestType == crest && received[13] is { Version: 9, Skin: "second", CrestType: CrestType.Hunter },
+                "Relayed settings must keep the latest cloak and crest for each player.");
+        }
+    }
+
+    private static void CheckBayActions() {
         var relay = new Relay(true, 40);
         var line = new byte[43];
         line[0] = 6;

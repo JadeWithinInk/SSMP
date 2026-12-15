@@ -12,7 +12,7 @@ namespace SSMP.Animation.Effects;
 /// <summary>
 /// Animation effect class for the needle strike (charged slash).
 /// </summary>
-internal class NeedleStrike : DamageAnimationEffect {
+internal class NeedleStrike : RemoteAttackEffect {
     /// <summary>
     /// Cached game object for the local player's attacks object.
     /// </summary>
@@ -148,8 +148,6 @@ internal class NeedleStrike : DamageAnimationEffect {
         GameObject MakeStrike(GameObject prefab) =>
             HeroCopies.Make(prefab, playerAttacks.transform, playerObject, SlashBase.ElementOf(slashEffects));
 
-        int? damage = ServerSettings.IsPvpEnabled && ShouldDoDamage ? ServerSettings.NeedleStrikeDamage : null;
-
         Logger.Info($"NeedleStrike animation effect for crest: {crestType}");
 
         // Each of the below if statement blocks contains the logic for spawning the effect for an individual crest
@@ -161,7 +159,7 @@ internal class NeedleStrike : DamageAnimationEffect {
             strike.layer = AttackLayer;
             foreach (var shake in strike.GetComponentsInChildren<CameraControlAnimationEvents>(true)) shake.enabled = false;
             foreach (var flash in strike.GetComponentsInChildren<ScreenFlashAnimator>(true)) flash.enabled = false;
-            ModifyDamagingSlashObject(strike.FindGameObjectInChildren("slash 01"), damage);
+            PrepareSlash(strike.FindGameObjectInChildren("slash 01"));
             strike.SetActive(true);
             strike.DestroyAfterTime(5f);
             return;
@@ -178,8 +176,8 @@ internal class NeedleStrike : DamageAnimationEffect {
             strikeObj.layer = AttackLayer;
             strikeObj.name = "Needle Strike (Hunter)";
 
-            ModifyDamagingSlashObject(strikeObj.FindGameObjectInChildren("slash 01"), damage);
-            ModifyDamagingSlashObject(strikeObj.FindGameObjectInChildren("slash 02"), damage);
+            PrepareSlash(strikeObj.FindGameObjectInChildren("slash 01"));
+            PrepareSlash(strikeObj.FindGameObjectInChildren("slash 02"));
 
             strikeObj.ActivateAfterTime(0.16f);
 
@@ -201,9 +199,9 @@ internal class NeedleStrike : DamageAnimationEffect {
             strikeObj.layer = AttackLayer;
             strikeObj.name = "Needle Strike (Reaper)";
 
-            ModifyDamagingSlashObject(strikeObj.FindGameObjectInChildren("slash 01"), damage);
-            ModifyDamagingSlashObject(strikeObj.FindGameObjectInChildren("slash 02"), damage);
-            ModifyDamagingSlashObject(strikeObj.FindGameObjectInChildren("slash behind"), damage);
+            PrepareSlash(strikeObj.FindGameObjectInChildren("slash 01"));
+            PrepareSlash(strikeObj.FindGameObjectInChildren("slash 02"));
+            PrepareSlash(strikeObj.FindGameObjectInChildren("slash behind"));
 
             strikeObj.ActivateAfterTime(0.3333333f);
 
@@ -222,7 +220,7 @@ internal class NeedleStrike : DamageAnimationEffect {
             strikeObj.layer = AttackLayer;
             strikeObj.name = "Needle Strike (Wanderer)";
             
-            ModifyDamagingSlashObject(strikeObj, damage);
+            PrepareSlash(strikeObj);
 
             AnimationUtil.ExecuteActionAfterDelay(() => {
                 strikeObj.SetActive(true);
@@ -268,17 +266,15 @@ internal class NeedleStrike : DamageAnimationEffect {
                 strikeObj.layer = AttackLayer;
                 strikeObj.name = "Needle Strike (Beast)";
                 
-                ModifyDamagingSlashObject(
+                PrepareSlash(
                     strikeObj
                         .FindGameObjectInChildren("Charge Slash Warrior Left")?
-                        .FindGameObjectInChildren("enemy damager"), 
-                    damage
+                        .FindGameObjectInChildren("enemy damager")
                 );
-                ModifyDamagingSlashObject(
+                PrepareSlash(
                     strikeObj
                         .FindGameObjectInChildren("Charge Slash Warrior Right")?
-                        .FindGameObjectInChildren("enemy damager"), 
-                    damage
+                        .FindGameObjectInChildren("enemy damager")
                 );
 
                 strikeObj.SetActive(true);
@@ -315,8 +311,8 @@ internal class NeedleStrike : DamageAnimationEffect {
             strikeObj.layer = AttackLayer;
             strikeObj.name = "Needle Strike (Witch)";
             
-            ModifyDamagingSlashObject(strikeObj.FindGameObjectInChildren("damager 01"), damage);
-            ModifyDamagingSlashObject(strikeObj.FindGameObjectInChildren("damager 02"), damage);
+            PrepareSlash(strikeObj.FindGameObjectInChildren("damager 01"));
+            PrepareSlash(strikeObj.FindGameObjectInChildren("damager 02"));
 
             AnimationUtil.ExecuteActionAfterDelay(() => {
                 AudioUtil.PlayAudio(_witchAudioEvent, playerObject);
@@ -346,11 +342,10 @@ internal class NeedleStrike : DamageAnimationEffect {
 
             Object.Destroy(strikeObj.GetComponent<KeepWorldPosition>());
             
-            ModifyDamagingSlashObject(
+            PrepareSlash(
                 strikeObj
                     .FindGameObjectInChildren("damager")?
-                    .FindGameObjectInChildren("damager front"), 
-                damage
+                    .FindGameObjectInChildren("damager front")
             );
 
             AnimationUtil.ExecuteActionAfterDelay(() => {
@@ -373,7 +368,7 @@ internal class NeedleStrike : DamageAnimationEffect {
             strikeObj.layer = AttackLayer;
             strikeObj.name = "Needle Strike (Shaman)";
 
-            ModifyDamagingSlashObject(strikeObj.FindGameObjectInChildren("damager"), damage);
+            PrepareSlash(strikeObj.FindGameObjectInChildren("damager"));
 
             AnimationUtil.ExecuteActionAfterDelay(() => {
                 strikeObj.SetActive(true);
@@ -412,14 +407,7 @@ internal class NeedleStrike : DamageAnimationEffect {
         throw new InvalidOperationException("Could not find Nail Arts FSM on hero");
     }
 
-    /// <summary>
-    /// Modify the given game object by removing the <see cref="NailSlashTerrainThunk"/> and optionally adding
-    /// a <see cref="DamageHero"/> component with the given damage.
-    /// </summary>
-    /// <param name="gameObject">The nullable game object. If null, no operation will be performed.</param>
-    /// <param name="damage">The nullable damage as an integer. If non-null, will define the amount of damage of the
-    /// added <see cref="DamageHero"/> component</param>
-    private void ModifyDamagingSlashObject(GameObject? gameObject, int? damage) {
+    private static void PrepareSlash(GameObject? gameObject) {
         if (gameObject == null) {
             return;
         }
@@ -427,9 +415,5 @@ internal class NeedleStrike : DamageAnimationEffect {
         Object.DestroyImmediate(gameObject.GetComponent<NailSlashTerrainThunk>());
 
         FixRemoteAttack(gameObject);
-
-        if (damage.HasValue) {
-            AddDamageHeroComponent(gameObject, damage.Value);
-        }
     }
 }

@@ -1,6 +1,5 @@
 using System.Diagnostics.CodeAnalysis;
 using HutongGames.PlayMaker.Actions;
-using SSMP.Game.Settings;
 using SSMP.Util;
 using UnityEngine;
 
@@ -25,25 +24,11 @@ internal static class SawtoothCirclet {
     /// Plays the Sawtooth Circlet animation.
     /// </summary>
     /// <param name="playerObject">The player using the circlet.</param>
-    /// <param name="doDamage">If the circlet should do damage.</param>
-    /// <param name="serverSettings">The server settings for retrieving the damage it should deal.</param>
-    public static void PlayCirclet(GameObject playerObject, bool doDamage, ServerSettings serverSettings) {
+    public static void PlayCirclet(GameObject playerObject) {
         // Get the circlet
         if (!TryGetCirclet(playerObject, out var circlet)) {
             return;
         }
-
-        // Set the damager
-        var damagerParent = circlet
-            .FindGameObjectInChildren("Brolly_spike_position")?
-            .FindGameObjectInChildren("brolly_slash_enemy_damager");
-
-        var damagerRight = damagerParent?.FindGameObjectInChildren("Damager R");
-        var damagerLeft = damagerParent?.FindGameObjectInChildren("Damager L");
-
-        var damage = serverSettings.SawtoothCircletDamage;
-        if (damagerRight != null) DamageAnimationEffect.SetDamageHeroState(damagerRight, doDamage, damage);
-        if (damagerLeft != null) DamageAnimationEffect.SetDamageHeroState(damagerLeft, doDamage, damage);
 
         // Refresh the circlet
         circlet.SetActive(false);
@@ -92,7 +77,7 @@ internal static class SawtoothCirclet {
         }
 
         circlet.name = SpikedCircletName;
-        circlet.AddComponentIfNotPresent<RemoteAttackComponent>();
+        RemoteAttackEffect.FixRemoteAttack(circlet);
         circlet.transform.localPosition = new Vector3(0, 0, -0.02f);
         circlet.transform.localScale = new Vector3(-1, -1, 1);
         circlet.DestroyComponent<PlayMakerFSM>();

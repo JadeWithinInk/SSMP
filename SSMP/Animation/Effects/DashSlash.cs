@@ -113,10 +113,6 @@ internal class DashSlash : SlashBase {
             var longclaw = slashEffects.Contains(SlashEffect.Longclaw);
             ApplyLongclawMultiplier(longclaw, SlashType.Dash, slashObj, scale);
             
-            if (ServerSettings.IsPvpEnabled && ShouldDoDamage) {
-                AddDamageHeroComponent(slashObj, ServerSettings.NeedleDamage);
-            }
-
             FixRemoteAttack(slashObj);
             ImbuedNail.PlaySlash(slashObj, ElementOf(slashEffects), playerObject.transform.localScale.x > 0 ? 180f : 0f);
             

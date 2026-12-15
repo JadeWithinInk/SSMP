@@ -90,12 +90,13 @@ internal class Longpin : BaseAttackTool {
     /// <param name="poisoned">Whether the Longpin is poisoned.</param>
     /// <param name="placement">Where the thrower's pin went.</param>
     /// <param name="player">Where the player who threw it is.</param>
-    private void SpawnPin(GameObject prefab, bool poisoned, ToolPlacements.Placement placement, Vector3 player) {
+    private static void SpawnPin(GameObject prefab, bool poisoned, ToolPlacements.Placement placement, Vector3 player) {
         // Spawn pin
         var pin = prefab.Spawn(player);
         if (!pin) return;
 
         pin.SetActive(false);
+        FixRemoteAttack(pin);
         pin.transform.localScale = prefab.transform.localScale;
 
         if (!pin.TryGetComponent<Rigidbody2D>(out var body)) {
@@ -109,17 +110,10 @@ internal class Longpin : BaseAttackTool {
         // Set the velocity
         body.linearVelocity = placement.Velocity;
 
-        // Set damage settings
-        SetDamageHeroState(pin, ServerSettings.LongpinDamage);
-        pin.AddComponentIfNotPresent<RemoteAttackComponent>();
-
-        // Set poison settings and deflection
+        // Set poison settings
         if (pin.TryGetComponent<ToolPin>(out var controller)) {
             StraightPin.SetPinPoison(controller, poisoned);
-
-            // Allows deflecting pins, but causes some side effects that make it look a bit worse (disappears
-            // immediately after hitting walls)
-            controller.tinked = ServerSettings.IsPvpEnabled && ShouldDoDamage;
+            controller.tinked = false;
             controller.VelocityWasSet();
         }
     }
