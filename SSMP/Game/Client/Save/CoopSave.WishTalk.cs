@@ -139,10 +139,7 @@ internal partial class CoopSave {
     /// </summary>
     private const string DefaultInteractEvent = "INTERACT";
 
-    private static readonly FieldInfo? DialogueFsmField = typeof(PlayMakerNPC).GetField("dialogueFsm", InstanceFlags);
-    private static readonly FieldInfo? SecondaryFsmsField = typeof(PlayMakerNPC).GetField("secondaryFsms", InstanceFlags);
     private static readonly FieldInfo? InteractEventField = typeof(PlayMakerNPC).GetField("interactEvent", InstanceFlags);
-    private static readonly FieldInfo? WaitingToBeginField = typeof(NPCControlBase).GetField("isWaitingToBegin", InstanceFlags);
     private static readonly FieldInfo? TemplateTargetField = typeof(FsmTemplateControl).GetField("target", InstanceFlags);
     private static readonly FieldInfo? TemplateFsmField = typeof(FsmTemplate).GetField("fsm", InstanceFlags);
 
@@ -932,21 +929,6 @@ internal partial class CoopSave {
         } catch (Exception e) {
             LogWishTalkError(e);
         }
-    }
-
-    /// <summary>
-    /// Whether a character talks to the local hero or is about to, while the hero walks up to it. A wish board is in use
-    /// until it gives the hero control back, after its last reward or donation.
-    /// </summary>
-    private static bool IsTalking(NPCControlBase? npc) {
-        if (npc == null) {
-            return false;
-        }
-
-        return WaitingToBeginField?.GetValue(npc) is true ||
-               (npc is PlayMakerNPC playMakerNpc
-                   ? playMakerNpc.IsRunningDialogue
-                   : InteractManager.BlockingInteractable == npc);
     }
 
     /// <summary>

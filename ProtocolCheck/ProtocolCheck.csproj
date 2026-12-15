@@ -79,6 +79,8 @@
         <Compile Include="../SSMP/Game/Client/GamePatcher.WoundTargeting.cs" Link="GamePatcher.WoundTargeting.cs"/>
         <Compile Include="../SSMP/Game/Client/PlayerTargetRegistry.cs" Link="PlayerTargetRegistry.cs"/>
         <Compile Include="../SSMP/Game/Client/Save/CoopHits.AttackSource.cs" Link="CoopHits.AttackSource.cs"/>
+        <Compile Include="../SSMP/Game/Client/Save/CoopHits.Dialogue.cs" Link="CoopHits.Dialogue.cs"/>
+        <Compile Include="../SSMP/Game/Client/Save/CoopSave.Dialogue.cs" Link="CoopSave.Dialogue.cs"/>
         <Compile Include="../SSMP/Game/Client/Save/BossPhaseHealth.cs" Link="BossPhaseHealth.cs"/>
         <Compile Include="../SSMP/Networking/Packet/Data/BattleSceneStatus.cs" Link="BattleSceneStatus.cs"/>
     </ItemGroup>
