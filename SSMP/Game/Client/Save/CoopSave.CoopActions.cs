@@ -82,7 +82,7 @@ internal partial class CoopSave {
         ClearObservedTethers();
         ClearObservedCarries();
         ClearNeedleClash();
-        StopCrossSilk();
+        StopCrossSilk("session reset");
         ClearSeenSilk();
         ResetSilkTraps();
         ReleaseCarry();

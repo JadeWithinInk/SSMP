@@ -141,6 +141,10 @@ internal abstract class SilkMesh(string name, int order) {
         }
     }
 
+    internal void Hide() {
+        if (_mesh != null) _mesh.Clear();
+    }
+
     protected void DisposeMesh() {
         if (_root != null) {
             _root.SetActive(false);
