@@ -1,5 +1,7 @@
+extern alias production;
+
 using Newtonsoft.Json;
-using SSMP.Game.Client.Save;
+using production::SSMP.Game.Client.Save;
 
 namespace ProtocolCheck;
 
@@ -60,9 +62,12 @@ internal static class RosaryGiftCheck {
 
     private static void CheckReconnect() {
         var sender = new RosaryGiftWallet();
-        var recipient = new RosaryGiftWallet();
-        var recipientId = recipient.Id;
-        recipient = Reload(recipient);
+        var marker = JsonConvert.DeserializeObject<CoopSaveMarker>("{}")!;
+        var recipientId = RosaryGiftWallet.Load(marker.GiftWalletId, "").Id;
+        marker = JsonConvert.DeserializeObject<CoopSaveMarker>(JsonConvert.SerializeObject(marker))!;
+        var recipient = RosaryGiftWallet.Load(marker.GiftWalletId, "");
+        Expect(RosaryGiftWallet.Load(marker.CopyForNewSlot().GiftWalletId, "").Id != recipientId,
+            "A copied slot must not receive the original slot's gifts.");
         Expect(recipient.Id == recipientId, "The recipient identity must survive even before the first credit.");
         Expect(sender.AccountOf(recipient.Id).TryDebit(40, 85), "Create an outgoing gift.");
         sender = Reload(sender);
@@ -86,7 +91,7 @@ internal static class RosaryGiftCheck {
               "Pending":{"RequestId":"d2b4998bc2a4483ba8c607d08afcb055","Sequence":7,"Amount":5,"Repayment":true}
             }}}
             """;
-        var wallet = Reload(JsonConvert.DeserializeObject<RosaryGiftWallet>(legacy)!);
+        var wallet = Reload(RosaryGiftWallet.Load(Guid.NewGuid().ToString("N"), legacy));
         var account = wallet.AccountOf("ally/slot");
         var json = JsonConvert.SerializeObject(wallet);
         Expect(wallet.Id == id && account.ReceivedSequence == 3 && account.SentSequence == 7,
@@ -103,7 +108,7 @@ internal static class RosaryGiftCheck {
     }
 
     private static RosaryGiftWallet Reload(RosaryGiftWallet wallet) =>
-        JsonConvert.DeserializeObject<RosaryGiftWallet>(JsonConvert.SerializeObject(wallet))!;
+        RosaryGiftWallet.Load(Guid.NewGuid().ToString("N"), JsonConvert.SerializeObject(wallet));
 
     private static void Expect(bool condition, string message) {
         if (!condition) throw new InvalidOperationException(message);

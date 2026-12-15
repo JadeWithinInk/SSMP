@@ -265,7 +265,6 @@ internal sealed class GiftInterface {
     }
 
     private void Render() {
-        _save.BeginGiftExchange();
         var peers = _save.GiftPeers;
         var peer = peers.FirstOrDefault(p => p.Key == _peer);
         var cash = _save.LooseRosaries;

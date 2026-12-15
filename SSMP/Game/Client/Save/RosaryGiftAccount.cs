@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using Newtonsoft.Json;
 
 namespace SSMP.Game.Client.Save;
 
@@ -12,6 +13,15 @@ internal sealed class RosaryTransfer {
 internal sealed class RosaryGiftWallet {
     public string Id { get; set; } = Guid.NewGuid().ToString("N");
     public Dictionary<string, RosaryGiftAccount> Accounts { get; set; } = new();
+
+    public static RosaryGiftWallet Load(string id, string snapshot) {
+        var wallet = snapshot.Length == 0 ? new RosaryGiftWallet { Id = id } :
+            JsonConvert.DeserializeObject<RosaryGiftWallet>(snapshot);
+        if (wallet == null || !Guid.TryParseExact(wallet.Id, "N", out _) || wallet.Accounts == null) {
+            throw new JsonException("Invalid rosary wallet");
+        }
+        return wallet;
+    }
 
     public RosaryGiftAccount AccountOf(string peerKey) {
         if (!Accounts.TryGetValue(peerKey, out var account)) {

@@ -176,7 +176,7 @@ internal partial class CoopSave {
         ForgetUnifiedSlot(target);
         ArchiveLegacySlot(target);
         if (GetMarker(slot) is { } marker) {
-            GetMarkers().Slots[GetSlotKey(target)] = Newtonsoft.Json.Linq.JObject.FromObject(marker).ToObject<CoopSaveMarker>()!;
+            GetMarkers().Slots[GetSlotKey(target)] = marker.CopyForNewSlot();
             SaveMarkers();
         } else {
             RemoveMarker(target);

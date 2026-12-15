@@ -29,8 +29,7 @@ internal partial class CoopSave {
     private int _giftRevision;
     private int _savedGiftRevision;
     private bool _savingGift;
-    private bool _giftExchangeActive;
-    private bool _giftRetryNeeded;
+    private string? _unsavedGiftSnapshot;
     private bool _giftSaveFailureTold;
     private float _nextGiftSave;
     private float _nextGiftExchange;
@@ -61,14 +60,6 @@ internal partial class CoopSave {
 
     private bool IsGiftWalletCurrent() => _giftWallet != null && ReferenceEquals(_giftScenes, SceneData.instance) &&
         global::GameManager.instance?.profileID == _sessionSlot && GetCurrentMarker() != null;
-
-    public void BeginGiftExchange() {
-        if (_giftExchangeActive || !IsGiftWalletCurrent() || !CanSaveGifts || _checkedMembers.Count == 0) return;
-        _giftExchangeActive = true;
-        // A session can reset without replacing its live SceneData, even during an unfinished save.
-        if (_giftSnapshot.Length != 0) _giftRevision++;
-        _nextGiftExchange = 0;
-    }
 
     public string? GiftRosaries(string peerKey, int amount) {
         if (FindGiftLink(peerKey) is not { } link) return GiftOffline;
@@ -121,21 +112,19 @@ internal partial class CoopSave {
         _giftSnapshot = "";
         _giftRevision = _savedGiftRevision = 0;
         _savingGift = false;
-        _giftExchangeActive = _giftRetryNeeded = false;
         _giftSaveFailureTold = false;
         _nextGiftSave = 0;
     }
 
-    private void LoadGiftWallet() {
+    private void LoadGiftWallet(CoopSaveMarker marker) {
         ResetGiftWallet();
         _giftScenes = SceneData.instance;
         _giftScene = "SSMP.RosaryLoans." + LocalKey + "." + _sessionSlot;
         _giftScenes.PersistentInts.Mutate(item => {
             if (item.SceneName == _giftScene) _giftSnapshot = item.ID;
         });
-        _giftWallet = _giftSnapshot.Length == 0 ? new RosaryGiftWallet() :
-            JsonConvert.DeserializeObject<RosaryGiftWallet>(_giftSnapshot) ?? throw new JsonException("Empty rosary ledger");
-        _giftRetryNeeded = _giftWallet.Accounts.Values.Any(account => account.Pending != null);
+        _giftWallet = RosaryGiftWallet.Load(marker.GiftWalletId, _giftSnapshot);
+        if (_giftSnapshot == _unsavedGiftSnapshot) _giftRevision++;
     }
 
     private void RecordGiftWallet() {
@@ -144,7 +133,7 @@ internal partial class CoopSave {
         var ints = _giftScenes!.PersistentInts;
         ints.SetValue(new PersistentItemData<int> { SceneName = _giftScene, ID = snapshot, Value = 1 });
         if (_giftSnapshot.Length != 0) ints.Remove(_giftScene, _giftSnapshot);
-        _giftSnapshot = snapshot;
+        _unsavedGiftSnapshot = _giftSnapshot = snapshot;
         _giftRevision++;
         _nextGiftExchange = 0;
     }
@@ -159,6 +148,7 @@ internal partial class CoopSave {
             _savingGift = false;
             if (saved) {
                 _savedGiftRevision = revision;
+                if (revision == _giftRevision) _unsavedGiftSnapshot = null;
                 _giftSaveFailureTold = false;
                 _nextGiftExchange = 0;
             } else {
@@ -178,12 +168,10 @@ internal partial class CoopSave {
     }
 
     private void UpdateRosaryGifts() {
-        if (_sessionSlot <= 0 || SceneData.instance == null || GetCurrentMarker() == null ||
+        if (_sessionSlot <= 0 || SceneData.instance == null || GetCurrentMarker() is not { } marker ||
             QuickBusy || SteelPending) return;
-        if (!ReferenceEquals(_giftScenes, SceneData.instance)) LoadGiftWallet();
-        if (!_giftExchangeActive && _giftRetryNeeded) BeginGiftExchange();
-        if (_giftWallet == null || !_giftExchangeActive) return;
-        if (_giftSnapshot.Length == 0) RecordGiftWallet();
+        if (!ReferenceEquals(_giftScenes, SceneData.instance)) LoadGiftWallet(marker);
+        if (_giftWallet == null) return;
         if (_savedGiftRevision != _giftRevision) {
             if (!CurrencyIsSettling) SaveGiftWallet();
             return;
@@ -226,9 +214,7 @@ internal partial class CoopSave {
             !IsGiftId(update.Scene) || !IsGiftId(update.ObjectPath)) return;
         var kind = (GiftMessage) update.Part;
         if (kind == GiftMessage.Hello) {
-            if (!IsGiftId(update.StateName)) return;
-            BeginGiftExchange();
-            if (!_giftExchangeActive || _giftSnapshot.Length == 0 || _savedGiftRevision != _giftRevision) return;
+            if (!IsGiftId(update.StateName) || !CanSaveGifts || _savedGiftRevision != _giftRevision) return;
             if (_giftLinks.TryGetValue(player.Id, out var existing) && existing.Session != update.ObjectPath) {
                 SendGiftHello(player.Id, "");
             }

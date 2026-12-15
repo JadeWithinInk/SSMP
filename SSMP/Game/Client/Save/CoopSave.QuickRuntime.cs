@@ -303,6 +303,7 @@ internal partial class CoopSave {
                 foreach (var field in QuickSceneFields) field.SetValue(gm.sceneData, field.GetValue(restore.Data.sceneData));
                 foreach (var field in QuickTransientFields) field.SetValue(gm.playerData, field.GetValue(restore.Data.playerData));
                 ResetGameTimer!(gm);
+                if (GetMarker(member.Slot) is { } current) member.Marker!.GiftWalletId = current.GiftWalletId;
                 GetMarkers().Slots[GetSlotKey(member.Slot)] = member.Marker!;
                 _loadedWithCheckpoint = restore.RespawnGate != null && !restore.ReturnsToAnchor && member.Marker?.BossScene != null;
                 if (_loadedWithCheckpoint) _checkpointMoveTime = Time.unscaledTime;
