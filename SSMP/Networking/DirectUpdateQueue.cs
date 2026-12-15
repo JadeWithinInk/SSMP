@@ -81,7 +81,7 @@ internal sealed class DirectUpdateQueue<TPacket, TId>
             if (Comparer<TId>.Default.Compare(id, save) < 0) before = true;
             else after = true;
             if (value is not (PacketDataCollection<BattleSceneUpdate> or PacketDataCollection<BossRoomUpdate> or
-                    PacketDataCollection<CoopCheckUpdate> or ChatMessage or PacketDataCollection<ChatMessage>)) {
+                    PacketDataCollection<CoopCheckUpdate> or PacketDataCollection<LinkStatus>)) {
                 tiedToPlayer = true;
             }
         }

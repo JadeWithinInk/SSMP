@@ -437,18 +437,6 @@ internal class ClientUpdateManager : UpdateManager<ServerUpdatePacket, ServerUpd
         }
     }
 
-    /// <summary>
-    /// Set a chat message in the current packet.
-    /// </summary>
-    /// <param name="message">The string message.</param>
-    public void SetChatMessage(string message) {
-        var chatMessage = new ChatMessage { Message = message };
-
-        lock (Lock) {
-            CurrentUpdatePacket.SetSendingPacketData(ServerUpdatePacketId.ChatMessage, chatMessage);
-        }
-    }
-
     internal void RequestRoomPause(ulong observedRevision) {
         lock (Lock) {
             CurrentUpdatePacket.SetSendingPacketData(

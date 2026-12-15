@@ -1,8 +1,7 @@
 namespace SSMP.Networking.Packet.Data;
 
 /// <summary>
-/// Packet data from server to client to tell the client that they are disconnected (kicked, banned,
-/// server shutdown, etc).
+/// Tells the client that the server is shutting down.
 /// </summary>
 internal class ServerClientDisconnect : IPacketData {
     /// <inheritdoc/>
@@ -24,6 +23,9 @@ internal class ServerClientDisconnect : IPacketData {
     /// <inheritdoc/>
     public void ReadData(IPacket packet) {
         Reason = (DisconnectReason) packet.ReadByte();
+        if (Reason != DisconnectReason.Shutdown) {
+            throw new System.FormatException("Unknown server disconnect reason");
+        }
     }
 }
 
@@ -31,18 +33,5 @@ internal class ServerClientDisconnect : IPacketData {
 /// The reason for the disconnect from the server.
 /// </summary>
 public enum DisconnectReason {
-    /// <summary>
-    /// When the server is shut down and clients need to properly disconnected.
-    /// </summary>
-    Shutdown = 0,
-
-    /// <summary>
-    /// When the client is kicked from the server.
-    /// </summary>
-    Kicked,
-
-    /// <summary>
-    /// When the client is banned from the server.
-    /// </summary>
-    Banned
+    Shutdown = 0
 }

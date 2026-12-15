@@ -22,7 +22,9 @@ internal static partial class CoopEventOrderCheck {
         foreach (var legacy in new[] { false, true }) {
             ForwardHitHitDeath(legacy, splitAtSource: false);
             ForwardHitHitDeath(legacy, splitAtSource: true);
+            CheckLinkStatus(legacy);
         }
+        CheckConnectionUpdates();
         CheckRoomDelivery();
         CheckSaveUpdateDecoding();
         DispatchMixedSenders();
@@ -41,6 +43,64 @@ internal static partial class CoopEventOrderCheck {
 
         Console.WriteLine("Co-op event order passed: both dispatchers, hit-hit-death across packets, " +
                           "sender identity, wrap, Steam duplicates, legacy UDP retransmission and search compaction.");
+    }
+
+    private static void CheckLinkStatus(bool legacy) {
+        var wire = new CapturingTransport(legacy) { ActiveDatagramLimit = legacy ? 0 : DirectLimit };
+        var server = new ServerUpdateManager { Transport = wire };
+        server.AddLinkStatus(Sender, true, -1);
+        server.BeginQuickEpoch(7);
+        server.AddLinkStatus(OtherSender, true, 2.4);
+        server.AddLinkStatus(Sender, false, 4.5);
+        if (!legacy) {
+            server.QueuePlayerUpdate(Sender, new PlayerUpdate(), PlayerUpdateType.Position);
+        }
+        Flush(server);
+
+        Require(legacy ? wire.Frames.Count == 1 : wire.ReliableWrites.SequenceEqual([false, true]),
+            "Direct movement must stay independent of reliable link notifications.");
+        var batch = Read<ClientUpdatePacket, ClientUpdatePacketId>(wire.Frames[^1]).Single();
+        Require(batch.GetPacketData()[ClientUpdatePacketId.LinkStatus] is PacketDataCollection<LinkStatus> {
+            IsReliable: true, DropReliableDataIfNewerExists: false
+        }, "Every link transition must survive reliable delivery.");
+
+        var recipient = new ClientUpdateManager { Transport = new CapturingTransport(legacy) };
+        var dispatcher = new PendingDispatcher();
+        var handlers = new PacketManager(dispatcher);
+        var seen = new List<(ushort, bool, int)>();
+        handlers.RegisterClientUpdatePacketHandler<LinkStatus>(ClientUpdatePacketId.LinkStatus,
+            status => seen.Add((status.PlayerId, status.Stalled, status.Seconds)));
+        Receive(recipient, handlers, wire.Frames[^1]);
+        Receive(recipient, handlers, wire.Frames[^1]);
+        recipient.BeginQuickEpoch(8);
+        dispatcher.Drain();
+        Require(seen.SequenceEqual([(Sender, true, 0), (OtherSender, true, 2), (Sender, false, 5)]),
+            "Link changes must dispatch once in batch order across quick loads with nonnegative rounded seconds.");
+    }
+
+    private static void CheckConnectionUpdates() {
+        Require(Enum.GetValues<ServerUpdatePacketId>()[8] == ServerUpdatePacketId.Reserved11 &&
+                Enum.GetValues<ClientUpdatePacketId>()[14] == ClientUpdatePacketId.LinkStatus,
+            "The existing bit positions of subsequent updates must not shift.");
+        var uplink = new ServerUpdatePacket();
+        uplink.SetSendingPacketData(ServerUpdatePacketId.Reserved11, new EmptyData());
+        Require(!Accepted(uplink, new ServerUpdatePacket()), "The reserved uplink must reject the entire payload.");
+        foreach (var reason in new[] { 0, 1, 2 }) {
+            var downlink = new ClientUpdatePacket();
+            downlink.SetSendingPacketData(ClientUpdatePacketId.ServerClientDisconnect,
+                new ServerClientDisconnect { Reason = (DisconnectReason) reason });
+            Require(Accepted(downlink, new ClientUpdatePacket()) == (reason == 0),
+                "Only server shutdown may disconnect a peer.");
+        }
+
+        static bool Accepted<TId>(UpdatePacket<TId> outgoing, UpdatePacket<TId> incoming) where TId : Enum {
+            var raw = new Packet();
+            outgoing.CreatePacket(raw);
+            var bytes = raw.ToArray();
+            byte[]? leftover = null;
+            var frame = PacketManager.HandleReceivedData(bytes, bytes.Length, ref leftover).Single();
+            return incoming.ReadPacket(frame);
+        }
     }
 
     private static void CheckSaveUpdateDecoding() {
@@ -218,7 +278,7 @@ internal static partial class CoopEventOrderCheck {
             Flush(sender);
         }
         if (legacy && splitAtSource) {
-            sender.SetChatMessage("chat");
+            sender.RequestRoomPause(7);
             Flush(sender);
         }
         sender.SetCoopSaveUpdate(new CoopSaveUpdate {
@@ -228,13 +288,14 @@ internal static partial class CoopEventOrderCheck {
         });
         Flush(sender);
 
-        var chatSeen = 0;
-        serverPackets.RegisterServerUpdatePacketHandler<ChatMessage>(
-            ServerUpdatePacketId.ChatMessage, (_, _) => chatSeen++
+        var pausesSeen = 0;
+        serverPackets.RegisterServerUpdatePacketHandler<RoomPauseRequest>(
+            ServerUpdatePacketId.RoomPauseRequest, (_, _) => pausesSeen++
         );
         if (legacy && splitAtSource) {
-            var chat = Read<ServerUpdatePacket, ServerUpdatePacketId>(uplink.Frames[1]).Single();
-            Require((chat.Numbering & NumberingFlags.Numbered) == 0, "Legacy chat should keep its own reliability.");
+            var pause = Read<ServerUpdatePacket, ServerUpdatePacketId>(uplink.Frames[1]).Single();
+            Require((pause.Numbering & NumberingFlags.Numbered) == 0,
+                "Legacy pause requests should keep their own reliability.");
         }
 
         foreach (var wire in OvertakeAndDuplicate(uplink.Frames)) {
@@ -246,7 +307,7 @@ internal static partial class CoopEventOrderCheck {
         }
 
         Require(seenByServer.SequenceEqual(expected), $"Server changed order, legacy={legacy}, split={splitAtSource}.");
-        Require(chatSeen == (legacy && splitAtSource ? 1 : 0), "Legacy ordinary delivery must still deduplicate.");
+        Require(pausesSeen == (legacy && splitAtSource ? 1 : 0), "Legacy ordinary delivery must still deduplicate.");
         Require(downlink.Frames.Count == 3, "Forwarding should have split all three events across updates.");
 
         foreach (var wire in OvertakeAndDuplicate(downlink.Frames)) {

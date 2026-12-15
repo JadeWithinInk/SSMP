@@ -443,14 +443,15 @@ internal class ServerUpdateManager : UpdateManager<ClientUpdatePacket, ClientUpd
         }
     }
 
-    /// <summary>
-    /// Add a chat message to the current packet.
-    /// </summary>
-    /// <param name="message">The string message.</param>
-    public void AddChatMessage(string message) {
+    public void AddLinkStatus(ushort playerId, bool stalled, double seconds) {
+        var elapsed = System.Math.Min(seconds, int.MaxValue);
         lock (Lock) {
-            var packetDataCollection = GetOrCreateCollection<ChatMessage>(ClientUpdatePacketId.ChatMessage);
-            packetDataCollection.DataInstances.Add(new ChatMessage { Message = message });
+            var statuses = GetOrCreateCollection<LinkStatus>(ClientUpdatePacketId.LinkStatus);
+            statuses.DataInstances.Add(new LinkStatus {
+                PlayerId = playerId,
+                Stalled = stalled,
+                Seconds = elapsed > 0 ? (int) System.Math.Round(elapsed, System.MidpointRounding.AwayFromZero) : 0
+            });
         }
     }
 }

@@ -12,7 +12,6 @@ internal class ServerUpdatePacket : UpdatePacket<ServerUpdatePacketId> {
     protected override bool IsConnectionData(ServerUpdatePacketId id) => id is
         ServerUpdatePacketId.Slice or
         ServerUpdatePacketId.SliceAck or
-        ServerUpdatePacketId.ChatMessage or
         ServerUpdatePacketId.PlayerDisconnect or
         ServerUpdatePacketId.PlayerSetting or
         ServerUpdatePacketId.ServerSettings or
@@ -33,8 +32,8 @@ internal class ServerUpdatePacket : UpdatePacket<ServerUpdatePacketId> {
                 return new ServerPlayerEnterScene();
             case ServerUpdatePacketId.PlayerLeaveScene:
                 return new ServerPlayerLeaveScene();
-            case ServerUpdatePacketId.ChatMessage:
-                return new ChatMessage();
+            case ServerUpdatePacketId.Reserved11:
+                throw new System.FormatException("Reserved client-to-server update ID");
             case ServerUpdatePacketId.ServerSettings:
                 return new ServerSettingsUpdate();
             case ServerUpdatePacketId.PlayerSetting:

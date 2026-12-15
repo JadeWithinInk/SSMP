@@ -246,7 +246,7 @@ internal enum BossRoomUpdateKind : byte {
     CutsceneEnded,
 
     /// <summary>
-    /// TEMPORARY debug: the sender typed the chat command /1 or /2 (see BossRoomCoop.DebugCommands), whose number
+    /// TEMPORARY debug: the sender typed the local command /1 or /2 (see BossRoomCoop.DebugCommands), whose number
     /// <see cref="BossRoomUpdate.EventName"/> holds, and the place of the fight in its list
     /// <see cref="BossRoomUpdate.Path"/>. The other players hear about it in any scene.
     /// </summary>

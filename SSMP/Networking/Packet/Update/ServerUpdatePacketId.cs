@@ -45,11 +45,8 @@ public enum ServerUpdatePacketId {
     /// </summary>
     PlayerDeath = 10,
 
-    /// <summary>
-    /// Player sent chat message.
-    /// </summary>
-    ChatMessage = 11,
-    
+    Reserved11 = 11,
+
     /// <summary>
     /// Value in the save file has updated.
     /// Unused: nothing sends it; it keeps the numbers of the IDs after it.
