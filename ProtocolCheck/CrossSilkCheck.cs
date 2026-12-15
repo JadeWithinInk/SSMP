@@ -8,6 +8,7 @@ namespace ProtocolCheck;
 
 internal static class CrossSilkCheck {
     internal static void Run() {
+        CheckContinuity();
         var a = new CrossSilk();
         var b = new CrossSilk();
         var spent = 0;
@@ -36,7 +37,8 @@ internal static class CrossSilkCheck {
             "A cancellation or stale pair went unnoticed.");
         Require(a.Advance(2, b.Signal, 1f, 1f, Pay) && spent == 2 &&
             a.Advance(2, b.Signal, 1.52f, 1.52f, Pay) && spent == 3 &&
-            !b.Advance(1, a.Signal, 1.52f, 1.52f, Pay), "Duplicate updates charged twice or an expired lease survived.");
+            !b.Advance(1, a.Signal, 1.56f, 1.56f, Pay, true, 1.01f),
+            "Duplicate updates charged twice or an expired heartbeat survived.");
         Require(a.Advance(2, b.Signal, 2f, 2f, Pay) && !a.Advance(2, b.Signal, 2.54f, 2.54f, () => false),
             "An empty spool kept the link active.");
         a.Clear();
@@ -69,7 +71,54 @@ internal static class CrossSilkCheck {
         Require(!contacts.Enter(6, 2.2f), "Contact jitter inflicted extra damage.");
         contacts.Clear();
         Require(contacts.Enter(6, 2.3f), "Contacts survived a reset.");
-        Console.WriteLine("Crossed silk passed: mutual confirmation, expiry, payment, observer, single hit and re-entry.");
+        Console.WriteLine("Crossed silk passed: input locks, brief obstructions, heartbeat jitter, payment and re-entry.");
+    }
+
+    private static void CheckContinuity() {
+        var link = new CrossSilk();
+        var partner = new CrossSilk();
+        var payments = 0;
+        bool Pay() {
+            payments++;
+            return true;
+        }
+        link.Offer(2, 0f);
+        partner.Offer(1, 0f);
+        Require(!link.Advance(2, partner.Signal, .01f, .01f, Pay, false, 0f) && payments == 0,
+            "A blocked path initiated a link.");
+        Require(link.Advance(2, partner.Signal, .02f, .02f, Pay) &&
+            partner.Advance(1, link.Signal, .04f, .04f, Pay) &&
+            link.Advance(2, partner.Signal, .06f, .06f, Pay) &&
+            partner.Advance(1, link.Signal, .08f, .08f, Pay) && payments == 2 && link.Joined, "Handshake failed.");
+        var signal = link.Signal;
+        Require(!link.CutPressed(true, true, true) && !link.CutPressed(true, false, false) &&
+            !link.CutPressed(false, false, false) && !link.CutPressed(true, true, true) &&
+            !link.CutPressed(true, false, false) && link.CutPressed(true, true, true),
+            "An input lock or a held start button looked like a new press, or a manual cut was ignored.");
+        bool Step(float now, bool clear, float age = 0) =>
+            link.Advance(2, partner.Signal, now, now, Pay, clear, age);
+        Require(Step(.1f, false) && link.Suspended && Step(.28f, false) && link.Suspended &&
+            Step(.29f, true) && !link.Suspended && link.Signal == signal && payments == 2,
+            "A momentary obstruction activated damage or restarted the pair.");
+        var vitals = new VitalsSample();
+        Require(vitals.Receive(7, "Hall", 1, 7, "Hall", 1, [4, 5, 0, 6, 9], .48f), "Missing link heartbeat.");
+        Require(Step(.35f, false) && Step(.48f, true) && !link.Suspended &&
+            Step(1.24f, true, vitals.SilkAge(1, 1.24f)) && link.Suspended &&
+            Step(1.41f, true, vitals.SilkAge(1, 1.41f)) && link.Suspended &&
+            vitals.Receive(7, "Hall", 1, 7, "Hall", 2, [4, 5, 0, 5, 9], 1.42f) &&
+            Step(1.43f, true, vitals.SilkAge(1, 1.43f)) && !link.Suspended && link.Signal == signal && payments == 3,
+            "Late heartbeats lost the link, granted free upkeep or charged a new start.");
+        Require(Step(2.33f, true, .03f) && !link.Suspended && payments == 4,
+            "A fresh heartbeat was ignored after a long frame.");
+        Require(!Step(2.34f, true, CrossSilk.PulseTimeout) &&
+            !Step(2.35f, true, vitals.SilkAge(2, 2.35f)) && !Step(2.36f, true, float.NaN),
+            "An expired, foreign-room or invalid sample kept a link alive.");
+        Require(Step(2.4f, false) && !link.Advance(2, default, 2.41f, 2.41f, Pay, false, 0f) &&
+            !link.Advance(2, partner.Signal with { Token = Guid.NewGuid().ToString("N") }, 2.42f, 2.42f, Pay, false, 0f),
+            "The grace period ignored a cancellation or a changed partner token.");
+        Require(!Step(2.61f, false) && link.StopReason == "path blocked", "A lasting obstruction failed to cut.");
+        link.Clear();
+        Require(!link.Suspended && !link.Joined && link.Peer == null, "Reset kept a suspended link.");
     }
 
     private static SilkSignal Wire(SilkSignal silk) {

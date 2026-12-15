@@ -32,34 +32,88 @@ internal sealed class CrossSilk {
     internal const float Reach = 19.2f;
     internal const float Lease = .75f;
     internal const float Pulse = .15f;
-    private float _expires;
+    internal const float PathGrace = .2f;
+    internal const float PulseTimeout = 1f;
+    private float _offerUntil;
     private float _nextCost;
+    private float? _blockedSince;
+    private bool _cancelReady;
     internal ushort? Peer { get; private set; }
     internal SilkSignal Signal { get; private set; }
     internal bool Joined { get; private set; }
+    internal bool Suspended { get; private set; }
+    internal string StopReason { get; private set; } = "";
 
     internal void Offer(ushort peer, float now) {
         if (Peer != null) return;
         Peer = peer;
         Signal = new(Guid.NewGuid().ToString("N"), "", false);
-        _expires = now + 2f;
+        _offerUntil = now + 2f;
+        _cancelReady = false;
     }
 
-    internal bool Advance(ushort peer, SilkSignal other, float now, float gameTime, Func<bool> pay) {
-        if (peer != Peer || now >= _expires) return false;
-        if (other == default) return Signal.Echo == "";
+    internal bool CutPressed(bool acceptsInput, bool held, bool pressed) {
+        if (!acceptsInput || !held) {
+            _cancelReady = acceptsInput;
+            return false;
+        }
+        return _cancelReady && pressed;
+    }
+
+    private bool Stop(string reason) {
+        StopReason = reason;
+        return false;
+    }
+
+    internal bool Advance(ushort peer, SilkSignal other, float now, float gameTime, Func<bool> pay) =>
+        Advance(peer, other, now, gameTime, pay, true, 0f);
+
+    internal bool Advance(ushort peer, SilkSignal other, float now, float gameTime, Func<bool> pay,
+        bool clearPath, float sampleAge) {
+        StopReason = "";
+        if (peer != Peer) {
+            return Stop("partner changed");
+        }
+        if (!Joined && now >= _offerUntil) {
+            return Stop("offer expired");
+        }
+        if (Joined && sampleAge is not (>= 0f and < PulseTimeout)) {
+            return Stop("heartbeat expired");
+        }
+        if (!Joined && sampleAge is not (>= 0f and < Lease)) {
+            other = default;
+        }
+        if (clearPath) {
+            _blockedSince = null;
+        } else {
+            _blockedSince ??= now;
+            if (!Joined || now >= _blockedSince.Value + PathGrace) {
+                return Stop("path blocked");
+            }
+        }
+        if (other == default) {
+            return Signal.Echo == "" || Stop("partner ended");
+        }
         if (other.Token == Signal.Token || Signal.Echo != "" && other.Token != Signal.Echo ||
-            other.Echo != "" && other.Echo != Signal.Token) return false;
+            other.Echo != "" && other.Echo != Signal.Token) {
+            return Stop("link changed");
+        }
         Signal = Signal with { Echo = other.Token };
-        if (other.Echo == "") return !Signal.Paid;
-        if (Joined && !other.Paid) return false;
+        if (other.Echo == "") {
+            return !Signal.Paid || Stop("partner reset");
+        }
+        if (Joined && !other.Paid) {
+            return Stop("partner reset");
+        }
         if (!Signal.Paid || gameTime >= _nextCost) {
-            if (!pay()) return false;
+            if (!pay()) {
+                return Stop("silk depleted");
+            }
             _nextCost = gameTime + 1f;
             Signal = Signal with { Paid = true };
         }
         Joined = other.Paid;
-        if (Joined) _expires = now + Lease;
+        Suspended = Joined && (!clearPath || sampleAge >= Lease);
         return true;
     }
 
@@ -67,6 +121,9 @@ internal sealed class CrossSilk {
         Peer = null;
         Signal = default;
         Joined = false;
+        Suspended = false;
+        StopReason = "";
+        _blockedSince = null;
     }
 }
 

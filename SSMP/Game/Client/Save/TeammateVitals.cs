@@ -49,8 +49,10 @@ internal sealed class VitalsSample {
     internal SilkSignal Silk { get; set; }
     internal SeenSilk Seen { get; set; }
 
-    internal bool RecentSilk(long order, float now) =>
-        now - _received is >= 0f and < CrossSilk.Lease && Read(order, now) is { Health: > 0 };
+    internal float SilkAge(long order, float now) =>
+        Read(order, now) is { Health: > 0 } ? now - _received : float.PositiveInfinity;
+
+    internal bool RecentSilk(long order, float now) => SilkAge(order, now) is >= 0f and < CrossSilk.Lease;
 
     private CarrySignal _carry;
     private bool _grabbable;
