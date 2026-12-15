@@ -86,7 +86,8 @@ internal partial class CoopSave {
         ClearSeenSilk();
         ResetSilkTraps();
         ReleaseCarry();
-        ClearGuards();
+        ClearGuards(true);
+        ClearPerfectParries();
         _carryReady = false;
         _grabbableAfter = 0f;
         _blockedUntil = 0f;
@@ -124,8 +125,6 @@ internal partial class CoopSave {
             var rules = ActionSettings();
             var active = rules.CoopActions;
             var playing = PlayingActions(hero);
-            if (!active || !rules.CoopGuard || !playing) ClearGuards();
-            else if (_guards.Pending) _guards.Expire(Time.unscaledTime);
             var bounce = active && rules.CoopBounce && playing;
             var heal = active && rules.CoopHeal && _aidHook != null;
             var tether = active && rules.CoopTether && playing;
@@ -150,6 +149,11 @@ internal partial class CoopSave {
             var silk = active && rules.CoopCrossSilk && playing;
             TickSilkTraps(active && rules.CoopCrossSilk);
             var crossing = TickCrossSilk(hero, silk, now);
+            if (!active || !rules.CoopGuard || !playing) ClearGuards();
+            else TickGuards(hero, now);
+            if (active && rules.CoopGuard && (playing || _rescue != null && IsSceneHost?.Invoke() == true &&
+                    EncounterDps.Paused?.Invoke() != true)) TickPerfectParries(hero, playing, now);
+            else ClearPerfectParries();
             TickTether(hero, tether && _carry.Peer == null && !crossing, now);
             var reserved = paired || _releaseTetherKey || _tether.Mode != TetherMode.Idle || crossing || _aidCast != null;
             var canBrace = bounce && held && !reserved && CanBrace(hero);

@@ -683,6 +683,7 @@ internal partial class CoopSave {
     /// <param name="player">The player.</param>
     internal void OnPlayerLeaveScene(ClientPlayerData player) {
         _membersWhoLeftRoom.Add(player.Id);
+        ForgetGuard(player.Id);
         ReleaseMemberRoomHolds(player.Id, player.Username);
         HideMaggotsOf(player);
         HideDeliveryLooksOf(player);

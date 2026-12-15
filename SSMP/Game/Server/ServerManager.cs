@@ -1029,6 +1029,20 @@ internal abstract partial class ServerManager {
             return;
         }
 
+        if (update.Kind == CoopSaveUpdateKind.PerfectParry) {
+            if (!ServerSettings.CoopActions || !ServerSettings.CoopGuard ||
+                string.IsNullOrEmpty(playerData.CurrentScene) || update.Scene != SceneOf(playerData.CurrentScene) ||
+                playerData.IsSceneHost && (update.RoomTargets != null || update.TargetId == CoopTargets.Everyone)) return;
+            update.PlayerId = id;
+            foreach (var target in GetCoopTargets(id, update.TargetId, update.RoomTargets)) {
+                if (!_playerData.TryGetValue(target, out var recipient) ||
+                    recipient.CurrentScene != playerData.CurrentScene ||
+                    !Client.Save.ParryEvent.Route(update.Part, playerData.IsSceneHost, recipient.IsSceneHost)) continue;
+                _netServer.GetUpdateManagerForClient(target)?.AddCoopSaveUpdateData(update, target);
+            }
+            return;
+        }
+
         if (update.Kind == CoopSaveUpdateKind.SilkSnare) {
             if (!ServerSettings.CoopActions || !ServerSettings.CoopCrossSilk ||
                 string.IsNullOrEmpty(playerData.CurrentScene) || update.Scene != SceneOf(playerData.CurrentScene)) return;
@@ -1043,7 +1057,11 @@ internal abstract partial class ServerManager {
         }
 
         if (update.Kind == CoopSaveUpdateKind.CoopGuard &&
-            (!ServerSettings.CoopActions || !ServerSettings.CoopGuard)) return;
+            (!ServerSettings.CoopActions || !ServerSettings.CoopGuard ||
+             !ServerSettings.CoopCrossSilk && update.PartnerKey.Length != 0 ||
+             string.IsNullOrEmpty(playerData.CurrentScene) || update.Scene != SceneOf(playerData.CurrentScene) ||
+             update.TargetId == id || !_playerData.TryGetValue(update.TargetId, out var guarded) ||
+             guarded.CurrentScene != playerData.CurrentScene)) return;
         if ((update.Kind is CoopSaveUpdateKind.CoopAid or CoopSaveUpdateKind.CoopGuard ||
              update.Kind == CoopSaveUpdateKind.TeammateVitals && (Client.Save.CarrySignal.IsAction(update.Part) ||
                  update.Part is Client.Save.SilkSignal.Offer or Client.Save.SilkSignal.Live)) &&

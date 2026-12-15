@@ -82,6 +82,12 @@ internal sealed class EncounterRound(string scene, string id, ulong round, strin
         _dirty = true;
     }
 
+    internal void Guard() {
+        if (!Running) return;
+        _local.Guards++;
+        _dirty = true;
+    }
+
     internal void Down() {
         if (!Running || _down) return;
         _down = true;

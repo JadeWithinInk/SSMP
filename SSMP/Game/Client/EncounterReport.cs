@@ -15,6 +15,7 @@ internal sealed class EncounterReportRow(string name, bool local, bool complete,
     internal int Downs { get; } = stats.Downs;
     internal int Rescues { get; } = stats.Rescues;
     internal int Parries { get; } = stats.Parries;
+    internal int Guards { get; } = stats.Guards;
 }
 
 internal sealed class EncounterReport {
@@ -51,23 +52,24 @@ internal sealed class EncounterStats {
     internal int Downs;
     internal int Rescues;
     internal int Parries;
+    internal int Guards;
     internal bool Reliable = true;
 
-    internal List<int> Pack() => [Damage, Hits, Downs, Rescues, Parries, Reliable ? 1 : 0];
+    internal List<int> Pack() => [Damage, Hits, Downs, Rescues, Parries, Guards, Reliable ? 1 : 0];
 
     internal static bool Valid(List<int> values) =>
-        values.Count == 6 && values[0] >= 0 && values[1] >= 0 && values[2] >= 0 && values[3] >= 0 &&
-        values[4] >= 0 && values[5] is 0 or 1;
+        values is [>= 0, >= 0, >= 0, >= 0, >= 0, >= 0, 0 or 1];
 
     internal bool Accept(List<int> values) {
         if (values[0] < Damage || values[1] < Hits || values[2] < Downs || values[3] < Rescues ||
-            values[4] < Parries) return false;
+            values[4] < Parries || values[5] < Guards) return false;
         Damage = values[0];
         Hits = values[1];
         Downs = values[2];
         Rescues = values[3];
         Parries = values[4];
-        Reliable = values[5] != 0;
+        Guards = values[5];
+        Reliable = values[6] != 0;
         return true;
     }
 }

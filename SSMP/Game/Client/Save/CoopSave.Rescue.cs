@@ -896,7 +896,7 @@ internal partial class CoopSave {
 
         // What hits the player is written down as it was when the game told it of the hurt, if it did, since what it
         // does on that can take it away (OnHurtSourceTold), and as it is after the hurt otherwise
-        if (TryGuardDamage(self, go, damageAmount, hazardType)) return;
+        if (TryGuardDamage(self, go, damageAmount, hazardType, damagePropertyFlags, damageSide)) return;
         var healthBefore = PlayerData.instance == null ? 0 : PlayerData.instance.health;
         var (lastSource, lastSourceText) = (_hurtSource, _hurtSourceText);
         (_hurtSource, _hurtSourceText) = (go, null);

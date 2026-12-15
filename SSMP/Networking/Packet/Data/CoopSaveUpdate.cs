@@ -1011,5 +1011,6 @@ internal enum CoopSaveUpdateKind : byte {
     CoopAid,
     CoopGuard,
     SilkSnare,
-    WishBoardAvailability
+    WishBoardAvailability,
+    PerfectParry
 }
