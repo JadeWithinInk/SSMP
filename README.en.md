@@ -28,7 +28,7 @@ You can also join via a matchmaking room ID or connect directly to the host's IP
 
 When a player picks up the Horn Fragment, Broodmother’s Eye, Groll Plume, Pickled Muckmaggot or Crown Fragment, teammates who still need it get a copy. When the party rejoins, missing copies are restored automatically if anyone still has the item.
 
-During co-op, the host and any guest can press `F8` to pause or resume the room. The pause stops each player's save clock and speedrun timer. Opening menus or the backpack and resting at a bench leave the room's pause state as it is.
+During co-op, the host and any guest can press `F8` to pause or resume the room. The pause stops each player's save clock. Opening menus or the backpack and resting at a bench leave the room's pause state as it is.
 
 Everyone shares their location by default, even without a compass equipped. Existing hosts automatically start with location sharing enabled after upgrading. Any sharing preference the host chooses afterward carries over to future sessions.
 
@@ -40,13 +40,13 @@ In **Pause → Options → Personal settings**, choose when to see teammate heal
 
 During a boss fight or arena, the top-right HUD shows each participant’s average damage per second. The filled diamond marks your row. Phases and waves share one clock, excluding room pauses and cinematics. A retry starts a fresh count. Exploration is never counted.
 
-After victory or a wipe, the summary appears for eight seconds once you regain control. Tap your map button during the prompt to open the report once. Closing it returns you to play. Holds and double taps keep their normal map behavior. The shortcut expires when used, when time runs out or when another fight starts. Turning off **Boss & arena DPS** disables the summary and shortcut too.
+After victory or a wipe, the summary appears for eight seconds once you regain control. Turning off **Boss & arena DPS** hides the summary too. You can still review the last battle from the pause menu.
 
-**Pause → Last battle** still shows duration, damage, share, DPS, hits taken, downs, rescues, parries and the wave reached in an arena. Each contributor to a successful rescue gets one assist. A duo can see how often they helped each other. Incomplete results hide honours, team totals and shares. Select a teammate and choose **Cheer in chat** to thank them in room chat once per encounter.
+**Pause → Last battle** shows duration, damage, share, DPS, hits taken, downs, rescues, parries and the wave reached in an arena. Each contributor to a successful rescue gets one assist. A duo can see how often they helped each other. Incomplete results hide team totals and shares.
 
-Hosts and guests can open **Pause → Options → Personal settings** and choose **Mine only** to adjust their own name's weight and colour, their map icon and combat outlines, enemy health bars, the opacity of teammates' tool and Silk Skill effects, and whether to display ping and packet loss. These choices affect only their own screen.
+Hosts and guests can open **Pause → Options → Personal settings** to adjust their map icon and combat outlines, enemy health bars, the opacity of teammates' tool and Silk Skill effects, and whether to display ping and packet loss. These choices affect only their own screen.
 
-In the multiplayer lobby, open **Settings → Cloak colour** to choose a preset or a custom colour. When the room allows it, teammates can see your cloak colour without installing another mod. The menu flags a colour already in use by a teammate. Map icons use each player's cloak colour for the outline. You can also match your name and combat outline to your cloak.
+In the multiplayer lobby, open **Settings → Cloak colour** to choose a preset or a custom colour. When the room allows it, teammates can see your cloak colour without installing another mod. The menu flags a colour already in use by a teammate. Map icons use each player's cloak colour for the outline. Names and combat outlines automatically follow cloak colours. Dark shades appear lighter for readability.
 
 Co-op actions are on by default. The host can disable all or individual actions in **Pause → Options → Room settings → Co-op actions**. Rebind the co-op key (default `G` or click the left stick) in **Pause → Co-op save → Co-op key**. Only duet effects remain available in PvP.
 
@@ -61,9 +61,9 @@ Co-op actions are on by default. The host can disable all or individual actions 
 - A successful parry can protect a teammate standing very close against the same confirmed hit. Only matching projectiles or synchronized melee strikes qualify. Other hits still land, and a late parry cannot undo damage.
 - Play the needolin together nearby for a thread of silk and a short harmony. This adds no gameplay bonuses.
 
-To borrow rosaries, open **Pause → Options → Rosary loans**, choose a teammate and an amount, and send the request. Your teammate sees your name and the amount while playing and can keep fighting. Opening the pause menu brings up the choice to lend or decline. If the pause menu is already open, the choice appears immediately. To repay some or all of a loan, choose the same teammate in **Rosary loans** and select **Repay**.
+Open **Pause → Options → Gift rosaries**, select an online teammate and choose how many loose rosaries to give. Review the amount and confirm. Your teammate receives the gift automatically once they have enough room in their purse. If disconnected, rejoin using the same saves to finish the transfer.
 
-A red-threaded needle at the screen edge helps you regroup. A solid needle points to an off-screen teammate in your room or to a local exit leading directly to their room. A hollow needle shows their approximate map direction. With one teammate sharing their location, tracking starts automatically. To choose among several, select **Choose needle target** in **Rosary loans**.
+A red-threaded needle at the screen edge helps you regroup. A solid needle points to an off-screen teammate in your room or to a local exit leading directly to their room. A hollow needle shows their approximate map direction. With one teammate sharing their location, tracking starts automatically. To choose among several, select **Choose needle target** in **Gift rosaries**.
 
 When everyone is on the ground in the same room, the host can press `F5` to save the current co-op slot, including each player's position. For example, save outside a boss room and quit. The next time everyone selects their original slots, the team resumes outside that room. Saving at a bench or another checkpoint sets a new starting location. Background and quit saves update progress while keeping that location.
 
