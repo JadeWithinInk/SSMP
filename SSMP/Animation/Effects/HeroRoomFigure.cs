@@ -44,7 +44,7 @@ internal class HeroRoomFigure : AnimationEffect {
 
     /// <summary>
     /// Dresses the copy of a figure, made for another player and still switched off, as that player's character: given
-    /// the character and the copy (see <see cref="PlayerManager.DressStandIn"/>).
+    /// the character and the copy (see <see cref="Game.Client.Skin.CloakRenderer.FollowCopies"/>).
     /// </summary>
     internal static Action<GameObject, GameObject>? DressCopy;
 
@@ -900,6 +900,7 @@ internal class HeroRoomFigureWatcher : MonoBehaviour {
             return;
         }
 
+        Game.Client.Skin.CloakRenderer.Follow(figure, gameObject);
         _figure = animator;
         _figureBody = body;
         var key = HeroRoomFigure.LooseKeyOf(figure.transform);

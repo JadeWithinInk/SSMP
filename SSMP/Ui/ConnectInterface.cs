@@ -787,6 +787,8 @@ internal partial class ConnectInterface {
 
     internal bool PersonalTextInputActive => _settingsPanel.PersonalTextInputActive;
 
+    internal void RefreshCloakStatus() => _settingsPanel.RefreshCloakStatus();
+
     internal TransportType ReportTransport => _lastConnectTab switch {
         Tab.Steam => TransportType.SteamRelay,
         Tab.DirectIp => TransportType.Udp,

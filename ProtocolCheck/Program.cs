@@ -19,6 +19,7 @@ namespace ProtocolCheck;
 /// </summary>
 internal static class Program {
     private static readonly (string Option, Action Run)[] RegressionChecks = [
+        ("--cloak-colours", CloakColourCheck.Run),
         ("--release-feed", ReleaseFeedCheck.Run),
         ("--version-mismatch", VersionMismatchChecks.Run),
         ("--mod-updates", ModUpdatesCheck.Run),

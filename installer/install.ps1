@@ -207,9 +207,6 @@ try {
         Write-Ok "Installed $($dll.Name)"
     }
 
-    Write-Step 'Installing Player Color'
-    & (Join-Path $PSScriptRoot 'install-player-color.ps1') -BundleDir (Join-Path $PSScriptRoot 'PlayerColor') -GameDir $game
-
     Write-Step 'Checking the result'
     $checks = @(
         (Join-Path $game 'winhttp.dll'),

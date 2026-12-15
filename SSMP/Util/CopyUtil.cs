@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using SSMP.Game.Client.Skin;
 using UnityEngine;
 using Logger = SSMP.Logging.Logger;
 
@@ -23,25 +22,13 @@ internal static class CopyUtil {
     /// </summary>
     /// <param name="original">The original tk2dSpriteAnimation instance.</param>
     /// <param name="targetObject">The target object to initialize Unity components in.</param>
-    /// <param name="copiedSheets">If given, filled with the copied sheets of sprites, each with the original it was
-    /// copied from.</param>
-    /// <param name="copies">If given, what was copied for the same object before, by original, which is used again and
-    /// added to: another library of the same hero shares sheets of sprites with the first, and each is copied once.
-    /// </param>
+    /// <param name="objectDict">References shared between libraries of this character.</param>
     /// <returns>A copied tk2dSpriteAnimation instance.</returns>
     public static tk2dSpriteAnimation SmartCopySpriteAnimation(
         tk2dSpriteAnimation original,
         GameObject targetObject,
-        Dictionary<tk2dSpriteCollectionData, tk2dSpriteCollectionData>? copiedSheets = null,
-        Dictionary<object, object>? copies = null
+        Dictionary<object, object> objectDict
     ) {
-        // Keep track of internal references between object in the original objects.
-        // Every time we make a copy of an object we add the original object as a key and
-        // the new object as a value. Then when we encounter an object in the original that we
-        // already made a copy of, we can simply retrieve the value from this dictionary.
-        // That way we preserve references between objects from the original.
-        var objectDict = copies ?? new Dictionary<object, object>();
-
         var newSpriteAnimation = targetObject.AddComponent<tk2dSpriteAnimation>();
 
         var originalClips = original.clips;
@@ -62,38 +49,7 @@ internal static class CopyUtil {
             }
         }
 
-        if (copiedSheets != null) {
-            foreach (var pair in objectDict) {
-                if (pair.Key is tk2dSpriteCollectionData originalSheet && pair.Value is tk2dSpriteCollectionData copy) {
-                    copiedSheets[copy] = originalSheet;
-                }
-            }
-        }
-
         return newSpriteAnimation;
-    }
-
-    /// <summary>
-    /// Make a copy of a sheet of sprites alone for the given object, as the sheets of a library are copied (see
-    /// <see cref="SmartCopySpriteAnimation"/>).
-    /// </summary>
-    /// <param name="original">The original sheet.</param>
-    /// <param name="targetObject">The object that the copy is kept under.</param>
-    /// <param name="copies">What was copied for the same object before, by original, which is used again and added
-    /// to.</param>
-    /// <returns>The copy.</returns>
-    public static tk2dSpriteCollectionData SmartCopySpriteCollection(
-        tk2dSpriteCollectionData original,
-        GameObject targetObject,
-        Dictionary<object, object> copies
-    ) {
-        if (copies.TryGetValue(original, out var known)) {
-            return (tk2dSpriteCollectionData) known;
-        }
-
-        var copy = SmartCopySpriteCollectionData(original, targetObject, copies);
-        copies[original] = copy;
-        return copy;
     }
 
     /// <summary>
@@ -207,10 +163,6 @@ internal static class CopyUtil {
             Logger.Warn($"Could not set up sprite collection '{original.spriteCollectionName}' before copying it: {e.Message}");
         }
 
-        // Each copy sits on an object of its own, with a name of its own: a component takes the name of its object,
-        // and when every copy sat on the character itself they all had its name. Silksong Customizer, which finds the
-        // sheets it dresses by name, then stopped dressing anything at all, the player's own hero included. The name
-        // is the original's with a number, which no skin names a folder after, so skin mods leave the copies alone
         var holder = new GameObject($"{original.name}{SheetCopyMark}{++_copiedSheets})");
         holder.transform.SetParent(targetObject.transform, false);
         var newSpriteCollectionData = holder.AddComponent<tk2dSpriteCollectionData>();
@@ -290,10 +242,6 @@ internal static class CopyUtil {
         tk2dSpriteDefinition original,
         Dictionary<object, object> objectDict
     ) {
-        // A slash of the local hero's that draws from art of its own (see SlashSkin) is copied as the game has it, so
-        // that the character of another player draws it as that player wears it
-        var (material, materialInst, uvs) = SlashSkin.Original(original);
-
         var newSpriteDefinition = new tk2dSpriteDefinition {
             name = original.name,
             boundsData = SmartCopyArray(original.boundsData, objectDict),
@@ -302,11 +250,11 @@ internal static class CopyUtil {
             positions = SmartCopyArray(original.positions, objectDict),
             normals = SmartCopyArray(original.normals, objectDict),
             tangents = SmartCopyArray(original.tangents, objectDict),
-            uvs = SmartCopyArray(uvs, objectDict),
+            uvs = SmartCopyArray(original.uvs, objectDict),
             normalizedUvs = SmartCopyArray(original.normalizedUvs, objectDict),
             indices = SmartCopyArray(original.indices, objectDict),
-            material = SmartCopyMaterial(material, objectDict),
-            materialInst = SmartCopyMaterial(materialInst, objectDict),
+            material = SmartCopyMaterial(original.material, objectDict),
+            materialInst = SmartCopyMaterial(original.materialInst, objectDict),
             materialId = original.materialId,
             sourceTextureGUID = original.sourceTextureGUID,
             extractRegion = original.extractRegion,

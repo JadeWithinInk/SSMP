@@ -1412,10 +1412,7 @@ internal abstract partial class ServerManager : IServerManager {
     }
 
     /// <summary>
-    /// Takes in what a player wears through skin mods and tells every other player, wherever they are: each game
-    /// dresses the character of that player, and says what it can't show of it, as soon as it hears. A player who
-    /// joins later hears it with the other players' info. Whether skins show at all is up to each game, by the
-    /// setting of the server, so that it can say why it shows the game's own look.
+    /// Relays the selected cloak colour and retains it for players who join later.
     /// </summary>
     /// <param name="id">The ID of the player.</param>
     /// <param name="skin">What the player wears, as the text of a SkinLook.</param>

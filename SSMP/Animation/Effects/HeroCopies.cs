@@ -6,20 +6,7 @@ using Object = UnityEngine.Object;
 
 namespace SSMP.Animation.Effects;
 
-/// <summary>
-/// The copies that show what other players do: their slashes, strikes, silk skills, binds, tools and the rest are
-/// copies of the local hero's own objects, or of the game's own, as the game has each of those once. A copy drew from
-/// the same sheets of sprites as its original, so it showed in the local player's skin and cloak colour (USER 10-23,
-/// "攻击之类的不可以联机另一边也看得到变化嘛"). Each copy is now dressed as the character of the player it shows,
-/// before anything on it wakes: it draws from that character's own copies of the sheets, which wear what that player
-/// wears, as the character itself does. Before anything wakes, as Player Color decides once for each object, the first
-/// time it is drawn, whether it is the local player's to colour.
-/// </summary>
 internal static class HeroCopies {
-    /// <summary>
-    /// Dresses a copy that is still switched off as the character of another player: the character, and the copy (see
-    /// <see cref="Game.Client.PlayerManager.DressHeroCopy"/>).
-    /// </summary>
     internal static Action<GameObject, GameObject>? Dress;
 
     /// <summary>
@@ -96,7 +83,6 @@ internal static class HeroCopies {
     public static void DressCopy(GameObject character, GameObject copy) {
         try {
             Dress?.Invoke(character, copy);
-            Game.Client.Skin.AtlasSlashes.Track(copy, character);
         } catch (Exception e) {
             if (!_dressFailed) {
                 _dressFailed = true;

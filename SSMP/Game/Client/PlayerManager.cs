@@ -106,7 +106,7 @@ internal class PlayerManager : IPlayerManager {
     /// <param name="modSettings">The settings of this machine.</param>
     /// <returns>The colour.</returns>
     internal static Color OwnColour(ModSettings modSettings) =>
-        modSettings.ColourFromCloak && Skin.PlayerColorMod.ChosenColour() is { } cloak
+        modSettings.ColourFromCloak && Skin.CloakColours.Chosen is { } cloak
             ? new Color(cloak.r, cloak.g, cloak.b, 1f)
             : OwnNameColour(modSettings);
 
@@ -124,27 +124,7 @@ internal class PlayerManager : IPlayerManager {
     /// </summary>
     private readonly NetClient _netClient;
 
-    /// <summary>
-    /// The skin manager instance.
-    /// </summary>
-    private readonly SkinManager _skinManager;
-
-    /// <summary>
-    /// What was copied of the local hero for each character of another player, by the object that draws it.
-    /// </summary>
-    private readonly Dictionary<GameObject, FigureCopies> _figureCopies = new();
-
-    /// <summary>
-    /// The animators found on a copy that is being dressed (see <see cref="DressHeroCopy"/>), kept from one copy to
-    /// the next.
-    /// </summary>
-    private static readonly List<tk2dSpriteAnimator> DressedAnimators = [];
-
-    /// <summary>
-    /// The sprites found on a copy that is being dressed (see <see cref="DressHeroCopy"/>), kept from one copy to the
-    /// next.
-    /// </summary>
-    private static readonly List<tk2dBaseSprite> DressedSprites = [];
+    private readonly Dictionary<GameObject, Dictionary<object, object>> _figureCopies = new();
 
     /// <summary>
     /// Reference to the client player data dictionary (<see cref="ClientManager._playerData"/>)
@@ -190,13 +170,8 @@ internal class PlayerManager : IPlayerManager {
         _modSettings = modSettings;
         _netClient = netClient;
 
-        _skinManager = new SkinManager(() => _serverSettings.AllowSkins);
-        SlashSkin.Start(modSettings);
-
-        // Player Color colours nothing while Hornet wears a skin, connected or not
-        Skin.PlayerColorMod.KeepOffUnderSkins();
-
         _playerData = playerData;
+        CloakColours.Start(modSettings, playerData);
 
         _inactivePlayers = new Queue<GameObject>();
         _activePlayers = new();
@@ -206,8 +181,6 @@ internal class PlayerManager : IPlayerManager {
     /// Register the relevant hooks for player-related operations.
     /// </summary>
     public void RegisterHooks() {
-        _skinManager.RegisterHooks();
-
         CustomHooks.HeroControllerStartAction += HeroControllerOnStart;
         if (_afterPackets != null) {
             Object.Destroy(_afterPackets);
@@ -234,8 +207,6 @@ internal class PlayerManager : IPlayerManager {
     /// Deregister the relevant hooks for player-related operations.
     /// </summary>
     public void DeregisterHooks() {
-        _skinManager.DeregisterHooks();
-
         CustomHooks.HeroControllerStartAction -= HeroControllerOnStart;
         if (_afterPackets != null) {
             Object.Destroy(_afterPackets);
@@ -322,7 +293,6 @@ internal class PlayerManager : IPlayerManager {
     /// </summary>
     private void HeroControllerOnStart() {
         TryCreatePlayerPool();
-        OwnSkin.LetGo();
     }
 
     /// <summary>
@@ -540,11 +510,6 @@ internal class PlayerManager : IPlayerManager {
 
         // Remove name
         RemoveNameFromLocalPlayer();
-
-        // Nobody else wears anything any more: the art of their skins is let go, and what was said about them may be
-        // said again on the next connection
-        _skinManager.Want([]);
-        _reportedSkinProblems.Clear();
     }
 
     /// <summary>
@@ -626,10 +591,7 @@ internal class PlayerManager : IPlayerManager {
             // the room
             HeroHidden.Reset(child.gameObject);
             HeroRoomFigure.Reset(child.gameObject);
-            _skinManager.Undress(child.gameObject);
-            if (_figureCopies.TryGetValue(child.gameObject, out var copies)) {
-                LetGoOfGoneRoomCopies(child.gameObject, copies);
-            }
+            CloakRenderer.SetRemote(child.gameObject, null);
             HeroChildEffects.ResetCopies(child.gameObject);
             PartsByClips.Reset(child.gameObject);
             HeroChildParticles.ResetCopies(child.gameObject);
@@ -701,8 +663,7 @@ internal class PlayerManager : IPlayerManager {
 
         AddNameToPlayer(playerContainer, playerData.Username, playerData.Team);
 
-        // Dressed in what the player wears through skin mods
-        _skinManager.Dress(playerObject, playerData.Skin);
+        ApplyCloak(playerObject, playerData.Look);
 
         // Store the player data
         playerData.PlayerContainer = playerContainer;
@@ -725,7 +686,7 @@ internal class PlayerManager : IPlayerManager {
     }
 
     /// <summary>
-    /// Create a unique copy of a player object's sprite animator so that skins are unique to each player.
+    /// Give each player independent animation materials.
     /// </summary>
     /// <param name="playerObject">The player object with the sprite animator component.</param>
     private void MakeUniqueSpriteAnimator(GameObject playerObject) {
@@ -745,34 +706,12 @@ internal class PlayerManager : IPlayerManager {
         var meshRenderer = playerObject.GetComponent<MeshRenderer>();
         meshRenderer.material = new Material(localPlayer.GetComponent<MeshRenderer>().material);
 
-        // Copy over animation library
-        var spriteAnimator = playerObject.GetComponent<tk2dSpriteAnimator>();
-        // Make a smart copy of the sprite animator library so we can
-        // modify the animator without having to worry about other player objects
-        var copies = new FigureCopies();
-        _figureCopies[playerObject] = copies;
+        var copies = _figureCopies[playerObject] = new Dictionary<object, object>();
         var library = localPlayer.GetComponent<tk2dSpriteAnimator>().Library;
-        var copiedSheets = new Dictionary<tk2dSpriteCollectionData, tk2dSpriteCollectionData>();
-        spriteAnimator.Library = CopyUtil.SmartCopySpriteAnimation(library, playerObject, copiedSheets, copies.Objects);
-        copies.Libraries[library] = spriteAnimator.Library;
-        copies.Own.Add(spriteAnimator.Library);
-        copies.CopiedWith[library] = copies.Objects;
-        copies.TakeSheets(copiedSheets, ofTheHero: true);
-
-        // Its own sheets of sprites, so that it can wear a skin of its own
-        _skinManager.RegisterFigure(playerObject, copiedSheets);
+        playerObject.GetComponent<tk2dSpriteAnimator>().Library =
+            CopyUtil.SmartCopySpriteAnimation(library, playerObject, copies);
     }
 
-    /// <summary>
-    /// The clip that the character of another player plays for a clip of one of the libraries that the local hero's
-    /// crests play instead of its own: the character's own copy, from its own copy of that library, made the first
-    /// time it plays from it. Those libraries draw from sheets of sprites of their own, so a clip played from the
-    /// original drew the character from the local hero's sheets, in the local player's skin and cloak colour.
-    /// </summary>
-    /// <param name="playerObject">The object that draws the character.</param>
-    /// <param name="library">The library of the crest.</param>
-    /// <param name="clip">The clip of that library.</param>
-    /// <returns>The character's copy of the clip, or the clip itself for an object that is no such character.</returns>
     public tk2dSpriteAnimationClip FigureClip(
         GameObject playerObject,
         tk2dSpriteAnimation library,
@@ -782,90 +721,16 @@ internal class PlayerManager : IPlayerManager {
             return clip;
         }
 
-        // A library that a figure of a room played from first was copied as the room's
-        FigureLibrary(playerObject, copies, library, SheetRole.Body);
-        return copies.CopiedWith.TryGetValue(library, out var objects) && objects.TryGetValue(clip, out var copy)
-            ? (tk2dSpriteAnimationClip) copy
-            : clip;
-    }
-
-    /// <summary>
-    /// Dresses a figure that the room shows in place of another player as that player's character (see
-    /// <see cref="HeroRoomFigure"/>). It is a copy of this game's own figure, which played from this game's library and
-    /// drew from this game's sheets of sprites, so the other player showed in the local player's skin and cloak colour
-    /// whenever the room showed them by a figure of its own. It now plays from the character's own copy of that library
-    /// and draws from the character's own copies of those sheets, which wear what that player wears.
-    /// It is dressed before it is switched on, as Player Color chooses once for each object, by the sheet that it first
-    /// draws from, whether to colour it in the local player's colour.
-    /// </summary>
-    /// <param name="playerObject">The object that draws the character.</param>
-    /// <param name="standIn">The copy of the figure, with every part of it that plays or draws.</param>
-    public void DressStandIn(GameObject playerObject, GameObject standIn) {
-        if (!_figureCopies.TryGetValue(playerObject, out var copies)) {
-            return;
-        }
-
-        foreach (var animator in standIn.GetComponentsInChildren<tk2dSpriteAnimator>(true)) {
-            if (animator.Library != null &&
-                FigureLibrary(playerObject, copies, animator.Library, SheetRole.Room) is { } library) {
-                animator.Library = library;
+        if (!copies.ContainsKey(clip) && !copies.ContainsKey(library)) {
+            try {
+                copies[library] = CopyUtil.SmartCopySpriteAnimation(library, playerObject, copies);
+            } catch (Exception e) {
+                copies[library] = library;
+                Logger.Warn($"Could not copy the crest library '{library.name}': {e.Message}");
             }
         }
 
-        // The picture it shows until its first clip starts. A sprite that is switched off only takes the sheet, which
-        // it draws from as it wakes
-        foreach (var sprite in standIn.GetComponentsInChildren<tk2dBaseSprite>(true)) {
-            if (sprite.Collection == null || !copies.Sheets.TryGetValue(sprite.Collection, out var sheet) ||
-                sheet == null) {
-                continue;
-            }
-
-            if (sprite.gameObject.activeInHierarchy) {
-                sprite.SetSprite(sheet, sprite.spriteId);
-            } else {
-                sprite.Collection = sheet;
-            }
-        }
-    }
-
-    /// <summary>
-    /// The character's own copy of a sheet of sprites, made the first time it is needed and dressed in what the player
-    /// wears; or null for an object that is no such character, or a sheet that could not be copied. A creature that
-    /// holds a player draws them in its own sprites, which are drawn from it while it does
-    /// (see <see cref="HeldLook"/>).
-    /// </summary>
-    /// <param name="playerObject">The object that draws the character.</param>
-    /// <param name="sheet">The original sheet.</param>
-    public tk2dSpriteCollectionData? FigureSheet(GameObject playerObject, tk2dSpriteCollectionData sheet) {
-        if (!_figureCopies.TryGetValue(playerObject, out var copies)) {
-            return null;
-        }
-
-        if (copies.Sheets.TryGetValue(sheet, out var copy) && copy != null) {
-            return copy;
-        }
-
-        if (copies.Failed.Contains(sheet)) {
-            return null;
-        }
-
-        try {
-            var roomCopy = new RoomCopy(sheet, null);
-            copy = CopyUtil.SmartCopySpriteCollection(sheet, playerObject, roomCopy.Objects);
-            var copiedSheets = new Dictionary<tk2dSpriteCollectionData, tk2dSpriteCollectionData>();
-            roomCopy.Took(null, copiedSheets);
-            copies.RoomCopies.Add(roomCopy);
-            copies.TakeSheets(copiedSheets, ofTheHero: false);
-            _skinManager.AddSheets(playerObject, copiedSheets, SheetRole.Room);
-        } catch (Exception e) {
-            Logger.Warn($"Could not copy the sheet of sprites '{sheet.name}' for the character of another player: " +
-                        e.Message);
-            copies.Failed.Add(sheet);
-            return null;
-        }
-
-        LetGoOfGoneRoomCopies(playerObject, copies);
-        return copy;
+        return copies.TryGetValue(clip, out var own) ? (tk2dSpriteAnimationClip) own : clip;
     }
 
     /// <summary>
@@ -881,361 +746,6 @@ internal class PlayerManager : IPlayerManager {
         }
 
         return null;
-    }
-
-    /// <summary>
-    /// Dresses a copy of one of the local hero's own objects, or of the game's own, that shows what another player
-    /// does, as that player's character (see <see cref="HeroCopies"/>). It played from the same libraries of clips and
-    /// drew from the same sheets of sprites as its original, so the other player's slashes, strikes, silk skills and
-    /// the rest showed in the local player's skin and cloak colour. Its animators now play from the character's own
-    /// copies of those libraries, and its sprites draw from the character's own copies of those sheets, which wear what
-    /// that player wears. Those libraries and sheets stay loaded as long as the game runs, as the local hero's own do,
-    /// so their copies stay with the character. It is dressed while it is switched off, as Player Color chooses once
-    /// for each object, by the sheet that it first draws from, whether to colour it in the local player's colour.
-    /// </summary>
-    /// <param name="playerObject">The object that draws the character.</param>
-    /// <param name="copy">The copy, switched off.</param>
-    public void DressHeroCopy(GameObject playerObject, GameObject copy) {
-        if (!_figureCopies.TryGetValue(playerObject, out var copies)) {
-            return;
-        }
-
-        try {
-            copy.GetComponentsInChildren(true, DressedAnimators);
-            foreach (var animator in DressedAnimators) {
-                var library = animator.Library;
-                if (library != null && !copies.Own.Contains(library) &&
-                    FigureLibrary(playerObject, copies, library, SheetRole.Effects) is { } own) {
-                    animator.Library = own;
-                }
-            }
-
-            // The picture that a sprite shows until its first clip starts, or for good on one that plays none. A
-            // sprite that is switched off only takes the sheet, which it draws from as it wakes
-            copy.GetComponentsInChildren(true, DressedSprites);
-            foreach (var sprite in DressedSprites) {
-                var sheet = sprite.Collection;
-                if (sheet == null || copies.Own.Contains(sheet) ||
-                    HeroSheet(playerObject, copies, sheet) is not { } own) {
-                    continue;
-                }
-
-                if (sprite.gameObject.activeInHierarchy) {
-                    sprite.SetSprite(own, sprite.spriteId);
-                } else {
-                    sprite.Collection = own;
-                }
-            }
-        } finally {
-            DressedAnimators.Clear();
-            DressedSprites.Clear();
-        }
-    }
-
-    /// <summary>
-    /// The character's own copy of a sheet of sprites that stays loaded as long as the game runs, as the local hero's
-    /// own do, made the first time it is needed and dressed in what the player wears; or null for a sheet that could
-    /// not be copied, which is not tried again. The copy stays with the character, as the copies of the local hero's
-    /// own sheets do.
-    /// </summary>
-    /// <param name="playerObject">The object that draws the character.</param>
-    /// <param name="copies">What was copied for the character.</param>
-    /// <param name="sheet">The original sheet.</param>
-    private tk2dSpriteCollectionData? HeroSheet(
-        GameObject playerObject,
-        FigureCopies copies,
-        tk2dSpriteCollectionData sheet
-    ) {
-        if (copies.Objects.TryGetValue(sheet, out var known)) {
-            return known as tk2dSpriteCollectionData;
-        }
-
-        if (copies.Failed.Contains(sheet)) {
-            return null;
-        }
-
-        try {
-            var copy = CopyUtil.SmartCopySpriteCollection(sheet, playerObject, copies.Objects);
-            var copiedSheets = new Dictionary<tk2dSpriteCollectionData, tk2dSpriteCollectionData> { [copy] = sheet };
-            copies.TakeSheets(copiedSheets, ofTheHero: true);
-            _skinManager.AddSheets(playerObject, copiedSheets, SheetRole.Effects);
-            return copy;
-        } catch (Exception e) {
-            Logger.Warn($"Could not copy the sheet of sprites '{sheet.name}' for the character of another player: " +
-                        e.Message);
-            copies.Failed.Add(sheet);
-            return null;
-        }
-    }
-
-    /// <summary>
-    /// The character's own copy of a library of clips, made the first time it is needed, with the sheets of sprites
-    /// that it draws from dressed in what the player wears; or null for a library that could not be copied, which is
-    /// not tried again. The libraries of the local hero stay loaded, and their copies stay with the character; a
-    /// library of a figure of a room goes with its room, and its copy goes after it (see <see cref="RoomCopy"/>).
-    /// </summary>
-    /// <param name="playerObject">The object that draws the character.</param>
-    /// <param name="copies">What was copied for the character.</param>
-    /// <param name="library">The original library.</param>
-    /// <param name="role">What it is played for: by the character itself, by the copies of the player's effects, both
-    /// libraries of the local hero, or by a figure of a room.</param>
-    private tk2dSpriteAnimation? FigureLibrary(
-        GameObject playerObject,
-        FigureCopies copies,
-        tk2dSpriteAnimation library,
-        SheetRole role
-    ) {
-        if (copies.Libraries.TryGetValue(library, out var copy) && copy != null) {
-            return copy;
-        }
-
-        var ofTheHero = role != SheetRole.Room;
-
-        if (copies.Failed.Contains(library)) {
-            return null;
-        }
-
-        try {
-            var copiedSheets = new Dictionary<tk2dSpriteCollectionData, tk2dSpriteCollectionData>();
-            if (ofTheHero) {
-                copy = CopyUtil.SmartCopySpriteAnimation(library, playerObject, copiedSheets, copies.Objects);
-                copies.CopiedWith[library] = copies.Objects;
-            } else {
-                var roomCopy = new RoomCopy(library, copies.HeroSheets);
-                copy = CopyUtil.SmartCopySpriteAnimation(library, playerObject, null, roomCopy.Objects);
-                roomCopy.Took(copy, copiedSheets);
-                copies.RoomCopies.Add(roomCopy);
-                copies.CopiedWith[library] = roomCopy.Objects;
-            }
-
-            copies.Libraries[library] = copy;
-            copies.Own.Add(copy);
-            copies.TakeSheets(copiedSheets, ofTheHero);
-            _skinManager.AddSheets(playerObject, ofTheHero ? SheetsOf(copy, copiedSheets) : copiedSheets, role);
-        } catch (Exception e) {
-            Logger.Warn($"Could not copy the library '{library.name}' for the character of another player: " +
-                        e.Message);
-            copies.Failed.Add(library);
-            return null;
-        }
-
-        if (!ofTheHero) {
-            LetGoOfGoneRoomCopies(playerObject, copies);
-        }
-
-        return copy;
-    }
-
-    /// <summary>
-    /// The copied sheets of sprites that a copied library of clips draws from, each with its original: a copy of a
-    /// library of the local hero reuses the copies of the sheets that came before it, and is given all of them.
-    /// </summary>
-    /// <param name="library">The copied library.</param>
-    /// <param name="copiedSheets">The copied sheets, by their copies.</param>
-    private static Dictionary<tk2dSpriteCollectionData, tk2dSpriteCollectionData> SheetsOf(
-        tk2dSpriteAnimation library,
-        Dictionary<tk2dSpriteCollectionData, tk2dSpriteCollectionData> copiedSheets
-    ) {
-        var drawn = new Dictionary<tk2dSpriteCollectionData, tk2dSpriteCollectionData>();
-        foreach (var clip in library.clips ?? []) {
-            foreach (var frame in clip?.frames ?? []) {
-                var sheet = frame?.spriteCollection;
-                if (sheet != null && !drawn.ContainsKey(sheet) && copiedSheets.TryGetValue(sheet, out var original)) {
-                    drawn[sheet] = original;
-                }
-            }
-        }
-
-        return drawn;
-    }
-
-    /// <summary>
-    /// Lets go of what was copied for the character of another player from rooms that are gone: their libraries and
-    /// sheets of sprites came with the room and went with it, and the next visit brings new ones, which are copied
-    /// anew. The art of skins loaded for their atlases alone goes too. It runs once a new copy has taken its atlases,
-    /// so that the art of an atlas that the new room has as well stays rather than being loaded again.
-    /// </summary>
-    /// <param name="playerObject">The object that draws the character.</param>
-    /// <param name="copies">What was copied for the character.</param>
-    private void LetGoOfGoneRoomCopies(GameObject playerObject, FigureCopies copies) {
-        for (var i = copies.RoomCopies.Count - 1; i >= 0; i--) {
-            var roomCopy = copies.RoomCopies[i];
-            if (roomCopy.Original != null) {
-                continue;
-            }
-
-            copies.RoomCopies.RemoveAt(i);
-
-            var sheets = new List<tk2dSpriteCollectionData>();
-            foreach (var (original, copy) in roomCopy.Sheets) {
-                sheets.Add(copy);
-                if (copies.Sheets.TryGetValue(original, out var kept) && kept == copy) {
-                    copies.Sheets.Remove(original);
-                }
-            }
-
-            _skinManager.RemoveSheets(playerObject, sheets);
-            foreach (var sheet in sheets) {
-                copies.Own.Remove(sheet);
-                if (sheet != null) {
-                    Object.Destroy(sheet.gameObject);
-                }
-            }
-
-            foreach (var material in roomCopy.Materials) {
-                if (material != null) {
-                    Object.Destroy(material);
-                }
-            }
-
-            if (roomCopy.Original is tk2dSpriteAnimation library) {
-                copies.Libraries.Remove(library);
-                copies.CopiedWith.Remove(library);
-            }
-
-            if (roomCopy.Library != null) {
-                copies.Own.Remove(roomCopy.Library);
-                Object.Destroy(roomCopy.Library);
-            }
-        }
-
-        copies.Failed.RemoveWhere(original => original == null);
-    }
-
-    /// <summary>
-    /// What was copied for the character of another player: every original with its copy, and the libraries of clips
-    /// copied so far.
-    /// </summary>
-    private sealed class FigureCopies {
-        /// <summary>
-        /// The copies of the local hero's libraries and of everything they draw from, by their originals, which stay as
-        /// long as the character: the hero's own art stays loaded.
-        /// </summary>
-        public readonly Dictionary<object, object> Objects = new();
-
-        /// <summary>
-        /// The copies of the libraries copied so far, by their originals.
-        /// </summary>
-        public readonly Dictionary<tk2dSpriteAnimation, tk2dSpriteAnimation> Libraries = new();
-
-        /// <summary>
-        /// What each library was copied with, by its original: <see cref="Objects"/>, or a room's own copies, which
-        /// hold the copies of its clips.
-        /// </summary>
-        public readonly Dictionary<tk2dSpriteAnimation, Dictionary<object, object>> CopiedWith = new();
-
-        /// <summary>
-        /// The copy of each sheet of sprites copied so far, by its original.
-        /// </summary>
-        public readonly Dictionary<tk2dSpriteCollectionData, tk2dSpriteCollectionData> Sheets = new();
-
-        /// <summary>
-        /// The copies of the local hero's own sheets, by their originals, which the libraries of rooms draw from too.
-        /// </summary>
-        public readonly Dictionary<tk2dSpriteCollectionData, tk2dSpriteCollectionData> HeroSheets = new();
-
-        /// <summary>
-        /// What was copied from rooms, which goes after its room (see <see cref="LetGoOfGoneRoomCopies"/>).
-        /// </summary>
-        public readonly List<RoomCopy> RoomCopies = [];
-
-        /// <summary>
-        /// The libraries and sheets that could not be copied, which are not tried again.
-        /// </summary>
-        public readonly HashSet<Object> Failed = [];
-
-        /// <summary>
-        /// The libraries and sheets copied for the character, which are its own already: a copy of one of them would
-        /// wear nothing, as a skin names the sheets that it dresses by the names of the originals.
-        /// </summary>
-        public readonly HashSet<Object> Own = [];
-
-        /// <summary>
-        /// Notes copied sheets of sprites, each copy with its original.
-        /// </summary>
-        public void TakeSheets(
-            Dictionary<tk2dSpriteCollectionData, tk2dSpriteCollectionData> copiedSheets,
-            bool ofTheHero
-        ) {
-            foreach (var pair in copiedSheets) {
-                Sheets[pair.Value] = pair.Key;
-                Own.Add(pair.Key);
-                if (ofTheHero) {
-                    HeroSheets[pair.Value] = pair.Key;
-                }
-            }
-        }
-    }
-
-    /// <summary>
-    /// A library or a sheet of sprites of a room, or of a creature in it, copied for the character of another player,
-    /// with everything that was copied for it alone. What it draws from of the local hero's own sheets it draws from
-    /// the character's copies of them, which stay.
-    /// </summary>
-    private sealed class RoomCopy {
-        /// <summary>
-        /// The original library or sheet, which goes with its room.
-        /// </summary>
-        public readonly Object Original;
-
-        /// <summary>
-        /// Everything copied for it, by original, beginning with the character's copies of the local hero's sheets.
-        /// </summary>
-        public readonly Dictionary<object, object> Objects = new();
-
-        /// <summary>
-        /// The originals that <see cref="Objects"/> began with, which are not its own.
-        /// </summary>
-        private readonly HashSet<object> _shared = [];
-
-        /// <summary>
-        /// The copy of the library, or null for a sheet copied alone.
-        /// </summary>
-        public tk2dSpriteAnimation? Library;
-
-        /// <summary>
-        /// The sheets copied for it alone, with their originals.
-        /// </summary>
-        public readonly List<(tk2dSpriteCollectionData Original, tk2dSpriteCollectionData Copy)> Sheets = [];
-
-        /// <summary>
-        /// The materials copied for it alone.
-        /// </summary>
-        public readonly List<Material> Materials = [];
-
-        public RoomCopy(Object original, Dictionary<tk2dSpriteCollectionData, tk2dSpriteCollectionData>? heroSheets) {
-            Original = original;
-            if (heroSheets == null) {
-                return;
-            }
-
-            foreach (var pair in heroSheets) {
-                Objects[pair.Key] = pair.Value;
-                _shared.Add(pair.Key);
-            }
-        }
-
-        /// <summary>
-        /// Notes what was copied for it alone, and gives the sheets among that, each copy with its original.
-        /// </summary>
-        public void Took(
-            tk2dSpriteAnimation? library,
-            Dictionary<tk2dSpriteCollectionData, tk2dSpriteCollectionData> copiedSheets
-        ) {
-            Library = library;
-            foreach (var pair in Objects) {
-                if (_shared.Contains(pair.Key)) {
-                    continue;
-                }
-
-                if (pair.Key is tk2dSpriteCollectionData original && pair.Value is tk2dSpriteCollectionData copy) {
-                    Sheets.Add((original, copy));
-                    copiedSheets[copy] = original;
-                } else if (pair.Value is Material material) {
-                    Materials.Add(material);
-                }
-            }
-        }
     }
 
     /// <summary>
@@ -1387,107 +897,25 @@ internal class PlayerManager : IPlayerManager {
         return playerData.CrestType;
     }
 
-    /// <summary>
-    /// What the player's own hero wears through skin mods, as the text that tells the other games.
-    /// </summary>
-    public string LocalSkinLook() => _skinManager.LocalLook();
-
-    /// <summary>
-    /// Raised when what the player's own hero wears may have changed while playing.
-    /// </summary>
-    public event Action? LocalSkinLookChanged {
-        add => _skinManager.LocalLookChanged += value;
-        remove => _skinManager.LocalLookChanged -= value;
+    private void ApplyCloak(GameObject player, SkinLook look) {
+        CloakRenderer.SetRemote(player, _serverSettings.AllowSkins ? look.CloakRgb : null);
     }
 
-    /// <summary>
-    /// What the game said in the chat about what it can't show of the other players, by player, so that it says each
-    /// thing once.
-    /// </summary>
-    private readonly HashSet<string> _reportedSkinProblems = [];
-
-    /// <summary>
-    /// Callback for what the players who were here before this game connected wear, which came with the server's info.
-    /// </summary>
-    public void OnSkinsKnown() {
-        foreach (var playerData in _playerData.Values) {
-            ReportSkinProblems(playerData);
-        }
-
-        WantSkins();
-    }
-
-    /// <summary>
-    /// Callback method for when another player says what they wear through skin mods.
-    /// </summary>
-    /// <param name="playerId">The ID of the player.</param>
-    /// <param name="skin">What they wear, as the text of a SkinLook.</param>
     public void OnPlayerSkinUpdate(ushort playerId, string skin) {
-        if (!_playerData.TryGetValue(playerId, out var playerData)) {
-            Logger.Debug($"Received what player {playerId} wears, but they are not known");
+        if (!_playerData.TryGetValue(playerId, out var player)) {
             return;
         }
 
-        Logger.Info(
-            $"Player {playerData.Username} wears: " +
-            (skin.Length == 0 ? "the game's own look" : skin.Replace('\n', ';'))
-        );
-
-        playerData.Skin = skin;
-
-        // Dressed first, so that the art of what the character wore before is let go below if nobody wears it
-        if (playerData.IsInLocalScene && playerData.PlayerObject != null) {
-            _skinManager.Dress(playerData.PlayerObject, skin);
+        player.Skin = skin;
+        if (player.IsInLocalScene && player.PlayerObject != null) {
+            ApplyCloak(player.PlayerObject, player.Look);
         }
-
-        ReportSkinProblems(playerData);
-        WantSkins();
     }
 
-    /// <summary>
-    /// Callback for a player leaving, whose skins no one may wear any more, and whose ID a player who joins later may
-    /// get: what was said in the chat about the one who left may be said of that one again.
-    /// </summary>
-    /// <param name="playerId">The ID of the player who left.</param>
-    public void OnPlayerLeftSkins(ushort playerId) {
-        var saidOf = $"{playerId}\n";
-        _reportedSkinProblems.RemoveWhere(said => said.StartsWith(saidOf, StringComparison.Ordinal));
-        WantSkins();
-    }
-
-    /// <summary>
-    /// Callback for the server changing whether players can wear skins: every character is dressed again, and what this
-    /// game can't show of what the players wear, said only once skins are on, is said now.
-    /// </summary>
     public void OnSkinsAllowedChanged() {
-        _skinManager.RedrawAll();
-
-        foreach (var playerData in _playerData.Values) {
-            ReportSkinProblems(playerData);
-        }
-    }
-
-    /// <summary>
-    /// Says what the other players wear, so the art of their skins loads before their characters show.
-    /// </summary>
-    private void WantSkins() {
-        var looks = new List<string>();
-        foreach (var playerData in _playerData.Values) {
-            looks.Add(playerData.Skin);
-        }
-
-        _skinManager.Want(looks);
-    }
-
-    /// <summary>
-    /// Says in the chat what this game can't show of what the given player wears, each thing once: the player sees
-    /// them otherwise than they see themselves, and should know why.
-    /// </summary>
-    private void ReportSkinProblems(ClientPlayerData playerData) {
-        foreach (var problem in _skinManager.Problems(playerData.Username, playerData.Skin)) {
-            if (_reportedSkinProblems.Add($"{playerData.Id}\n{problem}")) {
-                UiManager.InternalChatBox.AddMessage(problem);
-                Logger.Info(problem);
+        foreach (var player in _playerData.Values) {
+            if (player.IsInLocalScene && player.PlayerObject != null) {
+                ApplyCloak(player.PlayerObject, player.Look);
             }
         }
     }

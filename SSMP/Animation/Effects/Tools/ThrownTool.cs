@@ -190,8 +190,7 @@ internal class ThrownTool : BaseAttackTool {
     }
 
     /// <summary>
-    /// How long after it comes out a copy is described again: a mod that colours what is drawn, like Player Color,
-    /// chooses the material of an object as it is first drawn, after it came out.
+    /// Check again after the first frame has selected its material.
     /// </summary>
     private const float DescribedAgainAfter = 0.3f;
 

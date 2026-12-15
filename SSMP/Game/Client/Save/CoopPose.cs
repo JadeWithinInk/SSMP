@@ -1,4 +1,5 @@
 using System;
+using SSMP.Game.Client.Skin;
 using UnityEngine;
 using Logger = SSMP.Logging.Logger;
 
@@ -74,6 +75,7 @@ internal sealed class CoopPose : MonoBehaviour {
             if (_pose == null) {
                 _pose = tk2dBaseSprite.AddComponent<tk2dSprite>(gameObject, frame.spriteCollection, frame.spriteId);
                 _drawing = gameObject.GetComponent<MeshRenderer>();
+                CloakRenderer.Follow(gameObject, _source.gameObject);
                 _drawing.sortingLayerID = _body.sortingLayerID;
                 _drawing.sortingOrder = _body.sortingOrder;
             } else if (_pose.Collection != frame.spriteCollection || _pose.spriteId != frame.spriteId) {

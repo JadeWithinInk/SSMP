@@ -153,7 +153,7 @@ internal class ServerInfo : IPacketData {
         /// </summary>
         public required Team Team { get; init; }
         /// <summary>
-        /// What the player wears through skin mods, as the text of a <c>SkinLook</c>, empty for the game's own look.
+        /// The encoded cloak colour, empty for the game's own look.
         /// </summary>
         public required string Skin { get; init; }
         /// <summary>

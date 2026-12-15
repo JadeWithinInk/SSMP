@@ -46,19 +46,6 @@ internal sealed class RoomSettingsLink(
     internal Func<string>? SteelCheckpoint { get; set; }
 }
 
-/// <summary>
-/// The settings page of the multiplayer menu, in two parts. The first holds choices that only change how this
-/// player's own game draws things, such as their own name, their own head on the map, the health bars of enemies and
-/// the effects of the other players: none of it is sent anywhere, and the other players do not have to agree. The
-/// second holds the choices that the host of the server makes for everyone in it, which are the same in every game: how
-/// tough enemies get with more players. The host changes them there and everyone else sees what they are; a player who
-/// is not connected chooses what a server of their own will use.
-///
-/// The choices about the name used to sit under the list in the waiting room, the one place in the menu where a
-/// player stands still. With more of them that room got crowded, so they have a page of their own, which can be opened
-/// while waiting and left again without leaving the room. It may be no taller than the waiting room, so the choices of
-/// the room have a part of their own rather than a place under the others.
-/// </summary>
 internal class SettingsPanel : IRootedComponent {
     /// <summary>The root GameObject for this panel.</summary>
     private GameObject GameObject { get; }
@@ -122,7 +109,6 @@ internal class SettingsPanel : IRootedComponent {
     /// <summary>This player's Hornet, who sits on the bottom of the menu while this page is open.</summary>
     private readonly SittingPreview _preview;
 
-
     private readonly NativeMenuOption _healthBarsAction;
     private readonly NativeMenuOption _dpsAction;
     private readonly NativeMenuOption _vitalsAction;
@@ -137,81 +123,23 @@ internal class SettingsPanel : IRootedComponent {
 
     private readonly NativeMenuAction _ownTabAction;
 
-    private readonly NativeMenuAction _skinTabAction;
+    private readonly NativeMenuAction _cloakTabAction;
 
-    /// <summary>The box of the skin that this player wears.</summary>
-    private readonly GameObject _skinSection;
-
-    /// <summary>The name of the skin that this player wears.</summary>
-    private readonly Text _skinNameText;
-
-    /// <summary>The line that says how many skins there are, or that one is being put on.</summary>
-    private readonly Text _skinStatusText;
-
-    /// <summary>What the choice of a skin comes to, or why there is none.</summary>
-    private readonly Text _skinNoteText;
-
-    /// <summary>The buttons that put on the skin before and after the one worn.</summary>
-    private readonly NativeMenuAction _skinBackAction;
-    private readonly NativeMenuAction _skinOnAction;
-
-    /// <summary>The row of what this player's slashes are drawn from, hidden where there is no skin to choose.</summary>
-    private readonly GameObject _slashRow;
-
-    /// <summary>The name of what this player's slashes are drawn from.</summary>
-    private readonly Text _slashNameText;
-
-    /// <summary>The buttons that draw the slashes from the choice before and after the one taken.</summary>
-    private readonly NativeMenuAction _slashBackAction;
-    private readonly NativeMenuAction _slashOnAction;
-
-    /// <summary>What goes on the skin's part of the page, which scrolls, and its height set as it is laid out.</summary>
-    private readonly RectTransform _skinContent;
-
-    /// <summary>
-    /// The rows of the skin's part of the page, laid out from its top as it is drawn (see <see cref="LayOutSkinPage"/>):
-    /// the skin's name and status, the skin, the colour of the cloak's name and status, its colours to press, its strips
-    /// and its code.
-    /// </summary>
-    private readonly RectTransform _skinHeadRow;
-    private readonly RectTransform _skinChoiceRow;
+    private readonly GameObject _cloakSection;
+    private readonly RectTransform _cloakContent;
     private readonly RectTransform _cloakHeadRow;
     private readonly RectTransform _cloakPresetRow;
     private readonly RectTransform _hueRow;
     private readonly RectTransform _lightRow;
     private readonly RectTransform _codeRow;
 
-    /// <summary>
-    /// The part of the skin's page for the skins that change nothing of Hornet herself, several of which can be on at
-    /// once (see <see cref="OwnSkin.Others"/>): the row of its name and status, a row for each skin found, made as they
-    /// are found, and what they come to.
-    /// </summary>
-    private readonly RectTransform _otherHeadRow;
-    private readonly Text _otherStatusText;
-    private readonly Text _otherNoteText;
-    private readonly List<OtherSkinRow> _otherRows = [];
-
-    /// <summary>The skins that the first rows of <see cref="_otherRows"/> show, in the same order.</summary>
-    private List<SkinPack> _otherShown = [];
-
-    /// <summary>
-    /// The row of a skin that changes nothing of Hornet herself: the button that switches it, with its background and
-    /// its label, and the skin's name beside it.
-    /// </summary>
-    private sealed record OtherSkinRow(RectTransform Row, NativeMenuOption Action, Text Name);
-
-    /// <summary>Whether this player wears a skin, which keeps its own colours, as the skin's part last drew it.</summary>
-    private bool _wearingSkin;
-
-    /// <summary>The line beside the colour of the cloak that says which it is, or why there is none.</summary>
     private readonly Text _cloakStatusText;
 
-    /// <summary>What the choice of a colour of the cloak comes to, or why there is none.</summary>
     private readonly Text _cloakNoteText;
 
     private readonly NativeMenuAction _cloakOwnAction;
 
-    /// <summary>The swatch of each colour of <see cref="CloakColours"/>, in the same order.</summary>
+    /// <summary>The swatch of each colour of <see cref="CloakPalette.Presets"/>, in the same order.</summary>
     private readonly List<(Button Button, Image Image)> _cloakSwatches = [];
 
     /// <summary>
@@ -219,20 +147,14 @@ internal class SettingsPanel : IRootedComponent {
     /// the picture of each; that of the second is drawn again for each hue.
     /// </summary>
     private readonly ColourStrip _hueStrip;
-    private readonly RawImage _hueImage;
     private readonly ColourStrip _lightStrip;
-    private readonly RawImage _lightImage;
     private readonly Texture2D _lightTexture;
     private readonly Color32[] _lightPixels = new Color32[LightTexels];
 
     /// <summary>The hue and saturation that the strip of how light the cloak is was last drawn for.</summary>
     private (float Hue, float Saturation)? _lightDrawnFor;
 
-    /// <summary>
-    /// What the controls of the colour of the cloak were last linked for, for a gamepad: where the colour chosen is in
-    /// the row of colours, whether the row of the slashes is over them, and how many rows of other skins.
-    /// </summary>
-    private (int Pressed, bool OverSlashes, int Others)? _linkedFor;
+    private int? _linkedPreset;
 
     /// <summary>The box that takes the code of a colour, and the swatch beside it of the colour chosen.</summary>
     private readonly InputField _cloakCodeField;
@@ -254,25 +176,7 @@ internal class SettingsPanel : IRootedComponent {
     private float _saturation = 1f;
     private float _lightness = 0.5f;
 
-    /// <summary>
-    /// The colour that the strips show, as Player Color keeps it; a colour chosen elsewhere moves them to it.
-    /// </summary>
     private Color32? _stripColour;
-
-    /// <summary>
-    /// The colours that the cloak may be given, by their names: far apart, so that two players who chose two of them
-    /// are told apart at a glance. The first is Player Color's own.
-    /// </summary>
-    private static readonly (string English, string Chinese, Color32 Colour)[] CloakColours = [
-        ("Light blue", "浅蓝", new Color32(0x66, 0xCC, 0xFF, 0xFF)),
-        ("Blue", "蓝", new Color32(0x33, 0x55, 0xFF, 0xFF)),
-        ("Teal", "青", new Color32(0x22, 0xCC, 0xAA, 0xFF)),
-        ("Green", "绿", new Color32(0x55, 0xDD, 0x33, 0xFF)),
-        ("Yellow", "黄", new Color32(0xFF, 0xDD, 0x22, 0xFF)),
-        ("Orange", "橙", new Color32(0xFF, 0x88, 0x22, 0xFF)),
-        ("Purple", "紫", new Color32(0x99, 0x44, 0xFF, 0xFF)),
-        ("Pink", "粉", new Color32(0xFF, 0x55, 0xAA, 0xFF))
-    ];
 
     /// <summary>The boxes of this player's own choices, shown together.</summary>
     private readonly List<GameObject> _ownSections = [];
@@ -291,7 +195,6 @@ internal class SettingsPanel : IRootedComponent {
     private const float NoteHeight = 26f;
     private const float SectionGap = 14f;
 
-    /// <summary>How tall a row of buttons or of a name and its status is on the skin's part of the page.</summary>
     private const float RowHeight = 28f;
 
     /// <summary>How wide the bar at the right of a page that scrolls is, which shows only while it can scroll.</summary>
@@ -307,10 +210,6 @@ internal class SettingsPanel : IRootedComponent {
     private const float NameSectionHeight = 94f;
     private const float NamePaletteHeight = 50f;
 
-    /// <summary>
-    /// How much room the choices about outlines take: two switches over a line or two saying what they do, and with
-    /// Player Color installed a row of <see cref="OutlineRowStep"/> more, for the switch of the cloak's colour.
-    /// </summary>
     private const float MapSectionHeight = 74f;
 
     /// <summary>
@@ -359,7 +258,6 @@ internal class SettingsPanel : IRootedComponent {
         Action<bool> openUpdates
     ) {
         _modSettings = modSettings;
-        SlashSkin.Start(modSettings);
         _preview = SittingPreview.Create(menu, modSettings, username);
         var previewRect = (RectTransform) _preview.transform;
         previewRect.anchoredPosition += new Vector2(-125f, 0f);
@@ -376,7 +274,7 @@ internal class SettingsPanel : IRootedComponent {
         _categoryMenu = categories.gameObject;
         _categories = [
             CreateCategory(categories, Page.Own, 0f),
-            CreateCategory(categories, Page.Skin, 67f),
+            CreateCategory(categories, Page.Cloak, 67f),
             CreateCategory(categories, Page.Room, 134f)
         ];
         _pageTitle = NativeMenuAction.CreateLabel(_pages, "Settings page title", "", 24);
@@ -394,15 +292,15 @@ internal class SettingsPanel : IRootedComponent {
         );
         PlaceInRow(_ownTabAction.Root, 1f, NoteHeight - 2f);
 
-        _skinTabAction = CreateAction(
+        _cloakTabAction = CreateAction(
             _pages,
-            "SkinTab",
-            PageTitle(Page.Skin),
+            "CloakTab",
+            PageTitle(Page.Cloak),
             new Vector2(0.52f, 1f),
             new Vector2(0.97f, 1f),
-            () => ShowPage(Page.Skin)
+            () => ShowPage(Page.Cloak)
         );
-        PlaceInRow(_skinTabAction.Root, 1f, NoteHeight - 2f);
+        PlaceInRow(_cloakTabAction.Root, 1f, NoteHeight - 2f);
 
         // This player's own choices, on a part that scrolls down where it is taller than the page, as the outlines take
         // a row more where the colour of the cloak can be followed (USER 10-24: "放不下就滚动向下呐")
@@ -542,189 +440,15 @@ internal class SettingsPanel : IRootedComponent {
         _roomSection = roomArea.gameObject;
         _roomView = new RoomSettingsView(roomArea, modSettings);
 
-        // What this player's Hornet looks like: the skin, the slashes and the colour of the cloak, on one part that
-        // scrolls down where it is taller than the page (USER 10-24: "放不下就滚动向下呐")
-        var skinArea = CreatePageArea("SkinSettings");
-        _skinSection = skinArea.gameObject;
-        _skinContent = CreateScrollingPage(skinArea);
+        var cloakArea = CreatePageArea("CloakSettings");
+        _cloakSection = cloakArea.gameObject;
+        _cloakContent = CreateScrollingPage(cloakArea);
 
-        // The skin, laid out like the n of the room's choices: a button either side of the name of the one worn
-        _skinHeadRow = CreateRow(_skinContent, "SkinHead", RowHeight);
-        WaitingRoomPanel.CreateLabel(
-            _skinHeadRow,
-            "SkinLabel",
-            Lang.Pick("SKIN", "皮肤"),
-            new Vector2(0.03f, 1f),
-            new Vector2(0.40f, 1f),
-            new Vector2(0f, RowHeight),
-            new Vector2(0f, -1f),
-            14,
-            Color.white,
-            TextAnchor.MiddleLeft
-        );
-
-        _skinStatusText = WaitingRoomPanel.CreateLabel(
-            _skinHeadRow,
-            "SkinStatus",
-            "",
-            new Vector2(0.40f, 1f),
-            new Vector2(0.97f, 1f),
-            new Vector2(0f, RowHeight),
-            new Vector2(0f, -1f),
-            13,
-            Muted,
-            TextAnchor.MiddleRight
-        );
-
-        _skinChoiceRow = CreateRow(_skinContent, "SkinChoice", RowHeight);
-        _skinBackAction = CreateAction(
-            _skinChoiceRow,
-            "SkinBack",
-            "<",
-            new Vector2(0.03f, 1f),
-            new Vector2(0.13f, 1f),
-            () => StepSkin(-1)
-        );
-        PlaceInRow(_skinBackAction.Root, 0f, RowHeight);
-
-        _skinNameText = WaitingRoomPanel.CreateLabel(
-            _skinChoiceRow,
-            "SkinName",
-            "",
-            new Vector2(0.13f, 1f),
-            new Vector2(0.87f, 1f),
-            new Vector2(0f, RowHeight),
-            Vector2.zero,
-            16,
-            Color.white,
-            TextAnchor.MiddleCenter
-        );
-
-        _skinOnAction = CreateAction(
-            _skinChoiceRow,
-            "SkinOn",
-            ">",
-            new Vector2(0.87f, 1f),
-            new Vector2(0.97f, 1f),
-            () => StepSkin(1)
-        );
-        PlaceInRow(_skinOnAction.Root, 0f, RowHeight);
-
-        // What the slashes are drawn from, laid out as the skin over it, with its name on the row: the skin worn, the
-        // game's own art, or another skin of Hornet's, whose slashes she wears with the rest of the skin worn
-        var slashRow = CreateRow(_skinContent, "SlashRow", RowHeight);
-        _slashRow = slashRow.gameObject;
-
-        WaitingRoomPanel.CreateLabel(
-            slashRow,
-            "SlashLabel",
-            Lang.Pick("SLASH", "刀光"),
-            new Vector2(0.03f, 1f),
-            new Vector2(0.20f, 1f),
-            new Vector2(0f, RowHeight),
-            Vector2.zero,
-            14,
-            Color.white,
-            TextAnchor.MiddleLeft
-        );
-
-        _slashBackAction = CreateAction(
-            slashRow,
-            "SlashBack",
-            "<",
-            new Vector2(0.20f, 1f),
-            new Vector2(0.30f, 1f),
-            () => StepSlashes(-1)
-        );
-        PlaceInRow(_slashBackAction.Root, 0f, RowHeight);
-
-        _slashNameText = WaitingRoomPanel.CreateLabel(
-            slashRow,
-            "SlashName",
-            "",
-            new Vector2(0.30f, 1f),
-            new Vector2(0.87f, 1f),
-            new Vector2(0f, RowHeight),
-            Vector2.zero,
-            15,
-            Color.white,
-            TextAnchor.MiddleCenter
-        );
-
-        _slashOnAction = CreateAction(
-            slashRow,
-            "SlashOn",
-            ">",
-            new Vector2(0.87f, 1f),
-            new Vector2(0.97f, 1f),
-            () => StepSlashes(1)
-        );
-        PlaceInRow(_slashOnAction.Root, 0f, RowHeight);
-
-        _skinNoteText = WaitingRoomPanel.CreateLabel(
-            _skinContent,
-            "SkinNote",
-            "",
-            new Vector2(0.03f, 1f),
-            new Vector2(0.97f, 1f),
-            Vector2.zero,
-            Vector2.zero,
-            13,
-            Muted,
-            TextAnchor.UpperLeft
-        );
-
-        // The skins that change nothing of Hornet herself, as those of her cogflies: each on a row of its own with a
-        // button that switches it, as several can be on at once (USER 11-10: "真要管那肯定是单独列一项换大黄蜂以外的，
-        // 允许可以启用多个"). The rows are made as the skins are found
-        _otherHeadRow = CreateRow(_skinContent, "OtherSkinHead", RowHeight);
-        WaitingRoomPanel.CreateLabel(
-            _otherHeadRow,
-            "OtherSkinLabel",
-            Lang.Pick("OTHER SKINS", "其他皮肤"),
-            new Vector2(0.03f, 1f),
-            new Vector2(0.40f, 1f),
-            new Vector2(0f, RowHeight),
-            new Vector2(0f, -1f),
-            14,
-            Color.white,
-            TextAnchor.MiddleLeft
-        );
-
-        _otherStatusText = WaitingRoomPanel.CreateLabel(
-            _otherHeadRow,
-            "OtherSkinStatus",
-            "",
-            new Vector2(0.40f, 1f),
-            new Vector2(0.97f, 1f),
-            new Vector2(0f, RowHeight),
-            new Vector2(0f, -1f),
-            13,
-            Muted,
-            TextAnchor.MiddleRight
-        );
-
-        _otherNoteText = WaitingRoomPanel.CreateLabel(
-            _skinContent,
-            "OtherSkinNote",
-            "",
-            new Vector2(0.03f, 1f),
-            new Vector2(0.97f, 1f),
-            Vector2.zero,
-            Vector2.zero,
-            13,
-            Muted,
-            TextAnchor.UpperLeft
-        );
-
-        // The colour of the cloak, which Player Color draws: the colours of before, one press each like the colours of
-        // the name, then a strip of every hue, a strip of how light, from black to white, and a box that takes the code
-        // of any colour (USER 10-24: "只能在几个里面换太局限了", "或者加个色盘？色带？")
-        _cloakHeadRow = CreateRow(_skinContent, "CloakHead", RowHeight);
+        _cloakHeadRow = CreateRow(_cloakContent, "CloakHead", RowHeight);
         WaitingRoomPanel.CreateLabel(
             _cloakHeadRow,
             "CloakLabel",
-            Lang.Pick("CLOAK", "斗篷颜色"),
+            Lang.Pick("Current colour", "当前配色"),
             new Vector2(0.03f, 1f),
             new Vector2(0.40f, 1f),
             new Vector2(0f, RowHeight),
@@ -747,26 +471,25 @@ internal class SettingsPanel : IRootedComponent {
             TextAnchor.MiddleRight
         );
 
-        _cloakPresetRow = CreateRow(_skinContent, "CloakPresets", RowHeight);
+        _cloakPresetRow = CreateRow(_cloakContent, "CloakPresets", RowHeight);
         _cloakOwnAction = CreateAction(
             _cloakPresetRow,
             "CloakOwn",
-            Lang.Pick("Own", "原色"),
+            Lang.Pick("Original", "原版红"),
             new Vector2(0.03f, 1f),
             new Vector2(0.17f, 1f),
             () => ChooseCloak(null)
         );
         PlaceInRow(_cloakOwnAction.Root, 0f, RowHeight);
 
-        for (var i = 0; i < CloakColours.Length; i++) {
-            // Copied out, because the button keeps the action rather than running it
-            Color colour = CloakColours[i].Colour;
-            var slot = 0.78f / CloakColours.Length;
+        for (var i = 0; i < CloakPalette.Presets.Length; i++) {
+            Color colour = CloakColours.ToColor(CloakPalette.Presets[i].Palette.Main);
+            var slot = 0.78f / CloakPalette.Presets.Length;
             var left = 0.19f + slot * i;
 
             var swatch = WaitingRoomPanel.CreateButton(
                 _cloakPresetRow,
-                $"Cloak{CloakColours[i].English}",
+                $"Cloak{CloakPalette.Presets[i].English}",
                 "",
                 new Vector2(left + 0.006f, 1f),
                 new Vector2(left + slot - 0.006f, 1f),
@@ -779,15 +502,8 @@ internal class SettingsPanel : IRootedComponent {
             _cloakSwatches.Add((swatch.GetComponent<Button>(), swatchImage));
         }
 
-        _hueRow = CreateRow(_skinContent, "CloakHueRow", StripHeight);
-        _hueStrip = CreateStrip(
-            _hueRow,
-            "CloakHue",
-            Lang.Pick("Colour", "颜色"),
-            0f,
-            HueTexture(),
-            out _hueImage
-        );
+        _hueRow = CreateRow(_cloakContent, "CloakHueRow", StripHeight);
+        _hueStrip = CreateStrip(_hueRow, "CloakHue", Lang.Pick("Hue", "色相"), HueTexture());
         _hueStrip.onValueChanged.AddListener(ChooseHue);
 
         _lightTexture = new Texture2D(LightTexels, 1, TextureFormat.RGBA32, false) {
@@ -795,25 +511,17 @@ internal class SettingsPanel : IRootedComponent {
             wrapMode = TextureWrapMode.Clamp,
             filterMode = FilterMode.Bilinear
         };
-        _lightRow = CreateRow(_skinContent, "CloakLightRow", StripHeight);
-        _lightStrip = CreateStrip(
-            _lightRow,
-            "CloakLight",
-            Lang.Pick("Shade", "深浅"),
-            0f,
-            _lightTexture,
-            out _lightImage
-        );
+        _lightRow = CreateRow(_cloakContent, "CloakLightRow", StripHeight);
+        _lightStrip = CreateStrip(_lightRow, "CloakLight", Lang.Pick("Shade", "深浅"), _lightTexture);
         _lightStrip.onValueChanged.AddListener(ChooseLightness);
 
-        // Player Color writes its file once a colour moved along a strip settles, rather than at every step of the way
-        _hueStrip.Settled = _lightStrip.Settled = PlayerColorMod.Settle;
+        _hueStrip.Settled = _lightStrip.Settled = CloakColours.Settle;
 
-        _codeRow = CreateRow(_skinContent, "CloakCodeRow", RowHeight);
+        _codeRow = CreateRow(_cloakContent, "CloakCodeRow", RowHeight);
         WaitingRoomPanel.CreateLabel(
             _codeRow,
             "CloakCodeLabel",
-            Lang.Pick("Code", "代码"),
+            Lang.Pick("Code", "色号"),
             new Vector2(0.03f, 1f),
             new Vector2(0.19f, 1f),
             new Vector2(0f, RowHeight),
@@ -825,34 +533,30 @@ internal class SettingsPanel : IRootedComponent {
 
         _cloakCodeField = CreateCodeField(_codeRow, 0f);
         _cloakCodeField.onValueChanged.AddListener(text => {
-                if (!_codeTyping) {
-                    _codeTyping = true;
-                    _colourBeforeCode = PlayerColorMod.CanChoose ? PlayerColorMod.ChosenColour() : null;
-                }
-
-                // Taken as soon as the six digits of a colour are in
-                if (ReadCode(text, false) is { } colour) {
-                    ChooseCode(colour);
-                }
+            if (!_codeTyping) {
+                _codeTyping = true;
+                _colourBeforeCode = CloakColours.Chosen;
             }
-        );
+
+            if (ReadCode(text, false) is { } colour) {
+                ChooseCode(colour);
+            }
+        });
         _cloakCodeField.onEndEdit.AddListener(text => {
-            if (_personalMounted) _endEditFrame = Time.frameCount;
-                // The escape key takes back what was typed, and the colour with it, also where there was no code before
-                if (_cloakCodeField.wasCanceled) {
-                    if (_codeTyping && PlayerColorMod.CanChoose) {
-                        PlayerColorMod.Choose(_colourBeforeCode);
-                    }
-                } else if (ReadCode(text, true) is { } colour) {
-                    ChooseCode(colour);
-                }
-
-                _codeTyping = false;
-
-                // Whatever is left in the box, it shows the code of the colour chosen again
-                RefreshCloak();
+            if (_personalMounted) {
+                _endEditFrame = Time.frameCount;
             }
-        );
+            if (_cloakCodeField.wasCanceled) {
+                if (_codeTyping) {
+                    CloakColours.Choose(_colourBeforeCode);
+                }
+            } else if (ReadCode(text, true) is { } colour) {
+                ChooseCode(colour);
+            }
+
+            _codeTyping = false;
+            RefreshCloak();
+        });
 
         var chosenSwatch = new GameObject("CloakChosen");
         var chosenRect = chosenSwatch.AddComponent<RectTransform>();
@@ -865,9 +569,10 @@ internal class SettingsPanel : IRootedComponent {
         _cloakChosenImage.raycastTarget = false;
 
         _cloakNoteText = WaitingRoomPanel.CreateLabel(
-            _skinContent,
+            _cloakContent,
             "CloakNote",
-            "",
+            Lang.Pick("Teammates see your colour when the host allows cloak colours.",
+                "房主开启「允许斗篷换色」后，队友就能看到你的配色。"),
             new Vector2(0.03f, 1f),
             new Vector2(0.97f, 1f),
             Vector2.zero,
@@ -878,14 +583,6 @@ internal class SettingsPanel : IRootedComponent {
         );
 
         Refresh();
-
-        // The art of a skin takes a moment to load, and the page says when Hornet wears it, and whether the colour of
-        // the cloak shows, which it doesn't on a skin
-        OwnSkin.Changed += () => {
-            if ((_activeSelf || _personalMounted) && _page == Page.Skin) {
-                RefreshSkin();
-            }
-        };
 
         _componentGroup = parent;
         _activeSelf = false;
@@ -912,7 +609,7 @@ internal class SettingsPanel : IRootedComponent {
 
     private static string PageTitle(Page page) => page switch {
         Page.Own => Lang.Pick("Personal settings", "个人设置"),
-        Page.Skin => Lang.Pick("My skins", "我的皮肤"),
+        Page.Cloak => Lang.Pick("Cloak colour", "斗篷颜色"),
         Page.Room => Lang.Pick("Room rules", "房间规则"),
         _ => ""
     };
@@ -996,19 +693,11 @@ internal class SettingsPanel : IRootedComponent {
         return section.transform;
     }
 
-    /// <summary>
-    /// Lays the page of this player's own choices out: the switch of the cloak's colour under the outline switches
-    /// only where Player Color is installed, the note of the outlines as tall as its text under the switches, the boxes
-    /// of enemies and of the other players under it, the last as tall as its note, and the page as tall as all of them,
-    /// which scrolls where that is taller than the panel.
-    /// </summary>
-    /// <param name="cloakShown">Whether the switch of the cloak's colour shows.</param>
-    private void LayOutOwnPage(bool cloakShown) {
-        _outlineCloakAction.Root.SetActive(cloakShown);
+    private void LayOutOwnPage() {
         var nameHeight = NameSectionHeight + (_namePaletteOpen ? NamePaletteHeight : 0f);
         _nameArea.sizeDelta = new Vector2(_nameArea.sizeDelta.x, nameHeight);
 
-        var noteTop = (cloakShown ? 3f : 2f) * OutlineRowStep;
+        var noteTop = 3f * OutlineRowStep;
         var noteHeight = NoteHeightOf(_outlineNoteText);
         var note = _outlineNoteText.rectTransform;
         note.anchoredPosition = new Vector2(note.anchoredPosition.x, -noteTop);
@@ -1053,12 +742,6 @@ internal class SettingsPanel : IRootedComponent {
     ) {
         WaitingRoomPanel.CreateLabel(parent, name + "Label", label, new Vector2(.03f, 1f), new Vector2(.67f, 1f),
             new Vector2(0f, RowHeight), new Vector2(0f, -top), 15, Color.white, TextAnchor.MiddleLeft);
-        return CreateOptionValue(parent, name, top, values, change);
-    }
-
-    private static NativeMenuOption CreateOptionValue(
-        Transform parent, string name, float top, string[] values, Action<int> change
-    ) {
         var option = NativeMenuOption.Create(parent, name, values, 0, change, 15);
         var rect = (RectTransform) option.Root.transform;
         rect.anchorMin = new Vector2(.67f, 1f);
@@ -1190,36 +873,15 @@ internal class SettingsPanel : IRootedComponent {
         return rect;
     }
 
-    /// <summary>
-    /// Lays the rows of the skin's part of the page out from its top, each under the one before: the slashes only where
-    /// there are skins to draw them from, the other skins only where a skin can be worn, and each note as tall as its
-    /// text; the page is as tall as all of them.
-    /// </summary>
-    private void LayOutSkinPage() {
+    private void LayOutCloakPage() {
         var top = 0f;
-        PlaceRow(_skinHeadRow, ref top, RowHeight, 4f);
-        PlaceRow(_skinChoiceRow, ref top, RowHeight, 4f);
-        if (_slashRow.activeSelf) {
-            PlaceRow((RectTransform) _slashRow.transform, ref top, RowHeight, 4f);
-        }
-
-        PlaceRow(_skinNoteText.rectTransform, ref top, NoteHeightOf(_skinNoteText), 10f);
-        if (_otherHeadRow.gameObject.activeSelf) {
-            PlaceRow(_otherHeadRow, ref top, RowHeight, 4f);
-            for (var i = 0; i < _otherShown.Count; i++) {
-                PlaceRow(_otherRows[i].Row, ref top, RowHeight, 4f);
-            }
-
-            PlaceRow(_otherNoteText.rectTransform, ref top, NoteHeightOf(_otherNoteText), 10f);
-        }
-
         PlaceRow(_cloakHeadRow, ref top, RowHeight, 3f);
         PlaceRow(_cloakPresetRow, ref top, RowHeight, 8f);
         PlaceRow(_hueRow, ref top, StripHeight, 8f);
         PlaceRow(_lightRow, ref top, StripHeight, 8f);
         PlaceRow(_codeRow, ref top, RowHeight, 8f);
         PlaceRow(_cloakNoteText.rectTransform, ref top, NoteHeightOf(_cloakNoteText), 0f);
-        _skinContent.sizeDelta = new Vector2(0f, top + 4f);
+        _cloakContent.sizeDelta = new Vector2(0f, top + 4f);
     }
 
     /// <summary>
@@ -1244,17 +906,8 @@ internal class SettingsPanel : IRootedComponent {
     /// <param name="parent">What it is in.</param>
     /// <param name="name">Its name.</param>
     /// <param name="label">What its label says.</param>
-    /// <param name="top">How far below the top of what it is in it is.</param>
     /// <param name="texture">Its picture, one row of colours, the first at its left end and the last at its right.</param>
-    /// <param name="image">What draws its picture.</param>
-    private static ColourStrip CreateStrip(
-        Transform parent,
-        string name,
-        string label,
-        float top,
-        Texture texture,
-        out RawImage image
-    ) {
+    private static ColourStrip CreateStrip(Transform parent, string name, string label, Texture texture) {
         WaitingRoomPanel.CreateLabel(
             parent,
             name + "Label",
@@ -1262,7 +915,7 @@ internal class SettingsPanel : IRootedComponent {
             new Vector2(0.03f, 1f),
             new Vector2(0.19f, 1f),
             new Vector2(0f, StripHeight),
-            new Vector2(0f, -top),
+            Vector2.zero,
             13,
             Muted,
             TextAnchor.MiddleLeft
@@ -1272,12 +925,12 @@ internal class SettingsPanel : IRootedComponent {
         var rect = strip.AddComponent<RectTransform>();
         rect.anchorMin = new Vector2(0.19f, 1f);
         rect.anchorMax = new Vector2(0.97f, 1f);
-        rect.offsetMin = new Vector2(0f, -(top + StripHeight));
-        rect.offsetMax = new Vector2(0f, -top);
+        rect.offsetMin = new Vector2(0f, -StripHeight);
+        rect.offsetMax = Vector2.zero;
         strip.transform.SetParent(parent, false);
 
         // From the middle of the first colour to the middle of the last, so that each end shows its own
-        image = strip.AddComponent<RawImage>();
+        var image = strip.AddComponent<RawImage>();
         image.texture = texture;
         var half = 0.5f / texture.width;
         image.uvRect = new Rect(half, 0f, 1f - 2f * half, 1f);
@@ -1416,7 +1069,7 @@ internal class SettingsPanel : IRootedComponent {
         if (_personalMounted) return;
         _lobbyPage = _page;
         _personalMounted = true;
-        _linkedFor = null;
+        _linkedPreset = null;
         StretchUnder(_pages, host, 0f);
         ShowPage(Page.Own);
     }
@@ -1426,7 +1079,7 @@ internal class SettingsPanel : IRootedComponent {
         if (_cloakCodeField.isFocused) _cloakCodeField.DeactivateInputField();
         StretchUnder(_pages, GameObject.GetComponent<RectTransform>(), 0f);
         _personalMounted = false;
-        _linkedFor = null;
+        _linkedPreset = null;
         _namePaletteOpen = false;
         _endEditFrame = -1;
         _page = _lobbyPage;
@@ -1465,7 +1118,7 @@ internal class SettingsPanel : IRootedComponent {
         if (_personalMounted || page == Page.Categories) return;
         var active = page switch {
             Page.Own => _ownContent.gameObject,
-            Page.Skin => _skinSection,
+            Page.Cloak => _cloakSection,
             _ => _roomSection
         };
         foreach (var control in active.GetComponentsInChildren<Selectable>()) {
@@ -1476,104 +1129,10 @@ internal class SettingsPanel : IRootedComponent {
     }
 
     /// <summary>
-    /// Puts on the skin before or after the one worn, the game's own look counting as one before the first.
-    /// </summary>
-    /// <param name="step">One to go to the next, minus one to go back.</param>
-    private void StepSkin(int step) {
-        if (!OwnSkin.CanChoose) {
-            return;
-        }
-
-        var choices = OwnSkin.Choices();
-        if (choices.Count == 0) {
-            return;
-        }
-
-        var current = OwnSkin.Current(choices);
-        var at = current == null ? 0 : choices.IndexOf(current) + 1;
-        var count = choices.Count + 1;
-        var next = ((at + step) % count + count) % count;
-        OwnSkin.Choose(next == 0 ? null : choices[next - 1]);
-        Refresh();
-    }
-
-    /// <summary>
-    /// Draws this player's slashes from the choice before or after the one taken: the skin worn, the game's own art,
-    /// then each skin of Hornet's.
-    /// </summary>
-    /// <param name="step">One to go to the next, minus one to go back.</param>
-    private void StepSlashes(int step) {
-        if (!OwnSkin.CanChoose) {
-            return;
-        }
-
-        var choices = SlashChoices(out var at);
-        var next = ((at + step) % choices.Count + choices.Count) % choices.Count;
-        SlashSkin.Choose(choices[next]);
-        Refresh();
-    }
-
-    /// <summary>
-    /// What the slashes can be drawn from, as the settings keep each: the skin worn, the game's own art, then each skin
-    /// of Hornet's on this computer; with the place of the one taken, the skin worn when the one taken is not here.
-    /// </summary>
-    private static List<string> SlashChoices(out int taken) {
-        var choices = new List<string> { "", SlashSkin.GameChoice };
-        var packs = SlashSkin.Choices();
-        foreach (var pack in packs) {
-            if (!choices.Exists(name => string.Equals(name, pack.Name, StringComparison.OrdinalIgnoreCase))) {
-                choices.Add(pack.Name);
-            }
-        }
-
-        var chosen = SlashSkin.ChosenPack(packs);
-        taken = SlashSkin.Choice == SlashSkin.GameChoice
-            ? 1
-            : chosen != null
-                ? choices.FindIndex(name => string.Equals(name, chosen.Name, StringComparison.OrdinalIgnoreCase))
-                : 0;
-        return choices;
-    }
-
-    /// <summary>
-    /// Makes the row of a skin that changes nothing of Hornet herself: the button that switches it on and off, and its
-    /// name beside it.
-    /// </summary>
-    /// <param name="index">Where the row is among them, which says the skin that it switches.</param>
-    private OtherSkinRow CreateOtherRow(int index) {
-        var row = CreateRow(_skinContent, $"OtherSkin{index}", RowHeight);
-        var action = CreateOptionValue(row, "Switch", 0f, ToggleValues(), selected => SwitchOther(index, selected != 0));
-
-        var name = WaitingRoomPanel.CreateLabel(
-            row,
-            "Name",
-            "",
-            new Vector2(0.03f, 1f),
-            new Vector2(0.67f, 1f),
-            new Vector2(0f, RowHeight),
-            Vector2.zero,
-            15,
-            Color.white,
-            TextAnchor.MiddleLeft
-        );
-        return new OtherSkinRow(row, action, name);
-    }
-
-    private void SwitchOther(int index, bool active) {
-        var pack = _otherShown[index];
-        OwnSkin.Switch(pack, active);
-        Refresh();
-    }
-
-    /// <summary>
     /// Has the cloak drawn in the given colour, or in its own for null.
     /// </summary>
     private void ChooseCloak(Color? colour) {
-        if (!PlayerColorMod.CanChoose) {
-            return;
-        }
-
-        PlayerColorMod.Choose(colour);
+        CloakColours.Choose(colour);
         Refresh();
     }
 
@@ -1583,10 +1142,6 @@ internal class SettingsPanel : IRootedComponent {
     /// </summary>
     /// <param name="hue">The hue, from 0 to 1.</param>
     private void ChooseHue(float hue) {
-        if (!PlayerColorMod.CanChoose) {
-            return;
-        }
-
         _hue = hue;
         if (_saturation < 0.05f) {
             _saturation = 1f;
@@ -1600,10 +1155,6 @@ internal class SettingsPanel : IRootedComponent {
     /// </summary>
     /// <param name="lightness">How light, from 0 to 1.</param>
     private void ChooseLightness(float lightness) {
-        if (!PlayerColorMod.CanChoose) {
-            return;
-        }
-
         _lightness = lightness;
         ChooseFromStrips();
     }
@@ -1614,7 +1165,7 @@ internal class SettingsPanel : IRootedComponent {
     private void ChooseFromStrips() {
         var colour = FromHsl(_hue, _saturation, _lightness);
         _stripColour = colour;
-        PlayerColorMod.ChooseMoving(colour);
+        CloakColours.Choose(colour, moving: true);
         RefreshCloak();
     }
 
@@ -1622,15 +1173,11 @@ internal class SettingsPanel : IRootedComponent {
     /// Has the cloak drawn in a colour typed as a code, unless it already is.
     /// </summary>
     private void ChooseCode(Color colour) {
-        if (!PlayerColorMod.CanChoose) {
+        if (CloakColours.Chosen is { } chosen && SameColour(chosen, colour)) {
             return;
         }
 
-        if (PlayerColorMod.ChosenColour() is { } chosen && SameColour(chosen, colour)) {
-            return;
-        }
-
-        PlayerColorMod.Choose(colour);
+        CloakColours.Choose(colour);
         RefreshCloak();
     }
 
@@ -1652,11 +1199,11 @@ internal class SettingsPanel : IRootedComponent {
             return null;
         }
 
-        return (Color) new Color32((byte) (value >> 16), (byte) (value >> 8), (byte) value, 255);
+        return (Color) CloakColours.ToColor((int) value);
     }
 
     /// <summary>
-    /// Whether two colours are the same as Player Color saves them, in bytes.
+    /// Whether two colours have the same RGB bytes.
     /// </summary>
     private static bool SameColour(Color one, Color other) {
         Color32 a = one;
@@ -1712,51 +1259,28 @@ internal class SettingsPanel : IRootedComponent {
         return new Color(r + light, g + light, b + light, 1f);
     }
 
-    /// <summary>
-    /// Links the controls of the colour of the cloak for a gamepad by hand, up and down from the colours to press to the
-    /// strips and the code, and the rows of the skin over them (see <see cref="LinkSkinRows"/>). Unity's own choice
-    /// goes by how far the middle of each control is, and the middle of a strip as wide as the row is far from the
-    /// colours at its left: down from those went past both strips to the code, a box that a gamepad can't type into
-    /// (review of 6f65520). Left and right on a strip, which lead nowhere, move it.
-    /// </summary>
-    /// <param name="pressed">Where the colour chosen is in the row of colours, the cloak's own first: the strip of hues
-    /// goes up to it.</param>
     private void LinkCloakControls(int pressed) {
-        // Linked again only when what they link to changes, and not at every frame of a strip moving
-        var others = _otherShown.Count;
-        if (_linkedFor is { } linked && linked.Pressed == pressed && linked.OverSlashes == _slashRow.activeSelf &&
-            linked.Others == others) {
+        if (_linkedPreset == pressed) {
             return;
         }
 
-        _linkedFor = (pressed, _slashRow.activeSelf, others);
+        _linkedPreset = pressed;
+        var tab = _personalMounted ? _cloakTabAction.Selectable : null;
+        Selectable Preset(int index) => index == 0 ? _cloakOwnAction.Selectable : _cloakSwatches[index - 1].Button;
 
-        // Over the colours, the last of the other skins, else the row of the slashes, or the tab of the page where
-        // there are no skins of Hornet's, as the buttons of the skin then choose nothing
-        var skinTab = _personalMounted ? _skinTabAction.Selectable : null;
-        Selectable? overLeft = others > 0 ? _otherRows[others - 1].Action.Selectable
-            : _slashRow.activeSelf ? _slashBackAction.Selectable : skinTab;
-        Selectable? overRight = others > 0 ? _otherRows[others - 1].Action.Selectable
-            : _slashRow.activeSelf ? _slashOnAction.Selectable : skinTab;
-
-        var row = new List<Selectable>(_cloakSwatches.Count + 1) { _cloakOwnAction.Selectable };
-        foreach (var swatch in _cloakSwatches) {
-            row.Add(swatch.Button);
-        }
-
-        for (var i = 0; i < row.Count; i++) {
-            row[i].navigation = new Navigation {
+        for (var i = 0; i <= _cloakSwatches.Count; i++) {
+            Preset(i).navigation = new Navigation {
                 mode = Navigation.Mode.Explicit,
-                selectOnLeft = i > 0 ? row[i - 1] : null,
-                selectOnRight = i < row.Count - 1 ? row[i + 1] : null,
-                selectOnUp = i < row.Count / 2 ? overLeft : overRight,
+                selectOnLeft = i > 0 ? Preset(i - 1) : null,
+                selectOnRight = i < _cloakSwatches.Count ? Preset(i + 1) : null,
+                selectOnUp = tab,
                 selectOnDown = _hueStrip
             };
         }
 
         _hueStrip.navigation = new Navigation {
             mode = Navigation.Mode.Explicit,
-            selectOnUp = row[Mathf.Clamp(pressed, 0, row.Count - 1)],
+            selectOnUp = Preset(pressed),
             selectOnDown = _lightStrip
         };
         _lightStrip.navigation = new Navigation {
@@ -1767,51 +1291,6 @@ internal class SettingsPanel : IRootedComponent {
         _cloakCodeField.navigation = new Navigation {
             mode = Navigation.Mode.Explicit,
             selectOnUp = _lightStrip
-        };
-
-        LinkSkinRows(row[0], row[row.Count - 1]);
-    }
-
-    /// <summary>
-    /// Links the rows of the skin for a gamepad by hand, each to the rows over and under it: the skin, the slashes, the
-    /// skins that change nothing of Hornet herself, then the colours of the cloak. Unity's own choice goes by how far
-    /// the middle of each control is: down from the button at the right of the row of the skin went past the other
-    /// skins, whose buttons are at the left, to the colours.
-    /// </summary>
-    /// <param name="cloakLeft">The control at the left of the colours of the cloak.</param>
-    /// <param name="cloakRight">The control at the right of the colours of the cloak.</param>
-    private void LinkSkinRows(Selectable cloakLeft, Selectable cloakRight) {
-        var others = _otherShown.Count;
-        var slashes = _slashRow.activeSelf;
-        var underLeft = others > 0 ? _otherRows[0].Action.Selectable : cloakLeft;
-        var underRight = others > 0 ? _otherRows[0].Action.Selectable : cloakRight;
-        var skinTab = _personalMounted ? _skinTabAction.Selectable : null;
-        var skinBack = _skinBackAction.Selectable;
-        var skinOn = _skinOnAction.Selectable;
-        var slashBack = _slashBackAction.Selectable;
-        var slashOn = _slashOnAction.Selectable;
-
-        skinBack.navigation = Link(skinTab, slashes ? slashBack : underLeft, null, skinOn);
-        skinOn.navigation = Link(skinTab, slashes ? slashOn : underRight, skinBack, null);
-        slashBack.navigation = Link(skinBack, underLeft, null, slashOn);
-        slashOn.navigation = Link(skinOn, underRight, slashBack, null);
-
-        var over = slashes ? slashBack : skinTab;
-        for (var i = 0; i < others; i++) {
-            _otherRows[i].Action.Selectable.navigation = Link(
-                i > 0 ? _otherRows[i - 1].Action.Selectable : over,
-                i < others - 1 ? _otherRows[i + 1].Action.Selectable : cloakLeft,
-                null,
-                null
-            );
-        }
-
-        static Navigation Link(Selectable? up, Selectable down, Selectable? left, Selectable? right) => new() {
-            mode = Navigation.Mode.Explicit,
-            selectOnUp = up,
-            selectOnDown = down,
-            selectOnLeft = left,
-            selectOnRight = right
         };
     }
 
@@ -1833,276 +1312,56 @@ internal class SettingsPanel : IRootedComponent {
         _lightTexture.Apply(false);
     }
 
-    /// <summary>
-    /// Draws the skin that this player wears, while that part of the page is shown.
-    /// </summary>
-    private void RefreshSkin() {
-        if (_page != Page.Skin) {
-            return;
+    internal void RefreshCloakStatus() {
+        if (_page == Page.Cloak && _cloakSection.activeInHierarchy) {
+            SetCloakStatus(Array.FindIndex(CloakPalette.Presets,
+                preset => preset.Palette.Main == CloakColours.SelectedRgb));
         }
-
-        var canChoose = OwnSkin.CanChoose;
-        var choices = canChoose ? OwnSkin.Choices() : new List<SkinPack>();
-        var current = OwnSkin.Current(choices);
-        _skinNameText.text = current != null ? current.Name : Lang.Pick("Game's own look", "原样");
-        _skinBackAction.SetInteractable(canChoose && choices.Count > 0);
-        _skinOnAction.SetInteractable(canChoose && choices.Count > 0);
-
-        _skinStatusText.text = !canChoose
-            ? ""
-            : OwnSkin.IsDressing
-                ? Lang.Pick("Putting it on...", "换装中…")
-                : Lang.Pick($"{choices.Count} installed", $"装了 {choices.Count} 个");
-
-        // The slashes, with nothing to choose from where no skin of Hornet's is here; the note then takes their room
-        var slashChoices = canChoose && choices.Count > 0;
-        _slashRow.SetActive(slashChoices);
-        var slashPack = slashChoices ? SlashSkin.ChosenPack(choices) : null;
-        var gameSlashes = slashChoices && SlashSkin.Choice == SlashSkin.GameChoice;
-        _slashNameText.text = slashPack != null
-            ? slashPack.Name
-            : gameSlashes
-                ? Lang.Pick("Game's own", "游戏原版")
-                : Lang.Pick("As the skin", "跟着皮肤");
-
-        // What it comes to, as the notes of the other choices
-        if (!canChoose) {
-            _skinNoteText.text = Lang.Pick(
-                "Silksong Customizer isn't installed, so no skin can be worn.",
-                "没装 Silksong Customizer，穿不了皮肤。"
-            );
-        } else if (choices.Count == 0) {
-            _skinNoteText.text = Lang.Pick(
-                "No skin of Hornet was found. A skin goes in a folder of its own in Hollow Knight Silksong_Data" +
-                "\\Mods\\Customizer in the game's folder.",
-                "没找到大黄蜂的皮肤。皮肤放在游戏目录的 Hollow Knight Silksong_Data\\Mods\\Customizer 里，" +
-                "一个皮肤一个文件夹。"
-            );
-        } else if (OwnSkin.SwitchedOn(choices) > 1) {
-            _skinNoteText.text = Lang.Pick(
-                $"Several skins are switched on, and Hornet wears \"{current!.Name}\", the first. Choose one here " +
-                "to keep it alone.",
-                $"有几个皮肤同时开着，穿的是排在前面的「{current!.Name}」。在这里选一下就只开它。"
-            );
-        } else if (slashPack != null) {
-            _skinNoteText.text = Lang.Pick(
-                "Worn at once, and still the next time the game starts. The other player sees them if they have the " +
-                "same skins.",
-                "选了马上换上，下次开游戏也还是它们。队友也装了这些皮肤，才看得到你穿的。"
-            );
-        } else {
-            _skinNoteText.text = Lang.Pick(
-                "Worn at once, and still the next time the game starts. The other player sees it if they have the " +
-                "same skin.",
-                "选了马上换上，下次开游戏也还是它。队友装了同一个皮肤，才看得到你穿的。"
-            );
-        }
-
-        RefreshOther(canChoose);
-
-        // The colour of the cloak under it, which a skin keeps its own colours over, and the page laid out for what
-        // the notes say
-        _wearingSkin = current != null;
-        RefreshCloak();
-        LayOutSkinPage();
     }
 
-    /// <summary>
-    /// Draws the skins that change nothing of Hornet herself, each on its row with whether it is on, how many are on,
-    /// and what they come to; none of it where no skin can be worn.
-    /// </summary>
-    /// <param name="canChoose">Whether a skin can be worn.</param>
-    private void RefreshOther(bool canChoose) {
-        _otherShown = canChoose ? OwnSkin.Others() : new List<SkinPack>();
-        _otherHeadRow.gameObject.SetActive(canChoose);
-        _otherNoteText.gameObject.SetActive(canChoose);
-        while (_otherRows.Count < _otherShown.Count) {
-            _otherRows.Add(CreateOtherRow(_otherRows.Count));
-        }
-
-        var on = 0;
-        for (var i = 0; i < _otherRows.Count; i++) {
-            var row = _otherRows[i];
-            row.Row.gameObject.SetActive(i < _otherShown.Count);
-            if (i >= _otherShown.Count) {
-                continue;
-            }
-
-            var active = _otherShown[i].IsActive;
-            if (active) {
-                on++;
-            }
-
-            row.Action.SetIndex(active ? 1 : 0);
-            row.Name.text = _otherShown[i].Name;
-        }
-
-        _otherStatusText.text = _otherShown.Count == 0
-            ? ""
-            : Lang.Pick($"{_otherShown.Count} installed, {on} on", $"装了 {_otherShown.Count} 个，开着 {on} 个");
-        _otherNoteText.text = OtherNote(_otherShown);
-    }
-
-    /// <summary>
-    /// What the skins that change nothing of Hornet herself come to: that several can be on, what the other player
-    /// sees of them, that whole pages change only as the game starts, and where two that are on have art for the same
-    /// thing, whose shows there.
-    /// </summary>
-    /// <param name="others">The skins.</param>
-    private static string OtherNote(List<SkinPack> others) {
-        if (others.Count == 0) {
-            return Lang.Pick(
-                "No skin was found that changes only what isn't Hornet herself, as her cogflies. A skin goes in a " +
-                "folder of its own in Hollow Knight Silksong_Data\\Mods\\Customizer in the game's folder.",
-                "没找到只改大黄蜂以外东西的皮肤（比如换齿轮蜂样子的）。皮肤放在游戏目录的 " +
-                "Hollow Knight Silksong_Data\\Mods\\Customizer 里，一个皮肤一个文件夹。"
-            );
-        }
-
-        var lines = new List<string> {
-            Lang.Pick(
-                "Several can be on at once, beside the skin above. Switched at once, and the same the next time the " +
-                "game starts. What they change of what you throw and set off, as your cogflies, the other player " +
-                "sees if they have the same skins.",
-                "可以同时开好几个，和上面的皮肤一起用。开关马上生效，下次开游戏也还是这样。你放出来的东西（比如齿轮蜂）" +
-                "换了的样子，队友也装了同样的皮肤才看得到。"
-            )
-        };
-        if (CustomizerT2D.IsLoaded && others.Exists(pack => SkinImages.Of(pack.Dir).Count > 0)) {
-            lines.Add(Lang.Pick(
-                "Whole pages of pictures, as those of the inventory, change only as the game starts again.",
-                "整页的图（比如物品栏里的）要重开游戏才换。"
-            ));
-        }
-
-        foreach (var overlap in OwnSkin.Overlaps()) {
-            var hidden = overlap.Hidden.Name;
-            var shown = overlap.Shown.Name;
-            lines.Add(overlap.Page
-                ? Lang.Pick(
-                    $"\"{hidden}\" and \"{shown}\" have the same whole page of pictures: \"{shown}\"'s shows once " +
-                    "the game starts again.",
-                    $"「{hidden}」和「{shown}」带了同一整页图，重开游戏后这页用的是「{shown}」的。"
-                )
-                : Lang.Pick(
-                    $"\"{hidden}\" and \"{shown}\" change some of the same pictures: those show \"{shown}\"'s.",
-                    $"「{hidden}」和「{shown}」改了一些同样的图，重了的地方用的是「{shown}」的。"
-                ));
-        }
-
-        return string.Join("\n", lines);
-    }
-
-    /// <summary>
-    /// Draws the colour of the cloak that this player chose, while the skin's part of the page is shown.
-    /// </summary>
     private void RefreshCloak() {
-        if (_page != Page.Skin) {
+        if (_page != Page.Cloak) {
             return;
         }
 
-        var canChoose = PlayerColorMod.CanChoose;
-        var chosen = canChoose ? PlayerColorMod.ChosenColour() : null;
-        var wearingSkin = _wearingSkin;
-
-        _cloakOwnAction.SetInteractable(canChoose);
+        var chosen = CloakColours.Chosen;
         _cloakOwnAction.SetColor(chosen == null ? Color.white : Muted);
 
-        // As the colours of the name: the one chosen at its full strength and the rest faded. Player Color keeps the
-        // colour in its file in bytes, as these are
-        Color32? chosen32 = chosen.HasValue ? (Color32) chosen.Value : null;
         var named = -1;
         for (var i = 0; i < _cloakSwatches.Count; i++) {
-            var swatch = CloakColours[i].Colour;
-            var picked = chosen32 is { } colour && colour.r == swatch.r && colour.g == swatch.g && colour.b == swatch.b;
+            var rgb = CloakPalette.Presets[i].Palette.Main;
+            var picked = CloakColours.SelectedRgb == rgb;
             if (picked) {
                 named = i;
             }
 
-            _cloakSwatches[i].Button.interactable = canChoose;
-            Color full = swatch;
-            _cloakSwatches[i].Image.color = picked ? full : new Color(full.r, full.g, full.b, 0.3f);
+            Color full = CloakColours.ToColor(rgb);
+            _cloakSwatches[i].Image.color = picked ? full : new Color(full.r, full.g, full.b, 0.7f);
         }
 
-        // The strips stand at the colour that Player Color keeps, also while the cloak keeps its own colour, so that
-        // moving one goes on from the colour last chosen
-        var kept = canChoose ? PlayerColorMod.KeptColour() : null;
-        if (kept is { } keptColour) {
-            FollowColour(keptColour);
-        }
-
+        FollowColour(CloakColours.Kept);
         LinkCloakControls(named >= 0 ? named + 1 : 0);
 
-        _hueStrip.interactable = _lightStrip.interactable = canChoose;
         _hueStrip.SetValueWithoutNotify(_hue);
         _lightStrip.SetValueWithoutNotify(_lightness);
-        _hueImage.color = _lightImage.color = canChoose ? Color.white : new Color(1f, 1f, 1f, 0.3f);
         DrawLightStrip();
 
-        // The code of the colour chosen, and the colour itself beside it, faded while the cloak keeps its own; not
-        // while the box is typed into
-        _cloakCodeField.interactable = canChoose;
         if (!_cloakCodeField.isFocused) {
             _cloakCodeField.SetTextWithoutNotify(chosen is { } code ? "#" + ColorUtility.ToHtmlStringRGB(code) : "");
         }
 
-        var shownColour = chosen ?? kept;
-        _cloakChosenImage.color = shownColour is { } shown
-            ? chosen != null ? shown : new Color(shown.r, shown.g, shown.b, 0.3f)
-            : Color.clear;
+        _cloakChosenImage.color = CloakColours.Display;
+        SetCloakStatus(named);
+    }
 
-        // Whose the colours are is said on the row, as the row goes by another player's mod: a friend who saw only
-        // "没装全" there asked what it was that was not fully installed (USER 10-23: "斗篷颜色切换识别的是别人的mod，
-        // 最好还是标注一下")
-        _cloakStatusText.text = !PlayerColorMod.IsLoaded
-            ? Lang.Pick("Player Color mod isn't installed", "没装 Player Color 模组")
-            : !canChoose
-                ? Lang.Pick("Player Color mod isn't fully installed", "Player Color 模组没装全")
-                : wearingSkin
-                    ? Lang.Pick("Not on a skin", "穿着皮肤时不变色")
-                    : chosen == null
-                        ? Lang.Pick("Own colour", "原色")
-                        : named >= 0
-                            ? Lang.Pick(CloakColours[named].English, CloakColours[named].Chinese)
-                            : Lang.Pick("Another colour", "别的颜色");
-
-        if (!PlayerColorMod.IsLoaded) {
-            _cloakNoteText.text = Lang.Pick(
-                "Player Color by PDE26jjk lets you choose a cloak colour here. Close the game and run INSTALL.bat " +
-                "from an SSMP package that includes Player Color, or install Player Color and its Mask files.",
-                "斗篷改色需要 Player Color（作者 PDE26jjk）。请退出游戏，运行带 Player Color 的联机安装包里的 " +
-                "INSTALL.bat，或手动安装 Player Color 和配套的 Mask 文件。"
-            );
-        } else if (!PlayerColorMod.HasMasks) {
-            _cloakNoteText.text = Lang.Pick(
-                "The masks of Player Color, another mod (by PDE26jjk), weren't found, so the cloak keeps its colour. " +
-                "They go in Hollow Knight Silksong_Data\\Mods\\Mask in the game's folder.",
-                "没找到另一个模组 Player Color（作者 PDE26jjk）的 Mask 文件夹，斗篷变不了色。它要放在游戏目录的 " +
-                "Hollow Knight Silksong_Data\\Mods\\Mask 里。"
-            );
-        } else if (!canChoose) {
-            _cloakNoteText.text = Lang.Pick(
-                "Player Color, another mod (by PDE26jjk), didn't load fully, so the cloak keeps its colour. Most " +
-                "likely its file ssmod isn't in BepInEx\\plugins\\PlayerColor.",
-                "另一个模组 Player Color（作者 PDE26jjk）没有完整加载，斗篷变不了色。多半是它的 ssmod 文件" +
-                "没放在 BepInEx\\plugins\\PlayerColor 文件夹里。"
-            );
-        } else if (wearingSkin) {
-            // The author on this note too, which is the one that a player who wears a skin sees (USER 10-25: "某个版本
-            // 开始player color的原作者名字没了")
-            _cloakNoteText.text = Lang.Pick(
-                "A skin keeps its own colours, and nothing is coloured while it is worn. The colour chosen shows on " +
-                "the game's own look, and is kept for it. The colour is drawn by another mod, Player Color by PDE26jjk.",
-                "穿着皮肤时什么都不变色，换回“原样”才看得到；选的颜色会留着。颜色由另一个模组 Player Color（作者 " +
-                "PDE26jjk）来画。"
-            );
-        } else {
-            _cloakNoteText.text = Lang.Pick(
-                "Worn at once, and still the next time the game starts. The colour is drawn by another mod, Player " +
-                "Color by PDE26jjk: the other player sees it if they have it too.",
-                "选了马上换上，下次开游戏也还在。颜色由另一个模组 Player Color（作者 PDE26jjk）来画，" +
-                "队友也装了它，才看得到你的颜色。"
-            );
+    private void SetCloakStatus(int named) {
+        _cloakStatusText.text = CloakColours.SelectedRgb == null
+            ? Lang.Pick("Original red", "原版红")
+            : named >= 0
+                ? Lang.Pick(CloakPalette.Presets[named].English, CloakPalette.Presets[named].Chinese)
+                : Lang.Pick("Custom", "自定义");
+        if (CloakColours.MatchesTeammate()) {
+            _cloakStatusText.text += Lang.Pick(" · In use", " · 队友同色");
         }
     }
 
@@ -2112,19 +1371,22 @@ internal class SettingsPanel : IRootedComponent {
     private void Refresh() {
         _categoryMenu.SetActive(!_personalMounted && _page == Page.Categories);
         _ownTabAction.Root.SetActive(_personalMounted);
-        _skinTabAction.Root.SetActive(_personalMounted);
+        _cloakTabAction.Root.SetActive(_personalMounted);
         _ownTabAction.SetColor(_page == Page.Own ? Color.white : Muted);
-        _skinTabAction.SetColor(_page == Page.Skin ? Color.white : Muted);
-        _pageTitle.gameObject.SetActive(!_personalMounted && _page is Page.Own or Page.Skin);
+        _cloakTabAction.SetColor(_page == Page.Cloak ? Color.white : Muted);
+        _pageTitle.gameObject.SetActive(!_personalMounted && _page is Page.Own or Page.Cloak);
         _pageTitle.text = PageTitle(_page);
         foreach (var section in _ownSections) {
             section.SetActive(_page == Page.Own);
         }
 
-        _skinSection.SetActive(_page == Page.Skin);
+        _cloakSection.SetActive(_page == Page.Cloak);
         _roomSection.SetActive(_page == Page.Room);
         if (_page == Page.Room) _roomView.Refresh();
-        RefreshSkin();
+        if (_page == Page.Cloak) {
+            RefreshCloak();
+            LayOutCloakPage();
+        }
 
         _boldAction.SetIndex(_modSettings.BoldOwnName ? 1 : 0);
         var coloured = _modSettings.ColourOwnName;
@@ -2133,17 +1395,16 @@ internal class SettingsPanel : IRootedComponent {
         var fightOutlined = _modSettings.OutlineOwnHeroInFights;
         _fightOutlineAction.SetIndex(fightOutlined ? 1 : 0);
 
-        var cloakShown = PlayerColorMod.HasColourSettings;
-        var inCloak = cloakShown && _modSettings.ColourFromCloak;
+        var inCloak = _modSettings.ColourFromCloak;
         _outlineCloakAction.SetIndex(inCloak ? 1 : 0);
         _outlineNoteText.text = Lang.Pick(
             "Map icons use each player's cloak colour. ",
             "地图头像按各自的斗篷颜色描边。"
         ) + (inCloak
             ? Lang.Pick(
-                "Your name and combat outline follow your Player Color cloak (by PDE26jjk). " +
+                "Your name and combat outline follow your cloak colour. " +
                 "With the original cloak, they use the colour above.",
-                "你的名字和战斗描边跟随 Player Color（作者 PDE26jjk）选定的斗篷颜色。使用原色斗篷时，两者取上方所选颜色。"
+                "你的名字和战斗描边跟随你选的斗篷颜色。使用原色斗篷时，两者取上方所选颜色。"
             )
             : Lang.Pick("Your name and combat outline use the colour above.", "你的名字和战斗描边使用上方所选颜色。"));
         var selectedEffect = TeammateEffects.IndexOf(_modSettings.TeammateEffects);
@@ -2153,7 +1414,7 @@ internal class SettingsPanel : IRootedComponent {
             $"队友的道具爆炸、火花和灵丝技能特效以 {percent}% 不透明度显示。"
         );
         _speedrunTimer.Refresh();
-        LayOutOwnPage(cloakShown);
+        LayOutOwnPage();
 
         _healthBarsAction.SetIndex(_modSettings.ShowEnemyHealthBars ? 1 : 0);
         _checkUpdates.SetIndex(_modSettings.CheckModUpdates ? 1 : 0);
@@ -2253,8 +1514,7 @@ internal class SettingsPanel : IRootedComponent {
         /// <summary>The choices that change only how this player's own game draws things.</summary>
         Own,
 
-        /// <summary>What this player's own Hornet looks like: her skin, her slashes and the colour of her cloak.</summary>
-        Skin,
+        Cloak,
 
         /// <summary>The choices of the room, which the host makes for everyone.</summary>
         Room

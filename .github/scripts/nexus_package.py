@@ -52,13 +52,13 @@ Launch via Steam. Start Multiplayer > Steam > Create Lobby > Invite Friend.
 Ready up together. Guests should start with an empty save slot. Existing slots
 will align with the host's world progress. Do not mix builds.
 To uninstall, close the game and remove only this package's files.
-This archive does not include the loader, updater, Player Color or skin assets.
+This archive does not include the loader, updater or third-party mods.
 
 退出游戏并先备份存档。先安装 Windows x64 版 BepInEx 5，再把此 ZIP 解压到游戏根目录。
 不要重复安装 SSMP。所有玩家请使用 JadeWithinInk 分支 {version}。
 从 Steam 启动，在「开始联机 → Steam → 创建房间」邀请好友。全员准备后选档。
 加入者建议用空槽。已有存档会按房主的世界进度对齐。卸载时退出游戏，仅移除本包文件。
-此包不含加载器、更新器、斗篷改色插件及皮肤素材。
+此包不含加载器、更新器和第三方模组。
 
 Original SSMP | Copyright (C) 2026 Extremelyd1 | https://github.com/Extremelyd1/SSMP
 Shared saves | Candy-649 | https://github.com/Candy-649/SSMP

@@ -11,7 +11,6 @@ namespace SSMP;
 /// BepInEx Plugin class for SSMP.
 /// </summary>
 [BepInAutoPlugin(id: "ssmp")]
-[BepInDependency(Game.Client.Skin.CustomizerT2D.PluginGuid, BepInDependency.DependencyFlags.SoftDependency)]
 public partial class SSMPPlugin : BaseUnityPlugin {
     /// <summary>
     /// The game manager instance for the mod.
@@ -64,11 +63,14 @@ public partial class SSMPPlugin : BaseUnityPlugin {
         CheatManager.OverrideSkipFrameOnDrop = true;
         Logging.Logger.Info("Films of the game drop the frames they are late for, so that their picture keeps up with their sound");
 
-        // Before CustomizerT2D starts, which chooses its skins then (see CustomizerT2D)
-        Game.Client.Skin.CustomizerT2D.Hook();
-
         // Register the event to initialize SSMP once we enter the main menu.
         EventHooks.UIManagerUIGoToMainMenu += Initialize;
+    }
+
+    private void Start() {
+        if (!GameVersion.IsOlder) {
+            Game.Client.Skin.LegacyPlayerColor.Initialize();
+        }
     }
 
     /// <summary>

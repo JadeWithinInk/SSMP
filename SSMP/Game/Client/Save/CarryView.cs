@@ -1,4 +1,5 @@
 using System.IO;
+using SSMP.Game.Client.Skin;
 using UnityEngine;
 using Object = UnityEngine.Object;
 
@@ -8,6 +9,10 @@ internal sealed class CarryView {
     private const float Shift = .14f;
     private const float Scoop = .28f;
     private static Sprite? _maskSprite, _cloakSprite;
+    private static Color32[]? _cloth;
+    private CloakRenderer? _rider;
+    private Sprite? _dyed;
+    private int? _colour;
     private GameObject? _root;
     private Material? _ink;
     private MeshRenderer? _body;
@@ -148,6 +153,7 @@ internal sealed class CarryView {
         }
 
         if (!_mask.enabled) SetVisible(true);
+        UpdateColour();
         var snap = (vx - _previousSpeed) * .24f;
         _previousSpeed = vx;
         _swingSpeed -= snap;
@@ -228,14 +234,57 @@ internal sealed class CarryView {
         if (stream == null) return false;
         using var reader = new BinaryReader(stream);
         var texture = new Texture2D(2, 2, TextureFormat.RGBA32, true) { wrapMode = TextureWrapMode.Clamp };
-        if (!texture.LoadImage(reader.ReadBytes((int) stream.Length), true)) {
+        if (!texture.LoadImage(reader.ReadBytes((int) stream.Length))) {
             Object.Destroy(texture);
             return false;
         }
+        var pixels = texture.GetPixels32();
+        _cloth = new Color32[256 * 256];
+        for (var row = 0; row < 256; row++) {
+            System.Array.Copy(pixels, row * 512 + 256, _cloth, row * 256, 256);
+        }
+        texture.Apply(false, true);
         var pivot = new Vector2(.5f, .5f);
         _maskSprite = Sprite.Create(texture, new Rect(0, 0, 256, 256), pivot, 249f, 0, SpriteMeshType.FullRect);
         _cloakSprite = Sprite.Create(texture, new Rect(256, 0, 256, 256), pivot, 230f, 0, SpriteMeshType.FullRect);
         return true;
+    }
+
+    private void UpdateColour() {
+        var rgb = _rider != null ? _rider.Colour : null;
+        if (_colour == rgb) return;
+        ReleaseColour();
+        _colour = rgb;
+        _cloak.sprite = _cloakSprite;
+        if (rgb is not { } selected || selected == CloakPalette.Original || _cloth == null) return;
+
+        var palette = CloakPalette.For(selected);
+        var main = CloakColours.ToColor(palette.Main);
+        var shadow = CloakColours.ToColor(palette.Shadow);
+        var image = new Color32[_cloth.Length];
+        for (var i = 0; i < image.Length; i++) {
+            var p = _cloth[i];
+            var dark = p.b * 2 > p.r;
+            var c = dark ? shadow : main;
+            var maximum = dark ? 97 : 128;
+            byte Scale(byte component) => (byte) Mathf.Min(255, component * p.r / maximum);
+            image[i] = new Color32(Scale(c.r), Scale(c.g), Scale(c.b), p.a);
+        }
+
+        var texture = new Texture2D(256, 256, TextureFormat.RGBA32, true) { wrapMode = TextureWrapMode.Clamp };
+        texture.SetPixels32(image);
+        texture.Apply(true, true);
+        _dyed = Sprite.Create(texture, new Rect(0, 0, 256, 256), new Vector2(.5f, .5f), 230f, 0, SpriteMeshType.FullRect);
+        _cloak.sprite = _dyed;
+    }
+
+    private void ReleaseColour() {
+        if (_dyed != null) {
+            Object.Destroy(_dyed.texture);
+            Object.Destroy(_dyed);
+        }
+        _dyed = null;
+        _colour = null;
     }
 
     private bool Prepare(GameObject carrier, GameObject rider) {
@@ -249,6 +298,8 @@ internal sealed class CarryView {
         _root = new GameObject("SSMP Carry") { layer = carrier.layer };
         _changing = Part<MeshRenderer>("Change", 2);
         _copy = _changing.gameObject.AddComponent<MeshFilter>();
+        CloakRenderer.Follow(_changing.gameObject, rider);
+        _rider = rider.GetComponent<CloakRenderer>();
         _cloak = Part<SpriteRenderer>("Cloak", 2);
         _cloak.sprite = _cloakSprite;
         _mask = Part<SpriteRenderer>("Mask", 4);
@@ -301,6 +352,8 @@ internal sealed class CarryView {
         _throwDirection = 0;
         if (_body != null) _body.forceRenderingOff = false;
         _body = null;
+        _rider = null;
+        ReleaseColour();
         Lowering = false;
         if (_root != null) {
             _root.SetActive(false);

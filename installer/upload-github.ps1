@@ -402,14 +402,13 @@ function New-ReleaseZip($stage) {
         $entries = @($archive.Entries | ForEach-Object { $_.FullName.Replace('\', '/') })
         $outside = @($entries | Where-Object { -not $_.StartsWith("$top/") })
         if ($outside) { throw "Entries outside the folder $top/ in the zip: $($outside -join ', ')" }
-        $required = @('INSTALL.bat', 'INSTALL.txt', 'install.ps1', 'install-player-color.ps1', 'UPDATE.bat', 'update.ps1', 'LICENSE',
+        $required = @('INSTALL.bat', 'INSTALL.txt', 'install.ps1', 'UPDATE.bat', 'update.ps1', 'LICENSE',
                       'EXPORT-COMBAT-LOGS.bat', 'export-combat-logs.ps1',
                       'LICENSE-BouncyCastle.md', "$LoaderFolder/winhttp.dll", "$LoaderFolder/doorstop_config.ini",
                       "$LoaderFolder/.doorstop_version", "$LoaderFolder/BepInEx/core/BepInEx.Preloader.dll",
-                      'SSMP/SSMP.dll', 'SSMP/BouncyCastle.Cryptography.dll', 'PlayerColor/CREDITS.txt',
-                      'PlayerColor/game/BepInEx/plugins/silksong_PlayerColor.dll', 'PlayerColor/game/BepInEx/plugins/PlayerColor/ssmod')
-        if (@($entries -like "$top/PlayerColor/game/Hollow Knight Silksong_Data/Mods/Mask/*.png").Count -ne 70) {
-            throw 'Expected 70 Player Color masks in the zip.'
+                      'SSMP/SSMP.dll', 'SSMP/BouncyCastle.Cryptography.dll')
+        if ($entries -match '/(PlayerColor/|install-player-color\.ps1$|silksong_PlayerColor\.dll$|Mods/Mask/)') {
+            throw 'Rebuild the stage without the legacy Player Color files.'
         }
         foreach ($name in $required) {
             if ($name -notin $ExcludedFromZip -and $entries -notcontains "$top/$name") {

@@ -40,7 +40,7 @@ public interface IClientPlayer {
     Team Team { get; }
 
     /// <summary>
-    /// What the player wears through skin mods, as text with a line for each part, empty for the game's own look.
+    /// The encoded cloak colour, empty for the original red.
     /// </summary>
     string Skin { get; }
 
