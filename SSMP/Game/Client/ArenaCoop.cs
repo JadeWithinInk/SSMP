@@ -757,7 +757,7 @@ internal partial class ArenaCoop {
 
         if (state.DpsId == null) {
             state.DpsId = BossRoomCoop.ArenaPartyPath(state.Path);
-            EncounterDps.Begin(state.DpsId, state.Wave == 0);
+            EncounterDps.Begin(state.DpsId);
         }
         EncounterDps.Current?.RecordWave(state.DpsId, state.Wave);
     }

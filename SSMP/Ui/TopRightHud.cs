@@ -14,7 +14,7 @@ internal sealed class TopRightHud(GameObject canvasRoot, ModSettings settings, U
 
     internal void Tick() {
         var opacity = settings.ShowEncounterDps && EncounterDps.Active ? EncounterDps.Opacity : 0f;
-        var recap = ui.TickReportShortcut();
+        var recap = ui.TickEncounterSummary();
         if ((opacity <= 0f && recap == null) || HudGlobalHide.IsHidden ||
             GameManager.SilentInstance is not { profileID: > 0, GameState: GameState.PLAYING, IsInSceneTransition: false } game ||
             game.playerData is not { isInventoryOpen: false, permadeathMode: PermadeathModes.Off or PermadeathModes.On } ||
@@ -30,7 +30,7 @@ internal sealed class TopRightHud(GameObject canvasRoot, ModSettings settings, U
         var position = (corner - _canvas.pixelRect.max) / _canvas.scaleFactor + new Vector2(-32f, -32f);
         var bottom = Mathf.Max(camera.pixelRect.yMin, Screen.safeArea.yMin);
         var space = (corner.y - bottom) / _canvas.scaleFactor - 64f;
-        if (recap?.Report is { } report) _summary.Show(report, recap.Shortcut.Remaining, position, space);
+        if (recap?.Report is { } report) _summary.Show(report, recap.SummaryTimer.Remaining, position, space);
         else _summary.Hide();
         if (opacity > 0f && EncounterDps.Rows.Count > 0) _dps.Show(EncounterDps.Rows, opacity, position, space);
         else _dps.Hide();

@@ -614,8 +614,7 @@ internal partial class UiManager : IUiManager {
     /// Handles scene changes to manage UI visibility and event system state.
     /// </summary>
     private void OnSceneChanged(UnityEngine.SceneManagement.Scene oldScene, UnityEngine.SceneManagement.Scene newScene) {
-        _openingReport = null;
-        if (EncounterDps.LastRound?.Shortcut is { Started: true } shortcut) shortcut.Close();
+        if (EncounterDps.LastRound?.SummaryTimer is { Started: true } timer) timer.Close();
         _battleReport?.Close();
         _quickSave?.Reset();
         _updateMenu?.Close();
@@ -1491,7 +1490,8 @@ internal partial class UiManager : IUiManager {
             button.transform.SetSiblingIndex(options.transform.GetSiblingIndex());
             _reportEntry = ConfigureOptionsEntry(button, ReportButtonKey, () => {
                 if (_quickSave is { IsOpen: true } || _giftInterface is { IsOpen: true } || !_netClient.IsConnected) return;
-                OpenBattleReport(button, false);
+                _battleReport ??= new EncounterReportMenu(UiGameObject!.transform);
+                _battleReport.Open(button);
             });
             var reportNav = button.navigation;
             reportNav.selectOnUp = _quickEntry;
@@ -1817,7 +1817,6 @@ internal partial class UiManager : IUiManager {
     /// Called every frame by Unity's update system.
     /// </summary>
     private void CheckKeyBinds() {
-        if (_openingReport != null && ContinueQuickReport()) return;
         if (_requestedSteamLobby != null || _returnAfterSave != null) _updateMenu?.Close();
         JoinRequestedRoomWhenReady();
         if (_quickSave != null && (_coopSave?.SteelPending == true || _quickSave.ShowsSteel)) {

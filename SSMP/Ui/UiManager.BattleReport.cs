@@ -2,19 +2,15 @@ using GlobalEnums;
 using SSMP.Game.Client;
 using SSMP.Game.Client.Save;
 using UnityEngine;
-using UnityEngine.UI;
 
 namespace SSMP.Ui;
 
 internal partial class UiManager {
-    private EncounterRound? _openingReport;
-    private double _openReportUntil;
-
-    internal EncounterRound? TickReportShortcut() {
-        if (EncounterDps.LastRound is not { Shortcut.Closed: false } round) return null;
+    internal EncounterRound? TickEncounterSummary() {
+        if (EncounterDps.LastRound is not { SummaryTimer.Closed: false } round) return null;
         if (!_modSettings.ShowEncounterDps || !_netClient.IsConnected || _netClient.UpdateManager.RestoringQuickWorld ||
             EncounterDps.Active || _battleReport is { IsOpen: true }) {
-            round.Shortcut.Close();
+            round.SummaryTimer.Close();
             return null;
         }
 
@@ -36,45 +32,12 @@ internal partial class UiManager {
                       !hero.cState.hazardDeath && !hero.cState.hazardRespawning && input != null;
         var ready = playing && hero!.CanInput() && !hero.controlReqlinquished && !hero.IsInputBlocked() &&
                     input!.PauseAllowed && !game!.playerData.disablePause;
-        var listen = playing && Application.isFocused && !CoopMessageBox.IsOpen && !InternalChatBox.IsOpen &&
-                     _giftInterface is not { IsOpen: true } && _quickSave is not { IsOpen: true } &&
-                     _connectInterface.PersonalTextInputActive == false;
         var visible = ready && !HudGlobalHide.IsHidden && GameCameras.instance.IsHudVisible &&
                       GameCameras.instance.mainCamera != null;
-        var map = listen && (visible || round.Shortcut.Started) ? input!.inputActions.QuickMap : null;
-        if (round.Shortcut.Tick(Time.realtimeSinceStartupAsDouble, visible, listen,
-                map?.WasPressed == true, map?.IsPressed == true, map?.WasReleased == true)) {
-            if (!input!.inputActions.Pause.WasPressed && !input.inputActions.OpenInventory.WasPressed) {
-                game!.StartCoroutine(game.PauseGameToggle(false));
-                if (game.isPaused && UM.uiState == UIState.PAUSED) {
-                    _openingReport = round;
-                    _openReportUntil = Time.realtimeSinceStartupAsDouble + 2;
-                }
-            }
-            return null;
-        }
-        return visible && listen && !round.Shortcut.Closed ? round : null;
-    }
-
-    private bool ContinueQuickReport() {
-        if (_openingReport != EncounterDps.LastRound || EncounterDps.Active || !_netClient.IsConnected ||
-            _coopSave is not { CanReadReport: true } || CoopMessageBox.IsOpen || InternalChatBox.IsOpen ||
-            Time.realtimeSinceStartupAsDouble >= _openReportUntil || UM == null || UM.uiState != UIState.PAUSED) {
-            _openingReport = null;
-            return false;
-        }
-        if (UM.menuState != MainMenuState.PAUSE_MENU || !InputHandler.Instance.PauseAllowed) return true;
-        _openingReport = null;
-        UpdateQuickSaveEntry();
-        if (_reportEntry == null || !_reportEntry.isActiveAndEnabled) return false;
-        OpenBattleReport(_reportEntry, true);
-        return true;
-    }
-
-    private void OpenBattleReport(MenuButton entry, bool quick) {
-        _battleReport ??= new EncounterReportMenu(UiGameObject!.transform, message => {
-            if (_netClient.IsConnected) _netClient.UpdateManager.SetChatMessage(message);
-        });
-        _battleReport.Open(entry, quick);
+        round.SummaryTimer.Tick(Time.realtimeSinceStartupAsDouble, visible);
+        if (!visible || round.SummaryTimer.Closed || !Application.isFocused || CoopMessageBox.IsOpen ||
+            InternalChatBox.IsOpen || _giftInterface is { IsOpen: true } || _quickSave is { IsOpen: true } ||
+            _connectInterface.PersonalTextInputActive) return null;
+        return round;
     }
 }

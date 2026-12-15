@@ -15,10 +15,6 @@ internal static class EncounterDps {
     private static ulong _serial;
     private static bool _finishing;
     private static int _scene;
-    private static HealthManager? _lethalTarget;
-    private static int _lethalFrame;
-    private static bool _oneMask;
-    private static bool _confirmedBlow;
     internal static bool TracksHealth { get; set; }
     internal static Func<bool>? Paused { get; set; }
     internal static Func<string, string, ulong, EncounterRound?>? CreateRound { get; set; }
@@ -31,7 +27,7 @@ internal static class EncounterDps {
     internal static IReadOnlyList<(string Name, double Dps, bool Local)> Rows =>
         _current?.Rows ?? Array.Empty<(string, double, bool)>();
 
-    internal static void Begin(string id, bool fromStart = true) {
+    internal static void Begin(string id) {
         var scene = SceneManager.GetActiveScene();
         if (Active && _scene == scene.handle) {
             _current!.Promote(id);
@@ -39,24 +35,14 @@ internal static class EncounterDps {
         }
 
         if (SceneUtil.IsNonGameplayScene(scene.name)) return;
-        _last?.Shortcut.Close();
+        _last?.SummaryTimer.Close();
         Reset();
         _scene = scene.handle;
         _current = CreateRound?.Invoke(scene.name, id, ++_serial);
-        _current?.StartTracking(fromStart, TracksHealth);
     }
 
     internal static void Record(int amount) {
         if (Active && Playing()) _current!.Record(amount);
-    }
-
-    internal static void LethalHit(HealthManager target, bool local) {
-        if (!Active || !Playing()) return;
-        _lethalTarget = local ? target : null;
-        _lethalFrame = Time.frameCount;
-        var data = PlayerData.instance;
-        _oneMask = data != null && data.health + data.healthBlue == 1;
-        _confirmedBlow = false;
     }
 
     internal static void Hit() {
@@ -92,22 +78,15 @@ internal static class EncounterDps {
     }
 
     internal static void FinishTitle(HealthManager defeated) {
-        if (!Active || defeated == null) return;
-        var localBlow = _lethalTarget == defeated && _lethalFrame == Time.frameCount;
-        if (_current!.Arena) {
-            _confirmedBlow = localBlow;
-            return;
-        }
-
-        if (_current.Id != EncounterRound.Title && !localBlow || !EnemyHealthBars.IsBoss(defeated)) return;
+        if (_current is not { Running: true, Id: EncounterRound.Title } || defeated == null ||
+            !EnemyHealthBars.IsBoss(defeated)) return;
         foreach (var other in HealthManager.EnumerateActiveEnemies()) {
             if (other != null && other != defeated && !other.isDead && other.hp > 0 && EnemyHealthBars.IsBoss(other)) {
                 return;
             }
         }
 
-        _confirmedBlow = localBlow;
-        if (_current.Id == EncounterRound.Title) _finishing = true;
+        _finishing = true;
     }
 
     internal static void Cancel(string id) {
@@ -135,8 +114,6 @@ internal static class EncounterDps {
     internal static void Reset() {
         _current = null;
         _finishing = false;
-        _confirmedBlow = false;
-        _lethalTarget = null;
     }
 
     internal static void Receive(CoopSaveUpdate update) {
@@ -154,10 +131,6 @@ internal static class EncounterDps {
         if (_scene != SceneManager.GetActiveScene().handle) {
             Reset();
             return;
-        }
-
-        if (_finishing && _confirmedBlow && (!current.Arena || Time.frameCount == _lethalFrame)) {
-            current.FinalBlow(_oneMask);
         }
 
         current.Tick(Playing() ? Time.unscaledDeltaTime : 0f, send, _finishing);
