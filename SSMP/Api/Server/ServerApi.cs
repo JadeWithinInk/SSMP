@@ -1,4 +1,3 @@
-using SSMP.Api.Command.Server;
 using SSMP.Api.Eventing;
 using SSMP.Api.Server.Networking;
 
@@ -12,9 +11,6 @@ internal class ServerApi : IServerApi {
     public IServerManager ServerManager { get; }
 
     /// <inheritdoc/>
-    public IServerCommandManager CommandManager { get; }
-
-    /// <inheritdoc/>
     public INetServer NetServer { get; }
 
     /// <inheritdoc/>
@@ -22,12 +18,10 @@ internal class ServerApi : IServerApi {
 
     public ServerApi(
         IServerManager serverManager,
-        IServerCommandManager commandManager,
         INetServer netServer,
         IEventAggregator eventAggregator
     ) {
         ServerManager = serverManager;
-        CommandManager = commandManager;
         NetServer = netServer;
         EventAggregator = eventAggregator;
     }

@@ -1,6 +1,5 @@
 using System;
 using System.Linq;
-using SSMP.Game.Command.Server;
 using SSMP.Game.Settings;
 using SSMP.Networking.Packet;
 using SSMP.Networking.Server;
@@ -27,11 +26,6 @@ internal class ModServerManager : ServerManager {
     /// </summary>
     private readonly ModSettings _modSettings;
 
-    /// <summary>
-    /// The settings command.
-    /// </summary>
-    private readonly SettingsCommand _settingsCommand;
-    
     public ModServerManager(
         NetServer netServer,
         PacketManager packetManager,
@@ -41,7 +35,6 @@ internal class ModServerManager : ServerManager {
     ) : base(netServer, packetManager, serverSettings) {
         _uiManager = uiManager;
         _modSettings = modSettings;
-        _settingsCommand = new SettingsCommand(this, InternalServerSettings);
         serverSettings.ChangeEvent += name => {
             if (name == nameof(ServerSettings.AskBeforeSteelSoulDeath) || Settings.ServerSettings.IsCoopRule(name)) {
                 SSMP.Util.ThreadUtil.RunActionOnMainThread(modSettings.Save);
@@ -91,20 +84,6 @@ internal class ModServerManager : ServerManager {
     /// </summary>
     private HolePunchEncryptedTransportServer CreateHolePunchServer() {
         return new HolePunchEncryptedTransportServer(_uiManager.ConnectInterface.MmsClient);
-    }
-
-    /// <inheritdoc />
-    protected override void RegisterCommands() {
-        base.RegisterCommands();
-
-        CommandManager.RegisterCommand(_settingsCommand);
-    }
-
-    /// <inheritdoc />
-    protected override void DeregisterCommands() {
-        base.DeregisterCommands();
-        
-        CommandManager.DeregisterCommand(_settingsCommand);
     }
 
     /// <summary>

@@ -1,4 +1,3 @@
-using SSMP.Api.Command.Server;
 using SSMP.Api.Eventing;
 using SSMP.Api.Server.Networking;
 
@@ -12,11 +11,6 @@ public interface IServerApi {
     /// The interface for the server manager.
     /// </summary>
     IServerManager ServerManager { get; }
-
-    /// <summary>
-    /// Command manager for registering server-side commands.
-    /// </summary>
-    IServerCommandManager CommandManager { get; }
 
     /// <summary>
     /// The net server for all network-related interaction.

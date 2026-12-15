@@ -1,9 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
-using SSMP.Api.Eventing.ServerEvents;
 using SSMP.Game.Settings;
-using SSMP.Networking.Packet.Data;
 
 namespace SSMP.Api.Server;
 
@@ -37,40 +35,6 @@ public interface IServerManager {
     bool TryGetPlayer(ushort id, [MaybeNullWhen(false)] out IServerPlayer player);
 
     /// <summary>
-    /// Send a message to the player with the given ID.
-    /// </summary>
-    /// <param name="id">The ID of the player.</param>
-    /// <param name="message">The message as a string with length &lt; 256.</param>
-    /// <exception cref="ArgumentException">Thrown if a player with the given ID could not be found,
-    /// the message is null, the length of the message is greater than 255 or the message contains
-    /// invalid characters.</exception>
-    void SendMessage(ushort id, string message);
-
-    /// <summary>
-    /// Send a message to the given player.
-    /// </summary>
-    /// <param name="player">The player to send to.</param>
-    /// <param name="message">The message as a string with length &lt; 256.</param>
-    /// <exception cref="ArgumentException">Thrown if the given player is null, the message is null, the length
-    /// of the message is greater than 255 or the message contains invalid characters.</exception>
-    void SendMessage(IServerPlayer player, string message);
-
-    /// <summary>
-    /// Broadcast a message to all connected players.
-    /// </summary>
-    /// <param name="message">The message as a string with length &lt; 256.</param>
-    /// <exception cref="ArgumentException">Thrown if the message is null or the length of the message is
-    /// greater than 255 or the message contains invalid characters.</exception>
-    void BroadcastMessage(string message);
-
-    /// <summary>
-    /// Disconnect the player with the given ID for the given reason.
-    /// </summary>
-    /// <param name="id">The ID of the player.</param>
-    /// <param name="reason">The reason for the disconnect.</param>
-    void DisconnectPlayer(ushort id, DisconnectReason reason);
-
-    /// <summary>
     /// Apply the given <see cref="ServerSettings"/> to the game. Will copy all property values to the used
     /// <see cref="ServerSettings"/> instance and network the changes to all players.
     /// </summary>
@@ -96,11 +60,6 @@ public interface IServerManager {
     /// Event that is called when a player leaves a scene.
     /// </summary>
     event Action<IServerPlayer> PlayerLeaveSceneEvent;
-
-    /// <summary>
-    /// Event that is called when a player sends a chat message.
-    /// </summary>
-    event Action<IPlayerChatEvent> PlayerChatEvent;
 
     /// <summary>
     /// Event that is called when the server shuts down.
