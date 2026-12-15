@@ -53,10 +53,10 @@ public enum ServerUpdatePacketId {
     /// Unused: nothing sends it; it keeps the numbers of the IDs after it.
     /// </summary>
     SaveUpdate = 12,
-    
+
     /// <summary>Reserved to preserve packet bit positions.</summary>
     Reserved13 = 13,
- 
+
     /// <summary>
     /// Player settings are update for the local player.
     /// </summary>
