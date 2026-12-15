@@ -1,11 +1,9 @@
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
-using System.Diagnostics.CodeAnalysis;
 using System.Linq;
 using SSMP.Util;
 using SSMP.Api.Server;
-using SSMP.Eventing;
 using SSMP.Game.Settings;
 using SSMP.Logging;
 using SSMP.Math;
@@ -24,7 +22,7 @@ namespace SSMP.Game.Server;
 /// Class that manages the server state (similar to ClientManager). For example the current scene of
 /// each player, to prevent sending redundant traffic.
 /// </summary>
-internal abstract partial class ServerManager : IServerManager {
+internal abstract partial class ServerManager {
     #region Internal server manager variables and properties
 
     /// <summary>
@@ -88,37 +86,13 @@ internal abstract partial class ServerManager : IServerManager {
     /// </summary>
     private readonly object _serverStateLock = new();
 
-    /// <summary>
-    /// The addon manager instance.
-    /// </summary>
-    protected readonly ServerAddonManager AddonManager;
-
     #endregion
 
-    #region IServerManager properties
-
-    /// <inheritdoc />
-    public IReadOnlyCollection<IServerPlayer> Players => new List<IServerPlayer>(_playerData.Values);
-
-    /// <inheritdoc />
-    public IServerSettings ServerSettings => InternalServerSettings;
-
-    /// <inheritdoc />
-    public event Action<IServerPlayer>? PlayerConnectEvent;
-
-    /// <inheritdoc />
-    public event Action<IServerPlayer>? PlayerDisconnectEvent;
-
-    /// <inheritdoc />
-    public event Action<IServerPlayer>? PlayerEnterSceneEvent;
-
-    /// <inheritdoc />
-    public event Action<IServerPlayer>? PlayerLeaveSceneEvent;
-
-    /// <inheritdoc />
-    public event Action? ServerShutdownEvent;
-
-    #endregion
+    protected ICollection<ServerPlayerData> Players => _playerData.Values;
+    protected IServerSettings ServerSettings => InternalServerSettings;
+    protected event Action<ServerPlayerData>? PlayerConnectEvent;
+    protected event Action<ServerPlayerData>? PlayerDisconnectEvent;
+    protected event Action? ServerShutdownEvent;
 
     /// <summary>
     /// Called once in a stretch in which nothing arrives from a player whose link has carried things, as the link to
@@ -148,9 +122,6 @@ internal abstract partial class ServerManager : IServerManager {
         _packetManager = packetManager;
         InternalServerSettings = serverSettings;
         _playerData = new ConcurrentDictionary<ushort, ServerPlayerData>();
-
-        var serverApi = new ServerApi(this, _netServer, new EventAggregator());
-        AddonManager = new ServerAddonManager(serverApi);
     }
 
     #region Internal server manager methods
@@ -389,12 +360,6 @@ internal abstract partial class ServerManager : IServerManager {
 
         SendPlayerRoom(id, newSceneName, superseded);
         OnClientEnterScene(playerData);
-
-        try {
-            PlayerEnterSceneEvent?.Invoke(playerData);
-        } catch (Exception e) {
-            Logger.Error($"Exception thrown while invoking PlayerEnterScene event:\n{e}");
-        }
     }
 
     /// <summary>
@@ -478,12 +443,6 @@ internal abstract partial class ServerManager : IServerManager {
         }
 
         HandlePlayerLeaveScene(id, false, false, playerLeaveScene.SceneName);
-
-        try {
-            PlayerLeaveSceneEvent?.Invoke(playerData);
-        } catch (Exception e) {
-            Logger.Error($"Exception thrown while invoking PlayerLeaveScene event:\n{e}");
-        }
     }
 
     /// <summary>
@@ -1225,19 +1184,6 @@ internal abstract partial class ServerManager : IServerManager {
     }
 
     /// <summary>
-    /// Handle a login request for a client that has invalid addons.
-    /// </summary>
-    /// <param name="serverInfo">The server info instance to send to the client containing the invalid addons
-    /// result.</param>
-    private void HandleInvalidLoginAddons(ServerInfo serverInfo) {
-        serverInfo.ConnectionResult = ServerConnectionResult.InvalidAddons;
-        serverInfo.AddonData.AddRange(AddonManager.GetNetworkedAddonData());
-        // With the version of the mod, by which the player's game tells this host from one that turned it away for the
-        // version that it sent among its addons, as one from before the check of the version does
-        serverInfo.AddonData.Add(ModVersion.AsAddon());
-    }
-
-    /// <summary>
     /// Method for handling a login request for a new client.
     /// </summary>
     /// <param name="netServerClient">The net server client that tries to connect.</param>
@@ -1270,13 +1216,10 @@ internal abstract partial class ServerManager : IServerManager {
             }
         }
 
-        // The version of the mod that the player runs, which their game sends among its addons and which is taken out
-        // of them for the check of the addons below. Before the old session of a player who comes back is replaced, as
-        // a game of another version doesn't come in at all (see ModVersion)
-        var joiningVersion = ModVersion.TakeFrom(clientInfo.AddonData);
+        var joiningVersion = clientInfo.HandshakeVersion;
         if (joiningVersion != ModVersion.HandshakeVersion) {
             Logger.Info(
-                $"  Client runs mod version {joiningVersion ?? "(none said: older than 0.4.133)"}, this host runs " +
+                $"  Client runs mod version {joiningVersion ?? "(unversioned)"}, this host runs " +
                 $"{ModVersion.HandshakeVersion}, rejected connection"
             );
 
@@ -1299,59 +1242,11 @@ internal abstract partial class ServerManager : IServerManager {
             }
         }
 
-        var addonData = clientInfo.AddonData;
-        if (addonData == null) {
-            Logger.Warn("  Addon data was null for client");
-
-            serverInfo.ConnectionResult = ServerConnectionResult.RejectedOther;
-            serverInfo.ConnectionRejectedMessage = "Internal error";
-            return;
-        }
-
-        // Construct a string that contains all addons and respective versions by mapping the items in the addon data
-        var addonStringList = string.Join(", ", addonData.Select(addon => $"{addon.Identifier} v{addon.Version}"));
-        Logger.Info($"  Client tries to connect with following addons: {addonStringList}");
-
-        // If there is a mismatch between the number of networked addons of the client and the server,
-        // we can immediately invalidate the request
-        if (addonData.Count != AddonManager.GetNetworkedAddonData().Count) {
-            Logger.Debug("  Client addons are invalid, rejected connection");
-
-            HandleInvalidLoginAddons(serverInfo);
-            return;
-        }
-
-        // Create a byte list denoting the order of the addons on the server
-        var addonOrder = new List<byte>();
-
-        foreach (var addon in addonData) {
-            // Check and retrieve the server addon with the same name and version
-            if (!AddonManager.TryGetNetworkedAddon(
-                    addon.Identifier,
-                    addon.Version,
-                    out var correspondingServerAddon
-                )) {
-                Logger.Debug("  Client addons are invalid, rejected connection");
-
-                // There was no corresponding server addon, so we send a login response with an invalid status
-                // and the addon data that is present on the server, so the client knows what is invalid
-                HandleInvalidLoginAddons(serverInfo);
-                return;
-            }
-
-            if (!correspondingServerAddon.Id.HasValue) {
-                continue;
-            }
-
-            // If the addon is also present on the server, we append the addon order with the correct index
-            addonOrder.Add(correspondingServerAddon.Id.Value);
-        }
-
         Logger.Debug("  Accepting client connection, preparing server info");
 
         // Finally after all the checks, the client is accepted, and we note that in the server info
         serverInfo.ConnectionResult = ServerConnectionResult.Accepted;
-        serverInfo.AddonOrder = addonOrder.ToArray();
+        serverInfo.HandshakeVersion = ModVersion.HandshakeVersion;
 
         serverInfo.ServerSettingsUpdate = new ServerSettingsUpdate {
             ServerSettings = InternalServerSettings
@@ -1528,39 +1423,6 @@ internal abstract partial class ServerManager : IServerManager {
         }
 
         SendPlayerSettings(playerData);
-    }
-
-    #endregion
-
-    #region IServerManager methods
-
-    /// <inheritdoc />
-    public IServerPlayer? GetPlayer(ushort id) {
-        return TryGetPlayer(id, out var player) ? player : null;
-    }
-
-    /// <inheritdoc />
-    public bool TryGetPlayer(ushort id, [MaybeNullWhen(false)] out IServerPlayer player) {
-        var found = _playerData.TryGetValue(id, out var playerData);
-        player = playerData;
-
-        return found;
-    }
-
-    /// <inheritdoc />
-    public void ApplyServerSettings(ServerSettings serverSettings) {
-        if (serverSettings == null) {
-            throw new ArgumentException("Cannot apply null ServerSettings", nameof(serverSettings));
-        }
-
-        // If these ServerSettings instances are equal in value, we can immediately return
-        if (InternalServerSettings.Equals(serverSettings)) {
-            return;
-        }
-
-        // Set all properties of the given instance and then call the OnUpdate method to network the changes
-        InternalServerSettings.SetAllProperties(serverSettings);
-        OnUpdateServerSettings();
     }
 
     #endregion

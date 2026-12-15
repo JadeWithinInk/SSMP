@@ -52,7 +52,6 @@ internal static class EnemyDropSettingsCheck {
 
         var accepted = new ServerInfo {
             ConnectionResult = ServerConnectionResult.Accepted,
-            AddonOrder = [3],
             ServerSettingsUpdate = incoming,
             PlayerInfos = [new ServerInfo.PlayerInfo {
                 Id = 9, Username = "Host", Skin = "", CrestType = default, SaveKey = "", Room = "Room"

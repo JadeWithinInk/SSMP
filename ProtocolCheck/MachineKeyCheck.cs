@@ -55,8 +55,7 @@ namespace ProtocolCheck {
                 "Literal names and generated ordinals must all round-trip on the same object.");
             var nested = new Fsm { FsmComponent = second, Name = "Nested" };
             Require(MachineKeys.Of(nested) == "Nested", "A RunFSM child keeps its own name.");
-            var version = ModVersion.TakeFrom([ModVersion.AsAddon()]);
-            Require(version == ModVersion.HandshakeVersion && version != $"{ModVersion.Short}-4",
+            Require(ModVersion.HandshakeVersion != $"{ModVersion.Short}-4",
                 "A peer using name-only keys must be isolated at the version handshake.");
 
             Console.WriteLine("FSM keys passed: packet replay, disabled and missing siblings, literal names and handshake.");

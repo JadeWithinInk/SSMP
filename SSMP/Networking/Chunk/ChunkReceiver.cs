@@ -75,11 +75,6 @@ internal sealed class ChunkReceiver {
     private long _lastReceiveTimestamp;
 
     /// <summary>
-    /// The maximum chunk size currently accepted by this receiver.
-    /// </summary>
-    public int MaxAllowedChunkSize { get; set; } = ConnectionManager.MaxChunkSize;
-
-    /// <summary>
     /// Event that is called when the entirety of a chunk is received.
     /// </summary>
     public event Action<Packet.Packet>? ChunkReceivedEvent;
@@ -198,15 +193,6 @@ internal sealed class ChunkReceiver {
             return false;
         }
 
-        var maxAllowedSlices = (MaxAllowedChunkSize + ConnectionManager.MaxSliceSize - 1) /
-                               ConnectionManager.MaxSliceSize;
-        if (sliceData.NumSlices > maxAllowedSlices) {
-            Logger.Error(
-                $"Rejected chunk with {sliceData.NumSlices} slices because it exceeds the allowed limit of {maxAllowedSlices}."
-            );
-            return false;
-        }
-
         return true;
     }
 
@@ -289,13 +275,6 @@ internal sealed class ChunkReceiver {
         // length. This must happen before the completion check below so out-of-order delivery is handled correctly.
         if (sliceData.SliceId == _numSlices - 1) {
             _chunkSize = (_numSlices - 1) * ConnectionManager.MaxSliceSize + sliceData.Data.Length;
-            if (_chunkSize > MaxAllowedChunkSize) {
-                Logger.Error($"Rejected chunk larger than allowed max size: {_chunkSize}");
-                SoftReset();
-                _isReceiving = false;
-                _chunkId = null;
-                return false;
-            }
         }
 
         isChunkComplete = _numReceivedSlices == _numSlices;

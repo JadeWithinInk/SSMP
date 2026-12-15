@@ -10,6 +10,7 @@ using production::SSMP.Networking.Packet.Connection;
 using production::SSMP.Networking.Packet.Data;
 using production::SSMP.Networking.Packet.Update;
 using production::SSMP.Networking.Server;
+using production::SSMP.Util;
 
 namespace ProtocolCheck;
 
@@ -44,7 +45,7 @@ internal static partial class CoopEventOrderCheck {
 
     private static void CheckRoomHandshake() {
         var accepted = new ServerInfo {
-            ConnectionResult = ServerConnectionResult.Accepted, AddonOrder = [3],
+            ConnectionResult = ServerConnectionResult.Accepted,
             ServerSettingsUpdate = new ServerSettingsUpdate { ServerSettings = new ServerSettings() }, PlayerInfos = []
         };
         var oldHost = new ClientConnectionPacket();
@@ -66,8 +67,8 @@ internal static partial class CoopEventOrderCheck {
         Require((oldReader.ReadByte() & 3) == 1, "The old reader should only see ServerInfo.");
         var oldInfo = new ServerInfo();
         oldInfo.ReadData(oldReader);
-        Require(oldInfo.ConnectionResult == ServerConnectionResult.Accepted && oldInfo.AddonOrder.Single() == 3 &&
-                oldReader.ReadByte() == 0 && oldReader.RemainingBytes == 0, "The old reader lost packet alignment.");
+        Require(oldInfo.ConnectionResult == ServerConnectionResult.Accepted && oldInfo.HandshakeVersion == ModVersion.HandshakeVersion &&
+                oldReader.ReadByte() == 0 && oldReader.RemainingBytes == 0, "The version field broke connection packet alignment.");
 
         static byte[] Encode(ClientConnectionPacket connection) {
             var raw = new Packet();

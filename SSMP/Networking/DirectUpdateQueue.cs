@@ -69,13 +69,13 @@ internal sealed class DirectUpdateQueue<TPacket, TId>
         var (player, save, hit) = source.DirectUpdateIds;
         data.TryGetValue(save, out var saves);
         data.TryGetValue(hit, out var hits);
-        if (data.Count == 1 && !source.HasExtras && _movementBarrier == null && data.TryGetValue(player, out var only)) {
+        if (data.Count == 1 && !source.ContainsResentData && _movementBarrier == null && data.TryGetValue(player, out var only)) {
             QueueMovement(source, player, only, limit);
             return;
         }
-        var tiedToPlayer = source.HasExtras;
+        var tiedToPlayer = source.ContainsResentData;
         var before = false;
-        var after = source.HasExtras;
+        var after = source.ContainsResentData;
         foreach (var (id, value) in data) {
             if (id.Equals(save) || id.Equals(hit) || id.Equals(player)) continue;
             if (Comparer<TId>.Default.Compare(id, save) < 0) before = true;

@@ -4,7 +4,6 @@ using System.Collections.Generic;
 using System.Net.Sockets;
 using GlobalEnums;
 using MonoMod.RuntimeDetour;
-using SSMP.Api.Client;
 using SSMP.Game.Client;
 using SSMP.Game.Client.Save;
 using SSMP.Game.Settings;
@@ -26,8 +25,7 @@ using SteamManager = SSMP.Game.SteamManager;
 
 namespace SSMP.Ui;
 
-/// <inheritdoc />
-internal partial class UiManager : IUiManager {
+internal partial class UiManager {
     #region Constants
 
     /// <summary>
@@ -174,9 +172,6 @@ internal partial class UiManager : IUiManager {
     /// </summary>
     public event Action? BothReadyEvent;
 
-    /// <inheritdoc />
-    public event Action? MultiplayerButtonPressed;
-
     #endregion
 
     #region Fields
@@ -303,11 +298,6 @@ internal partial class UiManager : IUiManager {
     /// </summary>
     public bool IsSelectingHostSave { get; private set; }
 
-    /// <summary>
-    /// The head of the multiplayer menu hook chain.
-    /// Starts as the bare transition; each registered hook wraps it.
-    /// </summary>
-    private Action _multiplayerMenuChain;
     private bool _openingMultiplayerMenu;
     private CSteamID? _requestedSteamLobby;
 
@@ -362,8 +352,6 @@ internal partial class UiManager : IUiManager {
     /// </summary>
     public CoopPromptInterface MinigamePrompt => _minigamePromptInterface;
 
-    public void ShowNotification(string message) => Notify(message);
-
     #endregion
 
     #region Constructor
@@ -376,13 +364,6 @@ internal partial class UiManager : IUiManager {
     public UiManager(ModSettings modSettings, NetClient netClient) {
         _modSettings = modSettings;
         _netClient = netClient;
-        _multiplayerMenuChain = () => MonoBehaviourUtil.Instance.StartCoroutine(GoToMultiplayerMenu());
-    }
-
-    /// <inheritdoc />
-    public void RegisterMultiplayerMenuHook(Action<Action> hook) {
-        var previous = _multiplayerMenuChain;
-        _multiplayerMenuChain = () => hook(previous);
     }
 
     #endregion
@@ -1494,17 +1475,13 @@ internal partial class UiManager : IUiManager {
         }
     }
 
-    /// <summary>
-    /// Handles the multiplayer menu request by firing the notification event, then invoking the hook chain.
-    /// </summary>
     private void OnMultiplayerMenuRequested() {
         if (_openingMultiplayerMenu || _connectGroup.IsActive()) return;
         // A gamepad starts from the top of the menu when it is opened from the main menu. Back from the save selection
         // it stays by the control that went there
         Logger.Info("Multiplayer menu requested from the title screen");
         PadNavigation.StartOver();
-        MultiplayerButtonPressed?.Invoke();
-        _multiplayerMenuChain.Invoke();
+        MonoBehaviourUtil.Instance.StartCoroutine(GoToMultiplayerMenu());
     }
 
     private bool CanReturnFromPause => _netClient.ConnectionStatus == ClientConnectionStatus.NotConnected &&

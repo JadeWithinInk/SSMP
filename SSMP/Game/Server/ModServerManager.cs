@@ -49,10 +49,6 @@ internal class ModServerManager : ServerManager {
     public override void Initialize() {
         base.Initialize();
         
-        // Start addon loading, since all addons that are also mods should be registered during the Awake phase of
-        // their MonoBehaviour
-        AddonManager.LoadAddons();
-
         // Register handlers for UI events
         _uiManager.RequestServerStartHostEvent += (_, port, _, transportType, _) =>
             OnRequestServerStartHost(port, transportType);

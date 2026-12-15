@@ -7,9 +7,7 @@ using GlobalEnums;
 using Steamworks;
 using SSMP.Animation;
 using SSMP.Animation.Effects;
-using SSMP.Api.Client;
 using SSMP.Api.Server;
-using SSMP.Eventing;
 using SSMP.Fsm;
 using SSMP.Game.Client.Entity;
 using SSMP.Game.Client.Save;
@@ -41,7 +39,7 @@ namespace SSMP.Game.Client;
 /// <summary>
 /// Class that manages the client state (similar to ServerManager).
 /// </summary>
-internal class ClientManager : IClientManager {
+internal class ClientManager {
     #region Internal client manager variables and properties
 
     /// <summary>
@@ -167,11 +165,6 @@ internal class ClientManager : IClientManager {
     /// The FSM patcher instance.
     /// </summary>
     private readonly FsmPatcher _fsmPatcher;
-
-    /// <summary>
-    /// The client addon manager instance.
-    /// </summary>
-    private readonly ClientAddonManager _addonManager;
 
     /// <summary>
     /// The client command manager instance.
@@ -336,44 +329,7 @@ internal class ClientManager : IClientManager {
 
     #endregion
 
-    #region IClientManager properties
-
-    /// <inheritdoc />
-    public IMapManager MapManager => _mapManager;
-
-    /// <inheritdoc />
-    public IServerSettings ServerSettings => _serverSettings;
-
-    /// <inheritdoc />
-    public IModSettings ModSettings => _modSettings;
-
-    /// <inheritdoc />
-    public string Username => !_netClient.IsConnected
-        ? throw new Exception("Client is not connected, username is undefined")
-        : _username!;
-
-    /// <inheritdoc />
-    public IReadOnlyCollection<IClientPlayer> Players => _playerData.Values;
-
-    /// <inheritdoc />
-    public event Action? ConnectEvent;
-
-    /// <inheritdoc />
-    public event Action? DisconnectEvent;
-
-    /// <inheritdoc />
-    public event Action<IClientPlayer>? PlayerConnectEvent;
-
-    /// <inheritdoc />
-    public event Action<IClientPlayer>? PlayerDisconnectEvent;
-
-    /// <inheritdoc />
-    public event Action<IClientPlayer>? PlayerEnterSceneEvent;
-
-    /// <inheritdoc />
-    public event Action<IClientPlayer>? PlayerLeaveSceneEvent;
-
-    #endregion
+    internal IServerSettings ServerSettings => _serverSettings;
 
     public ClientManager(
         NetClient netClient,
@@ -497,10 +453,6 @@ internal class ClientManager : IClientManager {
         _fsmPatcher = new FsmPatcher();
 
         _commandManager = new ClientCommandManager();
-        var eventAggregator = new EventAggregator();
-
-        var clientApi = new ClientApi(this, _commandManager, uiManager, netClient, eventAggregator);
-        _addonManager = new ClientAddonManager(clientApi, _modSettings);
     }
 
     #region Internal client-manager methods
@@ -516,8 +468,6 @@ internal class ClientManager : IClientManager {
         _coopSave.Initialize();
 
         RegisterCommands();
-
-        _addonManager.LoadAddons();
 
         // Check if there is a valid authentication key and if not, generate a new one
         if (!AuthUtil.IsValidAuthKey(_modSettings.AuthKey)) {
@@ -668,7 +618,6 @@ internal class ClientManager : IClientManager {
     /// Register the default client commands.
     /// </summary>
     private void RegisterCommands() {
-        _commandManager.RegisterCommand(new AddonCommand(_addonManager, _netClient));
         _commandManager.RegisterCommand(new InviteCommand());
         _commandManager.RegisterCommand(new GiveUpCommand(_arenaCoop));
         _commandManager.RegisterCommand(new MemoryCommand());
@@ -903,14 +852,12 @@ internal class ClientManager : IClientManager {
             port,
             username,
             _modSettings.AuthKey!,
-            _addonManager.GetNetworkedAddonData(),
             transport,
             reportDirectJoin: transportType == TransportType.Udp && !_autoConnect
         );
         if (!started) coordinatedSocket?.Dispose();
     }
 
-    /// <inheritdoc />
     public void Disconnect() {
         if (_netClient.ConnectionStatus == ClientConnectionStatus.Connecting && _joinedRoom is { IsReturn: true }) {
             _joinedRoom.CancelAutomation();
@@ -983,20 +930,10 @@ internal class ClientManager : IClientManager {
 
         _uiManager.OnClientDisconnect();
 
-        _addonManager.ClearNetworkedAddonIds();
-
         // Deregister the hooks and handlers
         DeregisterHooks();
         DeregisterPacketHandlers();
         _coopSave.ResumeLocalCreatureMoves();
-
-        try {
-            DisconnectEvent?.Invoke();
-        } catch (Exception e) {
-            Logger.Warn(
-                $"Exception thrown while invoking Disconnect event:\n{e}"
-            );
-        }
     }
 
     /// <summary>
@@ -1008,52 +945,6 @@ internal class ClientManager : IClientManager {
         _joinedRoom = null;
         if (attempt == null || attempt == _uiManager.ConnectInterface.CurrentJoin) {
             _uiManager.OnFailedConnect(result, _lastFallbackAddress);
-        }
-
-        if (result.Reason == ConnectionFailedReason.InvalidAddons) {
-            // Inform the user of the correct addons that the server needs
-            UiManager.Notify(Lang.Pick(
-                "Server requires the following addons:",
-                "服务器需要以下附加组件："
-            ));
-
-            // Keep track of addons that the client has that the server does not, by removing all addons
-            // that the server reports to have
-            var clientAddonData = _addonManager.GetNetworkedAddonData();
-            var serverAddonData = ((ConnectionInvalidAddonsResult) result).AddonData;
-
-            // First check for each of the addons that the server has, whether the client has them or not
-            foreach (var addonData in serverAddonData) {
-                var addonName = addonData.Identifier;
-                var addonVersion = addonData.Version;
-                var message = $"  {addonName} v{addonVersion}";
-
-                if (_addonManager.TryGetNetworkedAddon(addonName, addonVersion, out var addon)) {
-                    if (addon is TogglableClientAddon { Disabled: true }) {
-                        message += Lang.Pick(" (disabled)", "（已停用）");
-                    } else {
-                        message += Lang.Pick(" (installed)", "（已安装）");
-                    }
-                } else {
-                    message += Lang.Pick(" (missing)", "（缺少）");
-                }
-
-                UiManager.Notify(message);
-
-                clientAddonData.Remove(addonData);
-            }
-
-            // If the client has additional addons that the server does not, we list these as well
-            if (clientAddonData.Count > 0) {
-                UiManager.Notify(Lang.Pick(
-                    "Incompatible client addons:",
-                    "你这边多出来、服务器没有的附加组件："
-                ));
-
-                foreach (var addonData in clientAddonData) {
-                    UiManager.Notify($"  {addonData.Identifier} v{addonData.Version}");
-                }
-            }
         }
     }
 
@@ -1104,8 +995,6 @@ internal class ClientManager : IClientManager {
         RegisterHooks();
         RegisterPacketHandlers();
 
-        // Relay the addon order from the server info to the addon manager
-        _addonManager.UpdateNetworkedAddonOrder(serverInfo.AddonOrder);
 
         // Fill the player data dictionary with the info from the packet
         foreach (var playerInfo in serverInfo.PlayerInfos) {
@@ -1177,14 +1066,6 @@ internal class ClientManager : IClientManager {
                 HeroController.instance.gameObject,
                 _username!,
                 Skin.CloakColours.SelectedRgb
-            );
-        }
-
-        try {
-            ConnectEvent?.Invoke();
-        } catch (Exception e) {
-            Logger.Warn(
-                $"Exception thrown while invoking Connect event:\n{e}"
             );
         }
     }
@@ -1328,14 +1209,6 @@ internal class ClientManager : IClientManager {
         _uiManager.OnPlayerJoined(playerData.Username);
         _coopSave.OnPlayerConnect(playerData);
 
-        try {
-            PlayerConnectEvent?.Invoke(playerData);
-        } catch (Exception e) {
-            Logger.Warn(
-                $"Exception thrown while invoking PlayerConnect event:\n{e}"
-            );
-        }
-
         // Their settings, if they came before this
         if (_settingsBeforeArrival.TryGetValue(playerConnect.Id, out var settings)) {
             _settingsBeforeArrival.Remove(playerConnect.Id);
@@ -1395,14 +1268,6 @@ internal class ClientManager : IClientManager {
         );
         _uiManager.OnPlayerLeft(username);
         _coopSave.OnPlayerDisconnect(id, username);
-
-        try {
-            PlayerDisconnectEvent?.Invoke(playerData!);
-        } catch (Exception e) {
-            Logger.Warn(
-                $"Exception thrown while invoking PlayerDisconnect event:\n{e}"
-            );
-        }
     }
 
     /// <summary>
@@ -1618,14 +1483,6 @@ internal class ClientManager : IClientManager {
         _bossRoomCoop.OnPlayerEnterScene(id);
         _entityManager.OnPlayerEnterScene();
         _coopSave.OnPlayerEnterScene(playerData, cameIn);
-
-        try {
-            PlayerEnterSceneEvent?.Invoke(playerData);
-        } catch (Exception e) {
-            Logger.Warn(
-                $"Exception thrown while invoking PlayerEnterScene event:\n{e}"
-            );
-        }
     }
 
     /// <summary>
@@ -1673,14 +1530,6 @@ internal class ClientManager : IClientManager {
                     Object.Destroy(grandChild.gameObject);
                 }
             }
-        }
-
-        try {
-            PlayerLeaveSceneEvent?.Invoke(playerData);
-        } catch (Exception e) {
-            Logger.Warn(
-                $"Exception thrown while invoking PlayerLeaveScene event:\n{e}"
-            );
         }
 
         playerData.PlayerObject = null;
@@ -2272,23 +2121,6 @@ internal class ClientManager : IClientManager {
         } catch (InvalidOperationException e) {
             Logger.Warn($"Could not send the crest '{crestId}': {e.Message}");
         }
-    }
-
-    #endregion
-
-    #region IClientManager methods
-
-    /// <inheritdoc />
-    public IClientPlayer? GetPlayer(ushort id) {
-        return TryGetPlayer(id, out var player) ? player : null;
-    }
-
-    /// <inheritdoc />
-    public bool TryGetPlayer(ushort id, out IClientPlayer? player) {
-        var found = _playerData.TryGetValue(id, out var playerData);
-        player = playerData;
-
-        return found;
     }
 
     #endregion

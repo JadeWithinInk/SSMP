@@ -3,7 +3,7 @@ namespace SSMP.Api.Command;
 /// <summary>
 /// Interface for client-side commands.
 /// </summary>
-public interface ICommand {
+internal interface ICommand {
     /// <summary>
     /// The trigger for this command, can include command prefix (such as "/").
     /// </summary>

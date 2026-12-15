@@ -4,8 +4,6 @@ using System.IO;
 using System.Net.Sockets;
 using System.Threading;
 using Org.BouncyCastle.Tls;
-using SSMP.Api.Client;
-using SSMP.Api.Client.Networking;
 using SSMP.Logging;
 using SSMP.Networking.Chunk;
 using SSMP.Networking.Packet;
@@ -22,7 +20,7 @@ namespace SSMP.Networking.Client;
 /// The networking client that manages the UDP client for sending and receiving data. This only
 /// manages client side networking, e.g. sending to and receiving from the server.
 /// </summary>
-internal class NetClient : INetClient {
+internal class NetClient : IDisposable {
     /// <summary>
     /// The packet manager instance.
     /// </summary>
@@ -136,9 +134,7 @@ internal class NetClient : INetClient {
         // Create chunk sender/receiver with delegates to the update manager
         _chunkSender = new ChunkSender(UpdateManager.SetSliceData);
         _chunkReceiver = new ChunkReceiver(UpdateManager.SetSliceAckData);
-        UpdateManager.EnqueueChunkPacketAction = _chunkSender.EnqueuePacket;
         _connectionManager = new ClientConnectionManager(_packetManager, _chunkSender, _chunkReceiver);
-        EnterPreAuthChunkMode();
     }
 
     /// <summary>
@@ -148,7 +144,6 @@ internal class NetClient : INetClient {
     /// <param name="port">The port to connect to.</param>
     /// <param name="username">The username to connect with.</param>
     /// <param name="authKey">The authentication key to use.</param>
-    /// <param name="addonData">A list of addon data that the client has.</param>
     /// <param name="transport">The transport to use.</param>
     /// <param name="reportDirectJoin">Whether to collect diagnostics for a manual UDP connection.</param>
     public bool Connect(
@@ -156,7 +151,6 @@ internal class NetClient : INetClient {
         int port,
         string username,
         string authKey,
-        List<AddonData> addonData,
         IEncryptedTransport transport,
         bool reportDirectJoin = false
     ) {
@@ -220,11 +214,10 @@ internal class NetClient : INetClient {
                         UpdateManager.Reset();
                         UpdateManager.StartUpdates();
                         _chunkSender.Start();
-                        EnterPreAuthChunkMode();
 
                         UpdateManager.TimeoutEvent += connection.ConnectTimedOut;
 
-                        _connectionManager.StartConnection(username, authKey, addonData);
+                        _connectionManager.StartConnection(username, authKey);
                         return;
                     }
                 }
@@ -309,7 +302,6 @@ internal class NetClient : INetClient {
             UpdateManager.StopUpdates();
             _chunkSender.Stop();
             _chunkReceiver.Reset();
-            EnterPreAuthChunkMode();
 
             if (connection != null) {
                 UpdateManager.TimeoutEvent -= connection.ConnectTimedOut;
@@ -441,7 +433,7 @@ internal class NetClient : INetClient {
         }
 
         if (!connection.Ready) {
-            if (packetData.Count > 0 || clientUpdatePacket.GetAddonPacketData().Count > 0) {
+            if (packetData.Count > 0) {
                 _cameBeforeAccepted.Add(clientUpdatePacket);
             }
             return;
@@ -466,7 +458,6 @@ internal class NetClient : INetClient {
                     AuthoritativeHostSaves = serverInfo.AuthoritativeHostSaves;
                     UpdateManager.MarkAccepted();
                     ConnectionStatus = ClientConnectionStatus.Connected;
-                    EnterPostAuthChunkMode();
                     if (connection.Transport is SteamRelayTransport relay) {
                         relay.AllowDirect(UpdateManager.ReplayUnacknowledgedOnNextAck);
                     }
@@ -509,33 +500,10 @@ internal class NetClient : INetClient {
             return;
         }
 
-        // A host that turned this game away for its addons and named no version of the mod among its own runs one from
-        // before the check of the version, which counted the version that this game sent as an addon it doesn't have.
-        // Taken out of the host's addons either way, as it isn't one
-        if (serverInfo.ConnectionResult == ServerConnectionResult.InvalidAddons &&
-            ModVersion.TakeFrom(serverInfo.AddonData) == null) {
-            Logger.Info($"The host runs a version of the mod older than this one ({ModVersion.Short})");
-            HandleConnectFailed(
-                new ConnectionFailedMessageResult {
-                    Reason = ConnectionFailedReason.Other,
-                    Message = ModVersion.HostOlder()
-                }, connection
-            );
-            return;
-        }
-
-        // Connection rejected
-        ConnectionFailedResult result = serverInfo.ConnectionResult == ServerConnectionResult.InvalidAddons
-            ? new ConnectionInvalidAddonsResult {
-                Reason = ConnectionFailedReason.InvalidAddons,
-                AddonData = serverInfo.AddonData
-            }
-            : new ConnectionFailedMessageResult {
-                Reason = ConnectionFailedReason.Other,
-                Message = serverInfo.ConnectionRejectedMessage
-            };
-
-        HandleConnectFailed(result, connection);
+        HandleConnectFailed(new ConnectionFailedMessageResult {
+            Reason = ConnectionFailedReason.Other,
+            Message = serverInfo.ConnectionRejectedMessage
+        }, connection);
     }
 
     /// <summary>
@@ -556,95 +524,5 @@ internal class NetClient : INetClient {
     /// <param name="connection">The connection that failed.</param>
     private void HandleConnectFailed(ConnectionFailedResult result, TransportConnection connection) {
         InternalDisconnect(expected: connection, failure: result);
-    }
-
-    /// <summary>
-    /// Configures chunk handling for the pre-authentication phase.
-    /// </summary>
-    /// <remarks>
-    /// Before the server accepts the connection, the client only allows small chunks
-    /// required for the connection handshake. Addon chunk traffic is disabled because
-    /// addon packet IDs are not valid until authentication succeeds.
-    /// </remarks>
-    private void EnterPreAuthChunkMode() {
-        _chunkReceiver.MaxAllowedChunkSize = ConnectionManager.MaxPreAuthChunkSize;
-        _connectionManager.AllowAddonChunks = false;
-    }
-
-    /// <summary>
-    /// Configures chunk handling for the post-authentication phase.
-    /// </summary>
-    /// <remarks>
-    /// After the server accepts the connection, normal chunk limits are restored and
-    /// addon chunk traffic is enabled because addon packet IDs have been assigned.
-    /// </remarks>
-    private void EnterPostAuthChunkMode() {
-        _chunkReceiver.MaxAllowedChunkSize = ConnectionManager.MaxChunkSize;
-        _connectionManager.AllowAddonChunks = true;
-    }
-
-    /// <inheritdoc />
-    public IClientAddonNetworkSender<TPacketId> GetNetworkSender<TPacketId>(
-        ClientAddon addon
-    ) where TPacketId : Enum {
-        ValidateAddon(addon);
-
-        // Check whether there already is a network sender for the given addon
-        if (addon.NetworkSender != null) {
-            if (addon.NetworkSender is not IClientAddonNetworkSender<TPacketId> addonNetworkSender) {
-                throw new InvalidOperationException(
-                    "Cannot request network senders with differing generic parameters"
-                );
-            }
-
-            return addonNetworkSender;
-        }
-
-        // Otherwise create one, store it and return it
-        var newAddonNetworkSender = new ClientAddonNetworkSender<TPacketId>(this, addon);
-        addon.NetworkSender = newAddonNetworkSender;
-
-        return newAddonNetworkSender;
-    }
-
-    /// <summary>
-    /// Validates that an addon is non-null and has requested network access.
-    /// </summary>
-    private static void ValidateAddon(ClientAddon addon) {
-        if (addon == null) {
-            throw new ArgumentNullException(nameof(addon));
-        }
-
-        if (!addon.NeedsNetwork) {
-            throw new InvalidOperationException("Addon has not requested network access through property");
-        }
-    }
-
-    /// <inheritdoc />
-    public IClientAddonNetworkReceiver<TPacketId> GetNetworkReceiver<TPacketId>(
-        ClientAddon addon,
-        Func<TPacketId, IPacketData> packetInstantiator
-    ) where TPacketId : Enum {
-        ValidateAddon(addon);
-
-        if (packetInstantiator == null) {
-            throw new ArgumentNullException(nameof(packetInstantiator));
-        }
-
-        ClientAddonNetworkReceiver<TPacketId>? networkReceiver = null;
-
-        // Check whether an existing network receiver exists
-        if (addon.NetworkReceiver == null) {
-            networkReceiver = new ClientAddonNetworkReceiver<TPacketId>(addon, _packetManager);
-            addon.NetworkReceiver = networkReceiver;
-        } else if (addon.NetworkReceiver is not IClientAddonNetworkReceiver<TPacketId>) {
-            throw new InvalidOperationException(
-                "Cannot request network receivers with differing generic parameters"
-            );
-        }
-
-        networkReceiver?.AssignAddonPacketInfo(packetInstantiator);
-
-        return (addon.NetworkReceiver as IClientAddonNetworkReceiver<TPacketId>)!;
     }
 }

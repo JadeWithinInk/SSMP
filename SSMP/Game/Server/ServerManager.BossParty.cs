@@ -39,7 +39,6 @@ internal abstract partial class ServerManager {
             _waitingForBoss.Remove(waiting.Player.Id);
             waiting.Info.WaitingForBoss = false;
             waiting.Client.WaitingForBoss = false;
-            waiting.Client.ConnectionManager.AllowAddonChunks = true;
             waiting.Info.ServerSettingsUpdate = new ServerSettingsUpdate { ServerSettings = InternalServerSettings };
             AdmitPlayer(waiting.Player, waiting.Info);
             waiting.Client.ConnectionManager.SendServerInfo(waiting.Info);

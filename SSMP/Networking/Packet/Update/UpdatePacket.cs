@@ -10,6 +10,8 @@ namespace SSMP.Networking.Packet.Update;
 /// </summary>
 /// <typeparam name="TPacketId"></typeparam>
 internal abstract class UpdatePacket<TPacketId> : BasePacket<TPacketId> where TPacketId : Enum {
+    private const ushort ReservedResendCount = 0;
+
     /// <summary>
     /// The sequence number of this packet.
     /// </summary>
@@ -20,9 +22,8 @@ internal abstract class UpdatePacket<TPacketId> : BasePacket<TPacketId> where TP
 
     internal abstract (TPacketId Player, TPacketId Save, TPacketId Hit) DirectUpdateIds { get; }
     internal Dictionary<TPacketId, IPacketData> SendingData => NormalPacketData;
-    internal bool HasExtras => AddonPacketData.Count != 0 || ContainsResentData;
     internal bool OrderedWithCoopEvents { get; set; }
-    internal bool HasPayload => NormalPacketData.Count != 0 || HasExtras;
+    internal bool HasPayload => NormalPacketData.Count != 0 || ContainsResentData;
 
     internal bool HasCoopEvents {
         get {
@@ -74,8 +75,6 @@ internal abstract class UpdatePacket<TPacketId> : BasePacket<TPacketId> where TP
                 }
             }
         }
-        AddonPacketData.Clear();
-        _resendAddonPacketData = null;
         QuickEpoch = epoch;
     }
 
@@ -125,13 +124,7 @@ internal abstract class UpdatePacket<TPacketId> : BasePacket<TPacketId> where TP
     /// </summary>
     private Dictionary<ushort, Dictionary<TPacketId, IPacketData>>? _resendPacketData;
 
-    /// <summary>
-    /// Resend addon packet data indexed by sequence number it originates from.
-    /// </summary>
-    private Dictionary<ushort, Dictionary<byte, AddonPacketData>>? _resendAddonPacketData;
-
-    public bool ContainsResentData =>
-        _resendPacketData is { Count: > 0 } || _resendAddonPacketData is { Count: > 0 };
+    public bool ContainsResentData => _resendPacketData is { Count: > 0 };
 
     /// <summary>
     /// How many packets in a row the data that this one sends again was lost with.
@@ -209,16 +202,12 @@ internal abstract class UpdatePacket<TPacketId> : BasePacket<TPacketId> where TP
         base.CreatePacket(packet);
 
         if (_resendPacketData is { Count: > 0 } packetResends) {
-            WriteResends(packet, packetResends, WritePacketData);
+            WriteResends(packet, packetResends);
         } else {
             packet.Write((ushort) 0);
         }
 
-        if (_resendAddonPacketData is { Count: > 0 } addonResends) {
-            WriteResends(packet, addonResends, WriteAddonDataDict);
-        } else {
-            packet.Write((ushort) 0);
-        }
+        packet.Write(ReservedResendCount);
 
         if (QuickEpoch != 0) {
             packet.Write(QuickEpoch);
@@ -230,10 +219,9 @@ internal abstract class UpdatePacket<TPacketId> : BasePacket<TPacketId> where TP
         ReliableHeaderAt += packet.Length - unprefixed;
     }
 
-    private void WriteResends<TData>(
+    private void WriteResends(
         Packet packet,
-        Dictionary<ushort, TData> resends,
-        Func<Packet, TData, bool> writeData
+        Dictionary<ushort, Dictionary<TPacketId, IPacketData>> resends
     ) {
         var resendCount = System.Math.Min(resends.Count, ushort.MaxValue);
         if (resendCount < resends.Count) {
@@ -247,7 +235,7 @@ internal abstract class UpdatePacket<TPacketId> : BasePacket<TPacketId> where TP
             }
 
             packet.Write(sequence);
-            writeData(packet, data);
+            WritePacketData(packet, data);
             ContainsReliableData = true;
         }
     }
@@ -264,7 +252,6 @@ internal abstract class UpdatePacket<TPacketId> : BasePacket<TPacketId> where TP
         }
 
         if (!base.ReadPacket(packet)) {
-            OnlyHeadersRead = true;
             return false;
         }
 
@@ -285,39 +272,33 @@ internal abstract class UpdatePacket<TPacketId> : BasePacket<TPacketId> where TP
                 (_resendPacketData ??= new())[seq] = packetData;
             }
 
-            // Read the length of the addon resend data
-            resendLength = packet.ReadUShort();
-
-            while (resendLength-- > 0) {
-                // Read the sequence number of the packet it was lost from
-                var seq = packet.ReadUShort();
-
-                // Create a new dictionary for the addon data and read the data from the packet into it
-                var addonDataDict = new Dictionary<byte, AddonPacketData>();
-                ReadAddonDataDict(packet, addonDataDict);
-
-                // Input the dictionary into the resend dictionary keyed by its sequence number
-                (_resendAddonPacketData ??= new())[seq] = addonDataDict;
+            if (packet.ReadUShort() != ReservedResendCount) {
+                throw new FormatException("Invalid reserved resend count");
             }
+
             QuickEpoch = packet.RemainingBytes switch {
                 0 => 0,
                 sizeof(ulong) => packet.ReadULong(),
                 _ => throw new FormatException("Invalid quick-load epoch trailer")
             };
         } catch (Exception e) {
+            DiscardPayload();
             WarnUnreadable("its resent data", e);
-            OnlyHeadersRead = true;
             return false;
         }
 
         // Received updates are consumed once, so only resends need a merged copy.
         if (!ContainsResentData) {
             CachedAllPacketData = NormalPacketData;
-            CachedAllAddonData = AddonPacketData;
-            IsAllPacketDataCached = true;
         }
 
         return true;
+    }
+
+    protected override void DiscardPayload() {
+        base.DiscardPayload();
+        _resendPacketData = null;
+        OnlyHeadersRead = true;
     }
 
     protected virtual void OnReadResend(ushort sequence, Dictionary<TPacketId, IPacketData> data) { }
@@ -337,16 +318,6 @@ internal abstract class UpdatePacket<TPacketId> : BasePacket<TPacketId> where TP
         if (lostPacket._resendPacketData != null) {
             foreach (var (sequence, data) in lostPacket._resendPacketData) {
                 KeepReliableData(sequence, current ? data : KeepConnectionData(data));
-            }
-        }
-
-        if (!current) {
-            return;
-        }
-        KeepReliableAddonData(lostPacket.Sequence, lostPacket.AddonPacketData);
-        if (lostPacket._resendAddonPacketData != null) {
-            foreach (var (sequence, addons) in lostPacket._resendAddonPacketData) {
-                KeepReliableAddonData(sequence, addons);
             }
         }
     }
@@ -383,115 +354,26 @@ internal abstract class UpdatePacket<TPacketId> : BasePacket<TPacketId> where TP
         }
     }
 
-    private void KeepReliableAddonData(ushort sequence, Dictionary<byte, AddonPacketData> addons) {
-        foreach (var (id, addon) in addons) {
-            var data = CopyReliableDataDict(
-                addon.PacketData, key => AddonPacketData.TryGetValue(id, out var current) && current.PacketData.ContainsKey(key)
-            );
-            if (data.Count == 0) {
-                continue;
-            }
-
-            var resends = _resendAddonPacketData ??= new();
-            if (!resends.TryGetValue(sequence, out var original)) {
-                resends[sequence] = original = new();
-            }
-            if (!original.TryGetValue(id, out var kept)) {
-                original[id] = kept = addon.GetEmptyCopy();
-            }
-            foreach (var (key, value) in data) {
-                kept.PacketData.TryAdd(key, value);
-            }
-        }
-    }
-
-    /// <summary>
-    /// Copy all reliable data in the given dictionary of lost packet data into a new dictionary.
-    /// </summary>
-    /// <param name="lostPacketData">The dictionary containing all packet data from a lost packet.</param>
-    /// <param name="reliabilityCheck">Function that checks whether for a given key there is newer data
-    /// available. If it returns true, lost data will be dropped.</param>
-    /// <typeparam name="TKey">The key parameter of the dictionaries to copy.</typeparam>
-    /// <returns>A new dictionary containing only the reliable data.</returns>
-    private Dictionary<TKey, IPacketData> CopyReliableDataDict<TKey>(
-        Dictionary<TKey, IPacketData> lostPacketData,
-        Func<TKey, bool> reliabilityCheck
-    ) {
-        // Create a new dictionary of packet data in which we store all reliable data
-        var reliablePacketData = new Dictionary<TKey, IPacketData>();
-
-        foreach (var keyDataPair in lostPacketData) {
-            var key = keyDataPair.Key;
-            var data = keyDataPair.Value;
-
-            // Check if the packet data is supposed to be reliable
-            if (!data.IsReliable) {
-                continue;
-            }
-
-            // Check whether we can drop it since a newer version of that data already exists
-            if (data.DropReliableDataIfNewerExists && reliabilityCheck(key)) {
-                continue;
-            }
-
-            reliablePacketData[key] = data;
+    public override Dictionary<TPacketId, IPacketData> GetPacketData() {
+        if (CachedAllPacketData != null) {
+            return CachedAllPacketData;
         }
 
-        return reliablePacketData;
-    }
-
-    /// <inheritdoc />
-    protected override void CacheAllPacketData() {
-        base.CacheAllPacketData();
-
-        void AddResendData<TKey>(
-            Dictionary<TKey, IPacketData> dataDict,
-            Dictionary<TKey, IPacketData> cachedData
-        ) {
-            foreach (var packetIdDataPair in dataDict) {
-                // Get the ID and the data itself
-                var packetId = packetIdDataPair.Key;
-                var packetData = packetIdDataPair.Value;
-
-                // Check whether for this ID there already exists data
-                if (cachedData.TryGetValue(packetId, out var existingPacketData)) {
-                    // If the existing data is a PacketDataCollection, we can simply add all the data instance to it
-                    // If not, we simply discard the resent data, since it is older
-                    if (existingPacketData is RawPacketDataCollection existingPacketDataCollection
-                        && packetData is RawPacketDataCollection packetDataCollection) {
-                        existingPacketDataCollection.DataInstances.AddRange(packetDataCollection.DataInstances);
-                    }
-                } else {
-                    // If no data exists for this ID, we can simply set the resent data for that key
-                    cachedData[packetId] = packetData;
-                }
-            }
-        }
-
-        // Iteratively add the resent packet data, but make sure to merge it with existing data
+        var combined = base.GetPacketData();
         if (_resendPacketData != null) {
-            foreach (var resentPacketData in _resendPacketData.Values) {
-                AddResendData(resentPacketData, CachedAllPacketData!);
-            }
-        }
-
-        // Iteratively add the resent addon data, but make sure to merge it with existing data
-        if (_resendAddonPacketData != null) {
-            foreach (var resentAddonData in _resendAddonPacketData.Values) {
-                foreach (var addonIdDataPair in resentAddonData) {
-                    var addonId = addonIdDataPair.Key;
-                    var addonPacketData = addonIdDataPair.Value;
-
-                    if (CachedAllAddonData!.TryGetValue(addonId, out var existingAddonPacketData)) {
-                        AddResendData(addonPacketData.PacketData, existingAddonPacketData.PacketData);
-                    } else {
-                        CachedAllAddonData[addonId] = addonPacketData;
+            foreach (var resent in _resendPacketData.Values) {
+                foreach (var (id, data) in resent) {
+                    if (!combined.TryGetValue(id, out var existing)) {
+                        combined[id] = data;
+                    } else if (existing is RawPacketDataCollection current && data is RawPacketDataCollection older) {
+                        current.DataInstances.AddRange(older.DataInstances);
                     }
                 }
             }
         }
 
-        IsAllPacketDataCached = true;
+        CachedAllPacketData = combined;
+        return combined;
     }
 
     /// <summary>
@@ -502,35 +384,23 @@ internal abstract class UpdatePacket<TPacketId> : BasePacket<TPacketId> where TP
     /// </summary>
     public void DropDeliveredData(SequenceHistory delivered) {
         if ((Numbering & NumberingFlags.Numbered) == 0 && delivered.Mark(Sequence) == SequenceMark.Seen) {
-            DropReliable(NormalPacketData);
-            foreach (var addon in AddonPacketData.Values) {
-                DropReliable(addon.PacketData);
-            }
+            DropReliable();
         }
 
-        if (!ContainsResentData) {
+        if (_resendPacketData is not { Count: > 0 }) {
             return;
         }
 
-        var resent = new HashSet<ushort>();
-        if (_resendPacketData != null) {
-            resent.UnionWith(_resendPacketData.Keys);
-        }
-        if (_resendAddonPacketData != null) {
-            resent.UnionWith(_resendAddonPacketData.Keys);
-        }
-
-        foreach (var sequence in resent) {
+        foreach (var sequence in new List<ushort>(_resendPacketData.Keys)) {
             if (delivered.Mark(sequence) == SequenceMark.Seen) {
-                _resendPacketData?.Remove(sequence);
-                _resendAddonPacketData?.Remove(sequence);
+                _resendPacketData.Remove(sequence);
             }
         }
     }
 
-    private static void DropReliable<TKey>(Dictionary<TKey, IPacketData> data) where TKey : notnull {
-        List<TKey>? reliable = null;
-        foreach (var (key, value) in data) {
+    private void DropReliable() {
+        List<TPacketId>? reliable = null;
+        foreach (var (key, value) in NormalPacketData) {
             if (value.IsReliable) {
                 (reliable ??= []).Add(key);
             }
@@ -541,7 +411,7 @@ internal abstract class UpdatePacket<TPacketId> : BasePacket<TPacketId> where TP
         }
 
         foreach (var key in reliable) {
-            data.Remove(key);
+            NormalPacketData.Remove(key);
         }
     }
 }
