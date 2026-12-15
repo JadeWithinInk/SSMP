@@ -14,7 +14,6 @@ public class ServerSettings : IServerSettings, IEquatable<ServerSettings> {
     public event Action<string>? ChangeEvent;
 
     /// <inheritdoc />
-    [SettingAlias("globalmapicons")]
     // Older configs saved AlwaysShowMapIcons=false even when the host never chose a sharing policy.
     [JsonProperty("ShareLocationWithoutCompass")]
     public bool AlwaysShowMapIcons {
@@ -27,7 +26,6 @@ public class ServerSettings : IServerSettings, IEquatable<ServerSettings> {
     } = true;
 
     /// <inheritdoc />
-    [SettingAlias("compassicon", "compassicons")]
     public bool OnlyBroadcastMapIconWithCompass {
         get;
         init {
@@ -38,7 +36,6 @@ public class ServerSettings : IServerSettings, IEquatable<ServerSettings> {
     } = true;
 
     /// <inheritdoc />
-    [SettingAlias("names")]
     public bool DisplayNames {
         get;
         init {
@@ -49,7 +46,6 @@ public class ServerSettings : IServerSettings, IEquatable<ServerSettings> {
     } = true;
 
     /// <inheritdoc />
-    [SettingAlias("skins")]
     public bool AllowSkins {
         get;
         init {
@@ -60,7 +56,6 @@ public class ServerSettings : IServerSettings, IEquatable<ServerSettings> {
     } = true;
 
     /// <inheritdoc />
-    [SettingAlias("enemyhp", "enemyhpmode")]
     public byte EnemyHealthMode {
         get;
         set {
@@ -71,7 +66,6 @@ public class ServerSettings : IServerSettings, IEquatable<ServerSettings> {
     }
 
     /// <inheritdoc />
-    [SettingAlias("enemyhppower", "enemyhpexp")]
     public byte EnemyHealthExponentialFactor {
         get;
         set {
@@ -82,7 +76,6 @@ public class ServerSettings : IServerSettings, IEquatable<ServerSettings> {
     } = 15;
 
     /// <inheritdoc />
-    [SettingAlias("enemyhplinear")]
     public byte EnemyHealthLinearFactor {
         get;
         set {
@@ -93,7 +86,6 @@ public class ServerSettings : IServerSettings, IEquatable<ServerSettings> {
     } = 5;
 
     /// <inheritdoc />
-    [SettingAlias("enemyhpfixed")]
     public byte EnemyHealthFixedFactor {
         get;
         set {
@@ -114,7 +106,6 @@ public class ServerSettings : IServerSettings, IEquatable<ServerSettings> {
     } = true;
 
     /// <inheritdoc/>
-    [SettingAlias("localclash", "clashhitstop")]
     public bool LocalClashHitstop {
         get;
         set {
@@ -249,28 +240,20 @@ public class ServerSettings : IServerSettings, IEquatable<ServerSettings> {
     internal static byte NormalizeDropMultiplier(byte value) =>
         value <= (byte) EnemyDropMultiplier.Double ? value : (byte) EnemyDropMultiplier.Original;
 
-    internal static bool IsEnemyDropRule(string name) =>
-        name is nameof(EnemyRosaryDropMultiplier) or nameof(EnemyShellShardDropMultiplier);
-
     internal static bool IsCoopRule(string name) =>
         name is nameof(CoopActions) or nameof(CoopBounce) or nameof(CoopHeal) or nameof(CoopDuet) or
             nameof(CoopTether) or nameof(CoopHandhold) or nameof(CoopGuard) or nameof(CoopCrawl) or nameof(CoopClash) or
             nameof(CoopCrossSilk);
-
-    internal static bool IsHostRule(string name) =>
-        name == nameof(AskBeforeSteelSoulDeath) || IsEnemyDropRule(name) || IsCoopRule(name);
 
     /// <summary>
     /// Set all properties in this <see cref="ServerSettings"/> instance to the values from the given
     /// <see cref="ServerSettings"/> instance.
     /// </summary>
     /// <param name="serverSettings">The instance to copy from.</param>
-    public void SetAllProperties(ServerSettings serverSettings) => SetAllProperties(serverSettings, true);
-
-    internal void SetAllProperties(ServerSettings serverSettings, bool includeHostRules) {
+    public void SetAllProperties(ServerSettings serverSettings) {
         // Use reflection to copy over all properties into this object
         foreach (var prop in GetType().GetProperties()) {
-            if (!prop.CanRead || !prop.CanWrite || (!includeHostRules && IsHostRule(prop.Name))) {
+            if (!prop.CanRead || !prop.CanWrite) {
                 continue;
             }
 

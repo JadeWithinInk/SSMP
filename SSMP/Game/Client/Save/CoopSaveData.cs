@@ -21,6 +21,9 @@ internal class CoopSaveMarkers {
 /// (USER 10-11 "不要给存档限定成员，只限定这个存档是用来联机的").
 /// </summary>
 internal class CoopSaveMarker {
+    [JsonProperty("giftWalletId")]
+    public string GiftWalletId { get; set; } = Guid.NewGuid().ToString("N");
+
     /// <summary>
     /// The other players of the session that plays the save, each with their save key and their username when the
     /// saves were last checked, for messages. Each session starts it anew (CoopSave.StartRoster).
@@ -91,6 +94,12 @@ internal class CoopSaveMarker {
     /// </summary>
     [JsonProperty("talkStoriesPaid")]
     public List<string> TalkStoriesPaid { get; set; } = [];
+
+    internal CoopSaveMarker CopyForNewSlot() {
+        var copy = Newtonsoft.Json.Linq.JObject.FromObject(this).ToObject<CoopSaveMarker>()!;
+        copy.GiftWalletId = Guid.NewGuid().ToString("N");
+        return copy;
+    }
 }
 
 /// <summary>

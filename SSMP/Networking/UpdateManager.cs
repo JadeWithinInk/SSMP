@@ -37,8 +37,7 @@ internal abstract class UpdateManager<TOutgoing, TPacketId>
     /// making it anew, once the other side has accepted it (see <see cref="QuietLinkKept"/>). This is where waiting
     /// stops being reasonable, which keeps a host that has frozen from holding the other player there for ever. On
     /// 11-01 nothing came over the relay from the host for 30 s, and Steam had made the link anew less than half a
-    /// second after the joining player's game gave up on it at 30 s and went back to the main menu (USER "改吧"). The
-    /// chat says "a minute" for it (ClientManager.OnLinkStalled).
+    /// second after the joining player's game gave up on it at 30 s and went back to the main menu (USER "改吧").
     /// </summary>
     private const int ReconnectCeiling = 60000;
 

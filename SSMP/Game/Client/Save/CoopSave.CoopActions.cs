@@ -39,7 +39,7 @@ internal partial class CoopSave {
         EncounterDps.Paused?.Invoke() != true;
 
     private static bool CoopInput(HeroController hero) => hero.acceptingInput && !hero.controlReqlinquished &&
-        Application.isFocused && !CoopMessageBox.IsOpen && !UiManager.InternalChatBox.IsOpen && InputHandler.Instance != null;
+        Application.isFocused && !CoopMessageBox.IsOpen && !UiManager.EnteringCommand && InputHandler.Instance != null;
 
     private bool ActionPeer(ushort id, out GameObject body) {
         body = null!;
@@ -188,7 +188,7 @@ internal partial class CoopSave {
                     _safeSince = Time.time;
                 } else if (Time.time - _safeSince >= 2f) {
                     var key = ActionKey(_modSettings.Keybinds.CoopAction);
-                    Chat(QuickIsHost
+                    Notify(QuickIsHost
                         ? Lang.Pick($"Co-op actions on ({key}). Disable any or all in Room settings → Co-op actions.",
                             $"合作动作已开启（合作键 {key}）。可在「房间设置 → 合作动作」中全部或逐项关闭。")
                         : Lang.Pick($"Co-op actions on ({key}). The host can disable them in Room settings → Co-op actions.",

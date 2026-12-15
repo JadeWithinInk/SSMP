@@ -6,10 +6,8 @@ namespace SSMP.Api.Client;
 /// UI manager that handles all UI related interaction.
 /// </summary>
 public interface IUiManager {
-    /// <summary>
-    /// The message box that shows information related to SSMP.
-    /// </summary>
-    IChatBox ChatBox { get; }
+    /// <summary>Displays a short notification on this client.</summary>
+    void ShowNotification(string message);
 
     /// <summary>
     /// Fired when the multiplayer button is pressed, before any blocking hooks run.

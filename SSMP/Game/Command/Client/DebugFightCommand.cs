@@ -72,7 +72,7 @@ internal class DebugFightCommand : IClientCommand, ICommandWithDescription {
             }
 
             _unlocked = true;
-            UiManager.InternalChatBox.AddMessage(Lang.Pick(
+            UiManager.Notify(Lang.Pick(
                 "Debug: the debug commands are on until the game is closed. Type /1 for a boss fight and /2 for an " +
                 "encounter, with a number after it for that one, and /3 for shell shards, with a number for that many.",
                 "调试：调试命令已打开，关游戏之前一直有效。输入 /1 去一场 boss 战，/2 去一场遭遇战，后面加编号就去那一场；" +
@@ -89,7 +89,7 @@ internal class DebugFightCommand : IClientCommand, ICommandWithDescription {
             int? amount = null;
             if (arguments.Length >= 2) {
                 if (!int.TryParse(arguments[1], out var given) || given < 1) {
-                    UiManager.InternalChatBox.AddMessage(Lang.Pick(
+                    UiManager.Notify(Lang.Pick(
                         "Debug: the number after /3 is to be 1 or more.",
                         "调试：/3 后面的数字要大于 0。"
                     ));
@@ -108,7 +108,7 @@ internal class DebugFightCommand : IClientCommand, ICommandWithDescription {
         int? number = null;
         if (arguments.Length >= 2) {
             if (!int.TryParse(arguments[1], out var given) || given < 1 || given > count) {
-                UiManager.InternalChatBox.AddMessage(Lang.Pick(
+                UiManager.Notify(Lang.Pick(
                     $"Debug: the number goes from 1 to {count}.",
                     $"调试：编号要在 1 到 {count} 之间。"
                 ));

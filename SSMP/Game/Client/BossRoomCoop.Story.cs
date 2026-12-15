@@ -306,7 +306,7 @@ internal partial class BossRoomCoop {
             if (!HaveAllReachedStory(held)) {
                 if (Time.unscaledTime >= held.NextNoticeTime) {
                     held.NextNoticeTime = Time.unscaledTime + NoticeInterval;
-                    UiManager.InternalChatBox.AddMessage(StoryWaitingMessage);
+                    UiManager.Notify(StoryWaitingMessage);
                     Send(BossRoomUpdateKind.Waiting, "", "", "", "", "");
                 }
 
@@ -329,7 +329,7 @@ internal partial class BossRoomCoop {
                 $"The story scene '{GetPath(fsm)}' starts when the local player walks into it again, since every " +
                 "player reached it"
             );
-            UiManager.InternalChatBox.AddMessage(StoryReadyMessage);
+            UiManager.Notify(StoryReadyMessage);
             return;
         }
 

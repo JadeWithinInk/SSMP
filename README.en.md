@@ -22,13 +22,13 @@ To select a particular Steam library, open PowerShell in the **extracted package
 
 1. The host selects **Start Multiplayer → Steam → Create Lobby**, then **Invite Friend** in the waiting room. Accept the Steam invitation and have everyone select **I'm Ready**.
 2. The host chooses the save that the group will play. If you're joining for the first time, choose an **empty slot**. If you pick an existing save, the mod backs it up and aligns its bosses, quests and world mechanisms with the host. Use another slot to keep a separate solo run.
-3. To continue later, have the host and guests select their original co-op slots. In chat (`Y` by default), `/coopsave` shows the current save and party. Use `/help` for available commands.
+3. To continue later, have the host and guests select their original co-op slots. Press `/`, type `coopsave` and press Enter to check the current save and party.
 
 You can also join via a matchmaking room ID or connect directly to the host's IP and port on a LAN. For an internet game over direct IP, the host may need to forward the selected UDP port (default `26960`).
 
 When a player picks up the Horn Fragment, Broodmother’s Eye, Groll Plume, Pickled Muckmaggot or Crown Fragment, teammates who still need it get a copy. When the party rejoins, missing copies are restored automatically if anyone still has the item.
 
-During co-op, the host and any guest can press `F8` to pause or resume the room. The pause stops each player's save clock and speedrun timer. Opening menus or the backpack and resting at a bench leave the room's pause state as it is.
+During co-op, the host and any guest can press `F8` to pause or resume the room. The pause stops each player's save clock. Opening menus or the backpack and resting at a bench leave the room's pause state as it is.
 
 Everyone shares their location by default, even without a compass equipped. Existing hosts automatically start with location sharing enabled after upgrading. Any sharing preference the host chooses afterward carries over to future sessions.
 
@@ -40,13 +40,13 @@ In **Pause → Options → Personal settings**, choose when to see teammate heal
 
 During a boss fight or arena, the top-right HUD shows each participant’s average damage per second. The filled diamond marks your row. Phases and waves share one clock, excluding room pauses and cinematics. A retry starts a fresh count. Exploration is never counted.
 
-After victory or a wipe, the summary appears for eight seconds once you regain control. Tap your map button during the prompt to open the report once. Closing it returns you to play. Holds and double taps keep their normal map behavior. The shortcut expires when used, when time runs out or when another fight starts. Turning off **Boss & arena DPS** disables the summary and shortcut too.
+After victory or a wipe, the summary appears for eight seconds once you regain control. Turning off **Boss & arena DPS** hides the summary too. You can still review the last battle from the pause menu.
 
-**Pause → Last battle** still shows duration, damage, share, DPS, hits taken, downs, rescues, parries and the wave reached in an arena. Each contributor to a successful rescue gets one assist. A duo can see how often they helped each other. Incomplete results hide honours, team totals and shares. Select a teammate and choose **Cheer in chat** to thank them in room chat once per encounter.
+**Pause → Last battle** shows duration, damage, share, DPS, hits taken, downs, rescues, parries and the wave reached in an arena. Each contributor to a successful rescue gets one assist. A duo can see how often they helped each other. Incomplete results hide team totals and shares.
 
-Hosts and guests can open **Pause → Options → Personal settings** and choose **Mine only** to adjust their own name's weight and colour, their map icon and combat outlines, enemy health bars, the opacity of teammates' tool and Silk Skill effects, and whether to display ping and packet loss. These choices affect only their own screen.
+Hosts and guests can open **Pause → Options → Personal settings** to adjust their map icon outline, enemy health bars, the opacity of teammates' tool and Silk Skill effects, and whether to display ping and packet loss. These choices affect only their own screen.
 
-In the multiplayer lobby, open **Settings → Cloak colour** to choose a preset or a custom colour. When the room allows it, teammates can see your cloak colour without installing another mod. The menu flags a colour already in use by a teammate. Map icons use each player's cloak colour for the outline. You can also match your name and combat outline to your cloak.
+In the multiplayer lobby, open **Settings → Cloak colour** to choose a preset or a custom colour. When the room allows it, teammates can see your cloak colour without installing another mod. The menu flags a colour already in use by a teammate. Map icons use each player's cloak colour for the outline. Names automatically follow cloak colours. Dark shades appear lighter for readability.
 
 Co-op actions are on by default. The host can disable all or individual actions in **Pause → Options → Room settings → Co-op actions**. Rebind the co-op key (default `G` or click the left stick) in **Pause → Co-op save → Co-op key**.
 
@@ -61,9 +61,9 @@ Co-op actions are on by default. The host can disable all or individual actions 
 - A successful parry can protect a teammate standing very close against the same confirmed hit. Only matching projectiles or synchronized melee strikes qualify. Other hits still land, and a late parry cannot undo damage.
 - Play the needolin together nearby for a thread of silk and a short harmony. This adds no gameplay bonuses.
 
-To borrow rosaries, open **Pause → Options → Rosary loans**, choose a teammate and an amount, and send the request. Your teammate sees your name and the amount while playing and can keep fighting. Opening the pause menu brings up the choice to lend or decline. If the pause menu is already open, the choice appears immediately. To repay some or all of a loan, choose the same teammate in **Rosary loans** and select **Repay**.
+Open **Pause → Options → Gift rosaries**, select an online teammate and choose how many loose rosaries to give. Review the amount and confirm. Your teammate receives the gift automatically once they have enough room in their purse. If disconnected, rejoin using the same saves to finish the transfer.
 
-A red-threaded needle at the screen edge helps you regroup. A solid needle points to an off-screen teammate in your room or to a local exit leading directly to their room. A hollow needle shows their approximate map direction. With one teammate sharing their location, tracking starts automatically. To choose among several, select **Choose needle target** in **Rosary loans**.
+A red-threaded needle at the screen edge helps you regroup. A solid needle points to an off-screen teammate in your room or to a local exit leading directly to their room. A hollow needle shows their approximate map direction. With one teammate sharing their location, tracking starts automatically. To choose among several, select **Choose needle target** in **Gift rosaries**.
 
 When everyone is on the ground in the same room, the host can press `F5` to save the current co-op slot, including each player's position. For example, save outside a boss room and quit. The next time everyone selects their original slots, the team resumes outside that room. Saving at a bench or another checkpoint sets a new starting location. Background and quit saves update progress while keeping that location.
 
@@ -96,53 +96,25 @@ For the original mod's Thunderstore setup, Discord and contribution process, see
 
 ## Command and settings reference
 
-### Commands
-The mod features a chat window that allows users to enter commands.
-The chat input can be opened with a key-bind (`Y` by default), which features the following commands:
-- `/help`: Show the list of available commands.
-- `/list`: List the names of the currently connected players.
-- `/invite` or `/inv`: Open Steam's invite dialog to invite friends to your lobby.
-- `/addon <enable|disable|list> [addon(s)]`: Enable, disable, or list client addons.
-- `/set <setting name> [value]`: Read or change a room setting (authorized players only).
-- `/announce <message>`: Broadcast a chat message to all connected players (Admin only).
-- `/kick <auth key|username|ip address>`: Kick a player (Admin only).
-- `/ban <auth key|username>`: Ban a player (Admin only).
-- `/unban <auth key>`: Unban a player (Admin only).
-- `/banip <auth key|username|ip address>`: Ban an IP address (Admin only).
-- `/unbanip <ip address>`: Unban an IP address (Admin only).
-- `/copysave <from> <to>`: Copy save data from one player to another (Currently disabled).
-- `/debug`: Output various debug information to the log.
+### Local commands
 
-### Authentication/authorization
-Each user will locally generate an auth key for authentication and authorization.
-This key can be used to whitelist and authorize specific users to allow them to join
-the server or execute commands that require higher permission.
+Press `/` on the title screen or during play. Type the command name and any arguments, then press Enter to run it or Esc to cancel. Input stays on your device. Connection, rescue, quest and gift notifications appear briefly in the lower left.
 
-- `/whitelist [args]`: Manage the whitelist with following options:
-    - `on|off`: Enable/disable the whitelist.
-    - `add|remove [name|auth key]`: Add/remove a user.
-    - `clear [prelist]`: Clear the whitelist.
-- `/auth <name|auth key>`: Authorize a player.
-- `/deauth <name|auth key>`: De-authorize a player.
+- `/help` lists the available commands. `/list` shows the players in your room.
+- `/invite` or `/inv` opens the Steam invitation dialog.
+- `/coopsave` shows the current co-op save and party. `/coopsave off` switches the save back to solo play.
+- `/copy [slot]` copies a save into an empty slot. `/delete <slot>` requires confirmation and makes a backup before deleting a save.
+- `/memory` replays a defeated boss's memory in its room. `/giveup` abandons a locked encounter.
+- `/addon <enable|disable|list> [addons]` manages client addons.
 
 ### Settings
-There are a lot of configurable settings that can change how the mod functions.
 
-Hosts can change these settings in the room menu. Authorized players can also use `/set`.
-All names for the settings are case-insensitive, but are written in case for clarity.
-- `EnemyHealthMode` (`enemyhp`, `enemyhpmode`): `0` uses the default, adding 50% of solo health per additional connected player. `1` multiplies health per extra player, `2` adds a fraction of solo health per extra player, and `3` applies one fixed multiplier.
-- `EnemyHealthExponentialFactor` (`enemyhppower`, `enemyhpexp`), `EnemyHealthLinearFactor` (`enemyhplinear`) and `EnemyHealthFixedFactor` (`enemyhpfixed`) set the factors for modes 1, 2 and 3 respectively. The menu shows multipliers. The command uses tenths, with defaults of `15`, `5` and `15` and effective ranges of `10–30`, `0–30` and `5–50`.
-- `LocalClashHitstop` (default `true`): a clash or a parry gives the striker half-length hitstop, followed by normal play speed.
-    - Aliases: `localclash`, `clashhitstop`
-- `AlwaysShowMapIcons` (default `true`): shares all players' locations regardless of their equipped tools.
-    - Aliases: `globalmapicons`
-- `OnlyBroadcastMapIconWithCompass` (default `true`): shares a player's location when they have the compass equipped.
-  Note that if map locations are always shared, this setting has no effect.
-    - Aliases: `compassicon`, `compassicons`
-- `DisplayNames` (default `true`): displays overhead player names.
-    - Aliases: `names`
-- `AllowSkins` (default `true`): shows teammates' selected cloak colours. Turn this off to show teammates in the original red cloak.
-    - Aliases: `skins`
+Hosts edit room rules in **Pause → Options → Room settings** or from the multiplayer lobby. Guests can view the rules. For a restricted group, create a friends-only or private Steam lobby.
+
+- Enemy health can scale by a fixed amount per extra player (50% of solo health by default), multiply per additional player or use a fixed multiplier.
+- **Clash hitstop only for the striker** gives the striker half-length hitstop and lets teammates keep playing.
+- **Share all map locations** shows everyone by default. If disabled, the host can still allow players with a compass to share their location.
+- **Player names** controls overhead names. **Cloak colours** lets teammates see custom cloaks when enabled.
 
 ## Copyright and license
 HKMP is a game modification for Hollow Knight that adds multiplayer.

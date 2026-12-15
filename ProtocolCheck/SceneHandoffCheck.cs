@@ -5,7 +5,6 @@ using System.Reflection;
 using System.Runtime.CompilerServices;
 using production::SSMP.Game.Client.Entity;
 using production::SSMP.Game.Server;
-using production::SSMP.Game.Server.Auth;
 using production::SSMP.Game.Settings;
 using production::SSMP.Networking;
 using production::SSMP.Networking.Client;
@@ -122,7 +121,7 @@ internal static partial class CoopEventOrderCheck {
         NetServerClient AddPlayer(string name, string scene) {
             var link = new NetServerClient(new CapturingTransport(false), packets);
             links[link.Id] = link;
-            players[link.Id] = new ServerPlayerData(link.Id, name, name, "", new WhiteList()) {
+            players[link.Id] = new ServerPlayerData(link.Id, name, name, "") {
                 CurrentScene = scene, RoomsEntered = 1
             };
             return link;

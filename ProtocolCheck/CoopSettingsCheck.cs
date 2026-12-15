@@ -43,8 +43,7 @@ internal static class CoopSettingsCheck {
             var saved = JsonConvert.DeserializeObject<ServerSettings>(JsonConvert.SerializeObject(host))!;
             Require(Flags(saved) == flags, "Saving the master switch must retain each individual choice.");
             var server = host.GetCopy();
-            server.SetAllProperties(legacy, includeHostRules: false);
-            Require(Flags(server) == flags && !server.LocalClashHitstop, "A non-host changed a co-op rule.");
+            Require(Flags(server) == flags, "Copying settings changed a co-op rule.");
 
             var update = new ServerSettingsUpdate { ServerSettings = server };
             var wire = new Packet();

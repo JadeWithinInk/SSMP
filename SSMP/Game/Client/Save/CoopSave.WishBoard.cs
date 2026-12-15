@@ -207,7 +207,7 @@ internal partial class CoopSave {
 
         // A member started to turn in or donate here while the local hero walked up to the board
         if (GetMemberTalkingAt(board) is { } talker) {
-            Chat(Lang.Pick(
+            Notify(Lang.Pick(
                 $"{talker.Username} is turning in or donating at this board right now, so it opens without " +
                 "turning in wishes.",
                 $"{talker.Username} 正在这块板子上交愿望或捐赠，所以这次只打开，不交愿望。"
@@ -227,7 +227,7 @@ internal partial class CoopSave {
             // Looking at the board again soon doesn't repeat why its wishes stay
             if (Time.unscaledTime >= _nextBoardHoldNoticeTime) {
                 _nextBoardHoldNoticeTime = Time.unscaledTime + BoardHoldNoticeInterval;
-                Chat(Lang.Pick(
+                Notify(Lang.Pick(
                     $"{absence} Until then, the board opens without turning them in.",
                     $"{absence} 在那之前，这块板子只会打开，不交愿望。"
                 ));
@@ -350,7 +350,7 @@ internal partial class CoopSave {
             // the local player to pay for a wish that is done
             if (_checkedMembers.Count > 0 && quest is FullQuestBase { IsCompleted: true } done && done != null &&
                 BoardQuestActionedMethod != null && BoardFadeRoutineField?.GetValue(self) == null) {
-                Chat(_checkedMembers.Count == 1
+                Notify(_checkedMembers.Count == 1
                     ? Lang.Pick(
                         $"{GetPartnerName()} already turned in this wish with you.",
                         $"这个愿望 {GetPartnerName()} 已经和你一起交过了。"
@@ -433,7 +433,7 @@ internal partial class CoopSave {
                     if (resumed != null) {
                         resumed.WentThrough = true;
                         var agreed = JoinNames(resumed.Members.Select(member => member.Name));
-                        Chat(Lang.Pick(
+                        Notify(Lang.Pick(
                             resumed.Members.Count == 1
                                 ? $"{agreed} agreed, so you donate together."
                                 : $"{agreed} all agreed, so you donate together.",
@@ -510,7 +510,7 @@ internal partial class CoopSave {
 
     /// <summary>
     /// Takes down the question of a board whether to donate once the partner completed the wish that it asks about, as
-    /// the chat about their turn-in says, so the local player isn't asked to pay for a wish that is done.
+    /// the notification about their turn-in says, so the local player isn't asked to pay for a wish that is done.
     /// </summary>
     private void UpdateDonationPrompt() {
         if (_donationPrompt is not { } board) {
@@ -557,7 +557,7 @@ internal partial class CoopSave {
         }
 
         if (GetMemberTalkingAt(board) is { } talker) {
-            Chat(Lang.Pick(
+            Notify(Lang.Pick(
                 $"{talker.Username} is turning in or donating at this board right now. Donate once they are done.",
                 $"{talker.Username} 正在这块板子上交愿望或捐赠，等交完再捐。"
             ));
@@ -568,7 +568,7 @@ internal partial class CoopSave {
         if (missing.Count > 0) {
             var names = JoinNames(missing);
             var one = missing.Count == 1;
-            Chat(marker.Members.Count <= 1
+            Notify(marker.Members.Count <= 1
                 ? Lang.Pick(
                     $"{names} isn't in your {SaveWord()} yet. You can donate once they are, since both of you pay.",
                     $"{names} 还没进你们的{SaveWord()}，进来了才能一起捐（两个人都要出一份）。"

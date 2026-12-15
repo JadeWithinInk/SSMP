@@ -41,7 +41,7 @@ internal class GiveUpCommand : IClientCommand, ICommandWithDescription {
     /// <inheritdoc />
     public void Execute(string[] arguments) {
         if (!_arenaCoop.GiveUpBattle()) {
-            UiManager.InternalChatBox.AddMessage(NothingToGiveUpMessage);
+            UiManager.Notify(NothingToGiveUpMessage);
         }
     }
 }

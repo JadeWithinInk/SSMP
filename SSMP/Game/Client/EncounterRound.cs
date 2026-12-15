@@ -4,7 +4,7 @@ using SSMP.Networking.Packet.Data;
 
 namespace SSMP.Game.Client;
 
-internal sealed class EncounterRound(string scene, string id, ulong round, string name, string key) {
+internal sealed class EncounterRound(string scene, string id, ulong round, string name, string key, bool reliable = true) {
     private sealed class Peer(string name, string key) {
         internal readonly string Name = name;
         internal readonly string Key = key;
@@ -23,13 +23,13 @@ internal sealed class EncounterRound(string scene, string id, ulong round, strin
     internal const string Title = "Title";
     private readonly Dictionary<ushort, Peer> _peers = new();
     private readonly List<(string Name, double Dps, bool Local)> _rows = [];
-    private readonly EncounterStats _local = new();
+    private readonly EncounterStats _local = new() { Reliable = reliable };
     private double _elapsed;
     private double _sinceFinish;
     private double _sinceSend = 1;
     private double _sinceRefresh;
-    private int _streak;
     private bool _dirty = true;
+    private bool _down;
     private ushort _outcome;
     private EncounterReport? _report;
 
@@ -39,19 +39,8 @@ internal sealed class EncounterRound(string scene, string id, ulong round, strin
     internal float Opacity => (float) System.Math.Min(1d, System.Math.Max(0d, (8.5d - _sinceFinish) * 2d));
     internal IReadOnlyList<(string Name, double Dps, bool Local)> Rows => _rows;
     internal EncounterReport? Report => Running ? null : _report ??= Snapshot();
-    internal EncounterShortcut Shortcut { get; } = new();
+    internal EncounterSummaryTimer SummaryTimer { get; } = new();
     internal int Wave { get; private set; }
-    internal string? Cheered { get; private set; }
-
-    internal bool TryCheer(EncounterReportRow row) {
-        if (Cheered != null || row.Local || !row.Complete || Report is not { } report) return false;
-        foreach (var member in report.Rows) {
-            if (member != row) continue;
-            Cheered = row.Name;
-            return true;
-        }
-        return false;
-    }
 
     internal void RecordWave(string path, int index) {
         if (Running && Arena && Id == path && index >= Wave && index < int.MaxValue) Wave = index + 1;
@@ -59,11 +48,6 @@ internal sealed class EncounterRound(string scene, string id, ulong round, strin
 
     internal static bool CanEnterArena(bool started, bool lockedIn, int wave, bool ending) =>
         started && lockedIn && wave >= 0 && !ending;
-
-    internal void StartTracking(bool fromStart, bool reliable) {
-        _local.FromStart = fromStart;
-        _local.Reliable = reliable;
-    }
 
     internal void Add(ushort player, string username, string saveKey) =>
         _peers.TryAdd(player, new Peer(username, saveKey));
@@ -87,31 +71,26 @@ internal sealed class EncounterRound(string scene, string id, ulong round, strin
     }
 
     internal void Hit() {
-        if (!Running || _local.Down) return;
+        if (!Running || _down) return;
         _local.Hits++;
-        _streak = 0;
         _dirty = true;
     }
 
     internal void Parry() {
-        if (!Running || _local.Down) return;
+        if (!Running || _down) return;
         _local.Parries++;
-        _local.BestStreak = System.Math.Max(_local.BestStreak, ++_streak);
         _dirty = true;
     }
 
     internal void Down() {
-        if (!Running || _local.Down) return;
-        _local.Down = true;
+        if (!Running || _down) return;
+        _down = true;
         _local.Downs++;
-        _streak = 0;
         _dirty = true;
     }
 
     internal void Revived() {
-        if (!Running || !_local.Down) return;
-        _local.Down = false;
-        _dirty = true;
+        if (Running) _down = false;
     }
 
     internal void Help(ushort id, ulong cocoon) {
@@ -126,12 +105,6 @@ internal sealed class EncounterRound(string scene, string id, ulong round, strin
         peer.Helping = 0;
         _local.Rescues++;
         _dirty = true;
-    }
-
-    internal void FinalBlow(bool oneMask) {
-        if (!Running || _local.Damage <= 0) return;
-        _local.Finisher = true;
-        _local.OneMask = oneMask;
     }
 
     internal void Finish(bool victory = true) {
@@ -188,9 +161,9 @@ internal sealed class EncounterRound(string scene, string id, ulong round, strin
     }
 
     private EncounterReport Snapshot() {
-        List<(string, EncounterStats, bool, double)> players = [(name, _local, _local.Reliable, _elapsed)];
+        List<(string, EncounterStats, bool)> players = [(name, _local, _local.Reliable)];
         foreach (var peer in _peers.Values) {
-            players.Add((peer.Name, peer.Stats, peer.Outcome == _outcome && peer.Stats.Reliable, peer.Seconds));
+            players.Add((peer.Name, peer.Stats, peer.Outcome == _outcome && peer.Stats.Reliable));
         }
 
         return new EncounterReport(scene, Id, Arena, _outcome == 1, Duration(), players, Wave);

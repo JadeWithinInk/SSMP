@@ -312,7 +312,7 @@ internal partial class CoopSave {
                 // In a cage of their own, they are told once it lets go of them, if it does (UpdatePartnerCatch)
                 if (_ownCatch == null) {
                     _partnerCatch.Told = true;
-                    Chat(CaughtMessage(player.Username));
+                    Notify(CaughtMessage(player.Username));
                 }
 
                 break;
@@ -366,7 +366,7 @@ internal partial class CoopSave {
             }
         }
 
-        Chat(Lang.Pick(
+        Notify(Lang.Pick(
             $"{player.Username} was caught, and you are taken along.",
             $"{player.Username} 被抓走了，你也会被一起关进去。"
         ));
@@ -483,7 +483,7 @@ internal partial class CoopSave {
             Logger.Info($"The local player is held while {held.Name} is caught");
             if (!held.Told) {
                 held.Told = true;
-                Chat(CaughtMessage(held.Name));
+                Notify(CaughtMessage(held.Name));
             }
         }
 
@@ -534,7 +534,7 @@ internal partial class CoopSave {
 
         // Not to a player in a cage of their own, whom it doesn't free
         if (message != null && held.Told && _ownCatch == null) {
-            Chat(message);
+            Notify(message);
         }
     }
 

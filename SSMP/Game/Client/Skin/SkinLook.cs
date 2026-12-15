@@ -4,6 +4,7 @@ namespace SSMP.Game.Client.Skin;
 
 internal readonly record struct SkinLook(int? CloakRgb, int? MapOverride = null) {
     public int MapCloakRgb => MapOverride ?? CloakRgb ?? CloakPalette.Original;
+    public int? VisibleCloakRgb(bool allowSkins) => allowSkins ? CloakRgb : null;
 
     public static string Encode(int? colour) {
         if (colour is not { } rgb) {

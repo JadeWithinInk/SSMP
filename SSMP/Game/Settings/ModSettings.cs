@@ -83,55 +83,6 @@ internal class ModSettings : IModSettings {
     public string SkippedVersion { get; set; } = "";
     public bool ShowEncounterDps { get; set; } = true;
     public VitalsMode TeammateVitals { get; set; } = VitalsMode.Combat;
-    public bool ShowSpeedrunTimer { get; set; }
-    public SpeedrunTarget SpeedrunTarget { get; set; } = SpeedrunTarget.FiveHours;
-    public int SpeedrunCustomMinutes { get; set; } = SpeedrunGoal.FiveHours;
-
-    internal int SpeedrunTargetMinutes => SpeedrunGoal.ResolveMinutes(SpeedrunTarget, SpeedrunCustomMinutes);
-
-    /// <summary>
-    /// Whether to draw this player's own name heavier than it is drawn otherwise.
-    ///
-    /// Both this and <see cref="ColourOwnName"/> touch only the name over this player's own head, and only on this
-    /// machine. Nothing about them is sent anywhere: how one player picks themselves out of a fight is no business
-    /// of the other's, and the two do not have to agree.
-    /// </summary>
-    public bool BoldOwnName {
-        get;
-        set {
-            if (field == value) return;
-            field = value;
-            ChangedEvent?.Invoke(nameof(BoldOwnName));
-        }
-    } = true;
-
-    /// <summary>
-    /// Whether to draw this player's own name in <see cref="OwnNameColour"/> instead of white.
-    /// </summary>
-    public bool ColourOwnName {
-        get;
-        set {
-            if (field == value) return;
-            field = value;
-            ChangedEvent?.Invoke(nameof(ColourOwnName));
-        }
-    } = true;
-
-    /// <summary>
-    /// What colour to draw this player's own name in: yellow, green, cyan, orange or red.
-    ///
-    /// A word rather than a number, so that it can be read and changed in this file by hand. Chosen rather than
-    /// handed out by joining order, because a colour that moves is worse than no colour: a player who has learnt to
-    /// follow one has to learn again every time it changes.
-    /// </summary>
-    public string OwnNameColour {
-        get;
-        set {
-            if (field == value) return;
-            field = value;
-            ChangedEvent?.Invoke(nameof(OwnNameColour));
-        }
-    } = "yellow";
 
     /// <summary>
     /// Whether to outline the local map icon in this player's cloak colour.
@@ -145,36 +96,12 @@ internal class ModSettings : IModSettings {
         }
     } = true;
 
-    /// <summary>
-    /// Whether to draw an outline in <see cref="OwnNameColour"/> around this player's own hero in a fight with another
-    /// player on the screen (Game.Client.FightOutline), where every player's hero is the same Hornet. Only on this
-    /// machine, like the name settings.
-    /// </summary>
-    public bool OutlineOwnHeroInFights {
-        get;
-        set {
-            if (field == value) return;
-            field = value;
-            ChangedEvent?.Invoke(nameof(OutlineOwnHeroInFights));
-        }
-    } = true;
-
     public int? CloakRgb { get; set; }
     public bool OriginalCloak { get; set; }
 
-    [JsonProperty("OutlineInCloakColour")]
-    public bool ColourFromCloak {
-        get;
-        set {
-            if (field == value) return;
-            field = value;
-            ChangedEvent?.Invoke(nameof(ColourFromCloak));
-        }
-    }
-
     /// <summary>
     /// Whether to draw the health bars of creatures that were hurt: above their heads, and along the bottom of the
-    /// screen for a boss (see Ui.EnemyHealthBars). Only on this machine, like the name settings. Off unless a player
+    /// screen for a boss (see Ui.EnemyHealthBars). Only on this machine. Off unless a player
     /// switches them on, as the game itself has none (USER 10-13: 血条最好默认关).
     /// </summary>
     public bool ShowEnemyHealthBars {

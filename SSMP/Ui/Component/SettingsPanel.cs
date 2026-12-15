@@ -67,42 +67,16 @@ internal class SettingsPanel : IRootedComponent {
     /// <summary>The settings of this machine, which this page changes.</summary>
     private readonly Game.Settings.ModSettings _modSettings;
 
-
-    private readonly NativeMenuOption _boldAction;
-
-
-    private readonly NativeMenuOption _colourAction;
-
-    private readonly RectTransform _nameArea;
-    private readonly GameObject _namePalette;
-    private readonly NativeMenuAction _nameColourAction;
-    private readonly Image _nameColourMark;
-    private readonly Dictionary<string, (NativeMenuAction Action, Image Mark)> _swatches =
-        new(StringComparer.OrdinalIgnoreCase);
-    private bool _namePaletteOpen;
-
-
-    private readonly NativeMenuOption _outlineAction;
-
-
-    private readonly NativeMenuOption _fightOutlineAction;
-
-
-    private readonly NativeMenuOption _outlineCloakAction;
-
-    /// <summary>The note under the outline buttons, which says what they outline and in what colour.</summary>
+    private readonly NativeMenuOption _mapOutlineAction;
     private readonly Text _outlineNoteText;
 
     /// <summary>
-    /// The page of this player's own choices, which scrolls down where it is taller than the panel, and the boxes of
-    /// the outlines, of enemies and of the other players on it, laid out as the outlines take a row more or less (see
-    /// <see cref="LayOutOwnPage"/>).
+    /// The page of this player's own choices, which scrolls down where it is taller than the panel.
     /// </summary>
     private readonly RectTransform _ownContent;
     private readonly RectTransform _mapArea;
     private readonly RectTransform _enemyArea;
     private readonly RectTransform _teammateArea;
-    private readonly SpeedrunTimerSettings _speedrunTimer;
     private readonly NativeMenuOption _checkUpdates, _updatePrompt, _installedChanges;
     private readonly NativeMenuOption _pingAction;
 
@@ -207,15 +181,7 @@ internal class SettingsPanel : IRootedComponent {
     private const int HueTexels = 128;
     private const int LightTexels = 64;
 
-    private const float NameSectionHeight = 94f;
-    private const float NamePaletteHeight = 50f;
-
-    private const float MapSectionHeight = 74f;
-
-    /// <summary>
-    /// How far each row of switches of the outlines lies below the one above it.
-    /// </summary>
-    private const float OutlineRowStep = 34f;
+    private const float OutlineNoteTop = 34f;
 
     /// <summary>
     /// How much room the choices about enemies take: a switch over a line or two saying what it does.
@@ -230,8 +196,7 @@ internal class SettingsPanel : IRootedComponent {
     /// <summary>
     /// How much room the choices of the room take, in the place of this player's own choices, which scroll.
     /// </summary>
-    private const float RoomSectionHeight = NameSectionHeight + SectionGap + MapSectionHeight + SectionGap +
-                                            EnemySectionHeight;
+    private const float RoomSectionHeight = 270f;
 
     /// <summary>
     /// Height of the panel. Less than that of the waiting room, so that it ends above the feedback text of the menu
@@ -258,7 +223,7 @@ internal class SettingsPanel : IRootedComponent {
         Action<bool> openUpdates
     ) {
         _modSettings = modSettings;
-        _preview = SittingPreview.Create(menu, modSettings, username);
+        _preview = SittingPreview.Create(menu, username);
         var previewRect = (RectTransform) _preview.transform;
         previewRect.anchoredPosition += new Vector2(-125f, 0f);
         GameObject = new GameObject("SettingsPanel");
@@ -302,59 +267,25 @@ internal class SettingsPanel : IRootedComponent {
         );
         PlaceInRow(_cloakTabAction.Root, 1f, NoteHeight - 2f);
 
-        // This player's own choices, on a part that scrolls down where it is taller than the page, as the outlines take
-        // a row more where the colour of the cloak can be followed (USER 10-24: "放不下就滚动向下呐")
         var ownArea = CreatePageArea("OwnSettings");
         _ownSections.Add(ownArea.gameObject);
         _ownContent = CreateScrollingPage(ownArea);
 
-        _speedrunTimer = new SpeedrunTimerSettings(_ownContent, _modSettings, Refresh);
-        _nameArea = (RectTransform) CreateSection("NameSettings", 0f, NameSectionHeight, _ownContent);
-        _boldAction = CreateToggleRow(_nameArea, "BoldName", Lang.Pick("Bold nickname", "昵称加粗"), 0f,
-            on => _modSettings.BoldOwnName = on);
-        _colourAction = CreateToggleRow(_nameArea, "ColourName", Lang.Pick("Colour nickname", "昵称换色"), 31f,
-            on => _modSettings.ColourOwnName = on);
-
-        WaitingRoomPanel.CreateLabel(_nameArea, "NameColourLabel", Lang.Pick("Preset colour", "预设颜色"),
-            new Vector2(.03f, 1f), new Vector2(.58f, 1f), new Vector2(0f, RowHeight), new Vector2(0f, -62f),
-            15, Color.white, TextAnchor.MiddleLeft);
-        _nameColourMark = CreateColourMark(_nameArea, new Vector2(.63f, 1f), new Vector2(0f, -76f));
-        _nameColourAction = CreateAction(_nameArea, "Name colour", "",
-            new Vector2(.67f, 1f), new Vector2(.97f, 1f), ToggleNamePalette);
-        PlaceInRow(_nameColourAction.Root, 62f, RowHeight);
-
-        _namePalette = CreateSection("Name colour palette", NameSectionHeight, NamePaletteHeight, _nameArea).gameObject;
-        var colourNames = Game.Client.PlayerManager.OwnNameColourNames;
-        for (var i = 0; i < colourNames.Length; i++) {
-            var colourName = colourNames[i];
-            var slot = .90f / colourNames.Length;
-            var left = .05f + slot * i;
-            var button = CreateAction(_namePalette.transform, $"Swatch{colourName}", NameColourLabel(colourName),
-                new Vector2(left, 1f), new Vector2(left + slot, 1f), () => ChooseNameColour(colourName));
-            PlaceInRow(button.Root, 15f, RowHeight);
-            var mark = CreateColourMark((RectTransform) _namePalette.transform,
-                new Vector2(left + slot / 2f, 1f), new Vector2(0f, -10f));
-            _swatches[colourName] = (button, mark);
-        }
-
-        var mapArea = CreateSection("MapSettings", 0f, MapSectionHeight, _ownContent);
+        var mapArea = CreateSection("MapSettings", 0f, OutlineNoteTop, _ownContent);
         _mapArea = (RectTransform) mapArea;
 
-        _outlineAction = CreateToggleRow(mapArea, "MapOutline", Lang.Pick("Outline my map icon", "本人地图头像描边"), 0f,
-            on => _modSettings.OutlineOwnMapIcon = on);
-        _fightOutlineAction = CreateToggleRow(mapArea, "FightOutline", Lang.Pick("Combat outline", "战斗描边"),
-            OutlineRowStep, on => _modSettings.OutlineOwnHeroInFights = on);
-        _outlineCloakAction = CreateToggleRow(mapArea, "OutlineCloak", Lang.Pick("Use cloak colour", "跟斗篷同色"),
-            2f * OutlineRowStep, on => _modSettings.ColourFromCloak = on);
+        _mapOutlineAction = CreateToggleRow(mapArea, "MapOutline",
+            Lang.Pick("Outline my map icon", "本人地图头像描边"), 0f, on => _modSettings.OutlineOwnMapIcon = on);
 
         _outlineNoteText = WaitingRoomPanel.CreateLabel(
             mapArea,
             "OutlineNote",
-            "",
+            Lang.Pick("Names match the visible cloaks. Map icons use each player's chosen colour.",
+                "昵称跟随画面中的斗篷颜色。地图头像按各自选择的斗篷颜色描边。"),
             new Vector2(0.03f, 1f),
             new Vector2(0.97f, 1f),
-            new Vector2(0f, MapSectionHeight - OutlineRowStep),
-            new Vector2(0f, -OutlineRowStep),
+            Vector2.zero,
+            new Vector2(0f, -OutlineNoteTop),
             13,
             Muted,
             TextAnchor.UpperLeft
@@ -614,56 +545,6 @@ internal class SettingsPanel : IRootedComponent {
         _ => ""
     };
 
-    private static Image CreateColourMark(RectTransform parent, Vector2 anchor, Vector2 position) {
-        var mark = new GameObject("Colour mark", typeof(RectTransform), typeof(Image)).GetComponent<Image>();
-        var rect = mark.rectTransform;
-        rect.SetParent(parent, false);
-        rect.anchorMin = rect.anchorMax = anchor;
-        rect.anchoredPosition = position;
-        rect.sizeDelta = new Vector2(13f, 13f);
-        mark.raycastTarget = false;
-        return mark;
-    }
-
-    private static string NameColourLabel(string name) => name.ToLowerInvariant() switch {
-        "green" => Lang.Pick("Green", "绿色"),
-        "cyan" => Lang.Pick("Cyan", "青色"),
-        "orange" => Lang.Pick("Orange", "橙色"),
-        "red" => Lang.Pick("Red", "红色"),
-        _ => Lang.Pick("Yellow", "黄色")
-    };
-
-    private string SelectedNamePreset() {
-        var selected = _modSettings.OwnNameColour;
-        return !string.IsNullOrEmpty(selected) && _swatches.ContainsKey(selected)
-            ? selected
-            : Game.Client.PlayerManager.OwnNameColourNames[0];
-    }
-
-    private void ToggleNamePalette() {
-        if (_namePaletteOpen) {
-            CloseNamePalette();
-            return;
-        }
-
-        _namePaletteOpen = true;
-        Refresh();
-        _swatches[SelectedNamePreset()].Action.Selectable.Select();
-    }
-
-    private void ChooseNameColour(string name) {
-        _modSettings.OwnNameColour = name;
-        _modSettings.ColourOwnName = true;
-        _modSettings.Save();
-        CloseNamePalette();
-    }
-
-    private void CloseNamePalette() {
-        _nameColourAction.Selectable.Select();
-        _namePaletteOpen = false;
-        Refresh();
-    }
-
     private static void StretchUnder(RectTransform child, RectTransform parent, float top) {
         child.SetParent(parent, false);
         child.anchorMin = Vector2.zero;
@@ -694,24 +575,13 @@ internal class SettingsPanel : IRootedComponent {
     }
 
     private void LayOutOwnPage() {
-        var nameHeight = NameSectionHeight + (_namePaletteOpen ? NamePaletteHeight : 0f);
-        _nameArea.sizeDelta = new Vector2(_nameArea.sizeDelta.x, nameHeight);
-
-        var noteTop = 3f * OutlineRowStep;
         var noteHeight = NoteHeightOf(_outlineNoteText);
         var note = _outlineNoteText.rectTransform;
-        note.anchoredPosition = new Vector2(note.anchoredPosition.x, -noteTop);
         note.sizeDelta = new Vector2(note.sizeDelta.x, noteHeight);
-
-        var mapHeight = Mathf.Max(MapSectionHeight, noteTop + noteHeight);
+        var mapHeight = OutlineNoteTop + noteHeight;
         _mapArea.sizeDelta = new Vector2(_mapArea.sizeDelta.x, mapHeight);
 
-        var nameTop = _speedrunTimer.Height + SectionGap;
-        var mapTop = nameTop + nameHeight + SectionGap;
-        _nameArea.anchoredPosition = new Vector2(_nameArea.anchoredPosition.x, -nameTop);
-        _mapArea.anchoredPosition = new Vector2(_mapArea.anchoredPosition.x, -mapTop);
-
-        var enemyTop = mapTop + mapHeight + SectionGap;
+        var enemyTop = mapHeight + SectionGap;
         _enemyArea.anchoredPosition = new Vector2(_enemyArea.anchoredPosition.x, -enemyTop);
 
         var teammateTop = enemyTop + _enemyArea.sizeDelta.y + SectionGap;
@@ -1080,7 +950,6 @@ internal class SettingsPanel : IRootedComponent {
         StretchUnder(_pages, GameObject.GetComponent<RectTransform>(), 0f);
         _personalMounted = false;
         _linkedPreset = null;
-        _namePaletteOpen = false;
         _endEditFrame = -1;
         _page = _lobbyPage;
         if (GameObject.activeInHierarchy) Refresh();
@@ -1089,10 +958,6 @@ internal class SettingsPanel : IRootedComponent {
 
     internal bool TryGoBack() {
         if (_personalMounted || _page == Page.Categories) return false;
-        if (_namePaletteOpen) {
-            CloseNamePalette();
-            return true;
-        }
 
         var page = _page;
         ShowPage(Page.Categories);
@@ -1110,7 +975,6 @@ internal class SettingsPanel : IRootedComponent {
         if (selection != null && selection.transform.IsChildOf(_pages)) {
             eventSystem?.SetSelectedGameObject(null);
         }
-        _namePaletteOpen = false;
         _page = page;
         Refresh();
         ShowPreviewWithPage();
@@ -1388,32 +1252,14 @@ internal class SettingsPanel : IRootedComponent {
             LayOutCloakPage();
         }
 
-        _boldAction.SetIndex(_modSettings.BoldOwnName ? 1 : 0);
-        var coloured = _modSettings.ColourOwnName;
-        _colourAction.SetIndex(coloured ? 1 : 0);
-        _outlineAction.SetIndex(_modSettings.OutlineOwnMapIcon ? 1 : 0);
-        var fightOutlined = _modSettings.OutlineOwnHeroInFights;
-        _fightOutlineAction.SetIndex(fightOutlined ? 1 : 0);
+        _mapOutlineAction.SetIndex(_modSettings.OutlineOwnMapIcon ? 1 : 0);
 
-        var inCloak = _modSettings.ColourFromCloak;
-        _outlineCloakAction.SetIndex(inCloak ? 1 : 0);
-        _outlineNoteText.text = Lang.Pick(
-            "Map icons use each player's cloak colour. ",
-            "地图头像按各自的斗篷颜色描边。"
-        ) + (inCloak
-            ? Lang.Pick(
-                "Your name and combat outline follow your cloak colour. " +
-                "With the original cloak, they use the colour above.",
-                "你的名字和战斗描边跟随你选的斗篷颜色。使用原色斗篷时，两者取上方所选颜色。"
-            )
-            : Lang.Pick("Your name and combat outline use the colour above.", "你的名字和战斗描边使用上方所选颜色。"));
         var selectedEffect = TeammateEffects.IndexOf(_modSettings.TeammateEffects);
         var percent = Mathf.RoundToInt(TeammateEffects.Choices[selectedEffect].Strength * 100f);
         _teammateNoteText.text = Lang.Pick(
             $"Teammates' tool bursts and Silk Skill effects display at {percent}% opacity.",
             $"队友的道具爆炸、火花和灵丝技能特效以 {percent}% 不透明度显示。"
         );
-        _speedrunTimer.Refresh();
         LayOutOwnPage();
 
         _healthBarsAction.SetIndex(_modSettings.ShowEnemyHealthBars ? 1 : 0);
@@ -1425,26 +1271,12 @@ internal class SettingsPanel : IRootedComponent {
             ? (int) _modSettings.TeammateVitals : (int) VitalsMode.Combat);
         _pingAction.SetIndex(_modSettings.DisplayPing ? 1 : 0);
         _teammateEffectAction.SetIndex(selectedEffect);
-
-        var preset = SelectedNamePreset();
-        _nameColourAction.SetText(NameColourLabel(preset));
-        _nameColourMark.color = Game.Client.PlayerManager.OwnNameColour(_modSettings);
-        _namePalette.SetActive(_namePaletteOpen);
-        foreach (var (name, swatch) in _swatches) {
-            var active = string.Equals(name, preset, StringComparison.OrdinalIgnoreCase);
-            var colour = Game.Client.PlayerManager.OwnNameColours[name];
-            swatch.Mark.color = active ? colour : new Color(colour.r, colour.g, colour.b, .65f);
-            swatch.Action.SetColor(active ? Color.white : Muted);
-        }
-
-        if (!_personalMounted) _preview.Refresh();
     }
 
     /// <summary>Shows the panel, with the choices of the room as they stand now.</summary>
     public void Show() {
         if (!_activeSelf && !_personalMounted) {
             _page = Page.Categories;
-            _namePaletteOpen = false;
         }
         _activeSelf = true;
         GameObject.SetActive(_componentGroup.IsActive());

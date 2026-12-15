@@ -128,7 +128,7 @@ internal sealed class CloakRenderer : MonoBehaviour {
                 return;
             }
 
-            // Outlines and co-op poses can still be drawing the original mesh and atlas.
+            // Co-op poses can still be drawing the original mesh and atlas.
             if (_drawing == null) {
                 _drawing = new Mesh { name = "SSMP cloak frame" };
                 _drawing.MarkDynamic();

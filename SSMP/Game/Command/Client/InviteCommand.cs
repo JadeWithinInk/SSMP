@@ -25,19 +25,19 @@ internal class InviteCommand : IClientCommand, ICommandWithDescription {
     /// <inheritdoc />
     public void Execute(string[] arguments) {
         if (!SteamManager.IsInitialized) {
-            UiManager.InternalChatBox.AddMessage(Lang.Pick("Steam is not available.", "Steam 用不了。"));
+            UiManager.Notify(Lang.Pick("Steam is not available.", "Steam 用不了。"));
             return;
         }
 
         if (!SteamManager.IsHostingLobby) {
-            UiManager.InternalChatBox.AddMessage(Lang.Pick(
+            UiManager.Notify(Lang.Pick(
                 "You must be hosting a Steam lobby to invite players.",
                 "你得先开一个 Steam 房间，才能邀请别人。"
             ));
             return;
         }
 
-        UiManager.InternalChatBox.AddMessage(
+        UiManager.Notify(
             SteamManager.OpenInviteDialog()
             ?? Lang.Pick("Opening Steam invite dialog...", "正在打开 Steam 邀请窗口……")
         );

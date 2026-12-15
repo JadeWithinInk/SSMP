@@ -124,11 +124,6 @@ internal class ClientManager : IClientManager {
     private readonly EnemyDropCoop _enemyDropCoop;
 
     /// <summary>
-    /// The outline around this player's own hero in a fight.
-    /// </summary>
-    private readonly FightOutline _fightOutline;
-
-    /// <summary>
     /// The bind co-op instance.
     /// </summary>
     private readonly BindCoop _bindCoop;
@@ -396,8 +391,6 @@ internal class ClientManager : IClientManager {
         _playerData = new Dictionary<ushort, ClientPlayerData>();
 
         _playerManager = new PlayerManager(serverSettings, modSettings, netClient, _playerData);
-        _modSettings.ChangedEvent += OnModSettingChanged;
-        Skin.CloakColours.Changed += OnCloakColourChanged;
         _animationManager = new AnimationManager(netClient, _playerManager);
         TeammateEffects.Start(modSettings);
         _mapManager = new MapManager(netClient, serverSettings, modSettings);
@@ -417,7 +410,6 @@ internal class ClientManager : IClientManager {
         );
         _enemyDropCoop = new EnemyDropCoop(() => !_netClient.IsConnected ? null :
             _isHostingServer ? _modSettings.ServerSettings : _serverSettings);
-        _fightOutline = new FightOutline(modSettings, _playerData);
         _bindCoop = new BindCoop();
         _arenaCoop = new ArenaCoop(
             netClient,
@@ -493,8 +485,7 @@ internal class ClientManager : IClientManager {
         _coopSave.GuardClock = _coopAttackCheck;
         _coopSave.SilkStrike = _coopHits.StrikeWithSilk;
         _coopHits.SuccessfulGuard = _coopSave.TellGuard;
-        _coopHits.CreatureHitEvent += _fightOutline.NoteCreatureHit;
-        _coopHits.CreatureHitEvent += (_, _) => _coopSave.NoteVitalsCombat();
+        _coopHits.CreatureHitEvent += _coopSave.NoteVitalsCombat;
         _minigameCoop = new MinigameCoop(netClient, _playerData, () => _coopSave.CheckedMemberIds, uiManager);
         _coopStateCheck = new CoopStateCheck(
             netClient, _playerData, _entityManager, _coopSave, () => _coopSave.CheckedMemberIds
@@ -533,9 +524,6 @@ internal class ClientManager : IClientManager {
             _modSettings.AuthKey = AuthUtil.GenerateAuthKey();
         }
 
-        // Then authorize the key on the locally hosted server
-        serverManager.AuthorizeKey(_modSettings.AuthKey!);
-
         // Register handlers for events from UI
         _uiManager.RequestClientConnectEvent +=
             (address, port, username, transportType, autoConnect, fallbackAddress, socket) => {
@@ -565,7 +553,7 @@ internal class ClientManager : IClientManager {
         _uiManager.ReadyToggledEvent += ready => _coopSave.SendWaitingRoomReady(ready);
         _uiManager.BothReadyEvent += OpenSaveAfterReady;
 
-        UiManager.ChatInputEvent += OnChatInput;
+        _uiManager.CommandEntered += OnLocalCommand;
 
         _netClient.WaitingForBoss += () => {
             _bossLobbyMessage = CoopMessageBox.ShowWait(Lang.Pick(
@@ -609,7 +597,6 @@ internal class ClientManager : IClientManager {
         _benchCoop.RegisterHooks();
         _enemyHealthCoop.RegisterHooks();
         _enemyDropCoop.RegisterHooks();
-        _fightOutline.RegisterHooks();
         _bindCoop.RegisterHooks();
         _arenaCoop.RegisterHooks();
         _bossRoomCoop.RegisterHooks();
@@ -649,7 +636,6 @@ internal class ClientManager : IClientManager {
         _benchCoop.DeregisterHooks();
         _enemyHealthCoop.DeregisterHooks();
         _enemyDropCoop.DeregisterHooks();
-        _fightOutline.DeregisterHooks();
         _bindCoop.DeregisterHooks();
         _arenaCoop.DeregisterHooks();
         _bossRoomCoop.DeregisterHooks();
@@ -689,7 +675,6 @@ internal class ClientManager : IClientManager {
         _commandManager.RegisterCommand(new CoopSaveCommand(_coopSave));
         _commandManager.RegisterCommand(new CopyCommand(_coopSave));
         _commandManager.RegisterCommand(new DeleteCommand(_coopSave));
-        _commandManager.RegisterCommand(new CurseCommand());
 
         // TEMPORARY debug commands for going through the boss fights and the encounters, to be taken out again once
         // they are gone through
@@ -742,9 +727,9 @@ internal class ClientManager : IClientManager {
             ClientUpdatePacketId.ServerSettingsUpdated,
             OnServerSettingsUpdated
         );
-        _packetManager.RegisterClientUpdatePacketHandler<ChatMessage>(
-            ClientUpdatePacketId.ChatMessage,
-            OnChatMessage
+        _packetManager.RegisterClientUpdatePacketHandler<LinkStatus>(
+            ClientUpdatePacketId.LinkStatus,
+            OnLinkStatus
         );
         _packetManager.RegisterClientUpdatePacketHandler<ClientPlayerSettingUpdate>(
             ClientUpdatePacketId.PlayerSetting,
@@ -805,7 +790,7 @@ internal class ClientManager : IClientManager {
         _packetManager.DeregisterClientUpdatePacketHandler(ClientUpdatePacketId.PlayerUpdate);
         _packetManager.DeregisterClientUpdatePacketHandler(ClientUpdatePacketId.PlayerMapUpdate);
         _packetManager.DeregisterClientUpdatePacketHandler(ClientUpdatePacketId.ServerSettingsUpdated);
-        _packetManager.DeregisterClientUpdatePacketHandler(ClientUpdatePacketId.ChatMessage);
+        _packetManager.DeregisterClientUpdatePacketHandler(ClientUpdatePacketId.LinkStatus);
         _packetManager.DeregisterClientUpdatePacketHandler(ClientUpdatePacketId.PlayerSetting);
         _packetManager.DeregisterClientUpdatePacketHandler(ClientUpdatePacketId.SemiPersistentReset);
         _packetManager.DeregisterClientUpdatePacketHandler(ClientUpdatePacketId.BattleSceneUpdate);
@@ -1027,7 +1012,7 @@ internal class ClientManager : IClientManager {
 
         if (result.Reason == ConnectionFailedReason.InvalidAddons) {
             // Inform the user of the correct addons that the server needs
-            UiManager.InternalChatBox.AddMessage(Lang.Pick(
+            UiManager.Notify(Lang.Pick(
                 "Server requires the following addons:",
                 "服务器需要以下附加组件："
             ));
@@ -1053,40 +1038,42 @@ internal class ClientManager : IClientManager {
                     message += Lang.Pick(" (missing)", "（缺少）");
                 }
 
-                UiManager.InternalChatBox.AddMessage(message);
+                UiManager.Notify(message);
 
                 clientAddonData.Remove(addonData);
             }
 
             // If the client has additional addons that the server does not, we list these as well
             if (clientAddonData.Count > 0) {
-                UiManager.InternalChatBox.AddMessage(Lang.Pick(
+                UiManager.Notify(Lang.Pick(
                     "Incompatible client addons:",
                     "你这边多出来、服务器没有的附加组件："
                 ));
 
                 foreach (var addonData in clientAddonData) {
-                    UiManager.InternalChatBox.AddMessage($"  {addonData.Identifier} v{addonData.Version}");
+                    UiManager.Notify($"  {addonData.Identifier} v{addonData.Version}");
                 }
             }
         }
     }
 
-    /// <summary>
-    /// Callback method for when chat is input by the local user.
-    /// </summary>
-    /// <param name="message">The message that was submitted by the user.</param>
-    private void OnChatInput(string message) {
-        if (_commandManager.ProcessCommand(message)) {
-            Logger.Debug("Chat input was processed as command");
+    private void OnLocalCommand(string command) {
+        if (command is "/help" or "/commands" or "/?") {
+            UiManager.Notify(Lang.Pick("Local commands", "本地命令") + "  " + _commandManager.Help);
             return;
         }
-
-        if (!_netClient.IsConnected) {
+        if (command == "/list") {
+            if (!_netClient.IsConnected) {
+                UiManager.Notify(Lang.Pick("You're not in a room.", "尚未加入房间。"));
+                return;
+            }
+            var players = _playerData.Values.Select(player => player.Username).Prepend(_username);
+            UiManager.Notify(Lang.Pick("Online players", "在线玩家") + $" ({_playerData.Count + 1})  " + string.Join(", ", players));
             return;
         }
-
-        _netClient.UpdateManager.SetChatMessage(message);
+        if (!_commandManager.ProcessCommand(command)) {
+            UiManager.Notify(Lang.Pick("Unknown command. Use /help to list commands.", "找不到该命令，输入 /help 查看可用命令。"));
+        }
     }
 
     /// <summary>
@@ -1186,7 +1173,11 @@ internal class ClientManager : IClientManager {
 
         // Add the username to the player if we are in-game already
         if (HeroController.instance && HeroController.instance.gameObject) {
-            _playerManager.AddNameToPlayer(HeroController.instance.gameObject, _username!);
+            _playerManager.AddNameToPlayer(
+                HeroController.instance.gameObject,
+                _username!,
+                Skin.CloakColours.SelectedRgb
+            );
         }
 
         try {
@@ -1229,7 +1220,11 @@ internal class ClientManager : IClientManager {
         Logger.Debug($"OnHeroControllerStart called, netclient connected: {_netClient.IsConnected}");
 
         if (_netClient.IsConnected) {
-            _playerManager.AddNameToPlayer(HeroController.instance.gameObject, _username!);
+            _playerManager.AddNameToPlayer(
+                HeroController.instance.gameObject,
+                _username!,
+                Skin.CloakColours.SelectedRgb
+            );
         }
 
         SendSkinLook();
@@ -1266,6 +1261,7 @@ internal class ClientManager : IClientManager {
     /// once the player has stopped dragging a slider.
     /// </summary>
     private void OnLocalSkinLookChanged() {
+        _playerManager.RedrawOwnName();
         _skinLookDueAt = Time.unscaledTime + 1f;
     }
 
@@ -1297,12 +1293,8 @@ internal class ClientManager : IClientManager {
     private void OnDisconnect(ServerClientDisconnect disconnect) {
         Logger.Info($"Received ServerClientDisconnect, reason: {disconnect.Reason}");
 
-        if (disconnect.Reason == DisconnectReason.Banned) {
-            UiManager.InternalChatBox.AddMessage(Lang.Pick("You are banned from the server", "你被服务器封禁了"));
-        } else if (disconnect.Reason == DisconnectReason.Kicked) {
-            UiManager.InternalChatBox.AddMessage(Lang.Pick("You are kicked from the server", "你被踢出服务器了"));
-        } else if (disconnect.Reason == DisconnectReason.Shutdown) {
-            UiManager.InternalChatBox.AddMessage(Lang.Pick(
+        if (disconnect.Reason == DisconnectReason.Shutdown) {
+            UiManager.Notify(Lang.Pick(
                 "You are disconnected from the server (server is shutting down)",
                 "你和服务器断开了（服务器正在关闭）"
             ));
@@ -1329,7 +1321,7 @@ internal class ClientManager : IClientManager {
         _playerData[playerConnect.Id] = playerData;
         _uiManager.ConnectInterface.RefreshCloakStatus();
 
-        UiManager.InternalChatBox.AddMessage(Lang.Pick(
+        UiManager.Notify(Lang.Pick(
             $"Player '{playerConnect.Username}' connected to the server",
             $"{playerConnect.Username} 连上了服务器"
         ));
@@ -1396,7 +1388,7 @@ internal class ClientManager : IClientManager {
         _settingsBeforeArrival.Remove(id);
         _playerLinkStallsTold.Remove(id);
 
-        UiManager.InternalChatBox.AddMessage(
+        UiManager.Notify(
             playerDisconnect.TimedOut
                 ? Lang.Pick($"Player '{username}' timed out", $"{username} 掉线了")
                 : Lang.Pick($"Player '{username}' disconnected from the server", $"{username} 断开了连接")
@@ -1494,12 +1486,12 @@ internal class ClientManager : IClientManager {
         if (_linkStallTold) {
             _linkStallTold = false;
             if (_netClient.IsConnected) {
-                UiManager.InternalChatBox.AddMessage(keptOff
+                UiManager.Notify(keptOff
                     ? Lang.Pick($"Reconnected to the host, and {keptOffText}", $"和房主重新连上了，{keptOffText}")
                     : Lang.Pick("Reconnected to the host", "和房主重新连上了"));
             }
         } else if (keptOff) {
-            UiManager.InternalChatBox.AddMessage(Lang.Pick(
+            UiManager.Notify(Lang.Pick(
                 $"Nothing came from the host for {gap:F0} s: {keptOffText}",
                 $"和房主之间断了 {gap:F0} 秒，{keptOffText}"
             ));
@@ -1519,7 +1511,7 @@ internal class ClientManager : IClientManager {
         }
 
         _linkStallTold = true;
-        UiManager.InternalChatBox.AddMessage(Lang.Pick(
+        UiManager.Notify(Lang.Pick(
             "Lost the connection to the host, reconnecting (back to the main menu after a minute without it)",
             "和房主的连接断了，正在重连（断满一分钟就回主菜单）"
         ));
@@ -1537,7 +1529,7 @@ internal class ClientManager : IClientManager {
             return;
         }
 
-        UiManager.InternalChatBox.AddMessage(Lang.Pick(
+        UiManager.Notify(Lang.Pick(
             $"Lost the connection to '{username}', waiting for them to reconnect " +
             "(they time out after a minute without it)",
             $"和 {username} 的连接断了，正在等对方重连（断满一分钟算掉线）"
@@ -1727,26 +1719,6 @@ internal class ClientManager : IClientManager {
     }
 
     /// <summary>
-    /// Callback for when something about the settings of this machine changed, so that a choice about how this
-    /// player's own name is drawn takes effect where it was made rather than the next time the game starts.
-    /// </summary>
-    /// <param name="settingName">The name of what changed.</param>
-    private void OnModSettingChanged(string settingName) {
-        if (settingName is nameof(Settings.ModSettings.BoldOwnName)
-            or nameof(Settings.ModSettings.ColourOwnName)
-            or nameof(Settings.ModSettings.OwnNameColour)
-            or nameof(Settings.ModSettings.ColourFromCloak)) {
-            _playerManager.RedrawOwnName();
-        }
-    }
-
-    private void OnCloakColourChanged() {
-        if (_modSettings.ColourFromCloak && _modSettings.ColourOwnName && HeroController.UnsafeInstance != null) {
-            _playerManager.RedrawOwnName();
-        }
-    }
-
-    /// <summary>
     /// Callback method for when a player update is received.
     /// </summary>
     /// <param name="playerUpdate">The PlayerUpdate packet data.</param>
@@ -1862,7 +1834,7 @@ internal class ClientManager : IClientManager {
                 ? Lang.Pick("Map icons are now always visible", "地图图标现在始终可见")
                 : Lang.Pick("Map icons are now not always visible", "地图图标现在不再始终可见");
 
-            UiManager.InternalChatBox.AddMessage(message);
+            UiManager.Notify(message);
             Logger.Info(message);
         }
 
@@ -1888,7 +1860,7 @@ internal class ClientManager : IClientManager {
                         "现在戴着罗盘也不会在队友的地图上显示你的位置了"
                     );
 
-                UiManager.InternalChatBox.AddMessage(message);
+                UiManager.Notify(message);
                 Logger.Info(message);
             }
         }
@@ -1901,7 +1873,7 @@ internal class ClientManager : IClientManager {
                 ? Lang.Pick("Names are now displayed", "现在会显示玩家名字")
                 : Lang.Pick("Names are no longer displayed", "不再显示玩家名字");
 
-            UiManager.InternalChatBox.AddMessage(message);
+            UiManager.Notify(message);
             Logger.Info(message);
         }
 
@@ -1913,18 +1885,18 @@ internal class ClientManager : IClientManager {
                 ? Lang.Pick("Cloak colours enabled", "斗篷换色已开启")
                 : Lang.Pick("Cloak colours disabled", "斗篷换色已关闭");
 
-            UiManager.InternalChatBox.AddMessage(message);
+            UiManager.Notify(message);
             Logger.Info(message);
         }
 
-        // How enemy health grows with the players, which the host of the server has just changed: said in the chat,
+        // How enemy health grows with the players, which the host of the server has just changed: shown locally,
         // as it changes how every fight goes from now on
         var enemyHealthBefore = EnemyHealthCoop.Describe(_serverSettings);
         var enemyHealthNow = EnemyHealthCoop.Describe(newServerSettings);
         if (enemyHealthNow != enemyHealthBefore) {
             var message = Lang.Pick("Enemy health: ", "怪物血量：") + enemyHealthNow;
 
-            UiManager.InternalChatBox.AddMessage(message);
+            UiManager.Notify(message);
             Logger.Info(message);
         }
 
@@ -2099,37 +2071,12 @@ internal class ClientManager : IClientManager {
         _sceneResyncsAsked = 0;
     }
 
-    /// <summary>
-    /// Callback method for when a chat message is received.
-    /// </summary>
-    /// <param name="chatMessage">The ChatMessage packet data.</param>
-    private void OnChatMessage(ChatMessage chatMessage) {
-        // Convert &-codes to Unity Rich Text so the client renders colors/bold/italic.
-        var text = ColorCodeParser.ParseToUnityRichText(chatMessage.Message);
-        if (IsTypedByAPlayer(chatMessage.Message)) {
-            UiManager.InternalChatBox.AddTypedMessage(text);
-        } else {
-            UiManager.InternalChatBox.AddMessage(text);
-        }
-    }
-
-    /// <summary>
-    /// Whether a line of the chat from the server is one that a player typed, which the server sends as
-    /// "[name]: text" (ServerManager.OnChatMessage); any other is what the server says, which shows in gold.
-    /// </summary>
-    /// <param name="message">The line as the server sent it.</param>
-    private bool IsTypedByAPlayer(string message) {
-        if (message.StartsWith($"[{_username}]: ", StringComparison.Ordinal)) {
-            return true;
-        }
-
-        foreach (var player in _playerData.Values) {
-            if (message.StartsWith($"[{player.Username}]: ", StringComparison.Ordinal)) {
-                return true;
-            }
-        }
-
-        return false;
+    private void OnLinkStatus(LinkStatus status) {
+        if (!_playerData.TryGetValue(status.PlayerId, out var player)) return;
+        var name = player.Username;
+        UiManager.Notify(status.Stalled
+            ? Lang.Pick($"{name} seems to be stuck", $"{name} 好像卡了")
+            : Lang.Pick($"{name} is back (stuck for {status.Seconds} s)", $"{name} 恢复了（卡了 {status.Seconds} 秒）"));
     }
 
     /// <summary>
@@ -2222,7 +2169,7 @@ internal class ClientManager : IClientManager {
                         $"Nothing has come from the host for {quiet:F1}s since Steam said they left the Steam lobby " +
                         $"{lobby}, so the game they hosted is over"
                     );
-                    UiManager.InternalChatBox.AddMessage(Lang.Pick(
+                    UiManager.Notify(Lang.Pick(
                         "You are disconnected from the server (the host left)",
                         "你和服务器断开了（房主离开了）"
                     ));
@@ -2258,7 +2205,7 @@ internal class ClientManager : IClientManager {
 
         _uiManager.ReturnToMainMenuFromGame();
 
-        UiManager.InternalChatBox.AddMessage(Lang.Pick(
+        UiManager.Notify(Lang.Pick(
             "You are disconnected from the server (server timed out)",
             "你和服务器断开了（服务器超时）"
         ));

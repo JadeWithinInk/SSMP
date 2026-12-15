@@ -13,7 +13,7 @@ internal class ClientUpdatePacket : UpdatePacket<ClientUpdatePacketId> {
     protected override bool IsConnectionData(ClientUpdatePacketId id) => id is
         ClientUpdatePacketId.Slice or
         ClientUpdatePacketId.SliceAck or
-        ClientUpdatePacketId.ChatMessage or
+        ClientUpdatePacketId.LinkStatus or
         ClientUpdatePacketId.PlayerDisconnect or
         ClientUpdatePacketId.PlayerSetting or
         ClientUpdatePacketId.PlayerConnect or
@@ -71,8 +71,8 @@ internal class ClientUpdatePacket : UpdatePacket<ClientUpdatePacketId> {
                 return new PacketDataCollection<ClientPlayerSettingUpdate>();
             case ClientUpdatePacketId.ServerSettingsUpdated:
                 return new ServerSettingsUpdate();
-            case ClientUpdatePacketId.ChatMessage:
-                return new PacketDataCollection<ChatMessage>();
+            case ClientUpdatePacketId.LinkStatus:
+                return new PacketDataCollection<LinkStatus>();
             case ClientUpdatePacketId.SemiPersistentReset:
                 return new PacketDataCollection<GenericClientData>();
             case ClientUpdatePacketId.BattleSceneUpdate:

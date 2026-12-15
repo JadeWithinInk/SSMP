@@ -3,7 +3,6 @@ using System.Collections.Generic;
 using System.Reflection;
 using InControl;
 using MonoMod.RuntimeDetour;
-using TMPro;
 using UnityEngine;
 using UnityEngine.EventSystems;
 using UnityEngine.UI;
@@ -71,7 +70,7 @@ internal static class PadNavigation {
 
     /// <summary>
     /// Whether a menu of the mod keeps a selection this frame, which is when the frame around what is selected shows:
-    /// not around the chat's box while typing in game, which is under the same root.
+    /// not around the command input while typing in game, which is under the same root.
     /// </summary>
     public static bool IsMenuShown => _keptInFrame == Time.frameCount;
 
@@ -173,7 +172,7 @@ internal static class PadNavigation {
     /// Keeps the keys of a keyboard from pressing the mod's controls (USER 10-22 "我一打字就已停止等待，断开连接"). The
     /// game's menus take the jump key and the confirm key of a keyboard as a press of what is selected, and the
     /// attack and spell keys as going back, and a menu of the mod always has something selected for a gamepad to start
-    /// from (see <see cref="KeepSelection"/>). So typing where the chat did not take the keys could press whatever was
+    /// from (see <see cref="KeepSelection"/>). So typing without capturing the keys could press whatever was
     /// selected, and the host's waiting room was left as they typed, which closed their game for both players. The
     /// mod's controls are clicked with the mouse, or pressed with a gamepad, which still works; the game's own menus
     /// are left as they are.
@@ -257,7 +256,7 @@ internal static class PadNavigation {
 /// <summary>
 /// A frame around the control of the mod's interface that is selected, so that a player with a gamepad sees where they
 /// are. It only shows in the mod's menus, and not around a text box that is being typed into, which shows where it is
-/// with its caret: the chat's box always is while the chat is open (USER 10-22 "聊天框的橙色高光是啥，不是很有必要哎").
+/// with its caret.
 /// It shows while the player moves around with a gamepad, from a press of its buttons or stick until the mouse moves,
 /// as the game itself hides the mouse pointer then and shows it again. It used to show whenever a gamepad was plugged
 /// in, so a player on the mouse saw it too, and only if the gamepad was plugged in after the game started (USER 10-23
@@ -365,10 +364,9 @@ internal class PadFocusFrame : MonoBehaviour {
     }
 
     /// <summary>
-    /// Whether a control is a text box that is being typed into: the chat's is TextMeshPro's, the others are Unity's.
+    /// Whether a text box is being edited.
     /// </summary>
     private static bool IsTypedInto(GameObject selected) =>
-        selected.TryGetComponent<TMP_InputField>(out var chatField) && chatField.isFocused ||
         selected.TryGetComponent<InputField>(out var field) && field.isFocused;
 
     /// <summary>

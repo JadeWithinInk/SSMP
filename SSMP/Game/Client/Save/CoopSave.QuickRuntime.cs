@@ -138,8 +138,7 @@ internal partial class CoopSave {
         if (IsLayoutScene(scene) && !_layouts.ContainsKey(scene)) {
             throw new InvalidOperationException(Lang.Pick("Wait for the maze room to finish loading.", "请等迷宫房间生成完毕。"));
         }
-        if (_savingLoan || _loanSnapshotDirty || CurrencyIsSettling || _askedLoans.Count != 0 ||
-            _incomingLoans.Count != 0 || _loanWallet?.Accounts.Values.Any(a => a.Pending != null) == true) {
+        if (_savingGift || _savedGiftRevision != _giftRevision || CurrencyIsSettling) {
             throw new InvalidOperationException(Lang.Pick("Wait for the rosary transfer to finish.", "请等念珠结算结束。"));
         }
 
@@ -304,6 +303,7 @@ internal partial class CoopSave {
                 foreach (var field in QuickSceneFields) field.SetValue(gm.sceneData, field.GetValue(restore.Data.sceneData));
                 foreach (var field in QuickTransientFields) field.SetValue(gm.playerData, field.GetValue(restore.Data.playerData));
                 ResetGameTimer!(gm);
+                if (GetMarker(member.Slot) is { } current) member.Marker!.GiftWalletId = current.GiftWalletId;
                 GetMarkers().Slots[GetSlotKey(member.Slot)] = member.Marker!;
                 _loadedWithCheckpoint = restore.RespawnGate != null && !restore.ReturnsToAnchor && member.Marker?.BossScene != null;
                 if (_loadedWithCheckpoint) _checkpointMoveTime = Time.unscaledTime;
@@ -439,7 +439,7 @@ internal partial class CoopSave {
         if (PlayerData.instance.atBench || hero.controlReqlinquished) {
             if (PlayerData.instance.atBench && !_quickReturnNoticed) {
                 _quickReturnNoticed = true;
-                Chat(Lang.Pick("Get up to go back to where the save was made.", "站起来就会回到快速存档的位置。"));
+                Notify(Lang.Pick("Get up to go back to where the save was made.", "站起来就会回到快速存档的位置。"));
             }
             return;
         }
@@ -567,7 +567,7 @@ internal partial class CoopSave {
         ResetRaces();
         ResetPrisonCapture();
         ResetClothesGrab();
-        ResetLoanWallet();
+        ResetGiftWallet();
     }
 
     private void ReleaseQuickRuntime() {

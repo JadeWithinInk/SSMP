@@ -4,7 +4,6 @@ using System.Collections.Concurrent;
 using System.Reflection;
 using production::SSMP.Game.Client;
 using production::SSMP.Game.Server;
-using production::SSMP.Game.Server.Auth;
 using production::SSMP.Networking;
 using production::SSMP.Networking.Packet;
 using production::SSMP.Networking.Packet.Connection;
@@ -75,8 +74,7 @@ internal static partial class CoopEventOrderCheck {
         var packets = new PacketManager();
         var network = new NetServer(packets);
         var players = new ConcurrentDictionary<ushort, ServerPlayerData>();
-        var whitelist = new WhiteList();
-        var server = CreateTestServer(network, packets, players, whitelist);
+        var server = CreateTestServer(network, packets, players);
         server.Initialize();
         var links = (ConcurrentDictionary<ushort, NetServerClient>) FindField(network, "_clientsById").GetValue(network)!;
         using var a = Add("host", scene);
@@ -214,7 +212,7 @@ internal static partial class CoopEventOrderCheck {
             links[peer.Link.Id] = peer.Link;
             peer.Link.IsRegistered = true;
             if (room != null) {
-                players[peer.Link.Id] = new ServerPlayerData(peer.Link.Id, name, name, name, whitelist) { CurrentScene = room, RoomsEntered = 1 };
+                players[peer.Link.Id] = new ServerPlayerData(peer.Link.Id, name, name, name) { CurrentScene = room, RoomsEntered = 1 };
             }
             return peer;
         }

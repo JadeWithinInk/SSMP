@@ -1,6 +1,5 @@
 using SSMP.Animation;
 using SSMP.Api.Server;
-using SSMP.Game.Server.Auth;
 using SSMP.Internals;
 using SSMP.Math;
 using SSMP.Networking.Packet.Data;
@@ -104,9 +103,6 @@ internal class ServerPlayerData : IServerPlayer {
     public string AuthKey { get; }
 
     /// <inheritdoc />
-    public bool IsAuthorized => _authorizedList.Contains(AuthKey);
-
-    /// <inheritdoc />
     public string Username { get; }
 
     /// <inheritdoc />
@@ -165,24 +161,17 @@ internal class ServerPlayerData : IServerPlayer {
     public uint RoomsEntered { get; set; }
 
     /// <summary>
-    /// Reference of the authorized list for checking whether this player is authorized.
-    /// </summary>
-    private readonly AuthKeyList _authorizedList;
-
-    /// <summary>
-    /// Constructs new server player data given ID, name, auth key and reference of authorized list.
+    /// Constructs new server player data given ID, name and auth key.
     /// </summary>
     /// <param name="id">The ID of the player.</param>
     /// <param name="uniqueClientIdentifier">The SteamID or IP Address of the client as a string.</param>
     /// <param name="username">The username of the player.</param>
     /// <param name="authKey">The authentication key of the player.</param>
-    /// <param name="authorizedList">A reference to the authorized list of the server.</param>
     public ServerPlayerData(
         ushort id,
         string uniqueClientIdentifier,
         string username,
-        string authKey,
-        AuthKeyList authorizedList
+        string authKey
     ) {
         Id = id;
         UniqueClientIdentifier = uniqueClientIdentifier;
@@ -190,7 +179,5 @@ internal class ServerPlayerData : IServerPlayer {
         AuthKey = authKey;
 
         CurrentScene = "";
-
-        _authorizedList = authorizedList;
     }
 }

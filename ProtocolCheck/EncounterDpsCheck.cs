@@ -15,7 +15,8 @@ internal static class EncounterDpsCheck {
 
     internal static void Run() {
         Require(ModVersion.HandshakeVersion != $"{ModVersion.Short}-9mr" &&
-                ModVersion.HandshakeVersion != $"{ModVersion.Short}-10mr", "Old peers cannot exchange battle reports.");
+                ModVersion.HandshakeVersion != $"{ModVersion.Short}-10mr" &&
+                ModVersion.HandshakeVersion != $"{ModVersion.Short}-19mr", "Old peers cannot exchange battle reports.");
         Require(EncounterDamage.Credited(10, 19, true, false, false) == 10 &&
                 EncounterDamage.Credited(12, 4, null, true, false) == 4 &&
                 EncounterDamage.Credited(12, 4, null, false, false) == 0 &&
@@ -37,44 +38,30 @@ internal static class EncounterDpsCheck {
         CheckReport();
         CheckIncomplete();
         CheckWipe();
-        CheckShortcut();
-        Console.WriteLine("Encounter DPS passed: shared clock, waves, retry, highlights, cheers and timed map taps.");
+        CheckSummaryTimer();
+        Console.WriteLine("Encounter DPS passed: shared clock, waves, retry, team totals, incomplete reports and summary timing.");
     }
 
-    private static void CheckShortcut() {
-        var key = new EncounterShortcut();
-        bool Frame(double now, bool ready = true, bool listen = true, bool down = false, bool held = false,
-            bool up = false) => key.Tick(now, ready, listen, down, held, up);
+    private static void CheckSummaryTimer() {
+        var timer = new EncounterSummaryTimer();
+        timer.Tick(0, false);
+        timer.Tick(15, false);
+        Require(!timer.Started && !timer.Closed, "Summary expired before control returned.");
+        timer.Tick(16, true);
+        Require(timer.Started && timer.Remaining == 1, "Summary did not start at full duration.");
+        timer.Tick(17, false);
+        timer.Tick(20, true);
+        Require(timer.Remaining == .5f, "Temporary HUD suppression extended the summary.");
+        timer.Tick(23.99, true);
+        Require(!timer.Closed && timer.Remaining > 0, "Summary ended before eight seconds.");
+        timer.Tick(24, false);
+        timer.Tick(25, true);
+        Require(timer.Closed && timer.Remaining == 0, "Summary outlived its deadline or reopened.");
 
-        Require(!Frame(0, false, false) && !key.Started && !Frame(15, held: true) && key.Remaining == 1 &&
-                !Frame(15.03, up: true) && !Frame(15.4), "Cinematic or pre-held key activated the report.");
-        Require(!Frame(16, false, down: true, held: true) && !Frame(16.09, false, up: true) &&
-                !Frame(16.4, false) && Frame(16.5) && key.Closed && !Frame(16.6, down: true, up: true) &&
-                !Frame(17), "Quick map control handoff lost a tap or reopened the report.");
-
-        key = new EncounterShortcut();
-        Require(!Frame(0, down: true, held: true) && !Frame(.3, up: true) && !Frame(.6),
-            "Holding the map opened a report.");
-        Require(!Frame(1, down: true, held: true) && !Frame(1.08, up: true) &&
-                !Frame(1.2, down: true, held: true) && !Frame(1.28, up: true) && !Frame(1.6),
-            "A double tap opened a report.");
-        Require(!Frame(2, down: true, up: true) && !Frame(2.1, false, false) && !Frame(2.4) &&
-                !Frame(3, down: true, up: true) && !Frame(4) && key.Remaining == .5f,
-            "Lost focus or stalled control retained a pending tap.");
-        Require(!Frame(7.7, down: true, held: true) && !Frame(7.8, up: true) &&
-                !Frame(8) && key.Closed && key.Remaining == 0 && !Frame(9, down: true, up: true) && !Frame(10),
-            "Pending or late tap escaped the deadline.");
-
-        key = new EncounterShortcut();
-        Require(!Frame(0) && !Frame(7.95, down: true, held: true) && !Frame(8.01, up: true) && key.Closed,
-            "Release after expiry opened the report.");
-        key = new EncounterShortcut();
-        Require(!Frame(0) && !Frame(1, false, false) && !Frame(9, false, false) && key.Closed,
-            "A blocked UI extended the deadline.");
-        key = new EncounterShortcut();
-        Frame(0, down: true, up: true);
-        key.Close();
-        Require(!Frame(.4), "Manual review or another fight did not cancel the pending tap.");
+        timer = new EncounterSummaryTimer();
+        timer.Close();
+        timer.Tick(1, true);
+        Require(!timer.Started && timer.Closed && timer.Remaining == 0, "Cancelled summary started after review.");
     }
 
     private static void CheckTiming() {
@@ -181,7 +168,7 @@ internal static class EncounterDpsCheck {
         round.Add(2, "partner", "b");
         var data = new CoopSaveUpdate {
             Kind = CoopSaveUpdateKind.EncounterDps, PlayerId = 2, Scene = "A", ObjectPath = "Arena",
-            Key = 33, Sequence = 6, Amounts = [100, 0, 0, 0, 0, 0, 24], PlayTime = 10f
+            Key = 33, Sequence = 6, Amounts = [100, 0, 0, 0, 0, 1], PlayTime = 10f
         };
         round.Receive(data);
         data.Sequence = 7;
@@ -254,7 +241,8 @@ internal static class EncounterDpsCheck {
         early.Tick(.25f, _ => { });
         Require(early.Rows[1].Dps == 4 && late.Rows[1].Dps == 30 && late.Rows[0].Dps == 4,
             "A late start lost earlier hits or replaced the shared clock.");
-        Require((late.Report!.Rows[0].Awards & EncounterTitle.Untouched) == 0, "Late player earned a full-round title.");
+        Require(late.Report is { Complete: true, TotalDamage: 102, TeamDps: 34 },
+            "Late entry produced incomplete totals or used the wrong duration.");
     }
 
     private static void CheckReport() {
@@ -290,15 +278,12 @@ internal static class EncounterDpsCheck {
         b.Tick(2, data => a.Receive(Wire(data, 2)));
         a.Tick(0, data => b.Receive(Wire(data, 1)));
         Require(a.Report == null && b.Report == null, "Live totals appeared as a final report.");
-        a.FinalBlow(true);
         a.Tick(2, data => b.Receive(Wire(data, 1)), true);
         var partial = a.Report!;
-        a.Shortcut.Tick(10, true, true, false, false, false);
-        Require(partial.TotalDamage == 0 && partial.TeamDps == 0 && partial.Highlight == null &&
-                partial.Rows.All(r => r.Share == 0) && !partial.MutualRescue && !a.TryCheer(partial.Rows[1]),
-            "An incomplete report showed team totals, an award or a missing player's cheer.");
-        Require(!partial.Complete && partial.Rows.All(row => row.Awards == EncounterTitle.None),
-            "Incomplete team earned titles before the final totals arrived.");
+        a.SummaryTimer.Tick(10, true);
+        Require(!partial.Complete && partial.Rows[0].Complete && !partial.Rows[1].Complete &&
+                partial.TotalDamage == 0 && partial.TeamDps == 0 && partial.Rows.All(r => r.Share == 0) &&
+                !partial.MutualRescue, "Unconfirmed results changed individual status or exposed team totals.");
         b.Record(20);
         b.Tick(2, _ => { }, true);
         CoopSaveUpdate? retransmit = null;
@@ -312,19 +297,14 @@ internal static class EncounterDpsCheck {
             "Late packet mutated a snapshot or duplicated a report.");
         var first = report.Rows[0];
         var second = report.Rows[1];
-        a.Shortcut.Tick(18, true, true, false, false, false);
-        Require(a.Shortcut.Closed && report.TotalDamage == 120 && report.TeamDps == 30 &&
-                report.Highlight == first && report.MutualRescue, "Late totals restarted the window or lost the highlight.");
-        Require(!a.TryCheer(first) && !a.TryCheer(b.Report!.Rows[1]) && a.TryCheer(second) &&
-                !a.TryCheer(second) && a.Cheered == second.Name, "Invalid, stale or duplicate cheer accepted.");
+        a.SummaryTimer.Tick(18, true);
+        Require(a.SummaryTimer.Closed && report.TotalDamage == 120 && report.TeamDps == 30 && report.MutualRescue,
+            "Late totals restarted the summary or lost team results.");
         Require(report.Complete && report.Victory && !report.Arena && report.Seconds == 4 &&
                 first.Local && !second.Local && first.Share == .5 && second.Share == .5 && second.Dps == 15 &&
                 first.Damage == 60 && second.Damage == 60 && first.Parries == 3 && second.Parries == 3 &&
                 first.Rescues == 1 && second.Rescues == 1 && second.Downs == 2 && second.Hits == 2,
             "Report counters, shares, assisted rescue or terminal clock incorrect.");
-        Require(first.Awards == (EncounterTitle.Untouched | EncounterTitle.Healer | EncounterTitle.LastStanding |
-                EncounterTitle.CloseCall | EncounterTitle.Butterfly) && second.Awards == EncounterTitle.Healer &&
-                b.Report!.Rows[1].Awards == first.Awards, "Missing or duplicated awards, ties or broken parry streak.");
     }
 
     private static void CheckIncomplete() {
@@ -332,30 +312,43 @@ internal static class EncounterDpsCheck {
         round.Add(2, "B", "b");
         var packet = new CoopSaveUpdate {
             Kind = CoopSaveUpdateKind.EncounterDps, Scene = "A", ObjectPath = "Boss", PlayerId = 2,
-            Sequence = 8, Key = 12, PlayTime = 1, Amounts = [5, 1, 1, 2, 1, 1, 24]
+            Sequence = 8, Key = 12, PlayTime = 1, Amounts = [5, 1, 1, 2, 1, 1]
         };
         round.Receive(packet);
         packet.Part = 1;
         foreach (var totals in new List<int>[] {
-            [99], [99, 0, 1, 2, 1, 1, 24], [99, 1, 1, 2, 1, 2, 24], [99, 1, 1, 2, -1, 1, 24],
-            [99, 1, 1, 2, 1, 1, 28], [99, 1, 1, 2, 1, 1, 32]
+            [99], [99, 0, 1, 2, 1, 1], [99, 1, 1, 2, 0, 1], [99, 1, 1, 2, -1, 1],
+            [99, 1, 1, 2, 1, 2], [99, 1, 1, 2, 1, 1, 24]
         }) {
             packet.Amounts = totals;
             round.Receive(packet);
         }
 
         round.Leave(2);
-        packet.Amounts = [99, 1, 1, 2, 1, 1, 24];
+        packet.Amounts = [99, 1, 1, 2, 1, 1];
         round.Receive(packet);
         round.Finish();
         var report = round.Report!;
-        Require(!report.Complete && report.Rows[1].Damage == 5 && !report.Rows[1].Complete &&
-                report.Rows.All(row => row.Awards == EncounterTitle.None), "Malformed totals or recycled player earned titles.");
+        Require(!report.Complete && report.Rows[1].Damage == 5 && !report.Rows[1].Complete,
+            "Malformed totals or recycled player completed the report.");
         var retry = new EncounterRound("A", "Boss", 9, "A", "a");
         retry.Add(2, "B", "b");
         retry.Receive(packet);
         retry.Finish();
         Require(!retry.Report!.Complete && retry.Report.Rows[1].Damage == 0, "Final totals crossed round boundary.");
+
+        var untracked = new EncounterRound("A", "Boss", 10, "A", "a", reliable: false);
+        untracked.Add(2, "B", "b");
+        untracked.Record(8);
+        untracked.Parry();
+        untracked.Down();
+        untracked.Tick(1, data => Require(Wire(data, 1).Amounts.SequenceEqual([8, 0, 1, 0, 1, 0]),
+            "Unexpected counter layout or reliability flag."), true);
+        packet.Sequence = 10;
+        untracked.Receive(packet);
+        Require(untracked.Report is { Complete: false, TotalDamage: 0, TeamDps: 0 } incomplete &&
+                !incomplete.Rows[0].Complete && incomplete.Rows[1].Complete && incomplete.Rows.All(r => r.Share == 0),
+            "Missing local health tracking exposed team totals or suppressed the verified player's stats.");
     }
 
     private static void CheckWipe() {
@@ -375,7 +368,7 @@ internal static class EncounterDpsCheck {
         var row = report.Rows.Single();
         Require(!report.Victory && report.Arena && report.Wave == 3 && report.TeamDps == 0 &&
                 row.Damage == 0 && row.Share == 0 && row.Dps == 0 &&
-                row.Hits == 0 && row.Downs == 1 && row.Rescues == 0 && row.Parries == 0 && row.Awards == EncounterTitle.None,
+                row.Hits == 0 && row.Downs == 1 && row.Rescues == 0 && row.Parries == 0,
             "Wipe awarded victory, changed counters, or divided by zero.");
     }
 }

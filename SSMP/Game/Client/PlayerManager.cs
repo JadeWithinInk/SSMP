@@ -63,62 +63,6 @@ internal class PlayerManager {
     private readonly ServerSettings _serverSettings;
 
     /// <summary>
-    /// The settings of this machine, which say how this player's own name is drawn.
-    /// </summary>
-    private readonly Settings.ModSettings _modSettings;
-
-    /// <summary>
-    /// The colours a player may draw their own name in.
-    ///
-    /// Red, white and green are left out of the defaults on purpose: the game already says things with them - white
-    /// is the flash of something being hit, red is damage, green is poison - and a name that borrows one of those
-    /// reads as the game saying something. They are still here for anyone who wants them, except white, which is
-    /// what the name is when none of this is on.
-    /// </summary>
-    internal static readonly Dictionary<string, Color> OwnNameColours = new(StringComparer.OrdinalIgnoreCase) {
-        ["yellow"] = new Color(1f, 0.9f, 0.2f),
-        ["green"] = new Color(0.3f, 1f, 0.4f),
-        ["cyan"] = new Color(0.3f, 0.9f, 1f),
-        ["orange"] = new Color(1f, 0.6f, 0.15f),
-        ["red"] = new Color(1f, 0.35f, 0.35f)
-    };
-
-    /// <summary>
-    /// The colours a player may draw their own name in, in the order they are offered. A dictionary does not
-    /// promise an order and this is shown as a row of them, which has to look the same every time it is opened.
-    /// </summary>
-    internal static readonly string[] OwnNameColourNames = ["yellow", "green", "cyan", "orange", "red"];
-
-    /// <summary>
-    /// The colour this player picked from the row of colours for their own name, which also marks their head on the map
-    /// and their hero in a fight unless they follow their cloak's (see <see cref="OwnColour"/>): yellow when the setting
-    /// names none of the colours.
-    /// </summary>
-    /// <param name="modSettings">The settings of this machine.</param>
-    /// <returns>The colour.</returns>
-    internal static Color OwnNameColour(ModSettings modSettings) =>
-        OwnNameColours.TryGetValue(modSettings.OwnNameColour ?? "", out var colour) ? colour : OwnNameColours["yellow"];
-
-    /// <summary>
-    /// The colour of the local player's name and combat outline, taken from their cloak or name settings.
-    /// </summary>
-    /// <param name="modSettings">The settings of this machine.</param>
-    /// <returns>The colour.</returns>
-    internal static Color OwnColour(ModSettings modSettings) =>
-        modSettings.ColourFromCloak && Skin.CloakColours.Chosen is { } cloak
-            ? new Color(cloak.r, cloak.g, cloak.b, 1f)
-            : OwnNameColour(modSettings);
-
-    /// <summary>
-    /// How wide the black edge around a name is normally, and how wide it is when the name is drawn heavier.
-    ///
-    /// The edge does more than the weight of the letters does: the font is a thin one, and against a busy dark
-    /// background thin letters disappear whatever weight they are drawn at, while an edge holds them apart from
-    /// whatever is behind them.
-    /// </summary>
-    private const float NameOutline = 0.2f, BoldNameOutline = 0.4f;
-
-    /// <summary>
     /// The net client for accessing average RTT.
     /// </summary>
     private readonly NetClient _netClient;
@@ -153,7 +97,6 @@ internal class PlayerManager {
         Dictionary<ushort, ClientPlayerData> playerData
     ) {
         _serverSettings = serverSettings;
-        _modSettings = modSettings;
         _netClient = netClient;
 
         _playerData = playerData;
@@ -644,9 +587,9 @@ internal class PlayerManager {
         playerContainer.SetActive(true);
         playerContainer.SetActiveChildren(true);
 
-        AddNameToPlayer(playerContainer, playerData.Username);
-
-        ApplyCloak(playerObject, playerData.Look);
+        var cloakRgb = playerData.Look.VisibleCloakRgb(_serverSettings.AllowSkins);
+        AddNameToPlayer(playerContainer, playerData.Username, cloakRgb);
+        CloakRenderer.SetRemote(playerObject, cloakRgb);
 
         // Store the player data
         playerData.PlayerContainer = playerContainer;
@@ -731,12 +674,7 @@ internal class PlayerManager {
         return null;
     }
 
-    /// <summary>
-    /// Add a name to the given player container object.
-    /// </summary>
-    /// <param name="playerContainer">The GameObject for the player container.</param>
-    /// <param name="name">The username that the object should have.</param>
-    public void AddNameToPlayer(GameObject playerContainer, string name) {
+    public void AddNameToPlayer(GameObject playerContainer, string name, int? cloakRgb) {
         // Create a name object to set the username to, slightly above the player object
         var nameObject = playerContainer.FindGameObjectInChildren(UsernameObjectName);
 
@@ -749,18 +687,18 @@ internal class PlayerManager {
             textMeshObject = nameObject.AddComponent<TextMeshPro>();
         }
 
-        if (textMeshObject) {
-            // The font is picked from the name and not once when the object is made, because the name arrives after
-            // it and a partner who calls themselves something the game's own font cannot draw would be a row of
-            // empty boxes over their head.
-            var drawn = name.ToUpper();
-            textMeshObject.font = Ui.Resources.FontManager.PickInGameNameFont(drawn);
-            textMeshObject.text = drawn;
-            textMeshObject.color = Color.white;
-            DrawOwnNameApart(textMeshObject, playerContainer);
-        }
-
+        SetUsername(textMeshObject, name, cloakRgb);
         nameObject.SetActive(_serverSettings.DisplayNames);
+    }
+
+    internal static void SetUsername(TextMeshPro text, string name, int? cloakRgb) {
+        var drawn = name.ToUpper();
+        text.font = Ui.Resources.FontManager.PickInGameNameFont(drawn);
+        text.richText = false;
+        text.text = drawn;
+        text.outlineWidth = 0.2f;
+        text.outlineColor = Color.black;
+        text.color = CloakColours.Highlight(cloakRgb);
     }
 
     /// <summary>
@@ -776,82 +714,41 @@ internal class PlayerManager {
         return playerData.CrestType;
     }
 
-    private void ApplyCloak(GameObject player, SkinLook look) {
-        CloakRenderer.SetRemote(player, _serverSettings.AllowSkins ? look.CloakRgb : null);
-    }
-
-    public void OnPlayerSkinUpdate(ushort playerId, string skin) {
-        if (!_playerData.TryGetValue(playerId, out var player)) {
+    private void RefreshCloak(ClientPlayerData player) {
+        if (!player.IsInLocalScene || player.PlayerObject == null || player.PlayerContainer == null) {
             return;
         }
 
-        player.Skin = skin;
-        if (player.IsInLocalScene && player.PlayerObject != null) {
-            ApplyCloak(player.PlayerObject, player.Look);
+        var cloakRgb = player.Look.VisibleCloakRgb(_serverSettings.AllowSkins);
+        CloakRenderer.SetRemote(player.PlayerObject, cloakRgb);
+        SetNameColour(player.PlayerContainer, CloakColours.Highlight(cloakRgb));
+    }
+
+    public void OnPlayerSkinUpdate(ushort playerId, string skin) {
+        if (_playerData.TryGetValue(playerId, out var player)) {
+            player.Skin = skin;
+            RefreshCloak(player);
         }
     }
 
     public void OnSkinsAllowedChanged() {
         foreach (var player in _playerData.Values) {
-            if (player.IsInLocalScene && player.PlayerObject != null) {
-                ApplyCloak(player.PlayerObject, player.Look);
-            }
+            RefreshCloak(player);
         }
     }
 
-    /// <summary>
-    /// Draws the name over this player's own head apart from the other, if they asked for that.
-    ///
-    /// Two players of the same character are the same handful of pixels in a fight, and the name is the only thing
-    /// that differs - but it is set in a thin face that a dark, busy screen swallows. So the weight and the colour
-    /// are each their own choice: one is about being able to read the name at all, the other about telling at a
-    /// glance which of the two is you.
-    ///
-    /// Only ever this player's own name, and only on this machine. The other player's name is left exactly as it
-    /// was, which is what makes the rule work: the one that stands out is you.
-    /// </summary>
-    /// <param name="textMeshObject">The name to draw.</param>
-    /// <param name="playerContainer">What the name hangs over, which says whose it is.</param>
-    private void DrawOwnNameApart(TextMeshPro textMeshObject, GameObject playerContainer) {
-        var hero = HeroController.instance;
-        if (hero == null || hero.gameObject != playerContainer) {
-            return;
-        }
-
-        DrawAsOwnName(textMeshObject, _modSettings);
-    }
-
-    /// <summary>
-    /// Draws a name the way this player wants their own drawn: heavier and in their colour, as they chose. Also for
-    /// the name on the figure that shows this on the settings page (Ui.SittingPreview).
-    /// </summary>
-    /// <param name="textMeshObject">The name to draw, in the colour it has otherwise.</param>
-    /// <param name="modSettings">The settings of this machine.</param>
-    internal static void DrawAsOwnName(TextMeshPro textMeshObject, ModSettings modSettings) {
-        textMeshObject.outlineWidth = modSettings.BoldOwnName ? BoldNameOutline : NameOutline;
-        textMeshObject.fontStyle = modSettings.BoldOwnName ? FontStyles.Bold : FontStyles.Normal;
-
-        if (modSettings.ColourOwnName) {
-            textMeshObject.color = OwnColour(modSettings);
-        }
-    }
-
-    /// <summary>
-    /// Draws the name over this player's own head again, after they changed how they want it drawn.
-    /// </summary>
     public void RedrawOwnName() {
-        var hero = HeroController.instance;
-        if (hero == null || hero.gameObject == null) {
-            return;
+        var hero = HeroController.UnsafeInstance;
+        if (hero != null) {
+            SetNameColour(hero.gameObject, CloakColours.OwnHighlight);
         }
+    }
 
-        var nameObject = hero.gameObject.FindGameObjectInChildren(UsernameObjectName);
-        if (nameObject == null || !nameObject.TryGetComponent<TextMeshPro>(out var textMeshObject)) {
-            return;
+    private static void SetNameColour(GameObject playerContainer, Color colour) {
+        var name = playerContainer.FindGameObjectInChildren(UsernameObjectName);
+        if (name != null && name.TryGetComponent<TextMeshPro>(out var text)) {
+            text.color = colour;
         }
-
-        textMeshObject.color = Color.white;
-        DrawOwnNameApart(textMeshObject, hero.gameObject);
     }
 
     /// <summary>
@@ -927,8 +824,6 @@ internal class PlayerManager {
         textMeshObject.alignment = TextAlignmentOptions.Center;
         textMeshObject.font = Ui.Resources.FontManager.InGameNameFont;
         textMeshObject.fontSize = 22;
-        textMeshObject.outlineWidth = 0.2f;
-        textMeshObject.outlineColor = Color.black;
 
         nameObject.transform.SetParent(playerContainer.transform);
 

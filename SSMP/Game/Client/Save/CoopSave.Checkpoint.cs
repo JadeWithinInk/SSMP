@@ -322,7 +322,7 @@ internal partial class CoopSave {
                 MarkUnifiedCheckpoint();
                 Logger.Info($"Saving the two-player save for the boss fight in '{scene}'");
                 gameManager.SaveGame(success => Logger.Info($"Saved the two-player save for the boss fight: {success}"));
-                Chat(Lang.Pick("Saved your game at the start of the boss fight.", "已经在这场 Boss 战开始的地方存了档。"));
+                Notify(Lang.Pick("Saved your game at the start of the boss fight.", "已经在这场 Boss 战开始的地方存了档。"));
             }
         }
 
@@ -339,7 +339,7 @@ internal partial class CoopSave {
         if (playerData.atBench || hero.controlReqlinquished) {
             if (playerData.atBench && !_checkpointMoveNoticed) {
                 _checkpointMoveNoticed = true;
-                Chat(Lang.Pick("Get up to go back to the door of your boss fight.", "站起来就会回到你那场 Boss 战的门口。"));
+                Notify(Lang.Pick("Get up to go back to the door of your boss fight.", "站起来就会回到你那场 Boss 战的门口。"));
             }
 
             return;
@@ -403,7 +403,7 @@ internal partial class CoopSave {
                 : $"A member dropped out of the boss fight, coming back in through door '{gate}', which doesn't lead out"
         );
         var name = _interruptName;
-        Chat(
+        Notify(
             marker.Members.Count <= 1
                 ? Lang.Pick(
                     $"{name} dropped out of the boss fight, so it ends for you too. The boss waits until you are both " +
@@ -443,7 +443,7 @@ internal partial class CoopSave {
 
         Logger.Info($"Taking the local player back to door '{gate}' of '{scene}'");
         if (!_checkpointMoveNoticed) {
-            Chat(Lang.Pick("Going back to the door of your boss fight.", "正在回到你那场 Boss 战的门口。"));
+            Notify(Lang.Pick("Going back to the door of your boss fight.", "正在回到你那场 Boss 战的门口。"));
         }
 
         return true;

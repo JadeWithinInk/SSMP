@@ -193,7 +193,7 @@ internal partial class BossRoomCoop {
         if (Time.unscaledTime >= _nextForwardNoticeTime &&
             !_heldEventStarts.Keys.Any(fsm => GetBossRoom(fsm) == room)) {
             _nextForwardNoticeTime = Time.unscaledTime + NoticeInterval;
-            UiManager.InternalChatBox.AddMessage(WaitingMessage);
+            UiManager.Notify(WaitingMessage);
         }
     }
 
@@ -433,10 +433,10 @@ internal partial class BossRoomCoop {
         held.NextNoticeTime = Time.unscaledTime + NoticeInterval;
         var heroController = HeroController.instance;
         if (heroController != null && held.Shape.Contains(heroController.transform.position)) {
-            UiManager.InternalChatBox.AddMessage(WaitingMessage);
+            UiManager.Notify(WaitingMessage);
             Send(BossRoomUpdateKind.Waiting, "", "", "", "", "");
         } else {
-            UiManager.InternalChatBox.AddMessage(TeammateWaitingMessage);
+            UiManager.Notify(TeammateWaitingMessage);
         }
     }
 

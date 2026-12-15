@@ -3,15 +3,9 @@ using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using System.Linq;
-using System.Net;
 using SSMP.Util;
-using SSMP.Api.Command.Server;
-using SSMP.Api.Eventing.ServerEvents;
 using SSMP.Api.Server;
 using SSMP.Eventing;
-using SSMP.Eventing.ServerEvents;
-using SSMP.Game.Command.Server;
-using SSMP.Game.Server.Auth;
 using SSMP.Game.Settings;
 using SSMP.Logging;
 using SSMP.Math;
@@ -32,11 +26,6 @@ namespace SSMP.Game.Server;
 /// </summary>
 internal abstract partial class ServerManager : IServerManager {
     #region Internal server manager variables and properties
-
-    /// <summary>
-    /// The name of the authorized file.
-    /// </summary>
-    private const string AuthorizedFileName = "authorized.json";
 
     /// <summary>
     /// The maximum length of a username, for validation purposes in multiple places.
@@ -88,28 +77,11 @@ internal abstract partial class ServerManager : IServerManager {
     private uint _roomsEnded;
 
     /// <summary>
-    /// The white-list for managing player logins.
-    /// </summary>
-    private readonly WhiteList _whiteList;
-
-    /// <summary>
-    /// Authorized list for managing player permission.
-    /// </summary>
-    private readonly AuthKeyList _authorizedList;
-
-    /// <summary>
-    /// The list of banned users.
-    /// </summary>
-    private readonly BanList _banList;
-
-    /// <summary>
     /// The server settings.
     /// </summary>
     public readonly ServerSettings InternalServerSettings;
 
     protected abstract bool IsRoomHost(ServerPlayerData player);
-
-    internal bool IsRoomHost(ushort id) => _playerData.TryGetValue(id, out var player) && IsRoomHost(player);
 
     /// <summary>
     /// Lock to synchronize Start/Stop operations, ensuring cleanup completes before restart.
@@ -117,53 +89,9 @@ internal abstract partial class ServerManager : IServerManager {
     private readonly object _serverStateLock = new();
 
     /// <summary>
-    /// The server command manager instance.
-    /// </summary>
-    protected readonly ServerCommandManager CommandManager;
-
-    /// <summary>
     /// The addon manager instance.
     /// </summary>
     protected readonly ServerAddonManager AddonManager;
-
-    #endregion
-
-    #region Internal server manager commands
-
-    /// <summary>
-    /// The help command.
-    /// </summary>
-    private readonly IServerCommand _helpCommand;
-
-    /// <summary>
-    /// The list command.
-    /// </summary>
-    private readonly IServerCommand _listCommand;
-
-    /// <summary>
-    /// The whitelist command.
-    /// </summary>
-    private readonly IServerCommand _whiteListCommand;
-
-    /// <summary>
-    /// The authorize command.
-    /// </summary>
-    private readonly IServerCommand _authorizeCommand;
-
-    /// <summary>
-    /// The announce command.
-    /// </summary>
-    private readonly IServerCommand _announceCommand;
-
-    /// <summary>
-    /// The ban command.
-    /// </summary>
-    private readonly IServerCommand _banCommand;
-
-    /// <summary>
-    /// The kick command.
-    /// </summary>
-    private readonly IServerCommand _kickCommand;
 
     #endregion
 
@@ -186,9 +114,6 @@ internal abstract partial class ServerManager : IServerManager {
 
     /// <inheritdoc />
     public event Action<IServerPlayer>? PlayerLeaveSceneEvent;
-
-    /// <inheritdoc />
-    public event Action<IPlayerChatEvent>? PlayerChatEvent;
 
     /// <inheritdoc />
     public event Action? ServerShutdownEvent;
@@ -224,24 +149,8 @@ internal abstract partial class ServerManager : IServerManager {
         InternalServerSettings = serverSettings;
         _playerData = new ConcurrentDictionary<ushort, ServerPlayerData>();
 
-        CommandManager = new ServerCommandManager();
-        var eventAggregator = new EventAggregator();
-
-        var serverApi = new ServerApi(this, CommandManager, _netServer, eventAggregator);
+        var serverApi = new ServerApi(this, _netServer, new EventAggregator());
         AddonManager = new ServerAddonManager(serverApi);
-
-        // Load the lists
-        _whiteList = WhiteList.LoadFromFile();
-        _authorizedList = AuthKeyList.LoadFromFile(AuthorizedFileName);
-        _banList = BanList.LoadFromFile();
-
-        _listCommand = new ListCommand(this);
-        _whiteListCommand = new WhiteListCommand(_whiteList, this);
-        _authorizeCommand = new AuthorizeCommand(_authorizedList, this);
-        _announceCommand = new AnnounceCommand(_playerData, _netServer);
-        _banCommand = new BanCommand(_banList, this);
-        _kickCommand = new KickCommand(this);
-        _helpCommand = new HelpCommand(this);
     }
 
     #region Internal server manager methods
@@ -270,32 +179,6 @@ internal abstract partial class ServerManager : IServerManager {
         // And for when the link to a client is held up for a moment either way, and when that is over
         _netServer.ClientLinkHeldUpEvent += OnClientLinkHeldUp;
         _netServer.ClientLinkFreedEvent += OnClientLinkFreed;
-    }
-
-    /// <summary>
-    /// Register the default server commands.
-    /// </summary>
-    protected virtual void RegisterCommands() {
-        CommandManager.RegisterCommand(_listCommand);
-        CommandManager.RegisterCommand(_whiteListCommand);
-        CommandManager.RegisterCommand(_authorizeCommand);
-        CommandManager.RegisterCommand(_announceCommand);
-        CommandManager.RegisterCommand(_banCommand);
-        CommandManager.RegisterCommand(_kickCommand);
-        CommandManager.RegisterCommand(_helpCommand);
-    }
-
-    /// <summary>
-    /// Deregister the default server commands.
-    /// </summary>
-    protected virtual void DeregisterCommands() {
-        CommandManager.DeregisterCommand(_listCommand);
-        CommandManager.DeregisterCommand(_whiteListCommand);
-        CommandManager.DeregisterCommand(_authorizeCommand);
-        CommandManager.DeregisterCommand(_announceCommand);
-        CommandManager.DeregisterCommand(_banCommand);
-        CommandManager.DeregisterCommand(_kickCommand);
-        CommandManager.DeregisterCommand(_helpCommand);
     }
 
     /// <summary>
@@ -356,14 +239,6 @@ internal abstract partial class ServerManager : IServerManager {
             ServerUpdatePacketId.CoopCheckUpdate,
             OnCoopCheckUpdate
         );
-        _packetManager.RegisterServerUpdatePacketHandler<ChatMessage>(
-            ServerUpdatePacketId.ChatMessage,
-            OnChatMessage
-        );
-        _packetManager.RegisterServerUpdatePacketHandler<ServerSettingsUpdate>(
-            ServerUpdatePacketId.ServerSettings,
-            OnServerSettingsUpdate
-        );
         _packetManager.RegisterServerUpdatePacketHandler<ServerPlayerSettingUpdate>(
             ServerUpdatePacketId.PlayerSetting,
             OnPlayerSettingUpdate
@@ -389,8 +264,6 @@ internal abstract partial class ServerManager : IServerManager {
         _packetManager.DeregisterServerUpdatePacketHandler(ServerUpdatePacketId.RoomPauseRequest);
         _packetManager.DeregisterServerUpdatePacketHandler(ServerUpdatePacketId.CoopHitUpdate);
         _packetManager.DeregisterServerUpdatePacketHandler(ServerUpdatePacketId.CoopCheckUpdate);
-        _packetManager.DeregisterServerUpdatePacketHandler(ServerUpdatePacketId.ChatMessage);
-        _packetManager.DeregisterServerUpdatePacketHandler(ServerUpdatePacketId.ServerSettings);
         _packetManager.DeregisterServerUpdatePacketHandler(ServerUpdatePacketId.PlayerSetting);
     }
 
@@ -401,13 +274,11 @@ internal abstract partial class ServerManager : IServerManager {
     /// <param name="transportServer">The transport server to use.</param>
     public void Start(int port, IEncryptedTransportServer transportServer) {
         lock (_serverStateLock) {
-            // Stop existing server (including deregistering commands)
             if (_netServer.IsStarted) {
                 Logger.Info("Server was running, shutting it down before starting");
                 StopInternal();
             }
 
-            RegisterCommands();
             RegisterPacketHandlers();
 
             // Start server again with given port
@@ -436,7 +307,6 @@ internal abstract partial class ServerManager : IServerManager {
 
         _netServer.Stop();
 
-        DeregisterCommands();
         DeregisterPacketHandlers();
 
         ClearRoom();
@@ -449,16 +319,9 @@ internal abstract partial class ServerManager : IServerManager {
         }
         lock (_roomPauseLock) {
             _playerData.Clear();
+            _heldUpTold.Clear();
             _roomPause = default;
         }
-    }
-
-    /// <summary>
-    /// Authorizes a given authentication key.
-    /// </summary>
-    /// <param name="authKey">The authentication key to authorize.</param>
-    public void AuthorizeKey(string authKey) {
-        _authorizedList.Add(authKey);
     }
 
     /// <summary>
@@ -725,17 +588,6 @@ internal abstract partial class ServerManager : IServerManager {
     /// </summary>
     /// <param name="id">The ID of the player.</param>
     private void OnPlayerDisconnect(ushort id) {
-        ProcessPlayerDisconnect(id);
-    }
-
-    /// <summary>
-    /// Internal method for disconnecting a player with the given ID for the given reason.
-    /// </summary>
-    /// <param name="id">The ID of the player.</param>
-    /// <param name="reason">The reason for the disconnect.</param>
-    public void InternalDisconnectPlayer(ushort id, DisconnectReason reason) {
-        _netServer.GetUpdateManagerForClient(id)?.SetDisconnect(reason);
-
         ProcessPlayerDisconnect(id);
     }
 
@@ -1054,7 +906,7 @@ internal abstract partial class ServerManager : IServerManager {
 
         Logger.Info($"[Link] The link to ({id}, {playerData.Username}) has been held up for {held:F1}s, which the " +
                     "other players are told");
-        TellTheOthers(id, Lang.Pick($"{playerData.Username} seems to be stuck", $"{playerData.Username} 好像卡了"));
+        SendLinkStatusToOthers(id, true, held);
     }
 
     /// <summary>
@@ -1070,21 +922,13 @@ internal abstract partial class ServerManager : IServerManager {
 
         Logger.Info($"[Link] The link to ({id}, {playerData.Username}) is no longer held up, after {heldFor:F1}s, " +
                     "which the other players are told");
-        TellTheOthers(id, Lang.Pick(
-            $"{playerData.Username} is back (stuck for {heldFor:F0} s)",
-            $"{playerData.Username} 恢复了（卡了 {heldFor:F0} 秒）"
-        ));
+        SendLinkStatusToOthers(id, false, heldFor);
     }
 
-    /// <summary>
-    /// Puts a line in the chat of every player but one, the game that hosts among them.
-    /// </summary>
-    /// <param name="id">The ID of the player who is not told.</param>
-    /// <param name="line">The line.</param>
-    private void TellTheOthers(ushort id, string line) {
+    private void SendLinkStatusToOthers(ushort id, bool stalled, double seconds) {
         foreach (var other in _playerData.Keys) {
             if (other != id) {
-                _netServer.GetUpdateManagerForClient(other)?.AddChatMessage(line);
+                _netServer.GetUpdateManagerForClient(other)?.AddLinkStatus(id, stalled, seconds);
             }
         }
     }
@@ -1407,41 +1251,6 @@ internal abstract partial class ServerManager : IServerManager {
         // Get the unique identifier (IP address for UDP, Steam ID for Steam clients)
         var uniqueIdentifier = netServerClient.TransportClient.GetUniqueIdentifier();
 
-        // Check if the unique identifier is banned (supports both IPEndPoint and SteamID)
-        if (_banList.IsIpBanned(uniqueIdentifier)) {
-            var displayType = IPAddress.TryParse(uniqueIdentifier, out _) ? "IP" : "Steam ID";
-            Logger.Debug($"  Client is banned from the server ({displayType}), rejected connection");
-
-            serverInfo.ConnectionResult = ServerConnectionResult.RejectedOther;
-            serverInfo.ConnectionRejectedMessage = "Banned from the server";
-            return;
-        }
-
-        if (_banList.Contains(clientInfo.AuthKey)) {
-            Logger.Debug("  Client is banned from the server (AuthKey), rejected connection");
-
-            serverInfo.ConnectionResult = ServerConnectionResult.RejectedOther;
-            serverInfo.ConnectionRejectedMessage = "Banned from the server";
-            return;
-        }
-
-        if (_whiteList.IsEnabled) {
-            if (!_whiteList.Contains(clientInfo.AuthKey)) {
-                if (!_whiteList.IsPreListed(clientInfo.Username)) {
-                    Logger.Debug("  Client is not whitelisted on the server, rejected connection");
-
-                    serverInfo.ConnectionResult = ServerConnectionResult.RejectedOther;
-                    serverInfo.ConnectionRejectedMessage = "Not whitelisted on the server";
-                    return;
-                }
-
-                Logger.Info("  Username was pre-listed, auth key has been added to whitelist");
-
-                _whiteList.Add(clientInfo.AuthKey);
-                _whiteList.RemovePreList(clientInfo.Username);
-            }
-        }
-
         // Check whether the username is valid
         if (clientInfo.Username.Length > MaxUsernameLength) {
             Logger.Debug("  Client has username that is too long, rejected connection");
@@ -1552,8 +1361,7 @@ internal abstract partial class ServerManager : IServerManager {
             netServerClient.Id,
             uniqueIdentifier,
             clientInfo.Username,
-            clientInfo.AuthKey,
-            _authorizedList
+            clientInfo.AuthKey
         );
         lock (_bossParty) {
             if (_bossParty.Waiting) {
@@ -1678,90 +1486,6 @@ internal abstract partial class ServerManager : IServerManager {
     }
 
     /// <summary>
-    /// Try and process a given message by a given command sender as a command.
-    /// </summary>
-    /// <param name="commandSender">The command sender that sent the message.</param>
-    /// <param name="message">The message that was sent.</param>
-    /// <returns>true if the message was processed as a command, false otherwise.</returns>
-    public bool TryProcessCommand(ICommandSender commandSender, string message) {
-        return CommandManager.ProcessCommand(commandSender, message);
-    }
-
-    /// <summary>
-    /// Callback method for when a chat message is received from a player.
-    /// </summary>
-    /// <param name="id">The ID of the player.</param>
-    /// <param name="chatMessage">The ChatMessage packet data.</param>
-    private void OnChatMessage(ushort id, ChatMessage chatMessage) {
-        if (!_playerData.TryGetValue(id, out var playerData)) {
-            Logger.Debug($"Could not process chat message from unknown player ID: {id}");
-            return;
-        }
-
-        Logger.Info($"Chat from ({id}, {playerData.Username}): \"{chatMessage.Message}\"");
-
-        if (TryProcessCommand(
-                new PlayerCommandSender(
-                    _authorizedList.Contains(playerData.AuthKey),
-                    id,
-                    _netServer.GetUpdateManagerForClient(id)
-                ),
-                chatMessage.Message
-            )) {
-            Logger.Debug("Chat message was processed as command");
-            return;
-        }
-
-        var playerChatEvent = new PlayerChatEvent(playerData, chatMessage.Message);
-
-        try {
-            PlayerChatEvent?.Invoke(playerChatEvent);
-        } catch (Exception e) {
-            Logger.Error($"Exception thrown while invoking PlayerChat event:\n{e}");
-        }
-
-        // If the event has been cancelled, we don't proceed with sending the chat message to other players
-        if (playerChatEvent.Cancelled) {
-            return;
-        }
-
-        var messages = playerChatEvent.Message.Split('\n');
-        foreach (var message in messages) {
-            var formattedMsg = $"[{playerData.Username}]: {message}";
-
-            foreach (var idPlayerDataPair in _playerData) {
-                _netServer.GetUpdateManagerForClient(idPlayerDataPair.Key)?.AddChatMessage(formattedMsg);
-            }
-        }
-    }
-
-    /// <summary>
-    /// Callback method for when a server settings update is received from a player.
-    /// </summary>
-    /// <param name="id">The ID of the player.</param>
-    /// <param name="serverSettingsUpdate">The <see cref="ServerSettingsUpdate"/> packet data.</param>
-    private void OnServerSettingsUpdate(ushort id, ServerSettingsUpdate serverSettingsUpdate) {
-        if (!_playerData.TryGetValue(id, out var playerData)) {
-            Logger.Debug($"Could not process server settings update from unknown player ID: {id}");
-            return;
-        }
-
-        Logger.Info($"Received server settings update from ({id}, {playerData.Username})");
-
-        if (!playerData.IsAuthorized) {
-            Logger.Info("  Player is not authorized");
-
-            SendMessage(id, "You are not authorized to change server settings");
-            _netServer.GetUpdateManagerForClient(id)?.UpdateServerSettings(InternalServerSettings);
-
-            return;
-        }
-
-        InternalServerSettings.SetAllProperties(serverSettingsUpdate.ServerSettings, IsRoomHost(playerData));
-        OnUpdateServerSettings();
-    }
-
-    /// <summary>
     /// Callback method for when a player setting update is received from a player.
     /// </summary>
     /// <param name="id">The ID of the player.</param>
@@ -1823,62 +1547,6 @@ internal abstract partial class ServerManager : IServerManager {
         return found;
     }
 
-    /// <summary>
-    /// Check whether a given string message is valid for sending over the network.
-    /// </summary>
-    /// <param name="message">The string message to check.</param>
-    /// <exception cref="ArgumentException">Thrown if the message is null, exceeds the max length or contains
-    /// invalid characters.</exception>
-    private void CheckValidMessage(string message) {
-        if (message == null) {
-            throw new ArgumentException("Message cannot be null");
-        }
-
-        if (message.Length > ChatMessage.MaxMessageLength) {
-            throw new ArgumentException($"Message length exceeds max length of {ChatMessage.MaxMessageLength}");
-        }
-    }
-
-    /// <inheritdoc />
-    public void SendMessage(ushort id, string message) {
-        CheckValidMessage(message);
-
-        var updateManager = _netServer.GetUpdateManagerForClient(id);
-
-        // Break message up in parts denoted by newline
-        var messages = message.Split('\n');
-        foreach (var line in messages) {
-            updateManager?.AddChatMessage(line);
-        }
-    }
-
-    /// <inheritdoc />
-    public void SendMessage(IServerPlayer player, string message) {
-        if (player == null) {
-            throw new ArgumentException("Player cannot be null");
-        }
-
-        SendMessage(player.Id, message);
-    }
-
-    /// <inheritdoc />
-    public void BroadcastMessage(string message) {
-        CheckValidMessage(message);
-
-        foreach (var player in _playerData.Values) {
-            SendMessage(player.Id, message);
-        }
-    }
-
-    /// <inheritdoc />
-    public void DisconnectPlayer(ushort id, DisconnectReason reason) {
-        if (!_playerData.TryGetValue(id, out _)) {
-            throw new ArgumentException("There is no player connected with the given ID");
-        }
-
-        InternalDisconnectPlayer(id, reason);
-    }
-
     /// <inheritdoc />
     public void ApplyServerSettings(ServerSettings serverSettings) {
         if (serverSettings == null) {
@@ -1893,13 +1561,6 @@ internal abstract partial class ServerManager : IServerManager {
         // Set all properties of the given instance and then call the OnUpdate method to network the changes
         InternalServerSettings.SetAllProperties(serverSettings);
         OnUpdateServerSettings();
-    }
-
-    /// <summary>
-    /// Expose the set of registered server commands (aliases collapsed) for helpers like HelpCommand.
-    /// </summary>
-    public IEnumerable<IServerCommand> GetRegisteredCommands() {
-        return CommandManager.GetRegisteredCommands();
     }
 
     #endregion

@@ -10,7 +10,8 @@ internal partial class CoopSave {
     private EncounterRound? CreateDpsRound(string scene, string id, ulong round) {
         if (!_netClient.IsConnected || _netClient.UpdateManager.RestoringQuickWorld || !IsInGame()) return null;
         EncounterDps.SendFinal = SendDps;
-        var score = new EncounterRound(scene, id, round, LocalDpsName?.Invoke() ?? _modSettings.Username, LocalKey);
+        var score = new EncounterRound(scene, id, round, LocalDpsName?.Invoke() ?? _modSettings.Username, LocalKey,
+            EncounterDps.TracksHealth);
         foreach (var player in GetCheckedMembers()) {
             if (player.IsInLocalScene) score.Add(player.Id, player.Username, player.SaveKey);
         }
@@ -19,9 +20,9 @@ internal partial class CoopSave {
     }
 
     private void TickDps() {
-        if (EncounterDps.Current == null && EncounterDps.LastRound?.Shortcut.Closed != false) return;
+        if (EncounterDps.Current == null && EncounterDps.LastRound?.SummaryTimer.Closed != false) return;
         if (!_netClient.IsConnected || _netClient.UpdateManager.RestoringQuickWorld) {
-            EncounterDps.LastRound?.Shortcut.Close();
+            EncounterDps.LastRound?.SummaryTimer.Close();
             EncounterDps.Reset();
             return;
         }

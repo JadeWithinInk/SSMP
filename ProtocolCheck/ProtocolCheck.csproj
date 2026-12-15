@@ -16,8 +16,6 @@
         <Compile Include="../SSMP/Game/Client/Save/TetherSession.cs" Link="TetherSession.cs"/>
         <Compile Include="../SSMP/Game/Client/Save/TeammateVitals.cs" Link="TeammateVitals.cs"/>
         <Compile Include="../SSMP/Ui/NeedleLayout.cs" Link="NeedleLayout.cs"/>
-        <Compile Include="../SSMP/Ui/SpeedrunTime.cs" Link="SpeedrunTime.cs"/>
-        <Compile Include="../SSMP/Game/Settings/SpeedrunGoal.cs" Link="SpeedrunGoal.cs"/>
         <Compile Include="../SSMP/Game/Client/Save/CoopSave.WishBoardAvailability.cs" Link="CoopSave.WishBoardAvailability.cs"/>
         <Compile Include="../SSMP/Game/Client/Save/WishBoardAvailability.cs" Link="WishBoardAvailability.cs"/>
         <Compile Include="../SSMP/Game/Client/Save/SteelDeathGate.cs" Link="SteelDeathGate.cs"/>
@@ -59,7 +57,6 @@
     </PropertyGroup>
 
     <ItemGroup>
-        <Compile Include="../SSMP/Game/Client/Save/RosaryLoanAccount.cs" Link="RosaryLoanAccount.cs"/>
         <Compile Include="../SSMP/Networking/Transport/UDP/UdpMessageFraming.cs" Link="UdpMessageFraming.cs"/>
         <Compile Include="../SSMP/Networking/Transport/UDP/StunEndpointDiscovery.cs" Link="StunEndpointDiscovery.cs"/>
         <Compile Include="../SSMP/Networking/Transport/SteamRelay/SteamRelayReceivePoll.cs" Link="SteamRelayReceivePoll.cs"/>

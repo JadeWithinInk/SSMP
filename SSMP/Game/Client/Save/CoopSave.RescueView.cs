@@ -56,7 +56,7 @@ internal partial class CoopSave {
                     pending.Scene == room && Time.frameCount - pending.HeldFrame <= 2 && cameras.cameraController != null) {
                     var canCrawl = crawl && !pending.KnockedOut && _rescueOwnCocoon != null;
                     var playing = !game.isPaused && !game.playerData.isInventoryOpen &&
-                        Application.isFocused && !CoopMessageBox.IsOpen && !UiManager.InternalChatBox.IsOpen &&
+                        Application.isFocused && !CoopMessageBox.IsOpen && !UiManager.EnteringCommand &&
                         !_modSettings.Keybinds.CoopLeave.IsPressed && EncounterDps.Paused?.Invoke() != true;
                     UpdateRescueWatch(cameras.cameraController, playing, canCrawl);
                     if (_rescueOwnCocoon != null) {

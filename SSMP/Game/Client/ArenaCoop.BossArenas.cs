@@ -705,20 +705,20 @@ internal partial class ArenaCoop {
 
         _nextBossNoticeTime = Time.unscaledTime + BossNoticeInterval;
         if (isTalkEnd) {
-            UiManager.InternalChatBox.AddMessage(BossTalkWaitingMessage);
+            UiManager.Notify(BossTalkWaitingMessage);
             _tellTeammatesWaiting();
             return;
         }
 
         var heroController = HeroController.instance;
         if (heroController != null && IsInBossArena(battleScene, state, heroController.transform.position)) {
-            UiManager.InternalChatBox.AddMessage(BossWaitingMessage);
+            UiManager.Notify(BossWaitingMessage);
             _tellTeammatesWaiting();
             return;
         }
 
         // A boss that only moves in this game woke for a teammate who stands in the arena
-        UiManager.InternalChatBox.AddMessage(BossTeammateWaitingMessage);
+        UiManager.Notify(BossTeammateWaitingMessage);
         Send(state.Path, BattleSceneStatus.Waiting);
     }
 
@@ -731,7 +731,7 @@ internal partial class ArenaCoop {
         }
 
         _nextBossNoticeTime = Time.unscaledTime + BossNoticeInterval;
-        UiManager.InternalChatBox.AddMessage(BossWaitingMessage);
+        UiManager.Notify(BossWaitingMessage);
     }
 
     /// <summary>

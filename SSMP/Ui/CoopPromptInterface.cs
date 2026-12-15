@@ -6,7 +6,7 @@ namespace SSMP.Ui;
 /// <summary>
 /// A single line shown in game that offers a two-player save with the other player and names the key that agrees to
 /// one. It is a line with a key rather than a box with buttons, because nothing in game shows a mouse cursor to click
-/// a button with: the chat is driven by a keybind for the same reason.
+/// a button with: the command line is opened by a keybind for the same reason.
 /// </summary>
 internal class CoopPromptInterface {
     /// <summary>
@@ -26,7 +26,7 @@ internal class CoopPromptInterface {
 
     /// <summary>
     /// How far below the top of the screen a line at the bottom of the screen sits: above the line that is typed into
-    /// the chat, which is at the left. The line that says whom a player watches is there (USER 2026-10-22: "左右键和
+    /// the notices on the left. The line that says whom a player watches is there (USER 2026-10-22: "左右键和
     /// 正在看谁最后在屏幕下方").
     /// </summary>
     public const float BottomLineTopMargin = 1080f - 110f;

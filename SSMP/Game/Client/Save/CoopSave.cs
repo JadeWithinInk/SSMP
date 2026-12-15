@@ -307,7 +307,6 @@ internal partial class CoopSave {
         RegisterDeliveryLookHooks();
         RegisterOwnCreatureHooks();
         RegisterQuestShopHooks();
-        RegisterShopLoanEntry();
         RegisterArrivalHooks();
         RegisterTrapdoorHooks();
         RegisterPrisonCaptureHooks();
@@ -372,7 +371,7 @@ internal partial class CoopSave {
             TakeHeldBeastLocation();
             UpdateCreatureRecovery();
             UpdateSession(hero);
-            UpdateRosaryLoans();
+            UpdateRosaryGifts();
         } catch (Exception e) {
             if (!_updateFailed) {
                 _updateFailed = true;
@@ -430,7 +429,7 @@ internal partial class CoopSave {
             _holdOnlyAtBench = !newSession;
             var names = JoinNames(GetOthersOnServer().Select(player => player.Username));
             Logger.Info($"The hosted save in slot {slot} became a co-op save with {names}");
-            Chat(Lang.Pick(
+            Notify(Lang.Pick(
                 $"{names} joined your game, so this save is a co-op save now: it opens with another player on the " +
                 "server, and the world of those who join follows yours.",
                 $"{names} 加入了你的游戏，这个存档成了联机存档：之后要有别人在服务器上才能打开，加入的人世界都按你的进度走。"
@@ -737,7 +736,7 @@ internal partial class CoopSave {
             );
             var allThere = members.Count == marker.Members.Count;
             Logger.Info($"Two-player save waits for {(allThere ? loading : absent)}");
-            Chat(
+            Notify(
                 allThere
                     ? Lang.Pick(
                         $"Waiting for {loading} to load your {SaveWord()}.",
@@ -826,7 +825,7 @@ internal partial class CoopSave {
         ResetCoopActions(endSession: true);
         ResetTeammateVitals();
         EncounterDps.ClearHistory();
-        ResetLoanWallet();
+        ResetGiftWallet();
         // Every member of the round, and every member that the saves were checked with, hears it
         if (notifyPartner) {
             foreach (var id in _memberChecks.Keys.Union(_checkedMembers).ToList()) {
@@ -1027,7 +1026,7 @@ internal partial class CoopSave {
             _highestCheckKey = 0;
         }
 
-        Chat(Lang.Pick(
+        Notify(Lang.Pick(
             $"{player.Username} is here. Your {SaveWord()} continues once they have loaded a save.",
             $"{player.Username} 来了。等对方也进了存档，你们的{SaveWord()}就能继续。"
         ));
@@ -1083,7 +1082,7 @@ internal partial class CoopSave {
         _guards.Forget(id);
         if (_carry.Peer == id || _carryTap?.Id == id) ReleaseCarry();
         if (_tether.Peer == id || _tetherTap?.Id == id) StopTether();
-        ForgetLoanPeer(id);
+        ForgetGiftPeer(id);
         var wasChecked = _checkedMembers.Contains(id);
         var hadCheck = _memberChecks.TryGetValue(id, out var check);
         var name = check?.Name ?? username ?? (_playerData.TryGetValue(id, out var gone) ? gone.Username : null);
@@ -1145,7 +1144,7 @@ internal partial class CoopSave {
         }
 
         if (wasChecked && how != null && GetCurrentMarker() != null) {
-            Chat(Lang.Pick(
+            Notify(Lang.Pick(
                 $"{name} {how}. Your {SaveWord()} waits for them at the next bench you sit on.",
                 $"{name} {how}。你们的{SaveWord()}会在你下次坐上长椅时等他们。"
             ));
@@ -1163,7 +1162,7 @@ internal partial class CoopSave {
         ResetQuickConnection();
         ForgetPartLooks(finishLocally: true);
         ResetCreatureConnection();
-        ResetLoanConnections();
+        ResetGiftConnections();
         // Leaving the server while the save holds the player has to give them back, or they stay frozen with nothing
         // left that could ever free them: the hold only lifts when a partner checks in, and there is no partner any
         // more. Reloading the save does not help either, since a save whose partner is missing holds them again.
@@ -1315,8 +1314,8 @@ internal partial class CoopSave {
         }
 
         switch (update.Kind) {
-            case CoopSaveUpdateKind.RosaryLoan:
-                ReceiveLoanUpdate(player, update);
+            case CoopSaveUpdateKind.RosaryGift:
+                ReceiveGiftUpdate(player, update);
                 break;
             case CoopSaveUpdateKind.HostSaveRequest:
                 OnHostSaveRequest(player, update);
@@ -1626,7 +1625,7 @@ internal partial class CoopSave {
 
     /// <summary>
     /// Whether the gamepad button of an action is down right now on the pad the game is reading, asked of the pad
-    /// itself rather than of the action. The action goes quiet while the chat has the keys, so on its own it cannot
+    /// itself rather than of the action. The action goes quiet while entering commands, so on its own it cannot
     /// tell a press that never reached the game from one that arrived while nothing was listening.
     /// </summary>
     /// <param name="action">The action whose button to ask about.</param>
@@ -1761,7 +1760,7 @@ internal partial class CoopSave {
         var prompt = _uiManager.CoopPrompt;
 
         // A held player owns this line, because being unable to move with no idea why is the worst thing this mod
-        // can do to someone. The chat line that the hold writes is invisible to anyone playing with chat closed.
+        // can do to someone.
         if (!_held || !IsInGame()) {
             prompt.Hide();
             return;
@@ -1809,7 +1808,7 @@ internal partial class CoopSave {
         }
 
         Logger.Info($"{player.Username} made their save a normal save, so their game turns down the check");
-        Chat(Lang.Pick(
+        Notify(Lang.Pick(
             $"{player.Username} made their save a normal save, so you are not in one co-op save now. It becomes one " +
             $"again when {player.Username} goes to the menu and loads it again.",
             $"{player.Username} 把存档变回了普通存档，所以你们现在不在同一个联机存档里。" +
@@ -1823,7 +1822,7 @@ internal partial class CoopSave {
     /// </summary>
     public void OnCommand(string[] arguments) {
         if (!IsInGame()) {
-            Chat(Lang.Pick("Load a save first.", "先进一个存档。"));
+            Notify(Lang.Pick("Load a save first.", "先进一个存档。"));
             return;
         }
 
@@ -1831,12 +1830,12 @@ internal partial class CoopSave {
         var marker = GetMarker(slot);
         if (arguments.Length > 1 && arguments[1].Equals("off", StringComparison.OrdinalIgnoreCase)) {
             if (marker == null) {
-                Chat(Lang.Pick("Your current save isn't a co-op save.", "你当前的存档不是联机存档。"));
+                Notify(Lang.Pick("Your current save isn't a co-op save.", "你当前的存档不是联机存档。"));
                 return;
             }
 
             MakeNormalSave(slot);
-            Chat(Lang.Pick(
+            Notify(Lang.Pick(
                 "Your save is a normal save again.",
                 "你的存档已转回普通存档。"
             ) + "\n" + FutureCoopProgress);
@@ -1844,7 +1843,7 @@ internal partial class CoopSave {
         }
 
         if (marker == null) {
-            Chat(Lang.Pick(
+            Notify(Lang.Pick(
                 "Your current save is a normal save. It becomes a co-op save when you join someone's game with it, or " +
                 "when someone joins yours.",
                 "你当前的存档是普通存档。用它加入别人的游戏，或者有人加入你的游戏时，它会变成联机存档。"
@@ -1853,7 +1852,7 @@ internal partial class CoopSave {
         }
 
         var names = JoinNames(marker.Members.Select(member => member.Name));
-        Chat(Lang.Pick(
+        Notify(Lang.Pick(
             $"Your current save is a co-op save, played with {names} this time. Type /coopsave off to make it a " +
             "normal save again.",
             $"你当前的存档是联机存档，这次一起玩的是 {names}。打 /coopsave off 可以把它变回普通存档。"
@@ -2514,7 +2513,7 @@ internal partial class CoopSave {
 
     #endregion
 
-    private static void Chat(string message) => UiManager.InternalChatBox.AddMessage(message);
+    private static void Notify(string message) => UiManager.Notify(message);
 
     /// <summary>
     /// Tells the other player in the waiting room whether the local player is ready to choose a save. Sent from the

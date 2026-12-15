@@ -228,10 +228,6 @@ internal partial class CoopHits {
         var localSource = _soloTagTarget == struck || heroDamage || LocalToolComponent.IsLocalTool(source) ||
                           source != null && HeroHarpoon.IsLocalNeedlePart(source.transform);
         var damage = EncounterDamage.Credited(health.hp, resolved, localStrike, localSource, remote);
-        if (resolved >= health.hp && !IsHeroCocoon(health)) {
-            EncounterDps.LethalHit(health, damage > 0);
-        }
-
         if (damage > 0 && !IsHeroCocoon(health)) {
             EncounterDps.Record(damage);
         }
@@ -253,7 +249,7 @@ internal partial class CoopHits {
         }
 
         if (_loss is { } loss && loss.Struck == struck) {
-            CreatureHitEvent?.Invoke(struck, null);
+            CreatureHitEvent?.Invoke();
             if (loss.Told is { } told) {
                 if (loss.Taken) {
                     return 0;

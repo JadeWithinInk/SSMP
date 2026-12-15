@@ -6,11 +6,11 @@ using Logger = SSMP.Logging.Logger;
 namespace SSMP.Game.Client.Save;
 
 /// <summary>
-/// Deleting a save with the chat command "/delete" and the number of its slot, as the game's save menu counts them from
+/// Deleting a save with the command "/delete" and the number of its slot, as the game's save menu counts them from
 /// the top (USER 11-08 "能不能加个删存档的功能，感觉删存档对于我朋友来说太困难了"). The first command tells what the save is
 /// and asks; the same command again within 15 seconds deletes it the way the game's menu does, after a copy of it is
 /// kept among the deleted saves in the config folder, where the game's own delete keeps none. The save being played is
-/// never deleted, and only the local player's own saves are touched. The chat opens in the main menu too.
+/// never deleted, and only the local player's own saves are touched. The command line opens in the main menu too.
 /// </summary>
 internal partial class CoopSave {
     /// <summary>
@@ -34,7 +34,7 @@ internal partial class CoopSave {
     /// <param name="arguments">The words of the command, the first one being the command itself.</param>
     public void DeleteSave(string[] arguments) {
         if (arguments.Length != 2 || !int.TryParse(arguments[1], out var slot) || slot < 1 || slot > MenuSaveSlots) {
-            Chat(Lang.Pick(
+            Notify(Lang.Pick(
                 "Type /delete and the number of the save, 1 to 4, counting from the top of the game's save menu.",
                 "输入 /delete 加存档的编号 1~4（选存档界面里从上往下数）。"
             ));
@@ -42,7 +42,7 @@ internal partial class CoopSave {
         }
 
         if (IsInGame() && global::GameManager.instance.profileID == slot) {
-            Chat(Lang.Pick($"You're playing save {slot}, so it can't be deleted.", $"你正在玩存档 {slot}，不能删。"));
+            Notify(Lang.Pick($"You're playing save {slot}, so it can't be deleted.", $"你正在玩存档 {slot}，不能删。"));
             return;
         }
 
@@ -55,7 +55,7 @@ internal partial class CoopSave {
         _deleteAsked = null;
         Platform.Current.IsSaveSlotInUse(slot, inUse => {
             if (!inUse) {
-                Chat(Lang.Pick($"Save {slot} is empty.", $"存档 {slot} 是空的。"));
+                Notify(Lang.Pick($"Save {slot} is empty.", $"存档 {slot} 是空的。"));
                 return;
             }
 
@@ -86,7 +86,7 @@ internal partial class CoopSave {
         }
 
         Logger.Info($"Asked whether to delete save slot {slot}: {english}");
-        Chat(Lang.Pick(
+        Notify(Lang.Pick(
             $"Save {slot}: {english}. Type /delete {slot} again within 15 seconds to delete it.",
             $"存档 {slot}：{chinese}。确定要删的话，15 秒内再输一次 /delete {slot}。"
         ));
@@ -97,7 +97,7 @@ internal partial class CoopSave {
     /// </summary>
     private void DeleteNow(int slot) {
         if (!BackUpSave(slot, DeletedFolderName)) {
-            Chat(Lang.Pick(
+            Notify(Lang.Pick(
                 $"Save {slot} wasn't deleted, as no copy of it could be kept first.",
                 $"存档 {slot} 没删：没能先留一份备份。"
             ));
@@ -108,7 +108,7 @@ internal partial class CoopSave {
         global::GameManager.instance.ClearSaveFile(slot, cleared => {
             if (!cleared) {
                 Logger.Warn($"The game did not delete save slot {slot}");
-                Chat(Lang.Pick($"The game didn't delete save {slot}.", $"游戏没能删掉存档 {slot}。"));
+                Notify(Lang.Pick($"The game didn't delete save {slot}.", $"游戏没能删掉存档 {slot}。"));
                 return;
             }
 
@@ -117,7 +117,7 @@ internal partial class CoopSave {
             }
 
             Logger.Info($"Deleted save slot {slot}");
-            Chat(Lang.Pick(
+            Notify(Lang.Pick(
                 $"Save {slot} is deleted. A copy of it was kept first, so it can be brought back.",
                 $"存档 {slot} 删掉了。删之前留了一份备份，删错了能找回来。"
             ));

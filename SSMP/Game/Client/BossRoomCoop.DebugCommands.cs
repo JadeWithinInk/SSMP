@@ -142,7 +142,7 @@ internal partial class BossRoomCoop {
     private const float DebugSilkEaterCheckTime = 1f;
 
     /// <summary>
-    /// The number of the debug chat command that gives every player shell shards, as it is sent (see
+    /// The number of the debug command that gives every player shell shards, as it is sent (see
     /// <see cref="RunDebugShards"/>).
     /// </summary>
     public const string DebugShardsCommand = "3";
@@ -248,7 +248,7 @@ internal partial class BossRoomCoop {
     private static DebugFight[] DebugFightsOf(int command) => command == 1 ? DebugBosses : DebugEncounters;
 
     /// <summary>
-    /// Carries out the debug chat command /1 or /2 that the local player typed, in every player's game.
+    /// Carries out the debug command /1 or /2 that the local player typed, in every player's game.
     /// </summary>
     /// <param name="command">1 for a boss fight, 2 for an encounter.</param>
     /// <param name="number">The number of the fight in its list, from 1, or null for the next.</param>
@@ -265,7 +265,7 @@ internal partial class BossRoomCoop {
     }
 
     /// <summary>
-    /// Carries out the debug chat command /3 that the local player typed, in every player's game: shell shards for
+    /// Carries out the debug command /3 that the local player typed, in every player's game: shell shards for
     /// each game's own player (USER 11-29 "然后加一下加甲壳碎片的指令").
     /// </summary>
     /// <param name="amount">How many to add, or null for as many as a player can carry.</param>
@@ -298,7 +298,7 @@ internal partial class BossRoomCoop {
             $"Debug: shell shards for every player, by {by ?? "the local player"}: {add} more here, " +
             $"{playerData.ShellShards} of {cap}"
         );
-        UiManager.InternalChatBox.AddMessage(by == null
+        UiManager.Notify(by == null
             ? Lang.Pick(
                 $"Debug: shell shards for everyone; you have {playerData.ShellShards} of {cap}.",
                 $"调试：给大家加了甲壳碎片，你现在有 {playerData.ShellShards} 个（最多 {cap} 个）。"
@@ -310,7 +310,7 @@ internal partial class BossRoomCoop {
     }
 
     /// <summary>
-    /// Another player typed the debug chat command /1, /2 or /3, which this game carries out for its own player.
+    /// Another player typed the debug command /1, /2 or /3, which this game carries out for its own player.
     /// </summary>
     private void OnDebugCommand(BossRoomUpdate update) {
         var name = _playerData.TryGetValue(update.PlayerId, out var sender) ? sender.Username : $"#{update.PlayerId}";
@@ -360,7 +360,7 @@ internal partial class BossRoomCoop {
         var number = $"{index + 1}/{fights.Length}";
         var what = command == 1 ? "boss fight" : "encounter";
         var whatZh = command == 1 ? " boss 战" : "遭遇战";
-        UiManager.InternalChatBox.AddMessage(by == null
+        UiManager.Notify(by == null
             ? Lang.Pick(
                 $"Debug: sending everyone to {what} {number}, which starts anew.",
                 $"调试：正在把大家送到第 {number} 场{whatZh}，这一场重新开始。"
@@ -393,14 +393,14 @@ internal partial class BossRoomCoop {
             // by then (USER 11-09 chat "怎么又松下来了")
             if (SceneManager.GetActiveScene().handle != _debugTravelScene) {
                 Logger.Info("Debug: the local player left the room before going to the fight");
-                UiManager.InternalChatBox.AddMessage(Lang.Pick(
+                UiManager.Notify(Lang.Pick(
                     "Debug: you went to another room first, so you are not sent. Type the command again to go.",
                     "调试：你先去了别的房间，这次就不传送了，要去的话再输一次命令。"
                 ));
                 _debugTravelling = false;
             } else if (Time.unscaledTime > _debugTravelUntil) {
                 Logger.Info("Debug: the local player could not go to the fight in time: " + DescribeWhyNotFree());
-                UiManager.InternalChatBox.AddMessage(Lang.Pick(
+                UiManager.Notify(Lang.Pick(
                     "Debug: you couldn't be sent, as you were busy. Type the command again.",
                     "调试：你一直在忙，没能传送过去，再输一次命令。"
                 ));
@@ -431,7 +431,7 @@ internal partial class BossRoomCoop {
         var thing = FindDebugFight(fight);
         if (thing == null) {
             Logger.Info($"Debug: '{fight.Path}' of '{fight.Room}' is not there");
-            UiManager.InternalChatBox.AddMessage(Lang.Pick(
+            UiManager.Notify(Lang.Pick(
                 $"Debug: this fight didn't come up. Type /{_debugCommand} for the next.",
                 $"调试：这一场没有出来，可以输 /{_debugCommand} 去下一场。"
             ));
@@ -479,7 +479,7 @@ internal partial class BossRoomCoop {
         }
 
         Logger.Info($"Debug: the last wave of '{_debugBattle.name}' came, wave {wave + 1} of {waves.Count}");
-        UiManager.InternalChatBox.AddMessage(Lang.Pick(
+        UiManager.Notify(Lang.Pick(
             $"Debug: the last wave of this encounter came ({waves.Count} waves).",
             $"调试：这场遭遇战的最后一波出来了（共 {waves.Count} 波）。"
         ));
@@ -586,7 +586,7 @@ internal partial class BossRoomCoop {
         });
         if (!gameManager.IsInSceneTransition) {
             Logger.Warn($"Debug: the game didn't start the move to '{fight.Scene}'");
-            UiManager.InternalChatBox.AddMessage(Lang.Pick(
+            UiManager.Notify(Lang.Pick(
                 "Debug: the game didn't let you go. Type the command again.",
                 "调试：游戏没让你过去，再输一次命令。"
             ));
@@ -839,7 +839,7 @@ internal partial class BossRoomCoop {
                 $"Debug: '{GetPath(fsm)}' does not hear '{eventName}': the boss fight of '{end.Scene}' is won, so " +
                 "every player goes back to its start instead of on to the ending"
             );
-            UiManager.InternalChatBox.AddMessage(Lang.Pick(
+            UiManager.Notify(Lang.Pick(
                 "Debug: won. The ending is skipped; back to the start of the fight.",
                 "调试：打赢了，跳过结局，回到这一场开战的地方。"
             ));

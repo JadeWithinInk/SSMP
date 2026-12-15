@@ -7,10 +7,10 @@ using Logger = SSMP.Logging.Logger;
 namespace SSMP.Game.Client.Save;
 
 /// <summary>
-/// Copying a save to an empty save slot, with the chat command "/copy": the save that the local player is in, which the
+/// Copying a save to an empty save slot, with the command "/copy": the save that the local player is in, which the
 /// game saves first, as it does when the player quits to the menu, so that the copy holds everything up to the command;
 /// or, with the number of a slot as the game's save menu counts them from the top, the save of that slot, also from the
-/// title menu, where the chat opens too (USER 11-08 "但是copy要进存档，可以改一下吗"). A slot that holds a save is never
+/// title menu, where the command line opens too (USER 11-08 "但是copy要进存档，可以改一下吗"). A slot that holds a save is never
 /// written over.
 ///
 /// The copy keeps its co-op marker and saved team positions. The title menu rereads the destination slot.
@@ -41,7 +41,7 @@ internal partial class CoopSave {
     /// <param name="arguments">The words of the command, the first one being the command itself.</param>
     public void CopySave(string[] arguments) {
         if (_copyStarted is { } started && Time.unscaledTime - started < CopyTimeout) {
-            Chat(Lang.Pick("The save is being copied already.", "存档正在复制中。"));
+            Notify(Lang.Pick("The save is being copied already.", "存档正在复制中。"));
             return;
         }
 
@@ -49,7 +49,7 @@ internal partial class CoopSave {
         if (arguments.Length == 1 && IsInGame()) {
             slot = global::GameManager.instance.profileID;
         } else if (arguments.Length != 2 || !int.TryParse(arguments[1], out slot) || slot < 1 || slot > MenuSaveSlots) {
-            Chat(Lang.Pick(
+            Notify(Lang.Pick(
                 "Type /copy and the number of the save, 1 to 4, counting from the top of the game's save menu. In a " +
                 "save, /copy alone copies that save.",
                 "输入 /copy 加存档的编号 1~4（选存档界面里从上往下数）。在存档里直接输 /copy 就是复制正在玩的这个。"
@@ -88,7 +88,7 @@ internal partial class CoopSave {
         if (gameManager.GameState != GameState.PLAYING || gameManager.IsInSceneTransition || hero.cState.dead ||
             hero.cState.transitioning || hero.cState.hazardRespawning ||
             PlayerTargetRegistry.IsPlayerDown(hero.gameObject) || PlayerData.instance.disablePause) {
-            Chat(Lang.Pick(
+            Notify(Lang.Pick(
                 "The game can't be saved right now. Try again when you could pause it.",
                 "现在没法存档，等能暂停游戏的时候再试。"
             ));
@@ -96,7 +96,7 @@ internal partial class CoopSave {
         }
 
         if (slot < 1 || slot > MenuSaveSlots) {
-            Chat(Lang.Pick("This save isn't in a save slot that can be copied.", "这个存档不在能复制的存档槽里。"));
+            Notify(Lang.Pick("This save isn't in a save slot that can be copied.", "这个存档不在能复制的存档槽里。"));
             return;
         }
 
@@ -176,7 +176,7 @@ internal partial class CoopSave {
         ForgetUnifiedSlot(target);
         ArchiveLegacySlot(target);
         if (GetMarker(slot) is { } marker) {
-            GetMarkers().Slots[GetSlotKey(target)] = Newtonsoft.Json.Linq.JObject.FromObject(marker).ToObject<CoopSaveMarker>()!;
+            GetMarkers().Slots[GetSlotKey(target)] = marker.CopyForNewSlot();
             SaveMarkers();
         } else {
             RemoveMarker(target);
@@ -242,6 +242,6 @@ internal partial class CoopSave {
     private void EndCopy(string log, string message) {
         _copyStarted = null;
         Logger.Info(log);
-        Chat(message);
+        Notify(message);
     }
 }

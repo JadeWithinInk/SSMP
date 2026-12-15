@@ -75,11 +75,8 @@ internal enum ClientUpdatePacketId {
     /// </summary>
     ServerSettingsUpdated = 16,
 
-    /// <summary>
-    /// Player sent chat message.
-    /// </summary>
-    ChatMessage = 17,
-    
+    LinkStatus = 17,
+
     /// <summary>
     /// Value in the save file has updated.
     /// Unused: nothing sends it; it keeps the numbers of the IDs after it.

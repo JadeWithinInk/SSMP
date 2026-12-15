@@ -19,7 +19,7 @@ internal static class RoomRejoinCheck {
             var played = initial.PlayedSlot(3)!;
             Require(played.CanReturn && !initial.TakeReady(), "manual connection");
             Require(!initial.ShouldForget(played, lost: true), "timeout or unannounced loss");
-            Require(initial.ShouldForget(played, lost: false), "leave, kick, ban or shutdown");
+            Require(initial.ShouldForget(played, lost: false), "leave or shutdown");
 
             var saved = JsonConvert.DeserializeObject<LastRoom>(JsonConvert.SerializeObject(played))!;
             var retry = new RoomJoin(Route(), saved);

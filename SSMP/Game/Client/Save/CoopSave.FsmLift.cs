@@ -525,7 +525,7 @@ internal partial class CoopSave {
             var names = missing.Count == 0
                 ? Lang.Pick("your partner", "队友")
                 : JoinNames(missing.Select(member => member.Username));
-            Chat(Lang.Pick($"Waiting for {names} to ride this lift together", $"正在等 {names} 一起坐这台升降台"));
+            Notify(Lang.Pick($"Waiting for {names} to ride this lift together", $"正在等 {names} 一起坐这台升降台"));
         }
 
         return true;

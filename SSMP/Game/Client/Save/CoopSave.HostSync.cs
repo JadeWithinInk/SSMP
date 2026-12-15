@@ -360,7 +360,7 @@ internal partial class CoopSave {
             return "";
         }
 
-        Chat(Lang.Pick(
+        Notify(Lang.Pick(
             "Your game is older than this mod needs, so your save can't be sent and your partner can't join. Update " +
             "the game to the latest version, then try again.",
             "你的游戏版本太旧，存档发不出去，队友进不来。请把游戏更新到最新版再试。"
@@ -1428,7 +1428,7 @@ internal partial class CoopSave {
                 if (_netClient.DirectJoin is { } direct) {
                     direct.AwaitingScene = true;
                     var message = Lang.Pick("Host save received. Entering the scene.", "房主存档已收齐，正在进入场景。");
-                    Chat(message);
+                    Notify(message);
                     Logger.Info($"{message} {direct.Describe()}");
                 }
             } catch (Exception e) {
@@ -1480,7 +1480,7 @@ internal partial class CoopSave {
             ready ? "UDP direct · first scene ready" : "UDP direct · no reply for the first scene",
             ready ? "UDP 直连 · 已进入场景" : "UDP 直连 · 入场信息未收到房主回应"
         );
-        Chat(message);
+        Notify(message);
         Logger.Info($"{message} {direct.Describe()}");
     }
 
@@ -1610,7 +1610,7 @@ internal partial class CoopSave {
             return;
         }
 
-        Chat(_joinSummary);
+        Notify(_joinSummary);
         _joinSummary = null;
     }
 

@@ -24,11 +24,6 @@ public interface IServerPlayer {
     string AuthKey { get; }
 
     /// <summary>
-    /// Whether this player is authorized, meaning that they have high-level permission.
-    /// </summary>
-    bool IsAuthorized { get; }
-
-    /// <summary>
     /// The username of the player.
     /// </summary>
     string Username { get; }

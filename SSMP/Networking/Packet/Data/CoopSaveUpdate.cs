@@ -1003,7 +1003,7 @@ internal enum CoopSaveUpdateKind : byte {
     /// that the larvae have not rolled for it yet, or else 0.
     /// </summary>
     LarvaRound,
-    RosaryLoan,
+    RosaryGift,
     QuickSession,
     BossWishDrops,
     EncounterDps,

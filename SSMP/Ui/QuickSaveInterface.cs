@@ -414,7 +414,7 @@ internal sealed partial class QuickSaveInterface {
                     return false;
                 }
                 target.ListenOptions.AllowDuplicateBindingsPerSet = keys.CoopLeave.HasBinding(source) &&
-                    !keys.QuickSave.HasBinding(source) && !keys.QuickLoad.HasBinding(source) && !keys.OpenChat.HasBinding(source);
+                    !keys.QuickSave.HasBinding(source) && !keys.QuickLoad.HasBinding(source) && !keys.OpenCommands.HasBinding(source);
                 return true;
             },
             OnBindingAdded = (_, _) => {

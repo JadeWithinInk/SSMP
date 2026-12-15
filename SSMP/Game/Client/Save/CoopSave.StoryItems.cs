@@ -245,7 +245,7 @@ internal partial class CoopSave {
                 }
 
                 var name = parts.Length == 3 ? parts[2] : "an item";
-                Chat(parts[0] == TakeItemChange
+                Notify(parts[0] == TakeItemChange
                     ? Lang.Pick(
                         $"{player.Username} used up {name}, so yours is gone too.",
                         $"{player.Username} 用掉了 {name}，所以你那份也没了。"

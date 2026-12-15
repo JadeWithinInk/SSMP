@@ -9,20 +9,18 @@ namespace SSMP.Ui;
 
 internal sealed class TopRightHud(GameObject canvasRoot, ModSettings settings, UiManager ui) {
     private readonly Canvas _canvas = canvasRoot.GetComponent<Canvas>();
-    private readonly SpeedrunTimerHud _timer = new(canvasRoot, settings);
     private readonly EncounterDpsHud _dps = new(canvasRoot);
     private readonly EncounterSummaryHud _summary = new(canvasRoot);
 
     internal void Tick() {
         var opacity = settings.ShowEncounterDps && EncounterDps.Active ? EncounterDps.Opacity : 0f;
-        var recap = ui.TickReportShortcut();
-        if ((!settings.ShowSpeedrunTimer && opacity <= 0f && recap == null) || HudGlobalHide.IsHidden ||
+        var recap = ui.TickEncounterSummary();
+        if ((opacity <= 0f && recap == null) || HudGlobalHide.IsHidden ||
             GameManager.SilentInstance is not { profileID: > 0, GameState: GameState.PLAYING, IsInSceneTransition: false } game ||
             game.playerData is not { isInventoryOpen: false, permadeathMode: PermadeathModes.Off or PermadeathModes.On } ||
             UIManager.instance?.uiState != UIState.PLAYING ||
             GameCameras.SilentInstance is not { IsInCinematic: false, IsHudVisible: true, mainCamera: { } camera } ||
             camera == null || SceneUtil.IsNonGameplayScene(SceneUtil.GetCurrentSceneName())) {
-            _timer.Hide();
             _dps.Hide();
             _summary.Hide();
             return;
@@ -30,12 +28,9 @@ internal sealed class TopRightHud(GameObject canvasRoot, ModSettings settings, U
 
         var corner = Vector2.Min(camera.pixelRect.max, Screen.safeArea.max);
         var position = (corner - _canvas.pixelRect.max) / _canvas.scaleFactor + new Vector2(-32f, -32f);
-        var timerHeight = _timer.Tick(game, position);
-        var offset = timerHeight > 0f ? timerHeight + 16f : 0f;
         var bottom = Mathf.Max(camera.pixelRect.yMin, Screen.safeArea.yMin);
-        var space = (corner.y - bottom) / _canvas.scaleFactor - 64f - offset;
-        position.y -= offset;
-        if (recap?.Report is { } report) _summary.Show(report, recap.Shortcut.Remaining, position, space);
+        var space = (corner.y - bottom) / _canvas.scaleFactor - 64f;
+        if (recap?.Report is { } report) _summary.Show(report, recap.SummaryTimer.Remaining, position, space);
         else _summary.Hide();
         if (opacity > 0f && EncounterDps.Rows.Count > 0) _dps.Show(EncounterDps.Rows, opacity, position, space);
         else _dps.Hide();

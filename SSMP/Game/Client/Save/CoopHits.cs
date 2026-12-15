@@ -474,10 +474,9 @@ internal partial class CoopHits {
     /// <summary>
     /// Event raised when an attack of a player reaches a creature in this room, one of the local player's or the copy
     /// of one of another player's, and when a player's blow takes health off one, however it comes (see
-    /// <see cref="TakeLoss"/>). With the creature and what struck the hit, if this game knows, for the outline of the
-    /// player's own hero in a fight (FightOutline), which goes on while a creature that was hit is alive.
+    /// <see cref="TakeLoss"/>).
     /// </summary>
-    public event Action<HealthManager, GameObject?>? CreatureHitEvent;
+    public event Action? CreatureHitEvent;
 
     public CoopHits(
         NetClient netClient,
@@ -1666,7 +1665,7 @@ internal partial class CoopHits {
         // Whatever took the hit, a block too. A copy of another player's attack counts as it reaches the creature,
         // although the creature takes their hit as a replay of it rather than from the copy (see MakeDamagerHit)
         if (creature != null && (isRemote || response.response != IHitResponder.Response.None)) {
-            CreatureHitEvent?.Invoke(creature, hit.Source);
+            CreatureHitEvent?.Invoke();
         }
 
         return response;
@@ -1706,7 +1705,7 @@ internal partial class CoopHits {
         };
         var response = MakeDamagerHit(enemy, hit, hero);
         if (response.response == IHitResponder.Response.None) return false;
-        CreatureHitEvent?.Invoke(enemy, hit.Source);
+        CreatureHitEvent?.Invoke();
         return true;
     }
 
