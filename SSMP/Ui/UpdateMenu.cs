@@ -2,7 +2,6 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using SSMP.Game.Settings;
-using SSMP.Ui.Component;
 using SSMP.Ui.Util;
 using SSMP.Util;
 using UnityEngine;
@@ -36,6 +35,7 @@ internal sealed class UpdateMenu {
     private CanvasGroup? _source;
     private bool _interactable, _manual, _backPending;
     private int _frame, _index;
+    private float _notesScale;
     private Transform? _previousMenu;
     private UpdatePage _page;
     private VersionConflict? _conflict;
@@ -116,13 +116,16 @@ internal sealed class UpdateMenu {
         rect.anchoredPosition = new Vector2(x, y);
     }
 
-    private static Text Label(RectTransform parent, string name, int x, int y, int width, float height, int size,
+    private Text Label(RectTransform parent, string name, int x, int y, int width, float height, int size,
         TextAnchor align = TextAnchor.MiddleCenter) {
-        var text = NativeMenuAction.CreateLabel(parent, name, "", size);
-        Place(text.rectTransform, parent, x, y, width, height);
+        var text = Rect(parent, name, x, y, width, height).gameObject.AddComponent<Text>();
+        text.font = _title.font;
+        text.fontSize = size;
+        text.supportRichText = false;
+        text.raycastTarget = false;
         text.alignment = align;
         text.horizontalOverflow = HorizontalWrapMode.Wrap;
-        text.verticalOverflow = VerticalWrapMode.Truncate;
+        text.verticalOverflow = VerticalWrapMode.Overflow;
         return text;
     }
 
@@ -181,6 +184,9 @@ internal sealed class UpdateMenu {
         }
         PadNavigation.KeepSelection(_root);
         if (!_book.gameObject.activeSelf || _entries.Count == 0) return;
+        if (_notesScale != _body.pixelsPerUnit) {
+            ResizeNotes();
+        }
         if (Input.GetKeyDown(KeyCode.PageUp)) Scroll(1);
         if (Input.GetKeyDown(KeyCode.PageDown)) Scroll(-1);
         var wheel = Input.mouseScrollDelta.y;
@@ -315,11 +321,17 @@ internal sealed class UpdateMenu {
         var text = string.Join("\n\n", entry.Sections.Select(section =>
             (section.Title.Length == 0 ? "" : $"<size=29>✦ {section.Title}</size>\n") +
             "<color=#D6DBE7>" + string.Join("\n", section.Lines) + "</color>"));
-        _body.text = ChineseLineBreaks.Mark(text);
+        _body.text = ChineseLineBreaks.MarkFor(_body, text);
         _scroll.StopMovement();
-        _scroll.content.sizeDelta = new Vector2(768, Mathf.Max(ViewHeight, _body.preferredHeight + 8));
         _scroll.content.anchoredPosition = Vector2.zero;
-        var overflow = _scroll.content.sizeDelta.y > ViewHeight;
+        ResizeNotes();
+    }
+
+    private void ResizeNotes() {
+        _notesScale = _body.pixelsPerUnit;
+        var height = Mathf.Max(ViewHeight, Mathf.Ceil(_body.preferredHeight) + 8);
+        _scroll.content.SetSizeWithCurrentAnchors(RectTransform.Axis.Vertical, height);
+        var overflow = height > ViewHeight;
         _up.Root.SetActive(overflow);
         _down.Root.SetActive(overflow);
         LinkButtons();
