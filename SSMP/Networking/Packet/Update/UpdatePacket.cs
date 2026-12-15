@@ -22,9 +22,8 @@ internal abstract class UpdatePacket<TPacketId> : BasePacket<TPacketId> where TP
 
     internal abstract (TPacketId Player, TPacketId Save, TPacketId Hit) DirectUpdateIds { get; }
     internal Dictionary<TPacketId, IPacketData> SendingData => NormalPacketData;
-    internal bool HasExtras => ContainsResentData;
     internal bool OrderedWithCoopEvents { get; set; }
-    internal bool HasPayload => NormalPacketData.Count != 0 || HasExtras;
+    internal bool HasPayload => NormalPacketData.Count != 0 || ContainsResentData;
 
     internal bool HasCoopEvents {
         get {

@@ -1,4 +1,3 @@
-using SSMP.Api.Client;
 using SSMP.Game.Client.Skin;
 using SSMP.Internals;
 using SSMP.Util;
@@ -6,12 +5,9 @@ using UnityEngine;
 
 namespace SSMP.Game.Client;
 
-/// <inheritdoc />
-internal class ClientPlayerData : IClientPlayer {
-    /// <inheritdoc />
+internal class ClientPlayerData {
     public required ushort Id { get; init; }
 
-    /// <inheritdoc />
     public required string Username { get; init; }
 
     /// <summary>
@@ -25,7 +21,6 @@ internal class ClientPlayerData : IClientPlayer {
     public string Room { get; set; } = "";
     public long LastRoomOrder { get; set; } = long.MinValue;
 
-    /// <inheritdoc />
     public bool IsInLocalScene { get; set; }
 
     /// <summary>
@@ -35,10 +30,8 @@ internal class ClientPlayerData : IClientPlayer {
     /// </summary>
     public float HeardAt { get; set; }
 
-    /// <inheritdoc />
     public GameObject? PlayerContainer { get; set; }
 
-    /// <inheritdoc />
     public GameObject? PlayerObject { get; set; }
 
     /// <summary>
@@ -53,7 +46,6 @@ internal class ClientPlayerData : IClientPlayer {
     /// </summary>
     private PositionSequence? _positionSequence;
 
-    /// <inheritdoc />
     public string Skin {
         get;
         set {
@@ -64,6 +56,5 @@ internal class ClientPlayerData : IClientPlayer {
 
     internal SkinLook Look { get; private set; }
 
-    /// <inheritdoc />
     public CrestType CrestType { get; set; }
 }

@@ -18,16 +18,15 @@ internal class ClientConnectionPacket : BasePacket<ClientConnectionPacketId> {
     }
 
     public override bool ReadPacket(Packet packet) {
-        if (!base.ReadPacket(packet)) {
+        if (!base.ReadPacket(packet)) return false;
+        var data = NormalPacketData;
+        if (packet.RemainingBytes != 0 || !data.TryGetValue(ClientConnectionPacketId.ServerInfo, out var raw)) {
+            DiscardPayload();
             return false;
         }
-
-        var data = GetPacketData();
-        if (data.TryGetValue(ClientConnectionPacketId.ServerInfo, out var raw)) {
-            ((ServerInfo) raw).WaitingForBoss = data.Remove(ClientConnectionPacketId.WaitingForBoss);
-            ((ServerInfo) raw).SupportsRoomTargets = data.Remove(ClientConnectionPacketId.RoomTargets);
-            ((ServerInfo) raw).AuthoritativeHostSaves = data.Remove(ClientConnectionPacketId.AuthoritativeHostSaves);
-        }
+        ((ServerInfo) raw).WaitingForBoss = data.Remove(ClientConnectionPacketId.WaitingForBoss);
+        ((ServerInfo) raw).SupportsRoomTargets = data.Remove(ClientConnectionPacketId.RoomTargets);
+        ((ServerInfo) raw).AuthoritativeHostSaves = data.Remove(ClientConnectionPacketId.AuthoritativeHostSaves);
         return true;
     }
 
@@ -35,7 +34,7 @@ internal class ClientConnectionPacket : BasePacket<ClientConnectionPacketId> {
     protected override IPacketData InstantiatePacketDataFromId(ClientConnectionPacketId packetId) {
         return packetId switch {
             ClientConnectionPacketId.ServerInfo => new ServerInfo(),
-            ClientConnectionPacketId.ChunkAddonData => new ChunkAddonData(),
+            ClientConnectionPacketId.Reserved1 => throw new System.FormatException("Reserved handshake bit"),
             _ => new EmptyData()
         };
     }

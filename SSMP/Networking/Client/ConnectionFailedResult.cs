@@ -1,6 +1,3 @@
-using System.Collections.Generic;
-using SSMP.Networking.Packet.Data;
-
 namespace SSMP.Networking.Client;
 
 /// <summary>
@@ -13,16 +10,6 @@ internal class ConnectionFailedResult {
     /// The reason that the connection failed.
     /// </summary>
     public ConnectionFailedReason Reason { get; init; }
-}
-
-/// <summary>
-/// Specialization class of <seealso cref="ConnectionFailedResult"/> for invalid addons.
-/// </summary>
-internal class ConnectionInvalidAddonsResult : ConnectionFailedResult {
-    /// <summary>
-    /// The list of addon data that the server uses to compare against for clients.
-    /// </summary>
-    public required List<AddonData> AddonData { get; init; }
 }
 
 /// <summary>
@@ -39,10 +26,6 @@ internal class ConnectionFailedMessageResult : ConnectionFailedResult {
 /// Enumeration of reasons why the connection failed.
 /// </summary>
 internal enum ConnectionFailedReason {
-    /// <summary>
-    /// The client and server addon do not match.
-    /// </summary>
-    InvalidAddons,
     /// <summary>
     /// The connection timed out (took too long to establish).
     /// </summary>

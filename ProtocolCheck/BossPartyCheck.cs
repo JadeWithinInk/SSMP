@@ -219,7 +219,7 @@ internal static partial class CoopEventOrderCheck {
 
         ServerInfo Login(PausePeer peer, string name = "newcomer") {
             var result = new ServerInfo();
-            Invoke("OnConnectionRequest", peer.Link, new ClientInfo { Username = name, AuthKey = name, AddonData = [ModVersion.AsAddon()] }, result);
+            Invoke("OnConnectionRequest", peer.Link, new ClientInfo { Username = name, AuthKey = name, HandshakeVersion = ModVersion.HandshakeVersion }, result);
             return result;
         }
 

@@ -332,14 +332,6 @@ internal partial class ConnectInterface {
     private static string MsgConnected => Lang.Pick("Successfully connected", "连接成功");
 
     /// <summary>
-    /// Error message for addon mismatch.
-    /// </summary>
-    private static string ErrorInvalidAddons => Lang.Pick(
-        "Failed to connect:\nInvalid addons",
-        "连接失败：\n附加组件对不上"
-    );
-
-    /// <summary>
     /// Error message for internal exceptions (Socket/IO).
     /// </summary>
     private static string ErrorInternal => Lang.Pick("Failed to connect:\nInternal error", "连接失败：\n内部错误");
@@ -2763,7 +2755,6 @@ internal partial class ConnectInterface {
     /// <returns>A formatted error message string.</returns>
     private static string GetFailureMessage(ConnectionFailedResult result, bool waitedForHost) {
         return result.Reason switch {
-            ConnectionFailedReason.InvalidAddons => ErrorInvalidAddons,
             ConnectionFailedReason.SocketException or
                 ConnectionFailedReason.IOException => ErrorInternal,
             ConnectionFailedReason.TimedOut when waitedForHost => ErrorHostNeverAnswered,

@@ -1,6 +1,6 @@
 using System;
 using System.Collections.Generic;
-using SSMP.Api.Addon;
+using SSMP.Util;
 using SSMP.Internals;
 
 namespace SSMP.Networking.Packet.Data;
@@ -18,7 +18,7 @@ internal class ServerInfo : IPacketData {
     /// <summary>
     /// The result of the connection, whether it was accepted.
     /// </summary>
-    public ServerConnectionResult ConnectionResult { get; set; }
+    public ServerConnectionResult ConnectionResult { get; set; } = ServerConnectionResult.RejectedOther;
 
     internal bool WaitingForBoss { get; set; }
     internal bool SupportsRoomTargets { get; set; }
@@ -29,15 +29,7 @@ internal class ServerInfo : IPacketData {
     /// </summary>
     public string ConnectionRejectedMessage { get; set; } = null!;
 
-    /// <summary>
-    /// List of addon data that the server uses.
-    /// </summary>
-    public List<AddonData> AddonData { get; set; } = [];
-
-    /// <summary>
-    /// The order in which the addons have been assigned IDs.
-    /// </summary>
-    public byte[] AddonOrder { get; set; } = null!;
+    internal string HandshakeVersion { get; set; } = ModVersion.HandshakeVersion;
 
     /// <summary>
     /// The server settings for the server. Packaged as a <see cref="Data.ServerSettingsUpdate"/> to allow serialization
@@ -55,12 +47,7 @@ internal class ServerInfo : IPacketData {
         packet.Write((byte) ConnectionResult);
 
         if (ConnectionResult == ServerConnectionResult.Accepted) {
-            packet.Write((byte) AddonOrder.Length);
-
-            foreach (var addonOrderByte in AddonOrder) {
-                packet.Write(addonOrderByte);
-            }
-
+            packet.Write(HandshakeVersion);
             ServerSettingsUpdate.WriteData(packet);
 
             packet.Write((ushort) PlayerInfos.Count);
@@ -72,67 +59,36 @@ internal class ServerInfo : IPacketData {
             return;
         }
 
-        if (ConnectionResult == ServerConnectionResult.InvalidAddons) {
-            var addonDataLength = (byte) System.Math.Min(byte.MaxValue, AddonData.Count);
-
-            packet.Write(addonDataLength);
-
-            for (var i = 0; i < addonDataLength; i++) {
-                packet.Write(AddonData[i].Identifier);
-                packet.Write(AddonData[i].Version);
-            }
-
-            return;
-        }
-
         packet.Write(ConnectionRejectedMessage);
     }
 
-    /// <inheritdoc />
     public void ReadData(IPacket packet) {
-        ConnectionResult = (ServerConnectionResult) packet.ReadByte();
-
-        if (ConnectionResult == ServerConnectionResult.Accepted) {
-            var addonOrderLength = packet.ReadByte();
-            AddonOrder = new byte[addonOrderLength];
-
-            for (var i = 0; i < addonOrderLength; i++) {
-                AddonOrder[i] = packet.ReadByte();
-            }
-
-            ServerSettingsUpdate = new ServerSettingsUpdate();
-            ServerSettingsUpdate.ReadData(packet);
-
-            var length = packet.ReadUShort();
-
-            PlayerInfos = [];
-            for (var i = 0; i < length; i++) {
-                PlayerInfos.Add(PlayerInfo.ReadData(packet));
-            }
-
+        var result = packet.ReadByte();
+        ConnectionResult = ServerConnectionResult.RejectedOther;
+        if (result is 0 or 1) {
+            Handshake.SkipIncompatibleBody(packet);
+            ConnectionRejectedMessage = ModVersion.LegacyHost;
             return;
         }
-
-        if (ConnectionResult == ServerConnectionResult.InvalidAddons) {
-            var addonDataLength = packet.ReadByte();
-
-            AddonData = new List<AddonData>();
-
-            for (var i = 0; i < addonDataLength; i++) {
-                var id = packet.ReadString();
-                var version = packet.ReadString();
-
-                if (id.Length > Addon.MaxNameLength || version.Length > Addon.MaxVersionLength) {
-                    throw new ArgumentException("Identifier or version of addon exceeds max length");
-                }
-
-                AddonData.Add(new AddonData(id, version));
-            }
-
+        if (result == (byte) ServerConnectionResult.RejectedOther) {
+            ConnectionRejectedMessage = packet.ReadString();
             return;
         }
-
-        ConnectionRejectedMessage = packet.ReadString();
+        if (result != (byte) ServerConnectionResult.Accepted) throw new FormatException("Unknown connection result");
+        HandshakeVersion = Handshake.ReadVersion(packet);
+        if (HandshakeVersion != ModVersion.HandshakeVersion) {
+            Handshake.SkipIncompatibleBody(packet);
+            ConnectionRejectedMessage = ModVersion.RejectionForJoining(ModVersion.HandshakeVersion, HandshakeVersion);
+            return;
+        }
+        ServerSettingsUpdate = new ServerSettingsUpdate();
+        ServerSettingsUpdate.ReadData(packet);
+        var length = packet.ReadUShort();
+        PlayerInfos = [];
+        for (var i = 0; i < length; i++) {
+            PlayerInfos.Add(PlayerInfo.ReadData(packet));
+        }
+        ConnectionResult = ServerConnectionResult.Accepted;
     }
 
     /// <summary>

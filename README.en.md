@@ -105,7 +105,6 @@ Press `/` on the title screen or during play. Type the command name and any argu
 - `/coopsave` shows the current co-op save and party. `/coopsave off` switches the save back to solo play.
 - `/copy [slot]` copies a save into an empty slot. `/delete <slot>` requires confirmation and makes a backup before deleting a save.
 - `/memory` replays a defeated boss's memory in its room. `/giveup` abandons a locked encounter.
-- `/addon <enable|disable|list> [addons]` manages client addons.
 
 ### Settings
 

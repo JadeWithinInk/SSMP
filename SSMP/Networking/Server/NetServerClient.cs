@@ -88,10 +88,7 @@ internal class NetServerClient : IDisposable {
         };
         // Create chunk sender/receiver with delegates to the update manager
         ChunkSender = new ChunkSender(UpdateManager.SetSliceData);
-        ChunkReceiver = new ChunkReceiver(UpdateManager.SetSliceAckData) {
-            MaxAllowedChunkSize = Networking.ConnectionManager.MaxPreAuthChunkSize
-        };
-        UpdateManager.EnqueueChunkPacketAction = ChunkSender.EnqueuePacket;
+        ChunkReceiver = new ChunkReceiver(UpdateManager.SetSliceAckData);
         ConnectionManager = new ServerConnectionManager(packetManager, ChunkSender, ChunkReceiver, Id);
     }
 

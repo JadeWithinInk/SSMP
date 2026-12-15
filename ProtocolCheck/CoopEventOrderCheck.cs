@@ -1,7 +1,6 @@
 extern alias production;
 
 using System.Reflection;
-using production::SSMP.Api.Addon;
 using production::SSMP.Game.Client.Save;
 using production::SSMP.Networking;
 using production::SSMP.Networking.Client;
@@ -35,14 +34,26 @@ internal static partial class CoopEventOrderCheck {
         CheckSearchReplacement(interveningHit: false, flushRound: true);
         CheckSearchReplacement(interveningHit: true, flushRound: false);
 
-        var version = ModVersion.AsAddon();
-        Require(version.Version != ModVersion.Short && version.Version.Length <= Addon.MaxVersionLength,
-            "The wire change must be visible to old and new connection handshakes.");
-        Require(ModVersion.TakeFrom([version]) == ModVersion.HandshakeVersion,
-            "The version received in the handshake must match the version used for acceptance.");
+        CheckReservedFields();
 
         Console.WriteLine("Co-op event order passed: both dispatchers, hit-hit-death across packets, " +
                           "sender identity, wrap, Steam duplicates, legacy UDP retransmission and search compaction.");
+    }
+
+    private static void CheckReservedFields() {
+        var source = new ServerUpdatePacket();
+        source.SetSendingPacketData(ServerUpdatePacketId.RoomPauseRequest, new RoomPauseRequest { ObservedRevision = 11 });
+        var packet = new Packet();
+        source.CreatePacket(packet);
+        foreach (var offset in new[] { 5, 2, 1 }) {
+            var wire = packet.ToArray();
+            wire[^offset] = 1;
+            byte[]? leftover = null;
+            var frame = PacketManager.HandleReceivedData(wire, wire.Length, ref leftover).Single();
+            var incoming = new ServerUpdatePacket();
+            Require(!incoming.ReadPacket(frame) && incoming.OnlyHeadersRead && incoming.GetPacketData().Count == 0,
+                "Unsupported trailing sections must not dispatch even a valid room pause request.");
+        }
     }
 
     private static void CheckLinkStatus(bool legacy) {

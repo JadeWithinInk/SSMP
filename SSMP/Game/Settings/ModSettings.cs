@@ -1,6 +1,5 @@
 using System.IO;
 using Newtonsoft.Json;
-using SSMP.Api.Client;
 using SSMP.Game.Client.Save;
 using SSMP.Serialization;
 using SSMP.Ui.Menu;
@@ -11,13 +10,12 @@ namespace SSMP.Game.Settings;
 /// <summary>
 /// Settings class that stores user preferences.
 /// </summary>
-internal class ModSettings : IModSettings {
+internal class ModSettings {
     /// <summary>
     /// The name of the file containing the mod settings.
     /// </summary>
     private const string ModSettingsFileName = "modsettings.json";
 
-    /// <inheritdoc/>
     public event System.Action<string>? ChangedEvent;
     
     /// <summary>
@@ -34,7 +32,6 @@ internal class ModSettings : IModSettings {
 
     public bool CoopActionsHintShown { get; set; }
 
-    /// <inheritdoc/>
     public string ConnectAddress {
         get;
         set {
@@ -44,7 +41,6 @@ internal class ModSettings : IModSettings {
         }
     } = "";
 
-    /// <inheritdoc/>
     public int ConnectPort {
         get;
         set {
@@ -54,7 +50,6 @@ internal class ModSettings : IModSettings {
         }
     } = -1;
 
-    /// <inheritdoc/>
     public string Username {
         get;
         set {
@@ -64,7 +59,6 @@ internal class ModSettings : IModSettings {
         }
     } = "";
 
-    /// <inheritdoc/>
     public bool DisplayPing {
         get;
         set {

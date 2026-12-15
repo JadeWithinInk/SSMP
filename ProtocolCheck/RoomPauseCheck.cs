@@ -3,7 +3,6 @@ extern alias production;
 using System.Collections.Concurrent;
 using System.Reflection;
 using System.Runtime.CompilerServices;
-using production::SSMP.Api.Server;
 using production::SSMP.Game.Server;
 using production::SSMP.Game.Settings;
 using production::SSMP.Networking;
@@ -63,6 +62,17 @@ internal static partial class CoopEventOrderCheck {
         using var guest = AddPeer();
         players[host.Link.Id] = new ServerPlayerData(host.Link.Id, "host", "host", "host") { CurrentScene = "arena" };
         players[guest.Link.Id] = new ServerPlayerData(guest.Link.Id, "guest", "guest", "guest") { CurrentScene = "bench" };
+
+        using (var previous = AddPeer()) {
+            var rejected = new ServerInfo();
+            InvokeServer("OnConnectionRequest", previous.Link,
+                new ClientInfo { Username = "guest", AuthKey = "guest", HandshakeVersion = $"{ModVersion.Short}-23mr" }, rejected);
+            Require(rejected.ConnectionResult == ServerConnectionResult.RejectedOther &&
+                rejected.ConnectionRejectedMessage.Contains(ModVersion.HandshakeVersion) &&
+                players.ContainsKey(guest.Link.Id) && !players.ContainsKey(previous.Link.Id),
+                "An incompatible join must not replace an existing session.");
+            links.TryRemove(previous.Link.Id, out _);
+        }
 
         guest.Client.RequestRoomPause(guest.State.Revision);
         guest.Client.BeginQuickEpoch(7);
@@ -126,7 +136,7 @@ internal static partial class CoopEventOrderCheck {
         void Join(PausePeer peer, string name) {
             var info = new ServerInfo();
             InvokeServer("OnConnectionRequest", peer.Link,
-                new ClientInfo { Username = name, AuthKey = name, AddonData = [ModVersion.AsAddon()] }, info);
+                new ClientInfo { Username = name, AuthKey = name, HandshakeVersion = ModVersion.HandshakeVersion }, info);
             Require(info.ConnectionResult == ServerConnectionResult.Accepted, "The real server join flow rejected the test peer.");
         }
 
@@ -150,7 +160,6 @@ internal static partial class CoopEventOrderCheck {
         SetField(server, "_roomPauseLock", new object());
         SetField(server, "_heldUpTold", new ConcurrentDictionary<ushort, byte>());
         typeof(ServerManager).GetField(nameof(ServerManager.InternalServerSettings))!.SetValue(server, new ServerSettings());
-        SetField(server, "AddonManager", new ServerAddonManager(null!));
         InitializeBossParty(server);
         typeof(ServerManager).GetMethod("RegisterPacketHandlers", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(server, null);
         return server;

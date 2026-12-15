@@ -29,7 +29,7 @@ internal static class CoopSettingsCheck {
             ModVersion.HandshakeVersion != $"{ModVersion.Short}-16mr" &&
             ModVersion.HandshakeVersion != $"{ModVersion.Short}-17mr" &&
             ModVersion.HandshakeVersion != $"{ModVersion.Short}-19mr" &&
-            ModVersion.HandshakeVersion != $"{ModVersion.Short}-20mr" && ModVersion.HandshakeVersion.Length <= 10,
+            ModVersion.HandshakeVersion != $"{ModVersion.Short}-20mr",
             "Peers with incompatible room settings or silk reach must be rejected at the handshake.");
 
         for (var flags = 0; flags < 1024; flags++) {
@@ -60,7 +60,7 @@ internal static class CoopSettingsCheck {
                 "Live updates must apply once per changed co-op rule.");
 
             var join = new ServerInfo {
-                ConnectionResult = ServerConnectionResult.Accepted, AddonOrder = [],
+                ConnectionResult = ServerConnectionResult.Accepted,
                 ServerSettingsUpdate = update, PlayerInfos = []
             };
             var packet = new Packet();
