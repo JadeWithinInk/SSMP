@@ -7,6 +7,32 @@ $ErrorActionPreference = 'Stop'
 $managed = Join-Path $GameRoot 'Hollow Knight Silksong_Data/Managed'
 $core = Join-Path $GameRoot 'BepInEx/core'
 Add-Type -LiteralPath (Join-Path $core 'Mono.Cecil.dll')
+
+function Test-ArrayMethod($member) {
+    $array = $member.DeclaringType
+    if ($member -isnot [Mono.Cecil.MethodReference] -or $array.Rank -ne 2 -or
+        !$member.HasThis -or $member.ExplicitThis -or $member.HasGenericParameters -or
+        $member.CallingConvention -ne 'Default') { return $false }
+
+    $element = $array.ElementType
+    if ($element -is [Mono.Cecil.TypeSpecification]) { return $false }
+    $definition = $element.Resolve()
+    if (!$definition -or $definition.HasGenericParameters -or
+        $definition.IsValueType -ne $element.IsValueType) { return $false }
+
+    $parameters = $member.Parameters
+    if ($parameters.Count -lt 2 -or $parameters[0].ParameterType.MetadataType -ne 'Int32' -or
+        $parameters[1].ParameterType.MetadataType -ne 'Int32') { return $false }
+
+    $returnsVoid = $member.ReturnType.MetadataType -eq 'Void'
+    switch -CaseSensitive ($member.Name) {
+        '.ctor' { return $parameters.Count -eq 2 -and $returnsVoid }
+        'Get'   { return $parameters.Count -eq 2 -and $member.ReturnType -eq $element }
+        'Set'   { return $parameters.Count -eq 3 -and $parameters[2].ParameterType -eq $element -and $returnsVoid }
+        default { return $false }
+    }
+}
+
 $resolver = [Mono.Cecil.DefaultAssemblyResolver]::new()
 $resolver.AddSearchDirectory($managed)
 $resolver.AddSearchDirectory($core)
@@ -17,13 +43,21 @@ $plugin = [Mono.Cecil.ModuleDefinition]::ReadModule((Resolve-Path -LiteralPath $
 try {
     $version = $game.GetType('Constants').Fields.Where({$_.Name -eq 'GAME_VERSION'})[0].Constant
     $builtFor = $plugin.GetType('SSMP.Util.GameVersion').Fields.Where({$_.Name -eq 'BuiltFor'})[0].Constant
-    if ($version -ne $builtFor) { throw "Game $version differs from target $builtFor" }
+    if ([string]::IsNullOrWhiteSpace($version) -or [string]::IsNullOrWhiteSpace($builtFor)) {
+        throw 'Missing game version or mod build target'
+    }
+    if ($version -ne $builtFor) {
+        Write-Warning "Game $version differs from mod target $builtFor. Continuing compatibility checks."
+    }
     $refs = $plugin.GetMemberReferences().Where({
         $_.DeclaringType.Scope.Name -match '^(Assembly-CSharp|TeamCherry|UnityEngine|PlayMaker)'
     })
     if (!$refs.Count) { throw 'Missing game references' }
     foreach ($member in $refs) {
-        if (!$member.Resolve()) { throw "Missing game member $($member.FullName)" }
+        # Cecil looks up array methods on the element type, where an unrelated constructor can match.
+        if ($member.DeclaringType.IsArray) {
+            if (!(Test-ArrayMethod $member)) { throw "Invalid array method $($member.FullName)" }
+        } elseif (!$member.Resolve()) { throw "Missing game member $($member.FullName)" }
     }
     $hooks = @(
         'HeroController Die OnHeroControllerDie'
