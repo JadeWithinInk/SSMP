@@ -32,6 +32,7 @@ internal partial class CoopSave {
     }
 
     private void TickRescueView() {
+        TickRebirths();
         try {
             if (_rescue == null && _rescueTargets.Count == 0 || !_netClient.IsConnected ||
                 _netClient.UpdateManager.RestoringQuickWorld || !IsInGame() ||

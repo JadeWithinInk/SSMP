@@ -1486,9 +1486,10 @@ internal partial class CoopSave {
         // No longer down before being put back on their feet, since giving the body back asks whether anything still
         // holds it (IsHeroTakenByGame)
         if (lying.Outcome == RescueOutcome.Rescued) {
+            var opening = CocoonCentre(_rescueOwnCocoon);
             EndRescueWait();
 
-            if (TryRevive(HeroController.instance, lying)) {
+            if (TryRevive(HeroController.instance, lying, opening)) {
                 if (steelTeam && !SteelPending) ReleaseSteelWriteProtection();
                 yield break;
             }
@@ -1823,6 +1824,7 @@ internal partial class CoopSave {
         if (steelTeam) ProtectSteelSlotWrites();
 
         var gameManager = global::GameManager.instance;
+        EndRebirth(null);
         _rescue = new PendingRescue(scene, position) {
             // Taken now, before the death shown over the player has played any of itself out, so it is the music of
             // the room rather than the music of the death
@@ -2419,8 +2421,9 @@ internal partial class CoopSave {
     /// </summary>
     /// <param name="hero">The hero controller.</param>
     /// <param name="rescue">The wait that is ending, which holds what was playing before the death.</param>
+    /// <param name="opening">Centre of the moving cocoon before it was removed.</param>
     /// <returns>Whether the player was put back on their feet.</returns>
-    private bool TryRevive(HeroController? hero, PendingRescue rescue) {
+    private bool TryRevive(HeroController? hero, PendingRescue rescue, Vector3? opening) {
         var playerData = PlayerData.instance;
         if (hero == null || playerData == null) {
             return false;
@@ -2661,13 +2664,19 @@ internal partial class CoopSave {
             );
             Logger.Info("Pulled back up after a death instead of going to the bench");
 
+            var opened = CocoonRebirth.Opened(rescue.KnockedOut, rescue.Chase, rescue.StandUpNote != null,
+                rescue.Hits, RescueHits);
+            var showOpening = opened && CanShowRebirth(rescue.Scene);
             foreach (var member in GetCheckedMembers()) {
-                var helped = !rescue.Chase && !rescue.KnockedOut && rescue.StandUpNote == null &&
-                    rescue.Hits >= RescueHits && rescue.HitsBy.GetValueOrDefault(member.Id) > 0;
+                var helped = opened && rescue.HitsBy.GetValueOrDefault(member.Id) > 0;
                 Send(new CoopSaveUpdate {
                     Kind = CoopSaveUpdateKind.RescueStoodUp, TargetId = member.Id,
-                    Key = rescue.Key, Part = (ushort) (helped ? 1 : 0)
+                    Key = rescue.Key, Part = (ushort) (helped ? 1 : 0),
+                    Scene = showOpening ? rescue.Scene : ""
                 });
+            }
+            if (showOpening) {
+                BeginRebirth(null, hero.gameObject, opening ?? hero.transform.position);
             }
 
             return true;
@@ -2951,6 +2960,7 @@ internal partial class CoopSave {
             return;
         }
 
+        EndRebirth(player.Id);
         _rescueUpdateKeys[player.Id] = update.Key;
         Logger.Info($"{player.Username} went down in '{update.Scene}' ({update.Key})");
 
@@ -3308,6 +3318,7 @@ internal partial class CoopSave {
     /// <param name="update">The rescue generation the player stood up from.</param>
     private void OnRescueStoodUp(ClientPlayerData player, CoopSaveUpdate update) {
         if (update.Key != 0 && update.Key < _rescueUpdateKeys.GetValueOrDefault(player.Id)) return;
+        ConfirmRebirth(player, update);
         if (update.Part == 1 && _checkedMembers.Contains(player.Id)) {
             EncounterDps.Current?.ConfirmRescue(player.Id, update.Key);
         }
@@ -3349,6 +3360,7 @@ internal partial class CoopSave {
         }
 
         _rescueTargets[playerId] = new RescueTarget(playerId, waiting.Scene, cocoon, false);
+        _observedCocoons.Observe(playerId, waiting.Key);
 
         // Their body is in the cocoon now, so it stops standing beside it. Nothing ever took it away before: the
         // death that crosses over is an animation like any other, and the animation of a death simply stops on its
@@ -3695,6 +3707,7 @@ internal partial class CoopSave {
     /// Shows or takes away the cocoons of waiting members when the local player changes rooms.
     /// </summary>
     private void OnRescueSceneChanged() {
+        ResetRebirths();
         ResetRescueView();
         try {
             foreach (var target in _rescueTargets.Values.ToList()) {
@@ -3715,6 +3728,7 @@ internal partial class CoopSave {
     /// waiting for a rescue of its own.
     /// </summary>
     private void ResetRescue() {
+        ResetRebirths();
         ResetRescueView();
         if (_rescue is { Outcome: RescueOutcome.Waiting } rescue) {
             rescue.Outcome = RescueOutcome.Ended;
@@ -3742,6 +3756,7 @@ internal partial class CoopSave {
     /// </summary>
     /// <param name="playerId">The member.</param>
     private void ForgetRescueOf(ushort playerId) {
+        EndRebirth(playerId);
         _rescue?.SteelTeam?.MemberLeft(playerId);
         RemoveRescueTarget(playerId);
         ForgetChaseDeath(playerId);
@@ -3762,6 +3777,8 @@ internal partial class CoopSave {
         if (!_rescueTargets.TryGetValue(playerId, out var target)) {
             return;
         }
+
+        NoteOpening(target);
 
         // Not the pick-up the local player is taking, which goes once the taking is over (PullUpByHand.IsTaken)
         if (target.Cocoon != null &&
