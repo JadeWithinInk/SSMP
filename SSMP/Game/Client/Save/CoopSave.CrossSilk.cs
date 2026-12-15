@@ -92,7 +92,7 @@ internal partial class CoopSave {
         if (_cross.Peer == null) {
             var actions = InputHandler.Instance.inputActions;
             var start = CoopHeld() && actions.Attack.WasPressed && !actions.Down.IsPressed && !actions.Up.IsPressed &&
-                !actions.Cast.IsPressed && !_bracing && !_releaseTetherKey;
+                !actions.Cast.IsPressed && _stance != BraceStance.Ground && !_releaseTetherKey;
             var candidate = PlayerData.instance.silk > 0 ? SilkTarget(hero, now, start) : null;
             if (candidate is not { } target || !ActionPeer(target, out var other)) {
                 StopCrossSilk();

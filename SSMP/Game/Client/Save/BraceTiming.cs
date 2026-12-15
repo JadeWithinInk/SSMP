@@ -4,10 +4,23 @@ using SSMP.Networking.Packet.Data;
 namespace SSMP.Game.Client.Save;
 
 internal static class BraceTiming {
-    private const float LiftSeconds = 51f / 60f;
+    internal static void WriteStance(CoopSaveUpdate update, BraceStance stance, string token) {
+        update.Part = 1;
+        update.PartCount = (ushort) (stance == BraceStance.Air ? 1 : 0);
+        update.ObjectPath = token;
+    }
+
+    internal static void ReadStance(CoopSaveUpdate update, VitalsSample sample) {
+        if (update.Part != 1 || !Guid.TryParseExact(update.ObjectPath, "N", out _) ||
+            !float.IsFinite(update.PlayTime) || update.PlayTime < 0f) return;
+        sample.BraceToken = update.ObjectPath;
+        sample.AirBrace = update.PartCount == 1;
+    }
+
+    internal static float LiftSeconds(int frames, float fps) => MathF.Min(CoopBounceWindow.Cooldown, frames / fps);
 
     internal static bool Rising(float elapsed, int frames, float fps) =>
-        elapsed >= 0f && elapsed < MathF.Max(LiftSeconds, frames / fps);
+        elapsed >= 0f && elapsed < LiftSeconds(frames, fps);
 
     internal static int Frame(float elapsed, int frames, float fps) =>
         System.Math.Clamp((int) (elapsed * fps), 0, frames - 1);

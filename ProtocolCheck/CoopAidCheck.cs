@@ -3,7 +3,7 @@ extern alias production;
 using production::SSMP.Game.Client.Save;
 using production::SSMP.Networking.Packet;
 using production::SSMP.Networking.Packet.Data;
-using Sample = SSMP.Game.Client.Save.VitalsSample;
+using Sample = production::SSMP.Game.Client.Save.VitalsSample;
 
 namespace ProtocolCheck;
 
@@ -22,11 +22,16 @@ internal static class CoopAidCheck {
         var token = Guid.NewGuid().ToString("N");
         var vitals = RoundTrip(new CoopSaveUpdate {
             Kind = CoopSaveUpdateKind.TeammateVitals, PlayerId = 9, TargetId = 7, Key = 123,
-            Scene = "Room", Sequence = 12, Amounts = [2, 6, 0, 4, 9], Part = 1, PartnerKey = token, PlayTime = 10
+            Scene = "Room", Sequence = 12, Amounts = [2, 6, 0, 4, 9], Part = 1, PartnerKey = token, PlayTime = 10,
+            ObjectPath = Guid.NewGuid().ToString("N")
         });
         var sample = new Sample();
-        bool Read(ulong seq, bool brace, float time) => sample.Receive(123, "Room", 1, vitals.Key, vitals.Scene,
-            seq, vitals.Amounts, time, brace, vitals.PartnerKey, vitals.PlayTime);
+        bool Read(ulong seq, bool brace, float time) {
+            if (!sample.Receive(123, "Room", 1, vitals.Key, vitals.Scene,
+                    seq, vitals.Amounts, time, brace, vitals.PartnerKey, vitals.PlayTime)) return false;
+            if (brace) BraceTiming.ReadStance(vitals, sample);
+            return true;
+        }
         Require(Read(vitals.Sequence, vitals.Part == 1, 5f) && sample.Bracing(1, 5.2f) &&
             !sample.Bracing(2, 5.2f) && !sample.Bracing(1, 6f), "A brace persisted across a room or timeout.");
         Require(Read(14, false, 6f) && !Read(13, true, 6.1f) && !sample.Bracing(1, 6.2f),
