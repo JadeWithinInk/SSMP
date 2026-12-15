@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using SSMP.Game.Client.Save;
+using SSMP.Game.Client.Skin;
 using SSMP.Game.Settings;
 using SSMP.Ui;
 using SSMP.Util;
@@ -168,7 +169,7 @@ internal class FightOutline {
             return;
         }
 
-        var colour = PlayerManager.OwnColour(_modSettings);
+        var colour = CloakColours.OwnHighlight;
         if (_outline == null || _outline.transform.parent != hero.transform) {
             Remove();
             _outline = OwnFigureOutline.Attach(hero.gameObject, colour, Reach);

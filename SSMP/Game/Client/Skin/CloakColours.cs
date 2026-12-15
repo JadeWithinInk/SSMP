@@ -18,6 +18,8 @@ internal static class CloakColours {
     public static Color Kept => ToColor(_settings.CloakRgb ?? CloakPalette.Indigo);
 
     public static Color Display => ToColor(SelectedRgb ?? CloakPalette.Original);
+    public static Color OwnHighlight => Highlight(SelectedRgb);
+    public static Color Highlight(int? cloakRgb) => ToColor(CloakPalette.Highlight(cloakRgb));
 
     public static bool MatchesTeammate() {
         var rgb = SelectedRgb ?? CloakPalette.Original;

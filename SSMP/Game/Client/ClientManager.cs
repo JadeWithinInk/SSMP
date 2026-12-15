@@ -407,8 +407,6 @@ internal class ClientManager : IClientManager {
         _playerData = new Dictionary<ushort, ClientPlayerData>();
 
         _playerManager = new PlayerManager(serverSettings, modSettings, netClient, _playerData);
-        _modSettings.ChangedEvent += OnModSettingChanged;
-        Skin.CloakColours.Changed += OnCloakColourChanged;
         _animationManager = new AnimationManager(netClient, _playerManager, serverSettings, _playerData);
         TeammateEffects.Start(modSettings);
         _mapManager = new MapManager(netClient, serverSettings, modSettings);
@@ -1204,7 +1202,7 @@ internal class ClientManager : IClientManager {
             _playerManager.AddNameToPlayer(
                 HeroController.instance.gameObject,
                 _username!,
-                _playerManager.LocalPlayerTeam
+                Skin.CloakColours.SelectedRgb
             );
         }
 
@@ -1251,7 +1249,7 @@ internal class ClientManager : IClientManager {
             _playerManager.AddNameToPlayer(
                 HeroController.instance.gameObject,
                 _username!,
-                _playerManager.LocalPlayerTeam
+                Skin.CloakColours.SelectedRgb
             );
         }
 
@@ -1289,6 +1287,7 @@ internal class ClientManager : IClientManager {
     /// once the player has stopped dragging a slider.
     /// </summary>
     private void OnLocalSkinLookChanged() {
+        _playerManager.RedrawOwnName();
         _skinLookDueAt = Time.unscaledTime + 1f;
     }
 
@@ -1747,26 +1746,6 @@ internal class ClientManager : IClientManager {
 
         Logger.Warn($"Nothing said what is in this room, so asking again (attempt {_sceneResyncsAsked})");
         _netClient.UpdateManager.SetSceneResyncRequest();
-    }
-
-    /// <summary>
-    /// Callback for when something about the settings of this machine changed, so that a choice about how this
-    /// player's own name is drawn takes effect where it was made rather than the next time the game starts.
-    /// </summary>
-    /// <param name="settingName">The name of what changed.</param>
-    private void OnModSettingChanged(string settingName) {
-        if (settingName is nameof(Settings.ModSettings.BoldOwnName)
-            or nameof(Settings.ModSettings.ColourOwnName)
-            or nameof(Settings.ModSettings.OwnNameColour)
-            or nameof(Settings.ModSettings.ColourFromCloak)) {
-            _playerManager.RedrawOwnName();
-        }
-    }
-
-    private void OnCloakColourChanged() {
-        if (_modSettings.ColourFromCloak && _modSettings.ColourOwnName && HeroController.UnsafeInstance != null) {
-            _playerManager.RedrawOwnName();
-        }
     }
 
     /// <summary>

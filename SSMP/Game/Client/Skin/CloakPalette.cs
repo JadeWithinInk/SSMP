@@ -36,12 +36,24 @@ internal readonly record struct CloakPalette(int Shadow, int Main, int Light) {
             }
         }
 
-        return new CloakPalette(Mix(0x130C29, 47), rgb, Mix(0xFFF4EF, 32));
+        return new CloakPalette(Mix(rgb, 0x130C29, 47), rgb, Mix(rgb, 0xFFF4EF, 32));
+    }
 
-        int Mix(int target, int percent) {
-            int Channel(int shift) =>
-                (((rgb >> shift) & 255) * (100 - percent) + ((target >> shift) & 255) * percent + 50) / 100;
-            return (Channel(16) << 16) | (Channel(8) << 8) | Channel(0);
+    public static int Highlight(int? cloakRgb) {
+        const int minLuma = 160;
+        var rgb = cloakRgb ?? Original;
+        var luma = .2126 * (rgb >> 16) + .7152 * ((rgb >> 8) & 255) + .0722 * (rgb & 255);
+        if (luma >= minLuma) {
+            return rgb;
         }
+
+        var whitePercent = (int) System.Math.Ceiling(100 * (minLuma - luma) / (255 - luma));
+        return Mix(rgb, 0xFFFFFF, whitePercent);
+    }
+
+    private static int Mix(int rgb, int target, int percent) {
+        int Channel(int shift) =>
+            (((rgb >> shift) & 255) * (100 - percent) + ((target >> shift) & 255) * percent + 50) / 100;
+        return (Channel(16) << 16) | (Channel(8) << 8) | Channel(0);
     }
 }

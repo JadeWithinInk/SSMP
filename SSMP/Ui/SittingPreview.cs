@@ -179,28 +179,27 @@ internal class SittingPreview : MonoBehaviour {
         return preview;
     }
 
-    /// <summary>
-    /// Show the choices as they stand now: the colour and weight of her name, and her outline.
-    /// </summary>
     public void Refresh() {
+        var colour = CloakColours.OwnHighlight;
         if (_name != null) {
-            _name.color = Color.white;
-            PlayerManager.DrawAsOwnName(_name, _modSettings);
+            _name.color = colour;
         }
 
         if (_outline != null) {
-            _outline.SetColour(PlayerManager.OwnColour(_modSettings));
+            _outline.SetColour(colour);
             _outline.SetLit(_modSettings.OutlineOwnHeroInFights);
         }
     }
 
     private void OnEnable() {
+        CloakColours.Changed += Refresh;
         if (!_hero.IsValid() && !_failed) {
             _hero = Addressables.LoadAssetAsync<GameObject>(HeroAddress);
         }
     }
 
     private void OnDisable() {
+        CloakColours.Changed -= Refresh;
         LetGo();
     }
 
@@ -233,15 +232,6 @@ internal class SittingPreview : MonoBehaviour {
             if (username != _shownName) {
                 ShowName(username);
             }
-        }
-
-        // Her outline and her name may follow the colour of the cloak, which is chosen on the page while she sits there
-        if (_outline != null) {
-            _outline.SetColour(PlayerManager.OwnColour(_modSettings));
-        }
-
-        if (_name != null && _modSettings.ColourOwnName) {
-            _name.color = PlayerManager.OwnColour(_modSettings);
         }
     }
 
@@ -279,7 +269,7 @@ internal class SittingPreview : MonoBehaviour {
         animator.AnimationCompleted = (sitting, _) => sitting.Play(RestClips[Random.Range(0, RestClips.Length)]);
         animator.Play(SitClip);
 
-        _outline = OwnFigureOutline.Attach(figure, PlayerManager.OwnColour(_modSettings), Reach);
+        _outline = OwnFigureOutline.Attach(figure, CloakColours.OwnHighlight, Reach);
 
         _name = PlayerManager.CreateUsername(_rig).GetComponent<TextMeshPro>();
         ShowName(_username());
@@ -324,11 +314,7 @@ internal class SittingPreview : MonoBehaviour {
             return;
         }
 
-        // Drawn as the name over the hero in the room is
-        var drawn = username.ToUpper();
-        _name.font = Resources.FontManager.PickInGameNameFont(drawn);
-        _name.text = drawn;
-        Refresh();
+        PlayerManager.SetUsername(_name, username, CloakColours.SelectedRgb);
     }
 
     /// <summary>

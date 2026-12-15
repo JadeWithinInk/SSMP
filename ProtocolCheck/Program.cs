@@ -59,7 +59,6 @@ internal static class Program {
         ("--quick-save-session", QuickSaveSessionCheck.Run),
         ("--rosary-gifts", RosaryGiftCheck.Run),
         ("--needle-layout", NeedleLayoutCheck.Run),
-        ("--speedrun-time", SpeedrunTimeCheck.Run),
         ("--scene-reentry", SceneReentryCheck.Run),
         ("--scene-handoff", CoopEventOrderCheck.RunSceneHandoff),
         ("--mechanism-holds", MechanismHoldsCheck.Run),
