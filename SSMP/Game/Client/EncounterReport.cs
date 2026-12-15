@@ -48,18 +48,24 @@ internal sealed class EncounterReport {
     internal bool Victory { get; }
     internal bool Arena { get; }
     internal double Seconds { get; }
+    internal int Wave { get; }
+    internal long TotalDamage { get; }
+    internal double TeamDps => Seconds > 0 ? TotalDamage / Seconds : 0;
+    internal bool MutualRescue => Complete && Rows.Count == 2 && Rows[0].Rescues > 0 && Rows[1].Rescues > 0;
     internal bool Complete { get; }
     internal IReadOnlyList<EncounterReportRow> Rows { get; }
+    internal EncounterReportRow? Highlight { get; }
 
     internal EncounterReport(string scene, string id, bool arena, bool victory, double seconds,
-        List<(string Name, EncounterStats Stats, bool Complete, double Time)> players) {
+        List<(string Name, EncounterStats Stats, bool Complete, double Time)> players, int wave = 0) {
         Scene = scene;
         Id = id;
         Arena = arena;
         Victory = victory;
         Seconds = seconds;
         Complete = players.All(p => p.Complete);
-        var total = players.Sum(p => (long) p.Stats.Damage);
+        Wave = arena ? wave : 0;
+        TotalDamage = Complete ? players.Sum(p => (long) p.Stats.Damage) : 0;
         var mostRescues = players.Max(p => p.Stats.Rescues);
         var standing = players.Count(p => !p.Stats.Down);
         var finishers = players.Count(p => p.Stats.Finisher);
@@ -77,10 +83,16 @@ internal sealed class EncounterReport {
                 if (stats.BestStreak >= 3) awards |= EncounterTitle.Butterfly;
             }
 
-            rows.Add(new EncounterReportRow(name, rows.Count == 0, complete, stats, total, seconds, awards));
+            rows.Add(new EncounterReportRow(name, rows.Count == 0, complete, stats, TotalDamage, seconds, awards));
         }
 
         Rows = rows;
+        if (Complete) {
+            Highlight = rows.Find(r => (r.Awards & EncounterTitle.CloseCall) != 0)
+                ?? rows.Find(r => (r.Awards & EncounterTitle.LastStanding) != 0)
+                ?? rows.Find(r => (r.Awards & EncounterTitle.Healer) != 0)
+                ?? rows.Find(r => r.Awards != EncounterTitle.None);
+        }
     }
 }
 

@@ -38,9 +38,11 @@ While waiting in a rescue cocoon, press Jump to watch a surviving teammate in th
 
 In **Pause → Options → Personal settings**, choose when to see teammate health and silk. The default is in combat. You can also choose always, low health only, or off. Distant teammates are dimmed, stale readings are marked unknown and rescue progress replaces vitals while a teammate is in a cocoon. PvP shares vitals only within a team.
 
-During a boss fight or arena, the top-right HUD shows each participant’s average damage per second. The filled diamond marks your row. Phases and waves share one clock, excluding room pauses and cinematics. Results stay for eight seconds. A retry starts a fresh count. Turn off **Boss & arena DPS** in personal settings to hide it. Exploration is never counted.
+During a boss fight or arena, the top-right HUD shows each participant’s average damage per second. The filled diamond marks your row. Phases and waves share one clock, excluding room pauses and cinematics. A retry starts a fresh count. Exploration is never counted.
 
-After victory or a wipe, open **Pause → Last battle** to review the most recent encounter in this session. The report includes duration, damage, share, DPS, hits taken, downs, rescues and parries. Each contributor to a successful rescue gets one assist. Honours are cosmetic and require complete results.
+After victory or a wipe, the summary appears for eight seconds once you regain control. Tap your map button during the prompt to open the report once. Closing it returns you to play. Holds and double taps keep their normal map behavior. The shortcut expires when used, when time runs out or when another fight starts. Turning off **Boss & arena DPS** disables the summary and shortcut too.
+
+**Pause → Last battle** still shows duration, damage, share, DPS, hits taken, downs, rescues, parries and the wave reached in an arena. Each contributor to a successful rescue gets one assist. A duo can see how often they helped each other. Incomplete results hide honours, team totals and shares. Select a teammate and choose **Cheer in chat** to thank them in room chat once per encounter.
 
 Hosts and guests can open **Pause → Options → Personal settings** and choose **Mine only** to adjust their own name's weight and colour, their map icon and combat outlines, enemy health bars, the opacity of teammates' tool and Silk Skill effects, and whether to display ping and packet loss. These choices affect only their own screen.
 

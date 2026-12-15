@@ -749,14 +749,17 @@ internal partial class ArenaCoop {
     }
 
     private static void StartArenaDps(BattleScene arena, ArenaState state) {
-        if (state.DpsId != null || !EncounterRound.CanEnterArena(state.Started, state.LockedIn, state.Wave,
+        if (!EncounterRound.CanEnterArena(state.Started, state.LockedIn, state.Wave,
                 state.Ended || state.LiveEndOwed || state.LiveEndPlayed) || IsCompleted(arena) ||
             arena.gameObject.scene != SceneManager.GetActiveScene()) {
             return;
         }
 
-        state.DpsId = BossRoomCoop.ArenaPartyPath(state.Path);
-        EncounterDps.Begin(state.DpsId, state.Wave == 0);
+        if (state.DpsId == null) {
+            state.DpsId = BossRoomCoop.ArenaPartyPath(state.Path);
+            EncounterDps.Begin(state.DpsId, state.Wave == 0);
+        }
+        EncounterDps.Current?.RecordWave(state.DpsId, state.Wave);
     }
 
     /// <summary>
