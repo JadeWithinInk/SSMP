@@ -15,7 +15,8 @@ internal static class EncounterDpsCheck {
 
     internal static void Run() {
         Require(ModVersion.HandshakeVersion != $"{ModVersion.Short}-9mr" &&
-                ModVersion.HandshakeVersion != $"{ModVersion.Short}-10mr", "Old peers cannot exchange battle reports.");
+                ModVersion.HandshakeVersion != $"{ModVersion.Short}-10mr" &&
+                ModVersion.HandshakeVersion != $"{ModVersion.Short}-19mr", "Old peers cannot exchange battle reports.");
         Require(EncounterDamage.Credited(10, 19, true, false, false) == 10 &&
                 EncounterDamage.Credited(12, 4, null, true, false) == 4 &&
                 EncounterDamage.Credited(12, 4, null, false, false) == 0 &&
@@ -167,7 +168,7 @@ internal static class EncounterDpsCheck {
         round.Add(2, "partner", "b");
         var data = new CoopSaveUpdate {
             Kind = CoopSaveUpdateKind.EncounterDps, PlayerId = 2, Scene = "A", ObjectPath = "Arena",
-            Key = 33, Sequence = 6, Amounts = [100, 0, 0, 0, 0, 0, 24], PlayTime = 10f
+            Key = 33, Sequence = 6, Amounts = [100, 0, 0, 0, 0, 1], PlayTime = 10f
         };
         round.Receive(data);
         data.Sequence = 7;
@@ -311,20 +312,20 @@ internal static class EncounterDpsCheck {
         round.Add(2, "B", "b");
         var packet = new CoopSaveUpdate {
             Kind = CoopSaveUpdateKind.EncounterDps, Scene = "A", ObjectPath = "Boss", PlayerId = 2,
-            Sequence = 8, Key = 12, PlayTime = 1, Amounts = [5, 1, 1, 2, 1, 1, 24]
+            Sequence = 8, Key = 12, PlayTime = 1, Amounts = [5, 1, 1, 2, 1, 1]
         };
         round.Receive(packet);
         packet.Part = 1;
         foreach (var totals in new List<int>[] {
-            [99], [99, 0, 1, 2, 1, 1, 24], [99, 1, 1, 2, 1, 2, 24], [99, 1, 1, 2, -1, 1, 24],
-            [99, 1, 1, 2, 1, 1, 28], [99, 1, 1, 2, 1, 1, 32]
+            [99], [99, 0, 1, 2, 1, 1], [99, 1, 1, 2, 0, 1], [99, 1, 1, 2, -1, 1],
+            [99, 1, 1, 2, 1, 2], [99, 1, 1, 2, 1, 1, 24]
         }) {
             packet.Amounts = totals;
             round.Receive(packet);
         }
 
         round.Leave(2);
-        packet.Amounts = [99, 1, 1, 2, 1, 1, 24];
+        packet.Amounts = [99, 1, 1, 2, 1, 1];
         round.Receive(packet);
         round.Finish();
         var report = round.Report!;
@@ -341,7 +342,7 @@ internal static class EncounterDpsCheck {
         untracked.Record(8);
         untracked.Parry();
         untracked.Down();
-        untracked.Tick(1, data => Require(Wire(data, 1).Amounts.SequenceEqual([8, 0, 1, 0, 1, 0, 1]),
+        untracked.Tick(1, data => Require(Wire(data, 1).Amounts.SequenceEqual([8, 0, 1, 0, 1, 0]),
             "Unexpected counter layout or reliability flag."), true);
         packet.Sequence = 10;
         untracked.Receive(packet);

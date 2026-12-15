@@ -51,31 +51,23 @@ internal sealed class EncounterStats {
     internal int Downs;
     internal int Rescues;
     internal int Parries;
-    internal bool Down;
     internal bool Reliable = true;
-    private int _legacyCounter;
 
-    internal List<int> Pack() => [
-        Damage, Hits, Downs, Rescues, Parries, 0, (Down ? 1 : 0) | (Reliable ? 16 : 0)
-    ];
+    internal List<int> Pack() => [Damage, Hits, Downs, Rescues, Parries, Reliable ? 1 : 0];
 
     internal static bool Valid(List<int> values) =>
-        values.Count == 7 && values[0] >= 0 && values[1] >= 0 && values[2] >= 0 && values[3] >= 0 &&
-        values[4] >= 0 && values[5] >= 0 && values[5] <= values[4] && values[6] is >= 0 and < 32 &&
-        ((values[6] & 1) == 0 || values[2] > 0) && ((values[6] & 2) == 0 || values[0] > 0) &&
-        ((values[6] & 4) == 0 || (values[6] & 2) != 0);
+        values.Count == 6 && values[0] >= 0 && values[1] >= 0 && values[2] >= 0 && values[3] >= 0 &&
+        values[4] >= 0 && values[5] is 0 or 1;
 
     internal bool Accept(List<int> values) {
         if (values[0] < Damage || values[1] < Hits || values[2] < Downs || values[3] < Rescues ||
-            values[4] < Parries || values[5] < _legacyCounter) return false;
+            values[4] < Parries) return false;
         Damage = values[0];
         Hits = values[1];
         Downs = values[2];
         Rescues = values[3];
         Parries = values[4];
-        _legacyCounter = values[5];
-        Down = (values[6] & 1) != 0;
-        Reliable = (values[6] & 16) != 0;
+        Reliable = values[5] != 0;
         return true;
     }
 }

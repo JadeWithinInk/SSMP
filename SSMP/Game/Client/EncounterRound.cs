@@ -29,6 +29,7 @@ internal sealed class EncounterRound(string scene, string id, ulong round, strin
     private double _sinceSend = 1;
     private double _sinceRefresh;
     private bool _dirty = true;
+    private bool _down;
     private ushort _outcome;
     private EncounterReport? _report;
 
@@ -70,28 +71,26 @@ internal sealed class EncounterRound(string scene, string id, ulong round, strin
     }
 
     internal void Hit() {
-        if (!Running || _local.Down) return;
+        if (!Running || _down) return;
         _local.Hits++;
         _dirty = true;
     }
 
     internal void Parry() {
-        if (!Running || _local.Down) return;
+        if (!Running || _down) return;
         _local.Parries++;
         _dirty = true;
     }
 
     internal void Down() {
-        if (!Running || _local.Down) return;
-        _local.Down = true;
+        if (!Running || _down) return;
+        _down = true;
         _local.Downs++;
         _dirty = true;
     }
 
     internal void Revived() {
-        if (!Running || !_local.Down) return;
-        _local.Down = false;
-        _dirty = true;
+        if (Running) _down = false;
     }
 
     internal void Help(ushort id, ulong cocoon) {
