@@ -37,7 +37,7 @@ internal partial class UiManager {
         var ready = playing && hero!.CanInput() && !hero.controlReqlinquished && !hero.IsInputBlocked() &&
                     input!.PauseAllowed && !game!.playerData.disablePause;
         var listen = playing && Application.isFocused && !CoopMessageBox.IsOpen && !InternalChatBox.IsOpen &&
-                     _loanInterface is not { IsOpen: true } && _quickSave is not { IsOpen: true } &&
+                     _giftInterface is not { IsOpen: true } && _quickSave is not { IsOpen: true } &&
                      _connectInterface.PersonalTextInputActive == false;
         var visible = ready && !HudGlobalHide.IsHidden && GameCameras.instance.IsHudVisible &&
                       GameCameras.instance.mainCamera != null;

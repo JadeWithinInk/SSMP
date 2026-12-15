@@ -138,8 +138,7 @@ internal partial class CoopSave {
         if (IsLayoutScene(scene) && !_layouts.ContainsKey(scene)) {
             throw new InvalidOperationException(Lang.Pick("Wait for the maze room to finish loading.", "请等迷宫房间生成完毕。"));
         }
-        if (_savingLoan || _loanSnapshotDirty || CurrencyIsSettling || _askedLoans.Count != 0 ||
-            _incomingLoans.Count != 0 || _loanWallet?.Accounts.Values.Any(a => a.Pending != null) == true) {
+        if (_savingGift || _savedGiftRevision != _giftRevision || CurrencyIsSettling) {
             throw new InvalidOperationException(Lang.Pick("Wait for the rosary transfer to finish.", "请等念珠结算结束。"));
         }
 
@@ -567,7 +566,7 @@ internal partial class CoopSave {
         ResetRaces();
         ResetPrisonCapture();
         ResetClothesGrab();
-        ResetLoanWallet();
+        ResetGiftWallet();
     }
 
     private void ReleaseQuickRuntime() {

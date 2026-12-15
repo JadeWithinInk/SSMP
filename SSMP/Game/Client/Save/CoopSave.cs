@@ -307,7 +307,6 @@ internal partial class CoopSave {
         RegisterDeliveryLookHooks();
         RegisterOwnCreatureHooks();
         RegisterQuestShopHooks();
-        RegisterShopLoanEntry();
         RegisterArrivalHooks();
         RegisterTrapdoorHooks();
         RegisterPrisonCaptureHooks();
@@ -372,7 +371,7 @@ internal partial class CoopSave {
             TakeHeldBeastLocation();
             UpdateCreatureRecovery();
             UpdateSession(hero);
-            UpdateRosaryLoans();
+            UpdateRosaryGifts();
         } catch (Exception e) {
             if (!_updateFailed) {
                 _updateFailed = true;
@@ -826,7 +825,7 @@ internal partial class CoopSave {
         ResetCoopActions(endSession: true);
         ResetTeammateVitals();
         EncounterDps.ClearHistory();
-        ResetLoanWallet();
+        ResetGiftWallet();
         // Every member of the round, and every member that the saves were checked with, hears it
         if (notifyPartner) {
             foreach (var id in _memberChecks.Keys.Union(_checkedMembers).ToList()) {
@@ -1083,7 +1082,7 @@ internal partial class CoopSave {
         _guards.Forget(id);
         if (_carry.Peer == id || _carryTap?.Id == id) ReleaseCarry();
         if (_tether.Peer == id || _tetherTap?.Id == id) StopTether();
-        ForgetLoanPeer(id);
+        ForgetGiftPeer(id);
         var wasChecked = _checkedMembers.Contains(id);
         var hadCheck = _memberChecks.TryGetValue(id, out var check);
         var name = check?.Name ?? username ?? (_playerData.TryGetValue(id, out var gone) ? gone.Username : null);
@@ -1163,7 +1162,7 @@ internal partial class CoopSave {
         ResetQuickConnection();
         ForgetPartLooks(finishLocally: true);
         ResetCreatureConnection();
-        ResetLoanConnections();
+        ResetGiftConnections();
         // Leaving the server while the save holds the player has to give them back, or they stay frozen with nothing
         // left that could ever free them: the hold only lifts when a partner checks in, and there is no partner any
         // more. Reloading the save does not help either, since a save whose partner is missing holds them again.
@@ -1315,8 +1314,8 @@ internal partial class CoopSave {
         }
 
         switch (update.Kind) {
-            case CoopSaveUpdateKind.RosaryLoan:
-                ReceiveLoanUpdate(player, update);
+            case CoopSaveUpdateKind.RosaryGift:
+                ReceiveGiftUpdate(player, update);
                 break;
             case CoopSaveUpdateKind.HostSaveRequest:
                 OnHostSaveRequest(player, update);

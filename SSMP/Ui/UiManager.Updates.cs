@@ -14,7 +14,7 @@ internal partial class UiManager {
 
     private void OpenUpdates(bool check, VersionConflict? conflict = null, UpdatePage page = UpdatePage.Notes) {
         if (_updateMenu is { IsOpen: true } || _bugReportMenu is { IsOpen: true } ||
-            _loanInterface is { IsOpen: true } || _coopSave?.SteelPending == true) return;
+            _giftInterface is { IsOpen: true } || _coopSave?.SteelPending == true) return;
         var source = _pauseSettings is { IsOpen: true } ? _pauseSettings.Root : _connectInterface.MenuRoot;
         if (!source.activeInHierarchy) return;
         _promptUntil = -1;

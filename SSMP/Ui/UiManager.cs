@@ -63,7 +63,7 @@ internal partial class UiManager : IUiManager {
     /// Localization key for the multiplayer button text.
     /// </summary>
     private const string MultiplayerButtonKey = "StartMultiplayerBtn";
-    private const string RosaryLoansButtonKey = "SSMPRosaryLoans";
+    private const string RosaryGiftsButtonKey = "SSMPRosaryGifts";
     private const string PersonalSettingsButtonKey = "SSMPPersonalSettings";
     private const string RoomSettingsButtonKey = "SSMPRoomSettings";
     private const string ReturnRoomButtonKey = "SSMPReturnRoom";
@@ -340,8 +340,8 @@ internal partial class UiManager : IUiManager {
     public CoopPromptInterface CoopPrompt => _coopPromptInterface;
 
     private CoopSave? _coopSave;
-    private LoanInterface? _loanInterface;
-    private MenuButton? _loanSettingsButton;
+    private GiftInterface? _giftInterface;
+    private MenuButton? _giftSettingsButton;
     private MenuButton? _roomSettingsButton, _personalSettingsButton;
     private bool? _showOnlineOptions;
     private RoomSettingsLink? _roomSettingsLink;
@@ -356,8 +356,6 @@ internal partial class UiManager : IUiManager {
     private string? _lastGameplayScene;
     private MenuButton _gameOptionsButton = null!;
     private MenuButton _audioOptionsButton = null!;
-    public Func<int>? ShopLoanShortage { get; set; }
-    public Func<bool>? ShopLoanContextValid { get; set; }
     public void BindCoopSave(CoopSave save) => _coopSave = save;
 
     internal void SetRoomSettings(RoomSettingsLink link) {
@@ -622,7 +620,7 @@ internal partial class UiManager : IUiManager {
         _quickSave?.Reset();
         _updateMenu?.Close();
         _bugReportMenu?.Close();
-        _loanInterface?.Reset();
+        _giftInterface?.Reset();
         _pauseSettings?.Close();
         var isNonGameplayScene = SceneUtil.IsNonGameplayScene(newScene.name);
         if (newScene.name == "Menu_Title") HideMultiplayerMenu();
@@ -642,7 +640,7 @@ internal partial class UiManager : IUiManager {
     /// Handles language system queries for custom text keys.
     /// </summary>
     private bool? OnLanguageHas(string key, string sheet) =>
-        sheet == MainMenuSheet && key is MultiplayerButtonKey or RosaryLoansButtonKey or RoomSettingsButtonKey or PersonalSettingsButtonKey or
+        sheet == MainMenuSheet && key is MultiplayerButtonKey or RosaryGiftsButtonKey or RoomSettingsButtonKey or PersonalSettingsButtonKey or
             QuickSaveButtonKey or ReportButtonKey or ReturnRoomButtonKey ? true : null;
 
     /// <summary>
@@ -650,7 +648,7 @@ internal partial class UiManager : IUiManager {
     /// </summary>
     private string? OnLanguageGet(string key, string sheet) => sheet != MainMenuSheet ? null : key switch {
         MultiplayerButtonKey => Lang.Pick("Start Multiplayer", "开始联机"),
-        RosaryLoansButtonKey => Lang.Pick("Rosary loans", "念珠往来"),
+        RosaryGiftsButtonKey => Lang.Pick("Gift rosaries", "赠送念珠"),
         PersonalSettingsButtonKey => Lang.Pick("Personal settings", "个人设置"),
         RoomSettingsButtonKey => Lang.Pick("Room settings", "房间设置"),
         ReturnRoomButtonKey => Lang.Pick("Save and rejoin room", "保存并回到房间"),
@@ -788,7 +786,7 @@ internal partial class UiManager : IUiManager {
             minigamePromptGroup, CoopPromptInterface.BottomLineTopMargin
         );
         if (_coopSave != null) {
-            _loanInterface = new LoanInterface(this, _coopSave, _netClient, _modSettings);
+            _giftInterface = new GiftInterface(this, _coopSave, _netClient, _modSettings);
             _quickSave = new QuickSaveInterface(UiGameObject!, _coopSave, _modSettings);
         }
     }
@@ -1367,7 +1365,7 @@ internal partial class UiManager : IUiManager {
 
     private void OpenSettings(bool personal) {
         var entry = personal ? _personalSettingsButton : _roomSettingsButton;
-        if (_roomSettingsLink == null || entry == null || _loanInterface is { IsOpen: true } ||
+        if (_roomSettingsLink == null || entry == null || _giftInterface is { IsOpen: true } ||
             (!personal && !_netClient.IsConnected) || UM.menuState != MainMenuState.OPTIONS_MENU ||
             UM.uiState != UIState.PAUSED) return;
         _pauseSettings ??= new PauseSettingsMenu(UiGameObject!, _modSettings, _roomSettingsLink, _connectInterface,
@@ -1376,7 +1374,7 @@ internal partial class UiManager : IUiManager {
     }
 
     private void OpenBugReport(GameObject source) {
-        if (_loanInterface is { IsOpen: true } || _bugReportMenu is { IsOpen: true }) return;
+        if (_giftInterface is { IsOpen: true } || _bugReportMenu is { IsOpen: true }) return;
         _bugReportMenu ??= new BugReportMenu(UiGameObject!.transform);
         var transport = (_lastConnectionAttempt?.Transport ?? _connectInterface.ReportTransport) switch {
             TransportType.SteamRelay => "Steam relay",
@@ -1401,7 +1399,7 @@ internal partial class UiManager : IUiManager {
         if (manager == null || manager.uiState != UIState.PAUSED ||
             manager.menuState != MainMenuState.OPTIONS_MENU) return;
 
-        if (_loanSettingsButton == null) {
+        if (_giftSettingsButton == null) {
             var content = manager.optionsMenuScreen != null ? manager.optionsMenuScreen.transform.Find("Content") : null;
             if (content == null) return;
             var gameOptions = content.Find("GameOptions/GameOptionsButton")?.GetComponent<MenuButton>();
@@ -1410,14 +1408,14 @@ internal partial class UiManager : IUiManager {
             _gameOptionsButton = gameOptions;
             _audioOptionsButton = audioOptions;
 
-            _loanSettingsButton = AddOptionsEntry(gameOptions, 1, RosaryLoansButtonKey, () => _loanInterface?.OpenFromSettings());
+            _giftSettingsButton = AddOptionsEntry(gameOptions, 1, RosaryGiftsButtonKey, () => _giftInterface?.OpenFromSettings());
             _roomSettingsButton = AddOptionsEntry(gameOptions, 2, RoomSettingsButtonKey, () => OpenSettings(false));
             var personalButton = Object.Instantiate(gameOptions, _roomSettingsButton.transform.parent);
             personalButton.name = PersonalSettingsButtonKey;
             _personalSettingsButton = ConfigureOptionsEntry(personalButton, PersonalSettingsButtonKey, () => OpenSettings(true));
             PositionSettingsEntry(_roomSettingsButton, -350, _personalSettingsButton);
-            SetNavigation(_loanSettingsButton, selectOnUp: gameOptions, selectOnDown: _roomSettingsButton);
-            SetNavigation(_roomSettingsButton, selectOnUp: _loanSettingsButton, selectOnDown: audioOptions);
+            SetNavigation(_giftSettingsButton, selectOnUp: gameOptions, selectOnDown: _roomSettingsButton);
+            SetNavigation(_roomSettingsButton, selectOnUp: _giftSettingsButton, selectOnDown: audioOptions);
             _showOnlineOptions = null;
         }
 
@@ -1427,17 +1425,17 @@ internal partial class UiManager : IUiManager {
         if (_showOnlineOptions != online) {
             _showOnlineOptions = online;
             var selected = EventSystem.current?.currentSelectedGameObject;
-            _loanSettingsButton.transform.parent.gameObject.SetActive(online);
+            _giftSettingsButton.transform.parent.gameObject.SetActive(online);
             room.gameObject.SetActive(online);
             PositionSettingsEntry(personal, online ? 350 : 0, online ? room : null);
-            SetNavigation(personal, selectOnUp: online ? _loanSettingsButton : _gameOptionsButton,
+            SetNavigation(personal, selectOnUp: online ? _giftSettingsButton : _gameOptionsButton,
                 selectOnDown: _audioOptionsButton);
-            if (!online && (selected == _loanSettingsButton.gameObject || selected == room.gameObject)) {
+            if (!online && (selected == _giftSettingsButton.gameObject || selected == room.gameObject)) {
                 personal.Select();
             }
         }
 
-        var first = online ? _loanSettingsButton : personal;
+        var first = online ? _giftSettingsButton : personal;
         var last = online ? room : personal;
         if (_gameOptionsButton.navigation.selectOnDown != first) {
             SetNavigation(_gameOptionsButton, selectOnDown: first);
@@ -1492,7 +1490,7 @@ internal partial class UiManager : IUiManager {
             button.gameObject.name = ReportButtonKey;
             button.transform.SetSiblingIndex(options.transform.GetSiblingIndex());
             _reportEntry = ConfigureOptionsEntry(button, ReportButtonKey, () => {
-                if (_quickSave is { IsOpen: true } || _loanInterface is { IsOpen: true } || !_netClient.IsConnected) return;
+                if (_quickSave is { IsOpen: true } || _giftInterface is { IsOpen: true } || !_netClient.IsConnected) return;
                 OpenBattleReport(button, false);
             });
             var reportNav = button.navigation;
@@ -1828,7 +1826,7 @@ internal partial class UiManager : IUiManager {
                 _updateMenu?.Close();
                 _bugReportMenu?.Close();
                 _pauseSettings?.Close();
-                if (_loanInterface?.IsOpen == true) _loanInterface.Reset();
+                if (_giftInterface?.IsOpen == true) _giftInterface.Reset();
                 InternalChatBox.CloseForModal();
             }
             _quickSave.Tick(_netClient.IsConnected, false, null);
@@ -1855,11 +1853,11 @@ internal partial class UiManager : IUiManager {
             else _battleReport.Close();
             return;
         }
-        if (_quickSave is not { IsOpen: true }) _loanInterface?.Tick();
+        if (_quickSave is not { IsOpen: true }) _giftInterface?.Tick();
         UpdateQuickSaveEntry();
-        _quickSave?.Tick(_netClient.IsConnected, _loanInterface is { IsOpen: true } || _pauseSettings is { IsOpen: true } ||
+        _quickSave?.Tick(_netClient.IsConnected, _giftInterface is { IsOpen: true } || _pauseSettings is { IsOpen: true } ||
             InternalChatBox.IsOpen || _connectInterface.PersonalTextInputActive || CoopMessageBox.IsOpen, _quickEntry);
-        if (_pauseSettings is { IsOpen: true } && _loanInterface is not { IsOpen: true }) {
+        if (_pauseSettings is { IsOpen: true } && _giftInterface is not { IsOpen: true }) {
             _pauseSettings.Tick();
         }
         UpdateOptionsEntries();
