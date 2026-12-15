@@ -58,7 +58,7 @@ internal static class EnemyDropSettingsCheck {
             AddonOrder = [3],
             ServerSettingsUpdate = incoming,
             PlayerInfos = [new ServerInfo.PlayerInfo {
-                Id = 9, Username = "Host", Team = default, Skin = "", CrestType = default, SaveKey = "", Room = "Room"
+                Id = 9, Username = "Host", Skin = "", CrestType = default, SaveKey = "", Room = "Room"
             }]
         };
         var joinPacket = new Packet();

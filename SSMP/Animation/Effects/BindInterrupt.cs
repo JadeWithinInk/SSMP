@@ -88,20 +88,9 @@ internal class BindInterrupt : Bind {
         var audio = bellFsm.GetFirstAction<PlayAudioEvent>(stateName);
         AudioUtil.PlayAudio(audio, bindBell);
 
-
         // Remove camera control and haze
         bindBell.DestroyComponentsInChildren<CameraControlAnimationEvents>();
         bindBell.DestroyGameObjectInChildren("haze2 (1)");
-
-        // Add hitbox if appropriate
-        if (ServerSettings.IsPvpEnabled && ShouldDoDamage) {
-            var damager = bindBell.FindGameObjectInChildren("damager");
-            if (damager != null) {
-                AddDamageHeroComponent(damager, ServerSettings.WardingBellDamage);
-                FixRemoteAttack(damager);
-            } else {
-                Logger.Warn("Unable to add damager to warding bell burst");
-            }
-        }
+        FixRemoteAttack(bindBell);
     }
 }

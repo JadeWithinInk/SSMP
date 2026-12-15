@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using SSMP.Api.Addon;
-using SSMP.Game;
 using SSMP.Internals;
 
 namespace SSMP.Networking.Packet.Data;
@@ -149,10 +148,6 @@ internal class ServerInfo : IPacketData {
         /// </summary>
         public required string Username { get; init; }
         /// <summary>
-        /// The team of the player.
-        /// </summary>
-        public required Team Team { get; init; }
-        /// <summary>
         /// The encoded cloak colour, empty for the game's own look.
         /// </summary>
         public required string Skin { get; init; }
@@ -173,7 +168,6 @@ internal class ServerInfo : IPacketData {
         public void WriteData(IPacket packet) {
             packet.Write(Id);
             packet.Write(Username);
-            packet.Write((byte) Team);
             packet.Write(Skin);
             packet.Write((byte) CrestType);
             packet.Write(SaveKey);
@@ -189,7 +183,6 @@ internal class ServerInfo : IPacketData {
             return new PlayerInfo {
                 Id = packet.ReadUShort(),
                 Username = packet.ReadString(),
-                Team = (Team) packet.ReadByte(),
                 Skin = packet.ReadString(),
                 CrestType = (CrestType) packet.ReadByte(),
                 SaveKey = packet.ReadString(),

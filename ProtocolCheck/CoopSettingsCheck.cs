@@ -11,7 +11,11 @@ namespace ProtocolCheck;
 
 internal static class CoopSettingsCheck {
     public static void Run() {
-        var legacy = JsonConvert.DeserializeObject<ServerSettings>("{\"LocalClashHitstop\":false}")!;
+        var legacy = JsonConvert.DeserializeObject<ServerSettings>(
+            """{"LocalClashHitstop":false,"IsPvpEnabled":true,"TeamsEnabled":true,"NeedleDamage":9}""")!;
+        var savedLegacy = JsonConvert.SerializeObject(legacy);
+        Require(!savedLegacy.Contains("IsPvpEnabled") && !savedLegacy.Contains("TeamsEnabled") &&
+            !savedLegacy.Contains("NeedleDamage"), "Retired settings must be ignored when loading old rooms.");
         Require(Flags(new ServerSettings()) == 1023 && Flags(legacy) == 1023 && !legacy.LocalClashHitstop,
             "New and upgraded rooms must enable every co-op action without resetting other rules.");
         var previous = JsonConvert.DeserializeObject<ServerSettings>(
@@ -23,7 +27,9 @@ internal static class CoopSettingsCheck {
         Require(ModVersion.HandshakeVersion != $"{ModVersion.Short}-14mr" &&
             ModVersion.HandshakeVersion != $"{ModVersion.Short}-15mr" &&
             ModVersion.HandshakeVersion != $"{ModVersion.Short}-16mr" &&
-            ModVersion.HandshakeVersion != $"{ModVersion.Short}-17mr" && ModVersion.HandshakeVersion.Length <= 10,
+            ModVersion.HandshakeVersion != $"{ModVersion.Short}-17mr" &&
+            ModVersion.HandshakeVersion != $"{ModVersion.Short}-19mr" &&
+            ModVersion.HandshakeVersion != $"{ModVersion.Short}-20mr" && ModVersion.HandshakeVersion.Length <= 10,
             "Peers with incompatible room settings or silk reach must be rejected at the handshake.");
 
         for (var flags = 0; flags < 1024; flags++) {

@@ -1501,7 +1501,7 @@ internal partial class CoopHits {
     /// Hook for DamageHero.TryClashTinkCollider, which works out a clash of the needle of this game's player with an
     /// attack of a creature: the moment that it stands the game still for is told to the others (see
     /// <see cref="OnFreezeMoment"/>). The attacks of the characters of other players never clash here, as their copies
-    /// do not parry (DamageAnimationEffect.FixRemoteAttack).
+    /// do not parry (RemoteAttackEffect.FixRemoteAttack).
     /// </summary>
     private void OnClashTink(Action<DamageHero, Collider2D> orig, DamageHero self, Collider2D collider) {
         var grabbed = false;

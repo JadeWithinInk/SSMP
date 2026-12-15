@@ -8,7 +8,7 @@ namespace SSMP.Animation.Effects;
 /// <summary>
 /// Animation effect class for the start of a generic dash slash. Used with Hunter, Reaper, Beast, and Shaman crests.
 /// </summary>
-internal class DashSlashAntic : DamageAnimationEffect {
+internal class DashSlashAntic : AnimationEffect {
     /// <summary>
     /// Static instance for access by multiple animation clips in <see cref="AnimationManager"/>.
     /// </summary>

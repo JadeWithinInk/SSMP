@@ -143,7 +143,7 @@ internal partial class CoopSave {
     private void ReceiveBraceImpact(ushort jumper, BraceImpact impact, float now) {
         if (!Bracing && _bouncePartners.Count == 0 || _checkKey == 0 || _checkKey != _actionCheck ||
             _actionRoom != ClientManager.RoomsEntered || !ActionPeer(jumper, out var jumping) ||
-            ActionSettings() is not { CoopActions: true, CoopBounce: true, IsPvpEnabled: false }) return;
+            ActionSettings() is not { CoopActions: true, CoopBounce: true }) return;
         GameObject? support = null;
         if (Bracing && impact.Matches(_braceToken, now)) {
             support = HeroController.SilentInstance?.gameObject;

@@ -302,11 +302,6 @@ internal class ClientManager : IClientManager {
     private readonly Dictionary<ushort, ClientPlayerSettingUpdate> _settingsBeforeArrival = new();
 
     /// <summary>
-    /// The number of the last update of this player's own team taken in, or null if none since it connected.
-    /// </summary>
-    private ushort? _selfSettingVersion;
-
-    /// <summary>
     /// How long to wait after saying we have entered a room before asking again what is in it, in seconds.
     /// </summary>
     private const float SceneResyncWait = 2f;
@@ -349,9 +344,6 @@ internal class ClientManager : IClientManager {
     #region IClientManager properties
 
     /// <inheritdoc />
-    public IPlayerManager PlayerManager => _playerManager;
-
-    /// <inheritdoc />
     public IMapManager MapManager => _mapManager;
 
     /// <inheritdoc />
@@ -386,9 +378,6 @@ internal class ClientManager : IClientManager {
     /// <inheritdoc />
     public event Action<IClientPlayer>? PlayerLeaveSceneEvent;
 
-    /// <inheritdoc />
-    public Team Team => _playerManager.LocalPlayerTeam;
-
     #endregion
 
     public ClientManager(
@@ -409,7 +398,7 @@ internal class ClientManager : IClientManager {
         _playerManager = new PlayerManager(serverSettings, modSettings, netClient, _playerData);
         _modSettings.ChangedEvent += OnModSettingChanged;
         Skin.CloakColours.Changed += OnCloakColourChanged;
-        _animationManager = new AnimationManager(netClient, _playerManager, serverSettings, _playerData);
+        _animationManager = new AnimationManager(netClient, _playerManager);
         TeammateEffects.Start(modSettings);
         _mapManager = new MapManager(netClient, serverSettings, modSettings);
         _uiManager.NeedleSelection.SetRoster(_playerData, _mapManager.CanTrackPlayer);
@@ -454,8 +443,6 @@ internal class ClientManager : IClientManager {
         };
         _coopSave = new CoopSave(netClient, _playerData, modSettings, uiManager) {
             ActionSettings = () => _isHostingServer ? _modSettings.ServerSettings ?? _serverSettings : _serverSettings,
-            IsFriendlyPlayer = player => !_serverSettings.IsPvpEnabled ||
-                _serverSettings.TeamsEnabled && Team != Team.None && player.Team == Team,
             LocalDpsName = () => _username ?? _modSettings.Username,
             IsHeroLockedInArena = _arenaCoop.IsLocalHeroLockedIn,
             IsHeroInWaitingBossRoom = _bossRoomCoop.IsLocalHeroInWaitingRoom,
@@ -532,7 +519,6 @@ internal class ClientManager : IClientManager {
     /// that only need to be done once.
     /// </summary>
     public void Initialize(ServerManager serverManager) {
-        _animationManager.Initialize(_serverSettings);
         _animationManager.IsArriving = () => _bossRoomCoop.IsLocalPlayerArriving;
         _mapManager.Initialize();
 
@@ -1122,7 +1108,6 @@ internal class ClientManager : IClientManager {
         _settingVersion = 0;
         _settingVersions.Clear();
         _settingsBeforeArrival.Clear();
-        _selfSettingVersion = null;
 
         // Update the locally stored server settings
         _serverSettings.SetAllProperties(serverInfo.ServerSettingsUpdate.ServerSettings);
@@ -1140,7 +1125,6 @@ internal class ClientManager : IClientManager {
             _playerData[playerInfo.Id] = new ClientPlayerData {
                 Id = playerInfo.Id,
                 Username = playerInfo.Username,
-                Team = playerInfo.Team,
                 Skin = playerInfo.Skin,
                 CrestType = playerInfo.CrestType,
                 SaveKey = playerInfo.SaveKey,
@@ -1202,11 +1186,7 @@ internal class ClientManager : IClientManager {
 
         // Add the username to the player if we are in-game already
         if (HeroController.instance && HeroController.instance.gameObject) {
-            _playerManager.AddNameToPlayer(
-                HeroController.instance.gameObject,
-                _username!,
-                _playerManager.LocalPlayerTeam
-            );
+            _playerManager.AddNameToPlayer(HeroController.instance.gameObject, _username!);
         }
 
         try {
@@ -1249,11 +1229,7 @@ internal class ClientManager : IClientManager {
         Logger.Debug($"OnHeroControllerStart called, netclient connected: {_netClient.IsConnected}");
 
         if (_netClient.IsConnected) {
-            _playerManager.AddNameToPlayer(
-                HeroController.instance.gameObject,
-                _username!,
-                _playerManager.LocalPlayerTeam
-            );
+            _playerManager.AddNameToPlayer(HeroController.instance.gameObject, _username!);
         }
 
         SendSkinLook();
@@ -1874,20 +1850,9 @@ internal class ClientManager : IClientManager {
         var displayNamesChanged = false;
         var alwaysShowMapChanged = false;
         var onlyCompassChanged = false;
-        var teamsChanged = false;
         var allowSkinsChanged = false;
 
         var newServerSettings = update.ServerSettings;
-
-        // Check whether the PvP state changed
-        if (_serverSettings.IsPvpEnabled != newServerSettings.IsPvpEnabled) {
-            var message = newServerSettings.IsPvpEnabled
-                ? Lang.Pick("Players can now hurt each other", "现在可以互相攻击了")
-                : Lang.Pick("Players can no longer hurt each other", "现在不能互相攻击了");
-
-            UiManager.InternalChatBox.AddMessage(message);
-            Logger.Info(message);
-        }
 
         // Check whether the always show map icons state changed
         if (_serverSettings.AlwaysShowMapIcons != newServerSettings.AlwaysShowMapIcons) {
@@ -1940,18 +1905,6 @@ internal class ClientManager : IClientManager {
             Logger.Info(message);
         }
 
-        // Check whether the teams enabled setting changed
-        if (_serverSettings.TeamsEnabled != newServerSettings.TeamsEnabled) {
-            teamsChanged = true;
-
-            var message = newServerSettings.TeamsEnabled
-                ? Lang.Pick("Teams are now enabled", "队伍功能已开启")
-                : Lang.Pick("Teams are no longer enabled", "队伍功能已关闭");
-
-            UiManager.InternalChatBox.AddMessage(message);
-            Logger.Info(message);
-        }
-
         // Check whether allow skins setting changed
         if (_serverSettings.AllowSkins != newServerSettings.AllowSkins) {
             allowSkinsChanged = true;
@@ -1978,7 +1931,6 @@ internal class ClientManager : IClientManager {
         // Update the settings so callbacks can read updated values
         _serverSettings.SetAllProperties(newServerSettings);
 
-        // Only update the player manager if the either PvP or body damage have been changed
         if (displayNamesChanged) {
             _playerManager.OnServerSettingsUpdated(displayNamesChanged);
         }
@@ -1986,14 +1938,6 @@ internal class ClientManager : IClientManager {
         if (alwaysShowMapChanged || onlyCompassChanged) {
             if (_serverSettings is { AlwaysShowMapIcons: false, OnlyBroadcastMapIconWithCompass: false }) {
                 _mapManager.RemoveAllIcons();
-            }
-        }
-
-        // If the teams setting changed, we invoke the registered event handler if they exist
-        if (teamsChanged) {
-            // If the team setting was disabled, we reset all teams and call the event
-            if (!_serverSettings.TeamsEnabled) {
-                _playerManager.ResetAllTeams();
             }
         }
 
@@ -2195,19 +2139,6 @@ internal class ClientManager : IClientManager {
     private void OnPlayerSettingUpdate(ClientPlayerSettingUpdate settingUpdate) {
         // Each update says all of a player's settings, numbered: one that was lost and came again may arrive after a
         // newer one, which said all of it already
-        if (settingUpdate.Self) {
-            if (_selfSettingVersion is { } taken && (short) (settingUpdate.Version - taken) <= 0) {
-                return;
-            }
-
-            _selfSettingVersion = settingUpdate.Version;
-            if (settingUpdate.UpdateTypes.Contains(PlayerSettingUpdateType.Team)) {
-                _playerManager.OnPlayerTeamUpdate(true, settingUpdate.Team);
-            }
-
-            return;
-        }
-
         var id = settingUpdate.Id;
         if (_settingVersions.TryGetValue(id, out var last) && (short) (settingUpdate.Version - last) <= 0) {
             return;
@@ -2226,26 +2157,18 @@ internal class ClientManager : IClientManager {
 
     /// <summary>
     /// Takes in the settings of another player that an update says, doing nothing again for those that did not change.
-    /// A team counts only while the server has teams: the server keeps the team that a player had when they were
-    /// switched off, which every update of the player's other settings says again.
     /// </summary>
     /// <param name="playerData">The player.</param>
     /// <param name="settingUpdate">The update.</param>
     private void ApplySettings(ClientPlayerData playerData, ClientPlayerSettingUpdate settingUpdate) {
         var id = playerData.Id;
-        if (settingUpdate.UpdateTypes.Contains(PlayerSettingUpdateType.Team) && _serverSettings.TeamsEnabled
-            && playerData.Team != settingUpdate.Team) {
-            _playerManager.OnPlayerTeamUpdate(false, settingUpdate.Team, id);
-        }
-
-        if (settingUpdate.UpdateTypes.Contains(PlayerSettingUpdateType.Skin) && playerData.Skin != settingUpdate.Skin) {
+        if (playerData.Skin != settingUpdate.Skin) {
             _playerManager.OnPlayerSkinUpdate(id, settingUpdate.Skin);
             _uiManager.ConnectInterface.RefreshCloakStatus();
             _mapManager.SetPlayerCloakColour(id, Skin.CloakColours.ToColor(playerData.Look.MapCloakRgb));
         }
 
-        if (settingUpdate.UpdateTypes.Contains(PlayerSettingUpdateType.Crest)
-            && playerData.CrestType != settingUpdate.CrestType) {
+        if (playerData.CrestType != settingUpdate.CrestType) {
             Logger.Info($"Received crest update for player: {id}, {settingUpdate.CrestType}");
             playerData.CrestType = settingUpdate.CrestType;
         }

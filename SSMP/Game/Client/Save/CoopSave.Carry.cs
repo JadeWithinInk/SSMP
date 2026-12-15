@@ -98,7 +98,7 @@ internal partial class CoopSave {
         try {
             if (!InActionSession || _actionCheck != _checkKey || _actionRoom != ClientManager.RoomsEntered ||
                 !PlayingActions(hero) || !CanKeepCarrying(hero) ||
-                ActionSettings() is not { CoopActions: true, CoopHandhold: true, IsPvpEnabled: false } ||
+                ActionSettings() is not { CoopActions: true, CoopHandhold: true } ||
                 _carry.Peer is not { } id || Time.unscaledTime - _lastRideAt >= CarrySession.Lease ||
                 !ActionPeer(id, out var carrier)) {
                 ReleaseCarry();

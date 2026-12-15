@@ -1,7 +1,4 @@
-using System;
 using System.Collections.Generic;
-using System.Linq;
-using SSMP.Game;
 using SSMP.Game.Settings;
 using SSMP.Internals;
 using SSMP.Math;
@@ -41,8 +38,6 @@ internal class ServerUpdateManager : UpdateManager<ClientUpdatePacket, ClientUpd
     /// <typeparam name="T">The type of the generic client packet data.</typeparam>
     /// <returns>An instance of the packet data in the packet.</returns>
     private T FindOrCreatePacketData<T>(ushort id, ClientUpdatePacketId packetId) where T : GenericClientData, new() {
-        // A loop of its own rather than the general one with a closure for each, as the update of every player goes
-        // through here every time it is passed on
         var packetDataCollection = GetOrCreateCollection<T>(packetId);
         var dataInstances = packetDataCollection.DataInstances;
         for (var i = 0; i < dataInstances.Count; i++) {
@@ -54,43 +49,6 @@ internal class ServerUpdateManager : UpdateManager<ClientUpdatePacket, ClientUpd
 
         var packetData = new T { Id = id };
         dataInstances.Add(packetData);
-        return packetData;
-    }
-
-    /// <summary>
-    /// Find or create a packet data instance in the current packet that matches a function.
-    /// </summary>
-    /// <param name="packetId">The ID of the packet data.</param>
-    /// <param name="findFunc">The function to match the packet data.</param>
-    /// <param name="constructFunc">The function to construct the packet data if it does not exist.</param>
-    /// <typeparam name="T">The type of the generic client packet data.</typeparam>
-    /// <returns>An instance of the packet data in the packet.</returns>
-    private T FindOrCreatePacketData<T>(
-        ClientUpdatePacketId packetId,
-        Func<T, bool> findFunc,
-        Func<T> constructFunc
-    ) where T : IPacketData, new() {
-        PacketDataCollection<T> packetDataCollection;
-
-        // Try to get existing collection and find matching data
-        if (CurrentUpdatePacket.TryGetSendingPacketData(packetId, out var iPacketDataAsCollection)) {
-            packetDataCollection = (PacketDataCollection<T>) iPacketDataAsCollection;
-
-            // Search for existing packet data
-            var dataInstances = packetDataCollection.DataInstances;
-            foreach (var existingData in dataInstances.Cast<T>().Where(findFunc)) {
-                return existingData;
-            }
-        } else {
-            // Create new collection if it doesn't exist
-            packetDataCollection = new PacketDataCollection<T>();
-            CurrentUpdatePacket.SetSendingPacketData(packetId, packetDataCollection);
-        }
-
-        // Create and add new packet data
-        var packetData = constructFunc();
-        packetDataCollection.DataInstances.Add(packetData);
-
         return packetData;
     }
 
@@ -428,54 +386,26 @@ internal class ServerUpdateManager : UpdateManager<ClientUpdatePacket, ClientUpd
     }
 
     /// <summary>
-    /// Add a player setting update to the current packet for the receiving player: their team.
-    /// </summary>
-    /// <param name="version">How many changes of the player's settings the server has told of, this one included.
-    /// </param>
-    /// <param name="team">The team of the player.</param>
-    public void AddPlayerSettingUpdateData(ushort version, Team team) {
-        lock (Lock) {
-            var playerSettingUpdate = FindOrCreatePacketData(
-                ClientUpdatePacketId.PlayerSetting,
-                packetData => packetData.Self,
-                () => new ClientPlayerSettingUpdate { Self = true }
-            );
-
-            playerSettingUpdate.Version = version;
-            playerSettingUpdate.UpdateTypes.Add(PlayerSettingUpdateType.Team);
-            playerSettingUpdate.Team = team;
-        }
-    }
-
-    /// <summary>
     /// Add a player setting update to the current packet for another player: all of their settings.
     /// </summary>
     /// <param name="id">The ID of the player.</param>
     /// <param name="version">How many changes of the player's settings the server has told of, this one included.
     /// </param>
-    /// <param name="team">The team of the player.</param>
     /// <param name="skin">The encoded cloak colour.</param>
     /// <param name="crestType">The type of crest that the player has.</param>
     public void AddOtherPlayerSettingUpdateData(
         ushort id,
         ushort version,
-        Team team,
         string skin,
         CrestType crestType
     ) {
         lock (Lock) {
-            var playerSettingUpdate = FindOrCreatePacketData(
-                ClientUpdatePacketId.PlayerSetting,
-                packetData => packetData.Id == id && !packetData.Self,
-                () => new ClientPlayerSettingUpdate { Id = id }
+            var playerSettingUpdate = FindOrCreatePacketData<ClientPlayerSettingUpdate>(
+                id, ClientUpdatePacketId.PlayerSetting
             );
 
             playerSettingUpdate.Version = version;
-            playerSettingUpdate.UpdateTypes.Add(PlayerSettingUpdateType.Team);
-            playerSettingUpdate.Team = team;
-            playerSettingUpdate.UpdateTypes.Add(PlayerSettingUpdateType.Skin);
             playerSettingUpdate.Skin = skin;
-            playerSettingUpdate.UpdateTypes.Add(PlayerSettingUpdateType.Crest);
             playerSettingUpdate.CrestType = crestType;
         }
     }

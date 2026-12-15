@@ -66,7 +66,7 @@ internal enum ClientUpdatePacketId {
     PlayerDeath = 14,
 
     /// <summary>
-    /// Notify that a player has changed settings (such as team or skin).
+    /// Notify that a player has changed settings (cloak colour or crest).
     /// </summary>
     PlayerSetting = 15,
 

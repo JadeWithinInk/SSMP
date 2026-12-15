@@ -8,7 +8,7 @@ namespace SSMP.Animation.Effects.Movement;
 /// <summary>
 /// Class for the animation effect of Faydown Cloak (double jump).
 /// </summary>
-internal class FaydownCloak : DamageAnimationEffect {
+internal class FaydownCloak : AnimationEffect {
     /// <summary>
     /// The name of the game object for the effect for checking if it exists on a player object already.
     /// </summary>
@@ -47,7 +47,7 @@ internal class FaydownCloak : DamageAnimationEffect {
 
         // Play sawtooth circlet if appropriate
         if (effectInfo is [1]) {
-            SawtoothCirclet.PlayCirclet(playerObject, ShouldDoDamage && ServerSettings.IsPvpEnabled, ServerSettings);
+            SawtoothCirclet.PlayCirclet(playerObject);
         }
     }
 }

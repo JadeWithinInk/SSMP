@@ -111,7 +111,6 @@ internal class BindBurst : Bind {
 
     /// <summary>
     /// Plays the appropriate Claw Mirror animation.
-    /// Adds a damage component if appropriate.
     /// </summary>
     private void PlayMirror(GameObject playerObject, bool upgraded) {
         // Get claw prefabs
@@ -131,25 +130,8 @@ internal class BindBurst : Bind {
             return;
         }
 
+        FixRemoteAttack(claw);
         claw.SetActive(true);
-        
-        // Add hitbox if appropriate
-        if (ServerSettings.IsPvpEnabled && ShouldDoDamage) {
-            var damagerParent = claw.FindGameObjectInChildren("Trobbio_dazzle_flash");
-            var damager = damagerParent?.FindGameObjectInChildren("hero_dazzle_flash_damager");
-            if (damager == null) {
-                Logger.Warn("Couldn't find claw mirror damager");
-                return;
-            }
-
-            damager.layer = AttackLayer;
-
-            var damage = upgraded ? ServerSettings.ClawMirrorUpgradedDamage : ServerSettings.ClawMirrorDamage;
-            var damageComponent = AddDamageHeroComponent(damager, damage);
-            damageComponent.hazardType = GlobalEnums.HazardType.EXPLOSION;
-
-            FixRemoteAttack(damager);
-        }
     }
 
     /// <summary>
@@ -207,8 +189,7 @@ internal class BindBurst : Bind {
             witchBind.DestroyComponent<WitchBindEffects>();
         }
 
-        // Toggle damage depending on if PVP is on or not
-        SetWitchDamagers(witchBind);
+        FixRemoteAttack(witchBind);
 
         // Play tentacles audio
         var audio = GetOrFindBindFsm().GetFirstAction<PlayAudioEvent>("Witch Tentancles!");
@@ -223,23 +204,6 @@ internal class BindBurst : Bind {
             0,
             0f
         );
-    }
-
-    /// <summary>
-    /// Adds or removes hero damage components from Witch Crest bind
-    /// </summary>
-    private void SetWitchDamagers(GameObject witchBind) {
-        // Loop through all children, looking for all the ones called "Damager"
-        for (var i = 0; i < witchBind.transform.childCount; i++) {
-            var child = witchBind.transform.GetChild(i);
-            if (!child.name.StartsWith("Damager")) {
-                continue;
-            }
-
-            // Add or remove damage component from Damager object
-            SetDamageHeroState(child.gameObject);
-            FixRemoteAttack(child.gameObject);
-        }
     }
 
     /// <summary>

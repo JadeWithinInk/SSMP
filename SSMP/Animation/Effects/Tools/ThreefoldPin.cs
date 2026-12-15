@@ -63,7 +63,7 @@ internal class ThreefoldPin : BaseAttackTool {
     /// <param name="onWall">If the player is on a wall or not.</param>
     /// <param name="poisoned">If the pin is poisoned or not.</param>
     /// <param name="placement">Where the thrower's pin went.</param>
-    private void SpawnPin(
+    private static void SpawnPin(
         GameObject modifiedPrefab,
         GameObject playerObject,
         bool onWall,
@@ -74,6 +74,7 @@ internal class ThreefoldPin : BaseAttackTool {
         var player = playerObject.transform.position;
         var pin = modifiedPrefab.Spawn(player);
         if (!pin) return;
+        FixRemoteAttack(pin);
 
         // The way the pin flies: the way the player faces, or away from the wall they are on
         var facingDirection = playerObject.transform.localScale.x * (onWall ? -1 : 1);
@@ -89,16 +90,10 @@ internal class ThreefoldPin : BaseAttackTool {
 
         body.linearVelocity = placement.Velocity;
 
-        SetDamageHeroState(pin, ServerSettings.ThreefoldPinDamage);
-        pin.AddComponentIfNotPresent<RemoteAttackComponent>();
-
-        // Set poison settings and deflection
+        // Set poison settings
         if (pin.TryGetComponent<ToolPin>(out var controller)) {
             StraightPin.SetPinPoison(controller, poisoned);
-
-            // Allows deflecting pins, but causes some side effects that make it look a bit worse (disappears
-            // immediately after hitting walls)
-            controller.tinked = ServerSettings.IsPvpEnabled && ShouldDoDamage;
+            controller.tinked = false;
         }
     }
 }

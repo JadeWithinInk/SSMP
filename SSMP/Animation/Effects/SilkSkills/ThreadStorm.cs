@@ -162,7 +162,7 @@ internal class ThreadStorm : BaseSilkSkill {
             damager.transform.localScale = new Vector3(0.8f, 0.8f, 1);
             AnimateScaleReset(damager);
 
-            SetDamageHeroStateCalculated(damager, ServerSettings.ThreadStormDamage, isVolt, isShaman);
+            PrepareSkillAttack(damager);
             damager.SetActive(true);
         } else {
             Logger.Warn("Unable to set damager for Thread Storm");

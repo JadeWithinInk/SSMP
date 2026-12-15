@@ -13,19 +13,7 @@ namespace SSMP.Animation.Effects.Tools;
 internal class FleaBrew : BaseAttackTool {
     private const string ParticlesName = "Flea Brew Particles";
 
-    /// <summary>
-    /// Cached modified versions of the poisoned flea brew trail that hurt the local player, one for each character of
-    /// another player, which wears what that player wears (see HeroCopies).
-    /// </summary>
-    private static readonly Dictionary<GameObject, GameObject> HurtingPoisonTrails = new();
-
-    /// <summary>
-    /// Cached modified versions of the poisoned flea brew trail that do not hurt the local player, one for each
-    /// character of another player. Each brew spawns its trail from one of the two for as long as it lasts, so setting
-    /// up a single one for every brew changed the trails of brews still running: of another remote player, or from
-    /// before PvP was turned off.
-    /// </summary>
-    private static readonly Dictionary<GameObject, GameObject> HarmlessPoisonTrails = new();
+    private static readonly Dictionary<GameObject, GameObject> PoisonTrails = new();
 
     /// <summary>
     /// Cached values of sprite flashes for Flea Brews.
@@ -72,7 +60,7 @@ internal class FleaBrew : BaseAttackTool {
 
         // Set up poison clouds
         if (isPoison) {
-            SetPoisonTrail(playerObject, particles, ShouldDoDamage && ServerSettings.IsPvpEnabled);
+            SetPoisonTrail(playerObject, particles);
         }
 
         // Play sprite flash
@@ -152,17 +140,7 @@ internal class FleaBrew : BaseAttackTool {
         StopBrew(playerObject, handle);
     }
 
-    /// <summary>
-    /// Has the poisoned Flea Brew particles of a remote player spawn a copy of the poison trail: marked as that
-    /// player's attack, without the poison that the trail leaves on creatures, and hurting the local player only with
-    /// PvP on. Without PvP the particles spawned the trail of the game, which poisoned the creatures of this game while
-    /// the trail in the game of the player who drank the brew poisoned theirs, and the game that runs a creature took
-    /// the poison of both. The particles are made for this player alone, so the trail they spawn is theirs to change.
-    /// </summary>
-    /// <param name="playerObject">The character of the player who drank the brew.</param>
-    /// <param name="particles">The poisoned Flea Brew particle spawner.</param>
-    /// <param name="hurtsPlayers">Whether the trail hurts the local player.</param>
-    private void SetPoisonTrail(GameObject playerObject, GameObject particles, bool hurtsPlayers) {
+    private static void SetPoisonTrail(GameObject playerObject, GameObject particles) {
         // Find the prefab spawner
         var spawnerObj = particles.FindGameObjectInChildren("Trail Spawner");
         if (!spawnerObj) return;
@@ -172,23 +150,14 @@ internal class FleaBrew : BaseAttackTool {
         }
 
         // Set up a modified version of the prefab
-        var trails = hurtsPlayers ? HurtingPoisonTrails : HarmlessPoisonTrails;
-        if (!trails.TryGetValue(playerObject, out var trail) || !trail) {
+        if (!PoisonTrails.TryGetValue(playerObject, out var trail) || !trail) {
             var prefab = spawner.prefab;
             if (!prefab) return;
 
-            trail = MakePoisonTrail(prefab, particles.transform, hurtsPlayers);
+            trail = MakePoisonTrail(prefab, particles.transform);
             if (!trail) return;
 
-            trails[playerObject] = trail;
-        }
-
-        // Set the damage every time the brew is used, as the damage amount can change
-        if (hurtsPlayers) {
-            var damager = trail.FindGameObjectInChildren("damager");
-            if (damager) {
-                SetDamageHeroState(damager, true, ServerSettings.PoisonBrewDamage);
-            }
+            PoisonTrails[playerObject] = trail;
         }
 
         // Set the spawner's prefab
@@ -200,15 +169,14 @@ internal class FleaBrew : BaseAttackTool {
     /// </summary>
     /// <param name="prefab">The trail of the game.</param>
     /// <param name="parent">Where to make it.</param>
-    /// <param name="hurtsPlayers">Whether it hurts the local player.</param>
     /// <returns>The modified trail, or null if it could not be made.</returns>
-    private GameObject? MakePoisonTrail(GameObject prefab, Transform parent, bool hurtsPlayers) {
+    private static GameObject? MakePoisonTrail(GameObject prefab, Transform parent) {
         var trail = EffectUtils.SpawnGlobalPoolObject(prefab, parent, 0);
         if (!trail) return null;
 
         trail.SetActive(false);
-        trail.name = hurtsPlayers ? "Hornet Poison Trail Hurting" : "Hornet Poison Trail Harmless";
-        trail.AddComponentIfNotPresent<RemoteAttackComponent>();
+        trail.name = "Hornet Poison Trail";
+        FixRemoteAttack(trail);
 
         // The poison on creatures is counted in the game of the player who drank the brew, whose own trail leaves
         // it on them there
@@ -221,14 +189,6 @@ internal class FleaBrew : BaseAttackTool {
         var recycler = trail.AddComponent<AutoRecycleSelf>();
         recycler.afterEvent = GlobalEnums.AfterEvent.TIME;
         recycler.timeToWait = 1.1f;
-
-        var damager = trail.FindGameObjectInChildren("damager");
-        if (damager) {
-            SetDamageHeroState(damager, hurtsPlayers, ServerSettings.PoisonBrewDamage);
-            if (hurtsPlayers) {
-                damager.layer = 17;
-            }
-        }
 
         return trail;
     }
