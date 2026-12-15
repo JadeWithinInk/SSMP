@@ -168,7 +168,7 @@ internal partial class CoopSave {
             var from = message.PlayerId;
             var host = IsSceneHost?.Invoke() == true;
             if (!InActionSession || _actionCheck != _checkKey || _actionRoom != ClientManager.RoomsEntered ||
-                ActionSettings() is not { CoopActions: true, CoopCrossSilk: true, IsPvpEnabled: false } ||
+                ActionSettings() is not { CoopActions: true, CoopCrossSilk: true } ||
                 !SharesVitals(from) || !_playerData[from].IsInLocalScene ||
                 (!host && IsSceneClient?.Invoke() != true) || !SilkSnareRules.Route(message.Part, !host, host) ||
                 !SilkSnareRules.Read(message, _checkKey, _visitRoom, _visit, out var token) ||

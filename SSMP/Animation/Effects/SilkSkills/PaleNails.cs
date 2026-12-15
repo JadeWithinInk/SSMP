@@ -232,10 +232,9 @@ internal class PaleNails : BaseSilkSkill {
             nail.transform.localScale = Vector3.one;
             TeammateEffects.Faint(nail, true);
 
-            // Set the damage state
             var damager = nail.FindGameObjectInChildren("Enemy Damager");
             if (damager) {
-                SetDamageHeroStateCalculated(damager, ServerSettings.PaleNailsDamage, isVolt, isShaman);
+                PrepareSkillAttack(damager);
             }
 
             // Remove interfering components
@@ -381,14 +380,7 @@ internal class PaleNails : BaseSilkSkill {
         wallCheck = fsm.GetAction<ConvertBoolToFloat>(followRightName, 7);
         wallCheck?.trueValue = wallTrueVar;
 
-        // Remove hooks
-        var hook = fsm.GetAction<FsmStateActionInjector>(followLeftName, 12);
-        hook?.Uninject();
-
-        hook = fsm.GetAction<FsmStateActionInjector>(followRightName, 12);
-        hook?.Uninject();
-
-        hook = fsm.GetAction<FsmStateActionInjector>("Fire Antic", 0);
+        var hook = fsm.GetAction<FsmStateActionInjector>("Fire Antic", 0);
         hook?.Uninject();
 
         // Remove track trigger
@@ -495,13 +487,11 @@ internal class PaleNails : BaseSilkSkill {
 
     /// <summary>
     /// Encodes a target object's position into a byte array.
-    /// Also includes the volt filament status and if the target is a player or not.
     /// </summary>
     /// <param name="target">The target of a nail.</param>
     /// <returns>The bytes to send over the network.</returns>
     public static byte[] EncodeTargetInfo(GameObject target) {
         var position = target.transform.position;
-        var isPlayer = target.GetComponent<CoroutineCancelComponent>() != null;
 
         // Convert floats to ushorts, scaling to preserve some precision, and offsetting to keep negative values
         var x = (ushort) ((position.x * PositionScale) + PositionOffset);
@@ -513,10 +503,8 @@ internal class PaleNails : BaseSilkSkill {
             (byte) (x & 0xFF),
             (byte) (x >> 8),
             (byte) (y & 0xFF),
-            (byte) (y >> 8),
-            (byte) (isPlayer ? 1 : 0)
+            (byte) (y >> 8)
         ];
-
     }
 
     /// <summary>
@@ -531,72 +519,27 @@ internal class PaleNails : BaseSilkSkill {
     /// </summary>
     /// <param name="info">The effect info received over the network.</param>
     /// <returns>The information about the target, or null if no target.</returns>
-    private static NailTarget? DecodeTargetInfo(byte[]? info) {
-        if (info == null || info.Length < 6) return null;
+    private static Vector2? DecodeTargetInfo(byte[]? info) {
+        if (info == null || info.Length < 5) return null;
 
         // Convert two bytes to ushorts, then to floats.
         // Offset to restore the range to a short.
-        var x = (float) BitConverter.ToUInt16([info[1], info[2]], 0) - PositionOffset;
-        var y = (float) BitConverter.ToUInt16([info[3], info[4]], 0) - PositionOffset;
-
-        // Undo precision scaling
-        var position = new Vector2(x / PositionScale, y / PositionScale);
-        var isPlayer = info[5] == 1;
-
-        return new NailTarget {
-            IsPlayer = isPlayer,
-            Position = position
-        };
+        var x = BitConverter.ToUInt16(info, 1) - PositionOffset;
+        var y = BitConverter.ToUInt16(info, 3) - PositionOffset;
+        return new Vector2((float) x / PositionScale, (float) y / PositionScale);
     }
 
-    /// <summary>
-    /// Finds the target of a nail. If a suitable enemy or player wasn't found, the nails will target a new object
-    /// in the given position.
-    /// </summary>
-    /// <param name="target">The target to find.</param>
-    /// <returns>The target object.</returns>
-    private static GameObject FindTarget(NailTarget target) {
-        // Find all players and enemies within 2.5 units of the target
-        var mask = LayerMask.GetMask("Player", "Default", "Enemies");
-
-        // ReSharper disable once Unity.PreferNonAllocApi
-        // Non-alloc version not preferred, because this method is not called frequently enough
-        var inside = Physics2D.OverlapBoxAll(target.Position, new Vector2(2.5f, 2.5f), 0, mask);
-
-        // Prioritize player
-        if (target.IsPlayer) {
-            // CoroutineCancelComponent is on all player objects and nothing else
-            // It may be a good idea to create a custom component specifically for identifying players
-            var player = inside.FirstOrDefault(obj => 
-                (bool) obj.GetComponent<HeroController>() || (bool) obj.GetComponent<CoroutineCancelComponent>()
-            );
-            if (player) {
-                return player.gameObject;
-            }
-        }
-
-        // Find an enemy to target if possible
-        var firstEnemy = inside.FirstOrDefault(obj => obj.gameObject.layer == (int) GlobalEnums.PhysLayers.ENEMIES);
+    private static GameObject FindTarget(Vector2 position) {
+        var firstEnemy = Physics2D.OverlapBox(position, new Vector2(2.5f, 2.5f), 0, LayerMask.GetMask("Enemies"));
         if (firstEnemy) {
             return firstEnemy.gameObject;
         }
 
         // Otherwise just create a placeholder that expires
-        var targetObj = new GameObject {
-            transform = {
-                position = target.Position
-            }
-        };
+        var targetObj = new GameObject();
+        targetObj.transform.position = position;
         targetObj.DestroyAfterTime(5);
 
         return targetObj;
-    }
-
-    /// <summary>
-    /// Information about where/what a nail is targeting.
-    /// </summary>
-    private struct NailTarget {
-        public Vector2 Position;
-        public bool IsPlayer;
     }
 }

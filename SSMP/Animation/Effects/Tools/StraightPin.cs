@@ -47,21 +47,17 @@ internal class StraightPin : BaseAttackTool {
 
         pin.transform.localScale = new Vector3(scale, 1, 1);
 
-        // Set damage settings
-        SetDamageHeroState(pin, ServerSettings.StraightPinDamage);
-        pin.AddComponentIfNotPresent<RemoteAttackComponent>();
+        FixRemoteAttack(pin);
 
         // Set initial velocity
         if (pin.TryGetComponent<Rigidbody2D>(out var body)) {
             body.linearVelocityX = tool.usageOptions.ThrowVelocity.x * scale;
         }
 
-        // Set poison settings and deflection
+        // Set poison settings
         if (pin.TryGetComponent<ToolPin>(out var controller)) {
             SetPinPoison(controller, poisoned);
-
-            // Allows deflecting pins, but causes some side effects that make it look a bit worse (disappears immediately after hitting walls)
-            controller.tinked = ServerSettings.IsPvpEnabled && ShouldDoDamage;
+            controller.tinked = false;
         }
     }
 

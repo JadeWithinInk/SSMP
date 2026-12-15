@@ -65,9 +65,7 @@ internal class Tacks : BaseAttackTool {
         for (var i = 0; i < count; i++) {
             var tack = prefab.Spawn(group.transform);
 
-            // Set damage settings
-            SetDamageHeroState(tack, ServerSettings.TacksDamage);
-            tack.AddComponentIfNotPresent<RemoteAttackComponent>();
+            FixRemoteAttack(tack);
 
             // Where the thrower's tack went
             tack.transform.position = new Vector3(position.x, position.y);
@@ -88,22 +86,6 @@ internal class Tacks : BaseAttackTool {
                     system.Play();
                 }
             }
-
-            // Set FSM transition to destroy tacks when dealing damage to players
-            var fsm = tack.LocateMyFSM("Control");
-            var heroTouchTransition = fsm.GetState("Ready").Transitions.FirstOrDefault(t => t.EventName == "HERO TOUCH");
-
-            if (heroTouchTransition == null) continue;
-
-            FsmState destinationState;
-            if (ShouldDoDamage && ServerSettings.IsPvpEnabled) {
-                destinationState = fsm.GetState("Break");
-            } else {
-                destinationState = fsm.GetState("Hero Touch");
-            }
-
-            heroTouchTransition.ToState = destinationState.Name;
-            heroTouchTransition.ToFsmState = destinationState;
         }
 
         // Said for each throw, with what the first tack is drawn from, as ThrownTool says it of its copies

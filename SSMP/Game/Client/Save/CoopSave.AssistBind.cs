@@ -31,7 +31,7 @@ internal partial class CoopSave {
 
     private bool AidEnabled => _aidHook != null && InActionSession && _actionCheck == _checkKey &&
         _actionRoom == ClientManager.RoomsEntered &&
-        ActionSettings() is { CoopActions: true, CoopHeal: true, IsPvpEnabled: false };
+        ActionSettings() is { CoopActions: true, CoopHeal: true };
 
     private bool HoldCoopBind(Fsm bind) {
         if (!AidEnabled || !_modSettings.Keybinds.CoopAction.IsPressed) return false;

@@ -6,7 +6,7 @@ namespace SSMP.Animation.Effects.Tools;
 /// <summary>
 /// Base class for animation effects of attack tools.
 /// </summary>
-internal abstract class BaseAttackTool : DamageAnimationEffect {
+internal abstract class BaseAttackTool : RemoteAttackEffect {
     /// <summary>
     /// Map of attack tool names to their corresponding enum value.
     /// </summary>

@@ -10,7 +10,7 @@ internal partial class CoopSave {
     private readonly List<Collider2D> _crawlObstacles = [];
     private readonly List<RaycastHit2D> _crawlGround = [];
 
-    private bool CrawlEnabled() => ActionSettings() is { CoopActions: true, CoopCrawl: true, IsPvpEnabled: false };
+    private bool CrawlEnabled() => ActionSettings() is { CoopActions: true, CoopCrawl: true };
 
     private void TickCocoonCrawl(PendingRescue rescue, Camera camera) {
         if (InputHandler.Instance == null || Time.deltaTime <= 0f) return;

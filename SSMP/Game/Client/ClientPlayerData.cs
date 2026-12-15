@@ -54,9 +54,6 @@ internal class ClientPlayerData : IClientPlayer {
     private PositionSequence? _positionSequence;
 
     /// <inheritdoc />
-    public Team Team { get; set; }
-
-    /// <inheritdoc />
     public string Skin {
         get;
         set {

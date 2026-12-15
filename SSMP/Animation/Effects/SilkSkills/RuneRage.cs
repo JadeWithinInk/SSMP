@@ -361,7 +361,7 @@ internal class RuneRage : BaseSilkSkill {
             .FindGameObjectInChildren("damager");
 
         if (damager != null) {
-            SetDamageHeroStateCalculated(damager, ServerSettings.RuneRageDamage, isVolt, isShaman);
+            PrepareSkillAttack(damager);
         }
 
         // Remove extra recycling component

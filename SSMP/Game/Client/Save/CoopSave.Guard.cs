@@ -33,7 +33,7 @@ internal partial class CoopSave {
 
     private void OnGuardActivation(Action<DamageHero> orig, DamageHero self) {
         try {
-            if (_actionCheck != 0 && ActionSettings() is { CoopActions: true, CoopGuard: true, IsPvpEnabled: false }) {
+            if (_actionCheck != 0 && ActionSettings() is { CoopActions: true, CoopGuard: true }) {
                 var activation = _activations.GetValue(self, static _ => new Activation());
                 activation.Previous = activation.Started;
                 activation.Started = FsmTime.RealtimeSinceStartup;
@@ -55,12 +55,12 @@ internal partial class CoopSave {
 
     private bool GuardReady => _guardActivationHook != null && _actionCheck != 0 && _checkKey == _actionCheck &&
         ClientManager.RoomsEntered == _actionRoom && _visit > 0 && InActionSession && PlayingActions(HeroController.instance) &&
-        ActionSettings() is { CoopActions: true, CoopGuard: true, IsPvpEnabled: false };
+        ActionSettings() is { CoopActions: true, CoopGuard: true };
 
     private void RememberGuardStep(Fsm fsm, FsmState state, CoopSaveUpdate? step, bool local) {
         if (fsm.Name != "Control" || step is not { PartCount: 0, FlagValues.Count: 1 } ||
             fsm.ActiveState != state || state.Name != step.StateName || _actionCheck == 0 || step.Scene != _visitRoom ||
-            ActionSettings() is not { CoopActions: true, CoopGuard: true, IsPvpEnabled: false }) return;
+            ActionSettings() is not { CoopActions: true, CoopGuard: true }) return;
         var run = local ? GuardClock.RunId : GuardClock.GuardRunOf(step.PlayerId);
         if (run != 0) _guardSteps[fsm] = new GuardStep(state, state.RealStartTime, step.FlagValues[0], run, local);
     }

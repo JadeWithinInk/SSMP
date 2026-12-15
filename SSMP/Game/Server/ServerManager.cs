@@ -165,11 +165,6 @@ internal abstract partial class ServerManager : IServerManager {
     /// </summary>
     private readonly IServerCommand _kickCommand;
 
-    /// <summary>
-    /// The team command.
-    /// </summary>
-    private readonly IServerCommand _teamCommand;
-
     #endregion
 
     #region IServerManager properties
@@ -191,9 +186,6 @@ internal abstract partial class ServerManager : IServerManager {
 
     /// <inheritdoc />
     public event Action<IServerPlayer>? PlayerLeaveSceneEvent;
-
-    /// <inheritdoc />
-    public event Action<IServerPlayer, Team>? PlayerTeamChangedEvent;
 
     /// <inheritdoc />
     public event Action<IPlayerChatEvent>? PlayerChatEvent;
@@ -249,7 +241,6 @@ internal abstract partial class ServerManager : IServerManager {
         _announceCommand = new AnnounceCommand(_playerData, _netServer);
         _banCommand = new BanCommand(_banList, this);
         _kickCommand = new KickCommand(this);
-        _teamCommand = new TeamCommand(this);
         _helpCommand = new HelpCommand(this);
     }
 
@@ -291,7 +282,6 @@ internal abstract partial class ServerManager : IServerManager {
         CommandManager.RegisterCommand(_announceCommand);
         CommandManager.RegisterCommand(_banCommand);
         CommandManager.RegisterCommand(_kickCommand);
-        CommandManager.RegisterCommand(_teamCommand);
         CommandManager.RegisterCommand(_helpCommand);
     }
 
@@ -305,7 +295,6 @@ internal abstract partial class ServerManager : IServerManager {
         CommandManager.DeregisterCommand(_announceCommand);
         CommandManager.DeregisterCommand(_banCommand);
         CommandManager.DeregisterCommand(_kickCommand);
-        CommandManager.DeregisterCommand(_teamCommand);
         CommandManager.DeregisterCommand(_helpCommand);
     }
 
@@ -1238,7 +1227,7 @@ internal abstract partial class ServerManager : IServerManager {
         }
 
         if (update.Kind == CoopSaveUpdateKind.SilkSnare) {
-            if (!ServerSettings.CoopActions || !ServerSettings.CoopCrossSilk || ServerSettings.IsPvpEnabled ||
+            if (!ServerSettings.CoopActions || !ServerSettings.CoopCrossSilk ||
                 string.IsNullOrEmpty(playerData.CurrentScene) || update.Scene != SceneOf(playerData.CurrentScene)) return;
             update.PlayerId = id;
             foreach (var target in GetCoopTargets(id, update.TargetId, update.RoomTargets)) {
@@ -1251,7 +1240,7 @@ internal abstract partial class ServerManager : IServerManager {
         }
 
         if (update.Kind == CoopSaveUpdateKind.CoopGuard &&
-            (!ServerSettings.CoopActions || !ServerSettings.CoopGuard || ServerSettings.IsPvpEnabled)) return;
+            (!ServerSettings.CoopActions || !ServerSettings.CoopGuard)) return;
         if ((update.Kind is CoopSaveUpdateKind.CoopAid or CoopSaveUpdateKind.CoopGuard ||
              update.Kind == CoopSaveUpdateKind.TeammateVitals && (Client.Save.CarrySignal.IsAction(update.Part) ||
                  update.Part is Client.Save.SilkSignal.Offer or Client.Save.SilkSignal.Live)) &&
@@ -1264,7 +1253,7 @@ internal abstract partial class ServerManager : IServerManager {
             case CoopSaveUpdateKind.RescueOffer:
                 if (update.Sequence != 0) {
                     if (!playerData.Down || playerData.RescueKey != update.Key || !ServerSettings.CoopActions ||
-                        !ServerSettings.CoopCrawl || ServerSettings.IsPvpEnabled) return;
+                        !ServerSettings.CoopCrawl) return;
                     break;
                 }
                 if (update.Key != 0 && update.Key <= playerData.RescueKey) break;
@@ -1299,9 +1288,6 @@ internal abstract partial class ServerManager : IServerManager {
 
         update.PlayerId = id;
         foreach (var target in GetCoopTargets(id, update.TargetId, update.RoomTargets)) {
-            if (update.Kind == CoopSaveUpdateKind.TeammateVitals && ServerSettings.IsPvpEnabled &&
-                (!ServerSettings.TeamsEnabled || playerData.Team == Team.None ||
-                 !_playerData.TryGetValue(target, out var peer) || peer.Team != playerData.Team)) continue;
             _netServer.GetUpdateManagerForClient(target)?.AddCoopSaveUpdateData(update, target);
         }
     }
@@ -1368,95 +1354,16 @@ internal abstract partial class ServerManager : IServerManager {
     private List<ushort> GetCoopTargets(ushort id, ushort targetId, ushort[]? roomTargets = null) =>
         CoopTargets.Resolve(_playerData, id, targetId, roomTargets);
 
-    /// <summary>
-    /// Try to update the team for the player with the given ID.
-    /// </summary>
-    /// <param name="id">The ID of the player.</param>
-    /// <param name="team">The team to change the player to.</param>
-    /// <param name="reason">The reason if the team could not be updated, otherwise null.</param>
-    /// <returns>True if the player's team was updated, false otherwise.</returns>
-    public bool TryUpdatePlayerTeam(ushort id, Team team, [MaybeNullWhen(true)] out string reason) {
-        if (!_playerData.TryGetValue(id, out var playerData)) {
-            Logger.Warn($"Received PlayerTeamUpdate data, but player with ID {id} is not in mapping");
-
-            reason = "Could not find player";
-            return false;
-        }
-
-        Logger.Info($"Received PlayerTeamUpdate data from ({id}, {playerData.Username}) for team: {team}");
-
-        if (!ServerSettings.TeamsEnabled) {
-            Logger.Info("  Teams are not enabled, won't update team");
-
-            reason = "Unable to change team";
-            return false;
-        }
-
-        if (playerData.Team == team) {
-            Logger.Info("  Team is the same as current, won't update team");
-
-            reason = "Already in team";
-            return false;
-        }
-
-        // Update the team in the player data
-        playerData.Team = team;
-
-        // Tell everyone, the player too
-        SendPlayerSettings(playerData, true);
-
-        PlayerTeamChangedEvent?.Invoke(playerData, team);
-
-        reason = null;
-        return true;
-    }
-
-    /// <summary>
-    /// Relays the selected cloak colour and retains it for players who join later.
-    /// </summary>
-    /// <param name="id">The ID of the player.</param>
-    /// <param name="skin">What the player wears, as the text of a SkinLook.</param>
-    private void UpdatePlayerSkin(ushort id, string skin) {
-        if (!_playerData.TryGetValue(id, out var playerData)) {
-            Logger.Warn($"Received what player {id} wears, but they are not in the mapping");
-            return;
-        }
-
-        if (playerData.Skin == skin) {
-            return;
-        }
-
-        Logger.Info(
-            $"Player ({id}, {playerData.Username}) wears: " +
-            (skin.Length == 0 ? "the game's own look" : skin.Replace('\n', ';'))
-        );
-
-        playerData.Skin = skin;
-        SendPlayerSettings(playerData, false);
-    }
-
-    /// <summary>
-    /// Tells every other player all the settings of the given player after one of them changed, numbered, and the
-    /// player themselves their team if asked. Each update says all of them, so the newest that arrives is enough: one
-    /// that was lost and comes again after it is not taken in.
-    /// </summary>
-    /// <param name="playerData">The player.</param>
-    /// <param name="toSelf">Whether to tell the player their team as well.</param>
-    private void SendPlayerSettings(ServerPlayerData playerData, bool toSelf) {
+    private void SendPlayerSettings(ServerPlayerData playerData) {
         var version = ++_settingVersion;
         foreach (var otherId in _playerData.Keys) {
-            var updateManager = _netServer.GetUpdateManagerForClient(otherId);
-            if (otherId != playerData.Id) {
-                updateManager?.AddOtherPlayerSettingUpdateData(
-                    playerData.Id,
-                    version,
-                    playerData.Team,
-                    playerData.Skin,
-                    playerData.CrestType
-                );
-            } else if (toSelf) {
-                updateManager?.AddPlayerSettingUpdateData(version, playerData.Team);
-            }
+            if (otherId == playerData.Id) continue;
+            _netServer.GetUpdateManagerForClient(otherId)?.AddOtherPlayerSettingUpdateData(
+                playerData.Id,
+                version,
+                playerData.Skin,
+                playerData.CrestType
+            );
         }
     }
 
@@ -1676,7 +1583,6 @@ internal abstract partial class ServerManager : IServerManager {
                 new ServerInfo.PlayerInfo {
                     Id = otherId,
                     Username = otherPd.Username,
-                    Team = otherPd.Team,
                     Skin = otherPd.Skin,
                     CrestType = otherPd.CrestType,
                     SaveKey = AuthUtil.GetSaveKey(otherPd.AuthKey),
@@ -1856,8 +1762,7 @@ internal abstract partial class ServerManager : IServerManager {
     }
 
     /// <summary>
-    /// Callback method for when a player setting update is received from a player. This can include changes to their
-    /// team, skin, etc.
+    /// Callback method for when a player setting update is received from a player.
     /// </summary>
     /// <param name="id">The ID of the player.</param>
     /// <param name="playerSettingUpdate">The <see cref="ServerPlayerSettingUpdate"/> packet data.</param>
@@ -1875,30 +1780,30 @@ internal abstract partial class ServerManager : IServerManager {
 
         playerData.SettingUpdateTaken = playerSettingUpdate.Version;
 
-        if (playerSettingUpdate.UpdateTypes.Contains(PlayerSettingUpdateType.Team)) {
-            if (TryUpdatePlayerTeam(id, playerSettingUpdate.Team, out var reason)) {
-                SendMessage(id, $"Team changed to '{playerSettingUpdate.Team}'");
-            } else {
-                SendMessage(id, reason);
-            }
+        var skin = playerSettingUpdate.Skin;
+        var crestType = playerSettingUpdate.CrestType ?? playerData.CrestType;
+        if (playerData.Skin == skin && playerData.CrestType == crestType) {
+            return;
         }
 
-        if (playerSettingUpdate.UpdateTypes.Contains(PlayerSettingUpdateType.Skin)) {
-            UpdatePlayerSkin(id, playerSettingUpdate.Skin);
+        if (playerData.Skin != skin) {
+            Logger.Info(
+                $"Player ({id}, {playerData.Username}) wears: " +
+                (skin.Length == 0 ? "the game's own look" : skin.Replace('\n', ';'))
+            );
+            playerData.Skin = skin;
         }
 
-        if (playerSettingUpdate.UpdateTypes.Contains(PlayerSettingUpdateType.Crest)) {
-            var crestType = playerSettingUpdate.CrestType;
-            if (playerData.CrestType != crestType) {
-                Logger.Info(
-                    $"Received crest update for player: ({id}, {playerData.Username}), " +
-                    $"from '{playerData.CrestType}' to '{crestType}'"
-                );
+        if (playerData.CrestType != crestType) {
+            Logger.Info(
+                $"Received crest update for player: ({id}, {playerData.Username}), " +
+                $"from '{playerData.CrestType}' to '{crestType}'"
+            );
 
-                playerData.CrestType = crestType;
-                SendPlayerSettings(playerData, false);
-            }
+            playerData.CrestType = crestType;
         }
+
+        SendPlayerSettings(playerData);
     }
 
     #endregion

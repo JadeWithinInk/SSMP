@@ -8,7 +8,7 @@ namespace SSMP.Animation.Effects.Movement;
 /// <summary>
 /// Class for the animation effect of Drifter's Cloak (slow fall, ride updrafts).
 /// </summary>
-internal class DriftersCloak : DamageAnimationEffect {
+internal class DriftersCloak : AnimationEffect {
 
     /// <inheritdoc/>
     public override byte[] GetEffectInfo() {
@@ -39,7 +39,7 @@ internal class DriftersCloak : DamageAnimationEffect {
 
         // Enable sawtooth circlet if appropriate
         if (effectInfo is [1]) {
-            SawtoothCirclet.PlayCirclet(playerObject, ShouldDoDamage && ServerSettings.IsPvpEnabled, ServerSettings);
+            SawtoothCirclet.PlayCirclet(playerObject);
         }
 
     }

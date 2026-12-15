@@ -128,9 +128,6 @@ internal class ServerPlayerData : IServerPlayer {
     public ushort AnimationId { get; set; }
 
     /// <inheritdoc />
-    public Team Team { get; set; } = Team.None;
-
-    /// <inheritdoc />
     public string Skin { get; set; } = "";
 
     /// <inheritdoc />

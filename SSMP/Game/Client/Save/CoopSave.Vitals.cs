@@ -48,8 +48,7 @@ internal partial class CoopSave {
         return true;
     }
 
-    private bool SharesVitals(ushort id) => _checkedMembers.Contains(id) && _playerData.TryGetValue(id, out var player) &&
-        IsFriendlyPlayer?.Invoke(player) == true;
+    private bool SharesVitals(ushort id) => _checkedMembers.Contains(id) && _playerData.ContainsKey(id);
 
     private void ReceiveTeammateVitals(CoopSaveUpdate update) {
         if (!HasVitalsSession() || !SharesVitals(update.PlayerId)) return;

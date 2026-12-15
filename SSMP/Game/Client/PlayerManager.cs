@@ -4,7 +4,6 @@ using System.Reflection;
 using MonoMod.RuntimeDetour;
 using SSMP.Animation.Effects;
 using SSMP.Animation.Effects.Tools;
-using SSMP.Api.Client;
 using SSMP.Fsm;
 using SSMP.Game.Client.Skin;
 using SSMP.Game.Settings;
@@ -24,7 +23,7 @@ namespace SSMP.Game.Client;
 /// <summary>
 /// Class that manages player objects, spawning and recycling thereof.
 /// </summary>
-internal class PlayerManager : IPlayerManager {
+internal class PlayerManager {
     /// <summary>
     /// The name of the game object for the player container prefab.
     /// </summary>
@@ -90,19 +89,6 @@ internal class PlayerManager : IPlayerManager {
     /// The collection of active players spawned from and not in the player pool.
     /// </summary>
     private readonly Dictionary<ushort, (GameObject Container, PredictiveInterpolation Interpolation)> _activePlayers;
-
-    /// <inheritdoc/>
-    public Team LocalPlayerTeam { get; private set; } = Team.None;
-
-    /// <summary>
-    /// Event for when the local player's team changes after being received from the server.
-    /// </summary>
-    public event Action<Team>? LocalPlayerTeamChangeEvent;
-
-    /// <summary>
-    /// Event for when any player's team changes after being received from the server.
-    /// </summary>
-    public event Action<IClientPlayer, Team>? PlayerTeamChangeEvent;
 
     public PlayerManager(
         ServerSettings serverSettings,
@@ -442,9 +428,6 @@ internal class PlayerManager : IPlayerManager {
     /// to their default values.
     /// </summary>
     public void OnDisconnect() {
-        // Reset the local player's team
-        LocalPlayerTeam = Team.None;
-
         PlayerTargetRegistry.ClearRemotePlayers();
         NeedolinCoop.ClearRemotePerformers();
 
@@ -716,89 +699,6 @@ internal class PlayerManager : IPlayerManager {
         text.outlineWidth = 0.2f;
         text.outlineColor = Color.black;
         text.color = CloakColours.Highlight(cloakRgb);
-    }
-
-    /// <summary>
-    /// Callback method for when a player team update is received.
-    /// </summary>
-    /// <param name="self">Whether this update is for the local player.</param>
-    /// <param name="team">The new team of the player.</param>
-    /// <param name="playerId">The ID of the player that has updated their team if <paramref name="self"/> is true.
-    /// </param>
-    public void OnPlayerTeamUpdate(bool self, Team team, ushort playerId = 0) {
-        if (self) {
-            Logger.Debug($"Received PlayerTeamUpdate for local player: {Enum.GetName(typeof(Team), team)}");
-
-            UpdateLocalPlayerTeam(team);
-            return;
-        }
-
-        Logger.Debug($"Received PlayerTeamUpdate for ID: {playerId}, team: {Enum.GetName(typeof(Team), team)}");
-
-        UpdatePlayerTeam(playerId, team);
-    }
-
-    /// <summary>
-    /// Reset all teams to None.
-    /// </summary>
-    public void ResetAllTeams() {
-        UpdateLocalPlayerTeam(Team.None);
-
-        foreach (var id in _playerData.Keys) {
-            UpdatePlayerTeam(id, Team.None);
-        }
-    }
-
-    /// <summary>
-    /// Update the team of a player.
-    /// </summary>
-    /// <param name="id">The ID of the player.</param>
-    /// <param name="team">The team that the player should have.</param>
-    private void UpdatePlayerTeam(ushort id, Team team) {
-        if (!_playerData.TryGetValue(id, out var playerData)) {
-            Logger.Debug($"Tried to update team for ID {id} while player data did not exists");
-            return;
-        }
-
-        // Store the old team for invoking the event later
-        var oldTeam = playerData.Team;
-
-        // Update the team in the player data
-        playerData.Team = team;
-
-        if (!playerData.IsInLocalScene || playerData.PlayerContainer == null) {
-            return;
-        }
-
-        if (oldTeam != team) {
-            PlayerTeamChangeEvent?.Invoke(playerData, team);
-        }
-    }
-
-    /// <summary>
-    /// Update the team for the local player.
-    /// </summary>
-    /// <param name="team">The new team of the local player.</param>
-    private void UpdateLocalPlayerTeam(Team team) {
-        var oldTeam = LocalPlayerTeam;
-        LocalPlayerTeam = team;
-
-        if (oldTeam != team) {
-            LocalPlayerTeamChangeEvent?.Invoke(team);
-        }
-    }
-
-    /// <summary>
-    /// Get the team of a player.
-    /// </summary>
-    /// <param name="id">The ID of the player.</param>
-    /// <returns>The team of the player.</returns>
-    public Team GetPlayerTeam(ushort id) {
-        if (!_playerData.TryGetValue(id, out var playerData)) {
-            return Team.None;
-        }
-
-        return playerData.Team;
     }
 
     /// <summary>

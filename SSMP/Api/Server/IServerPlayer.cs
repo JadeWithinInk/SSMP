@@ -1,4 +1,3 @@
-using SSMP.Game;
 using SSMP.Internals;
 using SSMP.Math;
 
@@ -63,11 +62,6 @@ public interface IServerPlayer {
     /// The ID of the last animation of the player.
     /// </summary>
     ushort AnimationId { get; }
-
-    /// <summary>
-    /// The current team of the player.
-    /// </summary>
-    Team Team { get; }
 
     /// <summary>
     /// The encoded cloak colour, empty for the original red.

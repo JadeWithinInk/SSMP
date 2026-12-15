@@ -30,7 +30,7 @@ internal partial class CoopSave {
 
     private bool CanShowRebirth(string scene) {
         try {
-            return InActionSession && !ActionSettings().IsPvpEnabled && scene == SceneUtil.GetCurrentSceneName();
+            return InActionSession && scene == SceneUtil.GetCurrentSceneName();
         } catch (Exception error) {
             ReportRescueViewError(error);
             return false;
@@ -65,7 +65,7 @@ internal partial class CoopSave {
         for (var i = _rebirths.Count - 1; i >= 0; i--) {
             var view = _rebirths[i];
             try {
-                if (InActionSession && !ActionSettings().IsPvpEnabled && view.Tick()) continue;
+                if (InActionSession && view.Tick()) continue;
             } catch (Exception error) {
                 ReportRescueViewError(error);
             }

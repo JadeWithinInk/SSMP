@@ -128,7 +128,7 @@ internal class CrossStitch : BaseSilkSkill {
     }
 
     /// <summary>
-    /// Plays the cross stitch dashing animation that does damage (if appropriate).
+    /// Plays the cross stitch dashing animation.
     /// </summary>
     /// <param name="playerObject">The player who used the skill.</param>
     /// <param name="isShaman">Whether shaman effects should be used.</param>
@@ -152,7 +152,7 @@ internal class CrossStitch : BaseSilkSkill {
             // Add damager
             var damager = slash.FindGameObjectInChildren("Enemy_Damager");
             if (damager != null) {
-                SetDamageHeroStateCalculated(damager, ServerSettings.CrossStitchDamage, isVolt, isShaman);
+                PrepareSkillAttack(damager);
             } else {
                 Logger.Warn("Unable to set damager for Cross Stitch");
             }

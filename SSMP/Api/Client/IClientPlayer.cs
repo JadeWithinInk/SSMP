@@ -1,4 +1,3 @@
-using SSMP.Game;
 using SSMP.Internals;
 using UnityEngine;
 
@@ -33,11 +32,6 @@ public interface IClientPlayer {
     /// The remote character in the local scene. Leave-scene handlers can still access it during their callback.
     /// </summary>
     GameObject? PlayerObject { get; }
-
-    /// <summary>
-    /// The current team of the player.
-    /// </summary>
-    Team Team { get; }
 
     /// <summary>
     /// The encoded cloak colour, empty for the original red.
