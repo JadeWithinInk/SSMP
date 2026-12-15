@@ -39,6 +39,23 @@ internal sealed class EncounterRound(string scene, string id, ulong round, strin
     internal float Opacity => (float) System.Math.Min(1d, System.Math.Max(0d, (8.5d - _sinceFinish) * 2d));
     internal IReadOnlyList<(string Name, double Dps, bool Local)> Rows => _rows;
     internal EncounterReport? Report => Running ? null : _report ??= Snapshot();
+    internal EncounterShortcut Shortcut { get; } = new();
+    internal int Wave { get; private set; }
+    internal string? Cheered { get; private set; }
+
+    internal bool TryCheer(EncounterReportRow row) {
+        if (Cheered != null || row.Local || !row.Complete || Report is not { } report) return false;
+        foreach (var member in report.Rows) {
+            if (member != row) continue;
+            Cheered = row.Name;
+            return true;
+        }
+        return false;
+    }
+
+    internal void RecordWave(string path, int index) {
+        if (Running && Arena && Id == path && index >= Wave && index < int.MaxValue) Wave = index + 1;
+    }
 
     internal static bool CanEnterArena(bool started, bool lockedIn, int wave, bool ending) =>
         started && lockedIn && wave >= 0 && !ending;
@@ -176,7 +193,7 @@ internal sealed class EncounterRound(string scene, string id, ulong round, strin
             players.Add((peer.Name, peer.Stats, peer.Outcome == _outcome && peer.Stats.Reliable, peer.Seconds));
         }
 
-        return new EncounterReport(scene, Id, Arena, _outcome == 1, Duration(), players);
+        return new EncounterReport(scene, Id, Arena, _outcome == 1, Duration(), players, Wave);
     }
 
     internal void Tick(float seconds, Action<CoopSaveUpdate> send, bool finish = false) {

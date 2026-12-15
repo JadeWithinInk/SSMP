@@ -24,6 +24,7 @@ internal static class EncounterDps {
     internal static Func<string, string, ulong, EncounterRound?>? CreateRound { get; set; }
     internal static Action<CoopSaveUpdate>? SendFinal { get; set; }
     internal static EncounterRound? Current => _current;
+    internal static EncounterRound? LastRound => _last;
     internal static EncounterReport? LastReport => _last?.Report;
     internal static bool Active => _current is { Running: true };
     internal static float Opacity => _current?.Opacity ?? 0f;
@@ -38,6 +39,7 @@ internal static class EncounterDps {
         }
 
         if (SceneUtil.IsNonGameplayScene(scene.name)) return;
+        _last?.Shortcut.Close();
         Reset();
         _scene = scene.handle;
         _current = CreateRound?.Invoke(scene.name, id, ++_serial);

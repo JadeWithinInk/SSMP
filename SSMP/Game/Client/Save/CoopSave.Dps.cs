@@ -5,6 +5,7 @@ namespace SSMP.Game.Client.Save;
 
 internal partial class CoopSave {
     internal Func<string>? LocalDpsName { private get; set; }
+    internal bool CanReadReport => _rescue == null && !_held && !QuickBusy && !SteelPending;
 
     private EncounterRound? CreateDpsRound(string scene, string id, ulong round) {
         if (!_netClient.IsConnected || _netClient.UpdateManager.RestoringQuickWorld || !IsInGame()) return null;
@@ -18,8 +19,9 @@ internal partial class CoopSave {
     }
 
     private void TickDps() {
-        if (EncounterDps.Current == null) return;
+        if (EncounterDps.Current == null && EncounterDps.LastRound?.Shortcut.Closed != false) return;
         if (!_netClient.IsConnected || _netClient.UpdateManager.RestoringQuickWorld) {
+            EncounterDps.LastRound?.Shortcut.Close();
             EncounterDps.Reset();
             return;
         }
