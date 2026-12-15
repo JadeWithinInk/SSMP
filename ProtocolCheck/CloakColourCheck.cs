@@ -9,6 +9,13 @@ internal static class CloakColourCheck {
         Require(SkinLook.Encode(null) == "" && SkinLook.Parse("").MapCloakRgb == CloakPalette.Original);
         Require(SkinLook.Parse(null).CloakRgb == null);
         Require(CloakPalette.Presets.Length == 8);
+        foreach (var sheet in new[] { "Knight", "Hornet Cln", "Hornet_Needolin_Windy", "Hornet CrestWeapon Scythe" }) {
+            Require(CloakPalette.IsBody(sheet));
+            Require(CloakPalette.IsBody(sheet + " (SSMP copy 12)"));
+        }
+
+        Require(!CloakPalette.IsBody("Knight Slash Cln (SSMP copy 1)"));
+        Require(!CloakPalette.IsBody("Hornet Boss Cln"));
         var originals = CloakPalette.For(CloakPalette.Original);
         Require(originals == new CloakPalette(0x501F3B, 0x79404B, 0xA86F7C));
         Require(CloakPalette.For(CloakPalette.Indigo) == new CloakPalette(0x23365E, 0x3D6096, 0x749BC5));

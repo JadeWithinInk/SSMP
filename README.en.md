@@ -46,7 +46,7 @@ After victory or a wipe, the summary appears for eight seconds once you regain c
 
 Hosts and guests can open **Pause → Options → Personal settings** and choose **Mine only** to adjust their own name's weight and colour, their map icon and combat outlines, enemy health bars, the opacity of teammates' tool and Silk Skill effects, and whether to display ping and packet loss. These choices affect only their own screen.
 
-In the multiplayer lobby, open **Settings → Cloak colour** to choose a preset or a custom colour. When the room allows it, teammates can see your cloak colour without installing another mod. Map icons use each player's cloak colour for the outline. You can also match your name and combat outline to your cloak.
+In the multiplayer lobby, open **Settings → Cloak colour** to choose a preset or a custom colour. When the room allows it, teammates can see your cloak colour without installing another mod. The menu flags a colour already in use by a teammate. Map icons use each player's cloak colour for the outline. You can also match your name and combat outline to your cloak.
 
 Co-op actions are on by default. The host can disable all or individual actions in **Pause → Options → Room settings → Co-op actions**. Rebind the co-op key (default `G` or click the left stick) in **Pause → Co-op save → Co-op key**. Only duet effects remain available in PvP.
 

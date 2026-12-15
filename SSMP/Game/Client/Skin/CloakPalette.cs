@@ -1,3 +1,6 @@
+using System;
+using SSMP.Util;
+
 namespace SSMP.Game.Client.Skin;
 
 internal readonly record struct CloakPalette(int Shadow, int Main, int Light) {
@@ -14,6 +17,13 @@ internal readonly record struct CloakPalette(int Shadow, int Main, int Light) {
         ("Rose", "蔷薇粉", new(0x713354, 0xB56782, 0xE1A3B1)),
         ("Frost", "霜蓝", new(0x34536F, 0x6999B2, 0xB1D2DD))
     ];
+
+    public static bool IsBody(string sheet) {
+        var copy = sheet.IndexOf(CopyUtil.SheetCopyMark, StringComparison.Ordinal);
+        var name = copy < 0 ? sheet : sheet.Substring(0, copy);
+        return name is "Knight" or "Hornet Cln" or "Hornet_Needolin_Windy" ||
+               name.StartsWith("Hornet CrestWeapon", StringComparison.Ordinal);
+    }
 
     public static CloakPalette For(int rgb) {
         if (rgb == Original) {

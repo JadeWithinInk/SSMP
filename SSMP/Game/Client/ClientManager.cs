@@ -1006,6 +1006,7 @@ internal class ClientManager : IClientManager {
         // Clear the player data dictionary
         Logger.Info($"Clearing {_playerData.Count} player(s) from store");
         _playerData.Clear();
+        _uiManager.ConnectInterface.RefreshCloakStatus();
         _linkStallTold = false;
         _playerLinkStallsTold.Clear();
 
@@ -1148,6 +1149,7 @@ internal class ClientManager : IClientManager {
             var colour = Skin.CloakColours.ToColor(_playerData[playerInfo.Id].Look.MapCloakRgb);
             _mapManager.SetPlayerCloakColour(playerInfo.Id, colour);
         }
+        _uiManager.ConnectInterface.RefreshCloakStatus();
 
         // Each connection starts without one: kept from a join that ended before both were ready, it made the host's
         // next room a joining player's room, whose save menu went back by disconnecting the host
@@ -1349,6 +1351,7 @@ internal class ClientManager : IClientManager {
             SaveKey = playerConnect.SaveKey
         };
         _playerData[playerConnect.Id] = playerData;
+        _uiManager.ConnectInterface.RefreshCloakStatus();
 
         UiManager.InternalChatBox.AddMessage(Lang.Pick(
             $"Player '{playerConnect.Username}' connected to the server",
@@ -1412,6 +1415,7 @@ internal class ClientManager : IClientManager {
 
         // Clear the player from the player data mapping
         _playerData.Remove(id);
+        _uiManager.ConnectInterface.RefreshCloakStatus();
         _bossRoomCoop.OnPlayerLeaveScene(id);
         _settingsBeforeArrival.Remove(id);
         _playerLinkStallsTold.Remove(id);
@@ -2236,6 +2240,7 @@ internal class ClientManager : IClientManager {
 
         if (settingUpdate.UpdateTypes.Contains(PlayerSettingUpdateType.Skin) && playerData.Skin != settingUpdate.Skin) {
             _playerManager.OnPlayerSkinUpdate(id, settingUpdate.Skin);
+            _uiManager.ConnectInterface.RefreshCloakStatus();
             _mapManager.SetPlayerCloakColour(id, Skin.CloakColours.ToColor(playerData.Look.MapCloakRgb));
         }
 

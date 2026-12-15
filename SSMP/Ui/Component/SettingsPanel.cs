@@ -1312,6 +1312,13 @@ internal class SettingsPanel : IRootedComponent {
         _lightTexture.Apply(false);
     }
 
+    internal void RefreshCloakStatus() {
+        if (_page == Page.Cloak && _cloakSection.activeInHierarchy) {
+            SetCloakStatus(Array.FindIndex(CloakPalette.Presets,
+                preset => preset.Palette.Main == CloakColours.SelectedRgb));
+        }
+    }
+
     private void RefreshCloak() {
         if (_page != Page.Cloak) {
             return;
@@ -1344,7 +1351,11 @@ internal class SettingsPanel : IRootedComponent {
         }
 
         _cloakChosenImage.color = CloakColours.Display;
-        _cloakStatusText.text = chosen == null
+        SetCloakStatus(named);
+    }
+
+    private void SetCloakStatus(int named) {
+        _cloakStatusText.text = CloakColours.SelectedRgb == null
             ? Lang.Pick("Original red", "原版红")
             : named >= 0
                 ? Lang.Pick(CloakPalette.Presets[named].English, CloakPalette.Presets[named].Chinese)

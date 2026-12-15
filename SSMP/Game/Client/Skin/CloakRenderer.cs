@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using SSMP.Util;
 using UnityEngine;
 using Logger = SSMP.Logging.Logger;
 
@@ -60,22 +59,18 @@ internal sealed class CloakRenderer : MonoBehaviour {
         var cloak = On(target);
         cloak._local = false;
         cloak._source = source;
+        cloak._remote = null;
     }
 
     public static void FollowCopies(GameObject player, GameObject copy) {
         copy.GetComponentsInChildren(true, Parts);
         foreach (var sprite in Parts) {
-            if (sprite.Collection != null && IsBody(sprite.Collection.name)) {
+            if (sprite.Collection != null && CloakPalette.IsBody(sprite.Collection.name)) {
                 Follow(sprite.gameObject, player);
             }
         }
         Parts.Clear();
     }
-
-    private static bool IsBody(string sheet) =>
-        sheet == "Knight" || sheet.StartsWith("Knight" + CopyUtil.SheetCopyMark, StringComparison.Ordinal) ||
-        sheet.StartsWith("Hornet CrestWeapon", StringComparison.Ordinal) ||
-        sheet == "Hornet Cln" || sheet == "Hornet_Needolin_Windy";
 
     private void Awake() {
         _renderer = GetComponent<MeshRenderer>();
@@ -123,7 +118,7 @@ internal sealed class CloakRenderer : MonoBehaviour {
 
             if (_sheet != sprite.Collection) {
                 _sheet = sprite.Collection;
-                _body = IsBody(_sheet.name);
+                _body = CloakPalette.IsBody(_sheet.name);
             }
 
             var material = _renderer.sharedMaterial;
