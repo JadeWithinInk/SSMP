@@ -477,6 +477,7 @@ internal partial class CoopHits {
     /// <see cref="TakeLoss"/>).
     /// </summary>
     public event Action? CreatureHitEvent;
+    internal event Action<HealthManager, CoopHitUpdate, bool>? SilkDownstrike;
 
     public CoopHits(
         NetClient netClient,
@@ -934,6 +935,9 @@ internal partial class CoopHits {
 
         var response = default(IHitResponder.HitResponse);
         bool answered;
+        var snared = update.Tag.Length == 32 && !update.ExtraDamage && !update.Blocked && !update.Immune &&
+            hit.IsHeroDamage && _entityManager.IsSceneHost ? component as HealthManager : null;
+        var beforeSnareHit = snared != null ? snared.hp : 0;
         _isReplaying = true;
         _replayingCriticalHit = hit.CriticalHit;
         ReplayedStriker = update.PlayerId;
@@ -975,6 +979,9 @@ internal partial class CoopHits {
             }
         }
 
+        if (snared != null && !snared.isDead && snared.hp > 0 && snared.hp < beforeSnareHit) {
+            SilkDownstrike?.Invoke(snared, update, true);
+        }
         NoteReplayed(
             update, "hit", response.response != IHitResponder.Response.None || answered, DescribeMoves(component),
             waited
@@ -1695,13 +1702,26 @@ internal partial class CoopHits {
         OnDamagerHit(responder, held, damager);
     }
 
-    internal bool StrikeWithSilk(HeroController hero, HealthManager enemy) {
+    private static bool Downstrike(HeroController hero, DamageEnemies damager) {
+        var state = hero.cState;
+        if (state.onGround || state.dead || state.recoiling || state.transitioning ||
+            !(state.attacking || state.downAttacking || state.isScrewDownAttacking ||
+                state.downSpiking || state.downTravelling)) return false;
+        var attack = damager.GetComponentInParent<NailAttackBase>();
+        return attack != null && attack.isActiveAndEnabled && IsDownstrike(hero, attack);
+    }
+
+    internal static bool IsDownstrike(HeroController hero, NailAttackBase attack) =>
+        attack is Downspike || attack.TryGetComponent<HeroDownAttack>(out _) ||
+        attack is NailSlash && (hero.cState.downAttacking || hero.cState.isScrewDownAttacking);
+
+    internal bool StrikeWithSilk(HeroController hero, HealthManager enemy, int damage, float originX) {
         if (!HasMembers || _isReplaying || _isMakingRemoteHit || enemy.isDead || enemy.hp <= 0 ||
             IsHeroCocoon(enemy) || PersonalPlaces.Contains(enemy.gameObject)) return false;
         var hit = new HitInstance {
             Source = hero.gameObject, IsHeroDamage = true, IsFirstHit = true,
-            AttackType = AttackTypes.Generic, DamageDealt = 5, Multiplier = 1f,
-            Direction = enemy.transform.position.x >= hero.transform.position.x ? 0f : 180f
+            AttackType = AttackTypes.Generic, DamageDealt = damage, Multiplier = 1f,
+            Direction = enemy.transform.position.x >= originX ? 0f : 180f
         };
         var response = MakeDamagerHit(enemy, hit, hero);
         if (response.response == IHitResponder.Response.None) return false;
@@ -1808,6 +1828,10 @@ internal partial class CoopHits {
             var hero = own ? HeroController.SilentInstance : null;
             var striker = hero != null ? hero.gameObject : null;
             var nailGuarded = responder is HealthManager guarded && NailGuarded(guarded, hit);
+            var downward = update != null && hero != null && !_isReplaying && !_isMakingRemoteHit &&
+                hit.IsHeroDamage && responder is HealthManager && damager is DamageEnemies blade &&
+                Downstrike(hero, blade) ? (HealthManager) responder : null;
+            var beforeDownstrike = downward != null ? downward.hp : 0;
             var answered = AnswersAttack(
                 () => dice = SharedDice.Record(
                     () => response = HitRoomObject(() => responder.Hit(hit), component, striker)
@@ -1825,6 +1849,10 @@ internal partial class CoopHits {
                 loss.WriteTo(update);
                 update.Hit = AppendRolls(update.Hit, dice, hitName ?? "", seeds);
                 update.Strike = LocalStrikeNumber;
+                if (downward != null && !downward.isDead && downward.hp > 0 && downward.hp < beforeDownstrike &&
+                    !update.Blocked && !update.Immune) {
+                    SilkDownstrike?.Invoke(downward, update, false);
+                }
                 SendToRoomMembers(update);
                 NoteTraffic(
                     update.Scene, update.Path,

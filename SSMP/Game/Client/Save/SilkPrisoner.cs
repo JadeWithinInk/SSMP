@@ -22,6 +22,7 @@ internal sealed class SilkPrisoner {
     private readonly DamageHero[] _attacks;
     private readonly List<Collider2D> _overlaps = [];
     private readonly Lifetime _lifetime;
+    internal Vector2 Foot => _landing + _offset - Vector2.up * (_size.y * .5f);
     private Action? _resume;
 
     private sealed class Lifetime : MonoBehaviour {

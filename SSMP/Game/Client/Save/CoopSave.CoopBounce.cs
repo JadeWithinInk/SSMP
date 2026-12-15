@@ -70,9 +70,7 @@ internal partial class CoopSave {
         foreach (var attack in _bounceAttacks) {
             if (!attack.isActiveAndEnabled || !attack.IsDamagerActive || attack.EnemyDamager == null ||
                 attack.EnemyDamager.manualTrigger && !attack.CanDamageEnemies ||
-                RemoteAttackComponent.IsRemoteAttack(attack.gameObject) ||
-                !(attack is Downspike || attack.TryGetComponent<HeroDownAttack>(out _) ||
-                    attack is NailSlash && (state.downAttacking || state.isScrewDownAttacking))) continue;
+                RemoteAttackComponent.IsRemoteAttack(attack.gameObject) || !CoopHits.IsDownstrike(hero, attack)) continue;
 
             if (attack.EnemyDamager.DidHit) {
                 _coopBounce.TryUse(now, true);

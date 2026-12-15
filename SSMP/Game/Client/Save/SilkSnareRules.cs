@@ -5,31 +5,23 @@ using SSMP.Networking.Packet.Data;
 namespace SSMP.Game.Client.Save;
 
 internal static class SilkSnareRules {
-    internal const ushort Request = 1, Capture = 2, Cut = 3;
-    internal const float Windup = .2f, Hold = 1.2f, Immunity = 3f, Finish = 1.55f;
+    internal const ushort Request = 1, Capture = 2, Cut = 3, Plunge = 4, Impact = 5;
+    internal const int Limit = 3;
+    internal const float Sweep = .2f, Windup = .4f, Hold = 1.2f, PlungeHold = 2f, Immunity = 3f;
     internal const float MaxDepth = 10f;
 
     internal static bool Route(ushort action, bool fromHost, bool toHost) => action switch {
         Request => !fromHost && toHost,
-        Capture or Cut => fromHost && !toHost,
+        Capture or Cut or Plunge or Impact => fromHost && !toHost,
         _ => false
     };
 
     internal static bool CanBind(int before, int after, bool live, bool struck) =>
         struck && live && after > 0 && after < before;
 
-    internal static float LandingTime(float distance) => Windup + MathF.Sqrt(distance / 18f);
+    internal static int Damage(float depth, bool plunge) => (depth < 3f ? 5 : depth < 6f ? 10 : 20) * (plunge ? 2 : 1);
 
-    internal static bool Bound(float sinceLanding) => sinceLanding < Hold;
-
-    internal static bool Immune(float sinceLanding) => sinceLanding < Hold + Immunity;
-
-    internal static float Drop(float depth, float age) {
-        var falling = MathF.Max(0f, age - Windup);
-        var since = age - LandingTime(depth);
-        var rebound = since is > 0f and < .2f ? .12f * MathF.Sin(since * MathF.PI * 5f) : 0f;
-        return MathF.Min(depth, 18f * falling * falling) - rebound;
-    }
+    internal static float Radius(float depth, bool plunge) => plunge ? 4f : depth >= 6f ? 3f : depth >= 3f ? 2f : 0f;
 
     internal static bool Read(CoopSaveUpdate message, ulong check, string room, int visit, out Guid token) {
         token = default;
@@ -40,7 +32,12 @@ internal static class SilkSnareRules {
             !float.IsFinite(message.PlayTime)) return false;
         var v = message.Values;
         if (message.Part == Cut) return v.Count == 0;
-        if (message.Part is not (Capture or Request) || v.Count != 7) return false;
+        if (message.Part == Plunge) return v is [>= 0f and <= Windup];
+        if (message.Part == Impact) return v is [var x, var y, > 0f and <= MaxDepth, 0f or 1f] &&
+            float.IsFinite(x) && float.IsFinite(y);
+        if (message.Part == Capture) {
+            if (v.Count != 8 || v[7] is < 0f or > Sweep) return false;
+        } else if (message.Part != Request || v.Count != 7) return false;
         foreach (var number in v)
             if (!float.IsFinite(number)) return false;
         var dx = v[2] - v[0];
@@ -61,9 +58,53 @@ internal static class SilkSnareRules {
     }
 }
 
+internal sealed class SilkFall(float depth) {
+    internal readonly float Depth = depth;
+    internal float Touchdown { get; private set; } = SilkSnareRules.Windup + MathF.Sqrt(depth / 18f);
+    internal float? PlungedAt { get; private set; }
+    internal bool Plunging => PlungedAt.HasValue;
+    internal bool Landed { get; private set; }
+    internal float Hold => Plunging ? SilkSnareRules.PlungeHold : SilkSnareRules.Hold;
+    internal float ImmuneUntil => Touchdown + Hold + SilkSnareRules.Immunity;
+
+    internal bool CanStrike(float age, bool remote) => !Plunging && !Landed && age >= 0f &&
+        age < Touchdown && age <= SilkSnareRules.Windup + (remote ? .1f : 0f);
+
+    internal bool Plunge(float age) {
+        if (Plunging || Landed || age is not (>= 0f and <= SilkSnareRules.Windup)) return false;
+        PlungedAt = age;
+        Touchdown = age + .04f + Depth / 40f;
+        return true;
+    }
+
+    internal bool Land(float age) {
+        if (Landed || age < Touchdown) return false;
+        Landed = true;
+        return true;
+    }
+
+    internal float Drop(float age) {
+        var since = age - Touchdown;
+        if (since >= 0f) return Depth - (since < .2f ? .12f * MathF.Sin(since * MathF.PI * 5f) : 0f);
+        if (PlungedAt is { } at) {
+            var fraction = MathF.Max(0f, (age - at) / (Touchdown - at));
+            return Depth * fraction * (.75f + .25f * fraction);
+        }
+        var falling = MathF.Max(0f, age - SilkSnareRules.Windup);
+        return MathF.Min(Depth, 18f * falling * falling);
+    }
+}
+
 internal sealed class SilkSnareHistory {
+    private sealed class Sweep(float end) {
+        internal readonly float End = end;
+        internal readonly HashSet<string> Targets = [];
+        internal readonly HashSet<string> Impacts = [];
+    }
+
     private readonly Dictionary<ushort, ulong> _latest = [];
-    private readonly Dictionary<Guid, float> _spent = [];
+    private readonly List<(Guid Token, CoopSaveUpdate Request, float Until)> _pending = [];
+    private readonly Dictionary<Guid, Sweep> _sweeps = [];
     private readonly List<Guid> _expired = [];
 
     internal bool NewMessage(ushort sender, ulong number) {
@@ -72,26 +113,67 @@ internal sealed class SilkSnareHistory {
         return true;
     }
 
-    internal bool Spent(Guid token, float now) => _spent.TryGetValue(token, out var until) && until > now;
+    internal bool Spent(Guid token, float now) =>
+        _sweeps.TryGetValue(token, out var sweep) && now >= sweep.End && now < sweep.End + 6f;
+
+    internal bool Full(Guid token) => _sweeps.TryGetValue(token, out var sweep) &&
+        sweep.Targets.Count >= SilkSnareRules.Limit;
 
     internal bool IsSpentPair(int pair, float now) {
-        foreach (var (id, until) in _spent)
-            if (until > now && id.GetHashCode() == pair) return true;
+        foreach (var (id, sweep) in _sweeps)
+            if (now >= sweep.End && now < sweep.End + 6f && id.GetHashCode() == pair) return true;
         return false;
     }
 
-    internal void Spend(Guid token, float now) {
+    internal bool CanCapture(Guid token, string path, float now) =>
+        !_sweeps.TryGetValue(token, out var sweep) ||
+        now < sweep.End && sweep.Targets.Count < SilkSnareRules.Limit && !sweep.Targets.Contains(path);
+
+    internal float Remaining(Guid token, float now) => _sweeps.TryGetValue(token, out var sweep)
+        ? System.Math.Clamp(sweep.End - now, 0f, SilkSnareRules.Sweep) : SilkSnareRules.Sweep;
+
+    internal float? Capture(Guid token, string path, float end, float now) {
         _expired.Clear();
-        foreach (var (key, until) in _spent)
-            if (until <= now) _expired.Add(key);
-        foreach (var key in _expired) _spent.Remove(key);
-        _spent[token] = now + 6f;
+        foreach (var (key, previous) in _sweeps)
+            if (previous.End + 6f <= now) _expired.Add(key);
+        foreach (var key in _expired) _sweeps.Remove(key);
+        if (!_sweeps.TryGetValue(token, out var sweep)) _sweeps[token] = sweep = new Sweep(end);
+        return sweep.Targets.Count < SilkSnareRules.Limit && sweep.Targets.Add(path) ? sweep.End : null;
     }
 
-    internal void Forget(ushort peer) => _latest.Remove(peer);
+    internal bool Impact(Guid token, string path) => _sweeps.TryGetValue(token, out var sweep) &&
+        sweep.Targets.Contains(path) && sweep.Impacts.Add(path);
+
+    internal void WaitForPair(Guid token, CoopSaveUpdate request, float now, float lag) {
+        var count = 0;
+        foreach (var entry in _pending) {
+            if (entry.Request.PlayerId != request.PlayerId) continue;
+            if (++count >= SilkSnareRules.Limit ||
+                entry.Token == token && entry.Request.ObjectPath == request.ObjectPath) return;
+        }
+        var wait = MathF.Min(SilkSnareRules.Sweep, CrossSilk.Lease - lag);
+        if (wait > 0f) _pending.Add((token, request, now + wait));
+    }
+
+    internal void RetryPairs(float now, Func<Guid, CoopSaveUpdate, bool> process) {
+        for (var i = 0; i < _pending.Count;) {
+            var entry = _pending[i];
+            if (now >= entry.Until || process(entry.Token, entry.Request)) _pending.RemoveAt(i);
+            else i++;
+        }
+    }
+
+    internal bool Waiting => _pending.Count != 0;
+    internal void StopWaiting() => _pending.Clear();
+
+    internal void Forget(ushort peer) {
+        _latest.Remove(peer);
+        _pending.RemoveAll(entry => entry.Request.PlayerId == peer);
+    }
 
     internal void Clear() {
         _latest.Clear();
-        _spent.Clear();
+        _pending.Clear();
+        _sweeps.Clear();
     }
 }

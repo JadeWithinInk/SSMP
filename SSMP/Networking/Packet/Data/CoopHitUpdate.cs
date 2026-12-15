@@ -82,7 +82,8 @@ internal class CoopHitUpdate : CoopEvent {
 
     /// <summary>
     /// For damage without a hit that is a tick of what a player left on a creature that every game runs by itself, the
-    /// poison of a tool or the zap of a rod: its name (see CoopHits.OwnTags). "" for any other.
+    /// poison of a tool or the zap of a rod: its name (see CoopHits.OwnTags). A downstrike on a snared flyer
+    /// carries the token of the silk that caught it.
     /// </summary>
     public string Tag { get; set; } = "";
 

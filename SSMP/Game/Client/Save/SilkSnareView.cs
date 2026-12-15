@@ -6,29 +6,41 @@ namespace SSMP.Game.Client.Save;
 
 internal sealed class SilkSnareView : SilkMesh {
     private const int LoopPoints = 47;
-    private const float Unwind = 70f / 60f;
     private int _soundStage;
 
     internal SilkSnareView() : base("SSMP silk snare", 6) { }
 
-    internal void Draw(Vector3 centre, Vector3 left, Vector3 right, float age, float sinceLanding, float radius) {
+    internal void Draw(Vector3 centre, Vector3 left, Vector3 right, float age, SilkFall fall, float radius) {
         var scale = Mathf.Clamp(radius / .57f, .72f, 1.8f);
         centre.z -= .14f;
         if (!Begin(centre)) return;
         var frame = age * 60f;
-        var grounded = sinceLanding * 60f;
-        var burst = Mathf.Clamp01((grounded - 70f) / 13f);
-        if (frame < 15f) {
+        var grounded = (age - fall.Touchdown) * 60f;
+        var unwind = grounded - fall.Hold * 60f;
+        var burst = Mathf.Clamp01(unwind / 13f);
+        if (frame is >= 0f and < 15f) {
             var axis = new Vector3(right.x - left.x, right.y - left.y).normalized;
             var normal = new Vector3(-axis.y, axis.x);
             var inset = axis * Mathf.Min(.329f, Vector2.Distance(left, right) * .22f);
             Retract(left - centre + inset, axis, normal, frame);
             Retract(right - centre - inset, -axis, -normal, frame);
         }
-        if (burst < 1f) Wrap(frame, grounded, scale, Mathf.SmoothStep(0f, 1f, (frame - 2f) / 12f), burst);
-        if (grounded >= 0f) Scatter(grounded, scale);
+        if (burst < 1f) Wrap(frame + 14f, grounded, scale, Mathf.SmoothStep(0f, 1f, (frame + 12f) / 20f), burst);
+        if (unwind >= 0f) Scatter(unwind, scale);
+        if (grounded < 0f && fall.PlungedAt is { } at && age >= at) {
+            var streak = Mathf.Min(fall.Drop(age), 2.6f);
+            for (var i = -1; i <= 1; i++) {
+                Path[0] = Vector3.right * (.32f * i * scale);
+                Path[1] = Path[0] + Vector3.up * (streak * .4f);
+                Path[2] = Path[0] + Vector3.up * (streak * (i == 0 ? 1f : .72f));
+                Stroke(3, .095f, i == 0 ? Gold : White, .93f, 1f);
+            }
+        } else if (fall.CanStrike(age, false)) {
+            var pulse = Mathf.Sin(Mathf.PI * age / SilkSnareRules.Windup);
+            Glint(Vector3.up * scale * .55f, Vector3.right, Vector3.up, scale * (.14f + .19f * pulse), Gold, 1f);
+        }
         Finish();
-        Sound(centre, age, sinceLanding);
+        Sound(centre, age, unwind);
     }
 
     private void Wrap(float frame, float grounded, float scale, float pull, float burst) {
@@ -71,37 +83,28 @@ internal sealed class SilkSnareView : SilkMesh {
         Glint(tip, axis, normal, .13f + .14f * arch, Color.Lerp(Silver, White, t), 1f - t * t);
     }
 
-    private void Scatter(float grounded, float scale) {
-        var escaping = grounded >= 70f;
-        var frame = escaping ? grounded - 70f : grounded;
+    private void Scatter(float frame, float scale) {
         if (frame >= 22f) return;
-        var origin = escaping ? Vector3.zero : Vector3.down * .52f;
         for (var i = 0; i < 25; i++) {
             var t = frame / (15f + i % 8);
             if (t >= 1f) continue;
             var a = i * 2.39996f;
             var d = new Vector3(Mathf.Cos(a), Mathf.Sin(a));
-            if (!escaping) d = new Vector3(d.x * 1.5f, Mathf.Abs(d.y) * .68f);
-            Path[0] = scale * (origin + d * (.4f + t * (1.1f + .29f * (i % 4))) - Vector3.up * (.48f * t * t));
+            Path[0] = scale * (d * (.4f + t * (1.1f + .29f * (i % 4))) - Vector3.up * (.48f * t * t));
             Path[1] = Path[0] + d * (.16f * scale * (1f - t));
             Stroke(2, .035f * (1f + .4f * (i % 3)), new Color(1f, .925f, .74f, 1f - t));
         }
-        if (grounded >= 11f) return;
-        var width = Vector3.right * (2f * scale * Mathf.Clamp01(grounded / 10f));
-        Path[0] = scale * origin - width;
-        Path[1] = scale * origin + width;
-        Stroke(2, .047f, new Color(1f, .98f, .86f, Mathf.Sin(grounded * Mathf.PI / 11f)));
     }
 
-    private void Sound(Vector3 centre, float age, float grounded) {
-        var stage = grounded >= Unwind ? 3 : grounded >= 0f ? 2 : 1;
+    private void Sound(Vector3 centre, float age, float unwind) {
+        var stage = unwind >= 0f ? 2 : 1;
         if (stage <= _soundStage) return;
         _soundStage = stage;
-        if ((stage == 1 ? age : stage == 2 ? grounded : grounded - Unwind) > .18f) return;
+        if ((stage == 1 ? age : unwind / 60f) > .18f) return;
         try {
-            var clip = stage == 2 ? GlobalSettings.Audio.ObjectSpikeLandAudioTable?.SelectClip(false) : BindClip(stage == 1);
+            var clip = BindClip(stage == 1);
             if (clip == null) return;
-            var pitch = stage == 1 ? 1.2f : stage == 2 ? .78f : 1.12f;
+            var pitch = stage == 1 ? 1.2f : 1.12f;
             var sound = new AudioEvent { Clip = clip, PitchMin = pitch, PitchMax = pitch, Volume = .55f };
             sound.SpawnAndPlayOneShot(centre);
         } catch (System.Exception error) {
@@ -126,4 +129,51 @@ internal sealed class SilkSnareView : SilkMesh {
         _soundStage = 0;
         DisposeMesh();
     }
+}
+
+internal sealed class SilkImpactView(Vector2 foot, Vector2 span, bool plunge) : SilkMesh("SSMP silk impact", 7) {
+    private readonly float _started = Time.time;
+    private bool _sounded;
+
+    internal bool Draw() {
+        var t = (Time.time - _started) / .34f;
+        var centre = new Vector3(foot.x, foot.y, -.16f);
+        if (t >= 1f || !Begin(centre)) return false;
+        var fade = 1f - t;
+        var progress = 1f - fade * fade * fade;
+        var strength = plunge ? 1.4f : span == Vector2.zero ? .65f : 1f;
+        Glow(Vector3.zero, Vector3.right, Vector3.up, strength * 1.6f, strength * .48f, Gold, fade * fade);
+        for (var side = -1; side <= 1; side += 2) {
+            var reach = side < 0 ? span.x : span.y;
+            var dust = Mathf.Min(1.4f, reach > 0f ? reach : .8f);
+            for (var i = 0; i < 6; i++) {
+                var p = new Vector3(side * dust * progress * (.25f + .15f * i), (.13f + .18f * (i % 3)) * t);
+                Glow(p, Vector3.right, Vector3.up, .46f, .18f + .24f * t, new Color(.87f, .77f, .64f), fade * .5f);
+            }
+            if (reach <= 0f) continue;
+            var front = reach * progress;
+            for (var band = 0; band < 2; band++) {
+                for (var i = 0; i <= 20; i++) {
+                    var u = i / 20f;
+                    var arc = Mathf.Sin(Mathf.PI * u) * u * u * u * strength;
+                    Path[i] = new Vector3(side * front * u, .04f + arc * (band == 0 ? 1.8f : .85f));
+                }
+                Stroke(21, (band == 0 ? .105f : .055f) * strength, band == 0 ? White : Gold, fade, 1f);
+            }
+            Glint(Vector3.right * (side * front), Vector3.right, Vector3.up, .22f * strength, Gold, fade);
+        }
+        Finish();
+        if (!_sounded) {
+            _sounded = true;
+            var clip = GlobalSettings.Audio.ObjectSpikeLandAudioTable?.SelectClip(false);
+            if (clip != null) {
+                var pitch = plunge ? .66f : .83f;
+                new AudioEvent { Clip = clip, PitchMin = pitch, PitchMax = pitch, Volume = .55f }
+                    .SpawnAndPlayOneShot(centre);
+            }
+        }
+        return true;
+    }
+
+    internal void Clear() => DisposeMesh();
 }
