@@ -124,11 +124,6 @@ internal class ClientManager : IClientManager {
     private readonly EnemyDropCoop _enemyDropCoop;
 
     /// <summary>
-    /// The outline around this player's own hero in a fight.
-    /// </summary>
-    private readonly FightOutline _fightOutline;
-
-    /// <summary>
     /// The bind co-op instance.
     /// </summary>
     private readonly BindCoop _bindCoop;
@@ -415,7 +410,6 @@ internal class ClientManager : IClientManager {
         );
         _enemyDropCoop = new EnemyDropCoop(() => !_netClient.IsConnected ? null :
             _isHostingServer ? _modSettings.ServerSettings : _serverSettings);
-        _fightOutline = new FightOutline(modSettings, _playerData);
         _bindCoop = new BindCoop();
         _arenaCoop = new ArenaCoop(
             netClient,
@@ -491,8 +485,7 @@ internal class ClientManager : IClientManager {
         _coopSave.GuardClock = _coopAttackCheck;
         _coopSave.SilkStrike = _coopHits.StrikeWithSilk;
         _coopHits.SuccessfulGuard = _coopSave.TellGuard;
-        _coopHits.CreatureHitEvent += _fightOutline.NoteCreatureHit;
-        _coopHits.CreatureHitEvent += (_, _) => _coopSave.NoteVitalsCombat();
+        _coopHits.CreatureHitEvent += _coopSave.NoteVitalsCombat;
         _minigameCoop = new MinigameCoop(netClient, _playerData, () => _coopSave.CheckedMemberIds, uiManager);
         _coopStateCheck = new CoopStateCheck(
             netClient, _playerData, _entityManager, _coopSave, () => _coopSave.CheckedMemberIds
@@ -607,7 +600,6 @@ internal class ClientManager : IClientManager {
         _benchCoop.RegisterHooks();
         _enemyHealthCoop.RegisterHooks();
         _enemyDropCoop.RegisterHooks();
-        _fightOutline.RegisterHooks();
         _bindCoop.RegisterHooks();
         _arenaCoop.RegisterHooks();
         _bossRoomCoop.RegisterHooks();
@@ -647,7 +639,6 @@ internal class ClientManager : IClientManager {
         _benchCoop.DeregisterHooks();
         _enemyHealthCoop.DeregisterHooks();
         _enemyDropCoop.DeregisterHooks();
-        _fightOutline.DeregisterHooks();
         _bindCoop.DeregisterHooks();
         _arenaCoop.DeregisterHooks();
         _bossRoomCoop.DeregisterHooks();

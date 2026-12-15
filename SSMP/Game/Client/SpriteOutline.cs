@@ -6,8 +6,7 @@ using Logger = SSMP.Logging.Logger;
 namespace SSMP.Game.Client;
 
 /// <summary>
-/// An outline drawn from copies of a sprite, for players' heads on the map
-/// (<see cref="MapIconOutline"/>) and the local player in the room (<see cref="OwnFigureOutline"/>).
+/// An outline drawn from copies of a sprite, for players' heads on the map (<see cref="MapIconOutline"/>).
 ///
 /// Each copy draws the sprite's own mesh in one flat colour, moved a little to one side, behind the sprite. The copies
 /// share the sprite's mesh, which the game rebuilds in place when the sprite's animation changes frame, so the outline
@@ -82,7 +81,7 @@ internal abstract class SpriteOutline : MonoBehaviour {
     /// <summary>
     /// The renderers of the copies.
     /// </summary>
-    protected List<Renderer> CopyRenderers { get; } = [];
+    private List<Renderer> CopyRenderers { get; } = [];
 
     /// <summary>
     /// Find the flat shader, or report once that it is not there.
@@ -181,14 +180,6 @@ internal abstract class SpriteOutline : MonoBehaviour {
     protected abstract Vector3 CopyPosition(Vector2 direction, float reach, Mesh? mesh);
 
     /// <summary>
-    /// Called when the copies take the texture of another material of the sprite, which a sprite whose frames lie on
-    /// more than one texture changes between.
-    /// </summary>
-    /// <param name="spriteMaterial">The material of the sprite.</param>
-    protected virtual void OnSpriteMaterialChanged(Material spriteMaterial) {
-    }
-
-    /// <summary>
     /// Give the copies the sprite's mesh, texture and sorting if any changed, and put the copies in place again. The
     /// game builds the sprite's mesh the first time the sprite is shown and then rebuilds that same mesh, so this
     /// mostly has nothing to do. The sorting goes along too, as the game can sort a sprite differently at times, so
@@ -222,10 +213,6 @@ internal abstract class SpriteOutline : MonoBehaviour {
             foreach (var material in _materials) {
                 material.mainTexture = texture;
             }
-
-            if (spriteMaterial != null) {
-                OnSpriteMaterialChanged(spriteMaterial);
-            }
         }
     }
 
@@ -239,7 +226,7 @@ internal abstract class SpriteOutline : MonoBehaviour {
         }
     }
 
-    protected virtual void LateUpdate() {
+    protected void LateUpdate() {
         Follow();
     }
 }

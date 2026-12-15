@@ -249,7 +249,7 @@ internal partial class CoopHits {
         }
 
         if (_loss is { } loss && loss.Struck == struck) {
-            CreatureHitEvent?.Invoke(struck, null);
+            CreatureHitEvent?.Invoke();
             if (loss.Told is { } told) {
                 if (loss.Taken) {
                     return 0;

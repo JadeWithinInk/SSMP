@@ -1,7 +1,6 @@
 using System;
 using SSMP.Game.Client;
 using SSMP.Game.Client.Skin;
-using SSMP.Game.Settings;
 using TMProOld;
 using UnityEngine;
 using UnityEngine.AddressableAssets;
@@ -14,9 +13,7 @@ namespace SSMP.Ui;
 
 /// <summary>
 /// This player's Hornet, sitting on the bottom edge of the multiplayer menu while its settings page is open, the way
-/// she sits on a bench, so that the choices of that page can be seen on her: the outline that a fight lights and the
-/// name over her head. USER 2026-10-20: "可不可以把大黄蜂坐在椅子上的那组动态放到联机设置调整高亮不高亮的地方，虽然没有
-/// 椅子，但是可以坐在窗口左下角，拿窗口的下栏当椅子…最好名字也在".
+/// she sits on a bench, showing her cloak and the name over her head.
 ///
 /// The menu has no hero: the game loads her as a save starts and lets her go again on the way back. So she is loaded
 /// as the page opens, and let go as it closes or the menu does. A camera of her own, far from anything that the
@@ -44,11 +41,6 @@ internal class SittingPreview : MonoBehaviour {
     /// about 16.2 units of height, about 67 of the menu's units each; on the page she is a little over half that size.
     /// </summary>
     private const float MenuUnitsPerUnit = 35.2f;
-
-    /// <summary>
-    /// How many units of the menu one unit of the room is drawn as in the room itself.
-    /// </summary>
-    private const float RoomMenuUnitsPerUnit = 1080f / 16.2f;
 
     /// <summary>
     /// The part of the room that her camera shows, around where she sits: her needle reaches about 1.7 units to her
@@ -81,12 +73,7 @@ internal class SittingPreview : MonoBehaviour {
     private static readonly Vector3 RigPosition = new(-20000f, -20000f, 0f);
 
     /// <summary>
-    /// How far her outline reaches, in units of the room: as far on the page as it does in a fight.
-    /// </summary>
-    private const float Reach = FightOutline.Reach * RoomMenuUnitsPerUnit / MenuUnitsPerUnit;
-
-    /// <summary>
-    /// How long she takes to come into sight once she is loaded, in seconds, with her name and outline. She came all at
+    /// How long she takes to come into sight once she is loaded, in seconds, with her name. She came all at
     /// once a moment after the page opened (USER 2026-10-22: "大黄蜂出现的有点突然，可以淡入这样子吗").
     /// </summary>
     private const float FadeInTime = 0.4f;
@@ -95,11 +82,6 @@ internal class SittingPreview : MonoBehaviour {
     /// The most time that one frame counts for in her fade, in seconds: that of a frame at 30 a second.
     /// </summary>
     private const float MaxFadeStep = 1f / 30f;
-
-    /// <summary>
-    /// The settings of this machine.
-    /// </summary>
-    private ModSettings _modSettings = null!;
 
     /// <summary>
     /// The name that this player goes by, as it stands in the menu.
@@ -142,18 +124,12 @@ internal class SittingPreview : MonoBehaviour {
     private string? _shownName;
 
     /// <summary>
-    /// Her outline.
-    /// </summary>
-    private OwnFigureOutline? _outline;
-
-    /// <summary>
     /// Make her place at the bottom left of the menu, hidden until the settings page opens.
     /// </summary>
     /// <param name="menu">The menu she sits on.</param>
-    /// <param name="modSettings">The settings of this machine.</param>
     /// <param name="username">The name that this player goes by, as it stands in the menu.</param>
     /// <returns>Her place, which shows her while it is active.</returns>
-    public static SittingPreview Create(RectTransform menu, ModSettings modSettings, Func<string> username) {
+    public static SittingPreview Create(RectTransform menu, Func<string> username) {
         var holder = new GameObject("SSMP Sitting Preview");
         holder.SetActive(false);
 
@@ -173,33 +149,26 @@ internal class SittingPreview : MonoBehaviour {
         image.enabled = false;
 
         var preview = holder.AddComponent<SittingPreview>();
-        preview._modSettings = modSettings;
         preview._username = username;
         preview._image = image;
         return preview;
     }
 
-    public void Refresh() {
-        var colour = CloakColours.OwnHighlight;
+    private void RefreshNameColour() {
         if (_name != null) {
-            _name.color = colour;
-        }
-
-        if (_outline != null) {
-            _outline.SetColour(colour);
-            _outline.SetLit(_modSettings.OutlineOwnHeroInFights);
+            _name.color = CloakColours.OwnHighlight;
         }
     }
 
     private void OnEnable() {
-        CloakColours.Changed += Refresh;
+        CloakColours.Changed += RefreshNameColour;
         if (!_hero.IsValid() && !_failed) {
             _hero = Addressables.LoadAssetAsync<GameObject>(HeroAddress);
         }
     }
 
     private void OnDisable() {
-        CloakColours.Changed -= Refresh;
+        CloakColours.Changed -= RefreshNameColour;
         LetGo();
     }
 
@@ -236,8 +205,7 @@ internal class SittingPreview : MonoBehaviour {
     }
 
     /// <summary>
-    /// Make her figure from the loaded hero, with her name, her outline and the camera that draws her, and have her sit
-    /// down.
+    /// Make her figure from the loaded hero, with her name and the camera that draws her, and have her sit down.
     /// </summary>
     /// <param name="hero">The hero as the game loads it, which is never put in the room itself.</param>
     private void SitDown(GameObject hero) {
@@ -269,8 +237,6 @@ internal class SittingPreview : MonoBehaviour {
         animator.AnimationCompleted = (sitting, _) => sitting.Play(RestClips[Random.Range(0, RestClips.Length)]);
         animator.Play(SitClip);
 
-        _outline = OwnFigureOutline.Attach(figure, CloakColours.OwnHighlight, Reach);
-
         _name = PlayerManager.CreateUsername(_rig).GetComponent<TextMeshPro>();
         ShowName(_username());
 
@@ -301,7 +267,6 @@ internal class SittingPreview : MonoBehaviour {
         _image.texture = _texture;
         _image.color = new Color(1f, 1f, 1f, 0f);
         _image.enabled = true;
-        Refresh();
     }
 
     /// <summary>
@@ -338,7 +303,6 @@ internal class SittingPreview : MonoBehaviour {
         _rig = null;
         _texture = null;
         _name = null;
-        _outline = null;
         _shownName = null;
 
         // A load that has not finished is let go of as it finishes, not halfway through

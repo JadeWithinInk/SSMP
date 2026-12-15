@@ -67,16 +67,11 @@ internal class SettingsPanel : IRootedComponent {
     /// <summary>The settings of this machine, which this page changes.</summary>
     private readonly Game.Settings.ModSettings _modSettings;
 
-    private readonly NativeMenuOption _outlineAction;
-    private readonly NativeMenuOption _fightOutlineAction;
-
-    /// <summary>The note under the outline buttons, which says what they outline and in what colour.</summary>
+    private readonly NativeMenuOption _mapOutlineAction;
     private readonly Text _outlineNoteText;
 
     /// <summary>
-    /// The page of this player's own choices, which scrolls down where it is taller than the panel, and the boxes of
-    /// the outlines, of enemies and of the other players on it, laid out as the outlines take a row more or less (see
-    /// <see cref="LayOutOwnPage"/>).
+    /// The page of this player's own choices, which scrolls down where it is taller than the panel.
     /// </summary>
     private readonly RectTransform _ownContent;
     private readonly RectTransform _mapArea;
@@ -186,11 +181,7 @@ internal class SettingsPanel : IRootedComponent {
     private const int HueTexels = 128;
     private const int LightTexels = 64;
 
-    /// <summary>
-    /// How far each row of switches of the outlines lies below the one above it.
-    /// </summary>
-    private const float OutlineRowStep = 34f;
-    private const float OutlineNoteTop = 2f * OutlineRowStep;
+    private const float OutlineNoteTop = 34f;
 
     /// <summary>
     /// How much room the choices about enemies take: a switch over a line or two saying what it does.
@@ -232,7 +223,7 @@ internal class SettingsPanel : IRootedComponent {
         Action<bool> openUpdates
     ) {
         _modSettings = modSettings;
-        _preview = SittingPreview.Create(menu, modSettings, username);
+        _preview = SittingPreview.Create(menu, username);
         var previewRect = (RectTransform) _preview.transform;
         previewRect.anchoredPosition += new Vector2(-125f, 0f);
         GameObject = new GameObject("SettingsPanel");
@@ -283,16 +274,14 @@ internal class SettingsPanel : IRootedComponent {
         var mapArea = CreateSection("MapSettings", 0f, OutlineNoteTop, _ownContent);
         _mapArea = (RectTransform) mapArea;
 
-        _outlineAction = CreateToggleRow(mapArea, "MapOutline", Lang.Pick("Outline my map icon", "本人地图头像描边"), 0f,
-            on => _modSettings.OutlineOwnMapIcon = on);
-        _fightOutlineAction = CreateToggleRow(mapArea, "FightOutline", Lang.Pick("Combat outline", "战斗描边"),
-            OutlineRowStep, on => _modSettings.OutlineOwnHeroInFights = on);
+        _mapOutlineAction = CreateToggleRow(mapArea, "MapOutline",
+            Lang.Pick("Outline my map icon", "本人地图头像描边"), 0f, on => _modSettings.OutlineOwnMapIcon = on);
 
         _outlineNoteText = WaitingRoomPanel.CreateLabel(
             mapArea,
             "OutlineNote",
-            Lang.Pick("Names and combat outlines match the visible cloaks. Map icons use each player's chosen colour.",
-                "昵称和战斗描边跟随画面中的斗篷颜色。地图头像按各自选择的斗篷颜色描边。"),
+            Lang.Pick("Names match the visible cloaks. Map icons use each player's chosen colour.",
+                "昵称跟随画面中的斗篷颜色。地图头像按各自选择的斗篷颜色描边。"),
             new Vector2(0.03f, 1f),
             new Vector2(0.97f, 1f),
             Vector2.zero,
@@ -1263,8 +1252,7 @@ internal class SettingsPanel : IRootedComponent {
             LayOutCloakPage();
         }
 
-        _outlineAction.SetIndex(_modSettings.OutlineOwnMapIcon ? 1 : 0);
-        _fightOutlineAction.SetIndex(_modSettings.OutlineOwnHeroInFights ? 1 : 0);
+        _mapOutlineAction.SetIndex(_modSettings.OutlineOwnMapIcon ? 1 : 0);
 
         var selectedEffect = TeammateEffects.IndexOf(_modSettings.TeammateEffects);
         var percent = Mathf.RoundToInt(TeammateEffects.Choices[selectedEffect].Strength * 100f);
@@ -1283,8 +1271,6 @@ internal class SettingsPanel : IRootedComponent {
             ? (int) _modSettings.TeammateVitals : (int) VitalsMode.Combat);
         _pingAction.SetIndex(_modSettings.DisplayPing ? 1 : 0);
         _teammateEffectAction.SetIndex(selectedEffect);
-
-        if (!_personalMounted) _preview.Refresh();
     }
 
     /// <summary>Shows the panel, with the choices of the room as they stand now.</summary>

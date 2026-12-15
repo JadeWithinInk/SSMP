@@ -29,8 +29,7 @@ internal partial class CoopSave {
 
     /// <summary>
     /// Raised as an attack of a creature, or an explosion, takes health from the local player: the kinds of harm that
-    /// the game does not answer by putting the player back at a safe place (see IsTheRoomsHarm). It keeps the fight of
-    /// the outline of the player's own hero going (Game.Client.FightOutline).
+    /// the game does not answer by putting the player back at a safe place (see IsTheRoomsHarm).
     /// </summary>
     internal static event Action? HurtByCreature;
 

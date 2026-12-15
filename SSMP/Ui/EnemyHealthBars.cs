@@ -158,12 +158,6 @@ internal class EnemyHealthBars(ModSettings modSettings) {
     private static bool _fightOver;
 
     /// <summary>
-    /// Whether the fight of a boss in the room ended with nobody beaten (see <see cref="_fightOver"/>): the duelist
-    /// lives on, and keeps no fight going (see FightOutline).
-    /// </summary>
-    internal static bool FightOver => _fightOver;
-
-    /// <summary>
     /// The colour of what is left of the health: the white of silk.
     /// </summary>
     private static readonly Color HealthColor = new(0.97f, 0.95f, 0.91f, 0.95f);
@@ -688,8 +682,7 @@ internal class EnemyHealthBars(ModSettings modSettings) {
     /// <summary>
     /// Whether a creature is a boss: one of its FSMs shows the title of a boss, as an FSM of almost every boss's own
     /// does, or the room or another part of it shows its title, or it is a duel that shows none (see
-    /// <see cref="RoomTitledBosses"/>, <see cref="UntitledBosses"/>). Also what keeps a fight going for the outline of
-    /// the player's own hero for as long as the creature lives (Game.Client.FightOutline).
+    /// <see cref="RoomTitledBosses"/>, <see cref="UntitledBosses"/>).
     /// </summary>
     internal static bool IsBoss(HealthManager healthManager) {
         var gameObject = healthManager.gameObject;

@@ -96,15 +96,6 @@ internal class ModSettings : IModSettings {
         }
     } = true;
 
-    public bool OutlineOwnHeroInFights {
-        get;
-        set {
-            if (field == value) return;
-            field = value;
-            ChangedEvent?.Invoke(nameof(OutlineOwnHeroInFights));
-        }
-    } = true;
-
     public int? CloakRgb { get; set; }
     public bool OriginalCloak { get; set; }
 
