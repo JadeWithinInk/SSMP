@@ -70,7 +70,7 @@ internal partial class MapManager : IMapManager {
     /// The local player's outlines on the map views opened during this session.
     /// </summary>
     private readonly List<MapIconOutline> _ownOutlines = [];
-    private Color _ownCloakColour = SkinLook.PlayerColorOriginal;
+    private Color _ownCloakColour = CloakColours.ToColor(CloakPalette.Original);
 
     public MapManager(NetClient netClient, ServerSettings serverSettings, ModSettings modSettings) {
         _netClient = netClient;
@@ -551,7 +551,7 @@ internal partial class MapManager : IMapManager {
     private void OnDisconnect() {
         RemoveAllIcons();
         RemoveOwnOutlines();
-        _ownCloakColour = SkinLook.PlayerColorOriginal;
+        _ownCloakColour = CloakColours.ToColor(CloakPalette.Original);
 
         _mapEntries.Clear();
 
@@ -591,7 +591,7 @@ internal partial class MapManager : IMapManager {
     /// An entry for an icon of a player.
     /// </summary>
     private class PlayerMapEntry : IPlayerMapEntry {
-        public Color CloakColour { get; set; } = SkinLook.PlayerColorOriginal;
+        public Color CloakColour { get; set; } = CloakColours.ToColor(CloakPalette.Original);
         public MapIconOutline? Outline { get; set; }
 
         /// <inheritdoc />

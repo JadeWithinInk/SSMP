@@ -21,10 +21,6 @@ two things below, and neither belongs in this repository:
     install.ps1
     UPDATE.bat
     update.ps1
-    install-player-color.ps1
-    PlayerColor/                      <- PDE26jjk's cloak colour plugin and masks
-        CREDITS.txt
-        game/
     BepInEx_win_x64_<version>/        <- third-party binaries, not in this repo
     SSMP/
         SSMP.dll                      <- build output, not in this repo
@@ -40,20 +36,10 @@ archive; `pack-npm.ps1` unpacks it from the release zip, whose hash it checks. B
 Verify the hash of `SSMP/SSMP.dll` inside the finished archive against the one you just built. A stale DLL in a
 freshly named archive looks exactly like a fix that did not work.
 
-### Bundling Player Color
+### Cloak colours
 
-Player Color 0.0.3 and Mask 0.0.1 by PDE26jjk ship with the installer. Release builds read the
-checked-in files from `installer/vendor/player-color/`. To reproduce the vendor directory, get
-the two original ZIPs from the [author's Files page](https://www.nexusmods.com/hollowknightsilksong/mods/645?tab=files)
-and run this command from the repository root.
-
-```powershell
-./installer/import-player-color.ps1 -PlayerColorZip 'C:\Downloads\PlayerColor-645-0-0-3-1761726382.zip' -MaskZip 'C:\Downloads\Mask-645-0-0-1-1760551492.zip'
-```
-
-The importer verifies the archives against the pinned SHA-256 checksums and checks any existing
-vendor files against those archives. The GitHub ZIP carries the files and credits under `PlayerColor/`. The Nexus ZIP puts the
-DLL and shader under `BepInEx/plugins/` and the textures under `Hollow Knight Silksong_Data/Mods/Mask/`.
+The build embeds the [cloak shader bundle](../SSMP/Resource/Cloak/cloak.bundle) in `SSMP.dll`.
+All packages use that same DLL. The installer and updater leave existing third-party mods and their settings alone.
 
 ## Two things to keep this way
 
@@ -96,7 +82,7 @@ Keep the Nexus key out of repository files, command arguments and build jobs.
 The job checks the latest stable tag and commit against the triggering run, downloads its GitHub ZIP,
 and verifies the asset size, SHA-256 and plugin build stamp. The Nexus package contains the two DLLs,
 their licences and bilingual instructions under `BepInEx/plugins/SSMP/`. Players install BepInEx 5 x64
-separately. No loader, cosmetic assets, scripts or nested archives are included.
+separately. The ZIP omits the loader, third-party mods, scripts and nested archives.
 
 Only [mod 1482](https://www.nexusmods.com/hollowknightsilksong/mods/1482) and its existing main file
 `8580039` are eligible. The job archives the previous version, preserves manual downloads and the
@@ -112,7 +98,7 @@ Files tab after a timeout. A Nexus failure leaves the GitHub release intact.
 ### Legacy local tooling
 
 The old `pack-nexus.ps1` and `upload-nexus.ps1` flow targets a different package layout with a bundled
-loader and cosmetics, selects a saved or interactive destination, and can backfill full changelogs.
+loader, selects a saved or interactive destination, and can backfill full changelogs.
 Keep it separate from this fork's plugin-only page.
 
 | File | What it is |

@@ -25,7 +25,7 @@ internal class ClientPlayerSettingUpdate : GenericClientData {
     public Team Team { get; set; }
 
     /// <summary>
-    /// What the player wears through skin mods, as the text of a <c>SkinLook</c>, empty for the game's own look.
+    /// The encoded cloak colour, empty for the game's own look.
     /// </summary>
     public string Skin { get; set; } = "";
 
@@ -124,7 +124,7 @@ internal class ServerPlayerSettingUpdate : IPacketData {
     public Team Team { get; set; }
 
     /// <summary>
-    /// What the player wears through skin mods, as the text of a <c>SkinLook</c>, empty for the game's own look.
+    /// The encoded cloak colour, empty for the game's own look.
     /// </summary>
     public string Skin { get; set; } = "";
 

@@ -19,7 +19,6 @@ class PackageTests(unittest.TestCase):
             "LICENSE-BouncyCastle.md": b"Permission granted",
             "BepInEx_win_x64_5.4.23.6/winhttp.dll": b"loader",
             "INSTALL.bat": b"installer",
-            "PlayerColor/game/Mask/a.png": b"optional",
         }
 
     def build(self, sha=None, digest=None):
@@ -37,6 +36,12 @@ class PackageTests(unittest.TestCase):
                              ["SSMP.dll", "BouncyCastle.Cryptography.dll", "LICENSE", "LICENSE-BouncyCastle.md",
                               "README.txt"]})
             self.assertIn(self.sha.encode(), archive.read(pkg.BASE + "README.txt"))
+
+    def test_legacy_cosmetics_stay_out_of_plugin_zip(self):
+        current = self.build()
+        self.files["PlayerColor/game/BepInEx/plugins/silksong_PlayerColor.dll"] = b"old plugin"
+        self.files["PlayerColor/game/Hollow Knight Silksong_Data/Mods/Mask/Knight/atlas0.png"] = b"old mask"
+        self.assertEqual(current, self.build())
 
     def test_mismatch(self):
         with self.assertRaisesRegex(SystemExit, "SHA-256"):

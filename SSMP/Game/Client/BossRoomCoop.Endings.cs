@@ -3,7 +3,6 @@ using System.Collections.Generic;
 using HutongGames.PlayMaker;
 using MonoMod.RuntimeDetour;
 using SSMP.Game.Client.Entity;
-using SSMP.Game.Client.Skin;
 using SSMP.Util;
 using UnityEngine.SceneManagement;
 using Logger = SSMP.Logging.Logger;
@@ -17,8 +16,7 @@ using Fsm = HutongGames.PlayMaker.Fsm;
 /// The end of a boss that takes the player's character over to play itself out, as one does with a parry and a last
 /// blow. Each game's boss plays its end on that game's own player's character, so each player plays it with their own
 /// (USER 11-26 "各演各的，把本机外的别的人藏起来"): while such an end has the local player's character, the other players'
-/// characters and their attacks are hidden here, those of a player who comes in meanwhile too, and nothing is drawn in
-/// their look (see <see cref="HeldLook.LocalEnding"/>); they show again once the local player has control again, or the
+/// characters and their attacks are hidden until the local player has control again, or the
 /// room changes. Nobody is told: each game hides the others by itself.
 ///
 /// An end is an action of a creature's FSM that takes the character's control once the creature has no health left, or
@@ -108,8 +106,6 @@ internal partial class BossRoomCoop {
     /// </summary>
     private void HideOthersForEnding(string what) {
         _endingHasLocalPlayer = true;
-        HeldLook.StopAll();
-        HeldLook.LocalEnding = true;
         _hideOthers ??= HideOthers;
         MonoBehaviourUtil.Instance.OnUpdateEvent += _hideOthers;
         HideOthers();
@@ -162,7 +158,6 @@ internal partial class BossRoomCoop {
         }
 
         _endingHasLocalPlayer = false;
-        HeldLook.LocalEnding = false;
         MonoBehaviourUtil.Instance.OnUpdateEvent -= _hideOthers;
         _othersHidden.ShowEverything();
         Logger.Info($"[Ending] The other players show again here: {why}");

@@ -474,7 +474,7 @@ internal class ClientUpdateManager : UpdateManager<ServerUpdatePacket, ServerUpd
     /// Add a player setting update to the current packet.
     /// </summary>
     /// <param name="version">How many updates of the player's settings this game has sent, this one included.</param>
-    /// <param name="skin">What the player wears through skin mods, as the text of a <c>SkinLook</c>, or null if
+    /// <param name="skin">The encoded cloak colour, or null if
     /// that need not be sent.</param>
     /// <param name="crestType">The type of crest that the player has, or null if that need not be sent.</param>
     /// <param name="team">The team that the player would like to switch to, or null, if the team does not need to be

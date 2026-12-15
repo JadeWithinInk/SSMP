@@ -454,7 +454,7 @@ internal class ServerUpdateManager : UpdateManager<ClientUpdatePacket, ClientUpd
     /// <param name="version">How many changes of the player's settings the server has told of, this one included.
     /// </param>
     /// <param name="team">The team of the player.</param>
-    /// <param name="skin">What the player wears through skin mods, as the text of a <c>SkinLook</c>.</param>
+    /// <param name="skin">The encoded cloak colour.</param>
     /// <param name="crestType">The type of crest that the player has.</param>
     public void AddOtherPlayerSettingUpdateData(
         ushort id,

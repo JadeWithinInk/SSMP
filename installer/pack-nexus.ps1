@@ -88,9 +88,6 @@ try {
         Copy-Item -LiteralPath (Join-Path $StageDir 'LICENSE') -Destination $plugin
         Copy-Item -LiteralPath (Join-Path $StageDir 'LICENSE-BouncyCastle.md') -Destination $plugin
         Copy-Item -LiteralPath (Join-Path $StageDir 'INSTALL.txt') -Destination $root
-        $colorDir = Join-Path $StageDir 'PlayerColor'
-        Get-ChildItem -LiteralPath (Join-Path $colorDir 'game') | Copy-Item -Destination $root -Recurse -Force
-        Copy-Item -LiteralPath (Join-Path $colorDir 'CREDITS.txt') -Destination (Join-Path $root 'BepInEx/plugins/PlayerColor/CREDITS.txt')
 
         if (Test-Path $zip) { Remove-Item $zip }
         Add-Type -AssemblyName System.IO.Compression.FileSystem
@@ -110,12 +107,12 @@ try {
         foreach ($required in @('INSTALL.txt', 'winhttp.dll', 'doorstop_config.ini', '.doorstop_version',
                                 'BepInEx/core/BepInEx.Preloader.dll', "$PluginPath/SSMP.dll",
                                 "$PluginPath/BouncyCastle.Cryptography.dll", "$PluginPath/LICENSE",
-                                'BepInEx/plugins/silksong_PlayerColor.dll', 'BepInEx/plugins/PlayerColor/ssmod',
-                                'BepInEx/plugins/PlayerColor/CREDITS.txt',
                                 "$PluginPath/LICENSE-BouncyCastle.md")) {
             if ($entries -notcontains $required) { throw "Missing from the zip: $required" }
         }
-        if (@($entries -like 'Hollow Knight Silksong_Data/Mods/Mask/*.png').Count -ne 70) { throw 'Expected 70 Player Color masks in the zip.' }
+        if ($entries -match '/(silksong_PlayerColor\.dll$|PlayerColor/|Mods/Mask/)') {
+            throw 'Rebuild the stage without the legacy Player Color files.'
+        }
         $refused = @($entries | Where-Object {
             $_ -match '\.(zip|7z|rar|tar|gz|tgz|bz2|xz|zst|cab|jar|nupkg|bat|cmd|ps1|psm1|vbs|js|exe|msi|scr|com)$'
         })

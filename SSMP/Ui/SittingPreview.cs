@@ -306,16 +306,12 @@ internal class SittingPreview : MonoBehaviour {
         camera.allowHDR = false;
         camera.allowMSAA = false;
         camera.targetTexture = _texture;
-        CloakColourPreview.Attach(camera, figure);
+        CloakRenderer.AttachLocal(figure);
 
         _image.texture = _texture;
         _image.color = new Color(1f, 1f, 1f, 0f);
         _image.enabled = true;
         Refresh();
-
-        // In the skin that the player wears: Customizer dresses only what a room finds as it loads, and she is loaded
-        // after the menu
-        OwnSkin.DressLoaded();
     }
 
     /// <summary>

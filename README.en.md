@@ -9,7 +9,7 @@ Play *Hollow Knight: Silksong* with friends in the host's world. Bosses, mechani
 ## Install on Windows
 
 1. Close the game. Under **Assets** on this fork's Releases page, download `silksong-coop-mod-<version>.zip`. Everyone needs the same package. If no release is listed yet, use a complete offline package supplied by the maintainer. GitHub's **Source code** archives lack the compiled plugin and loader.
-2. Extract the entire ZIP to a folder, keeping `SSMP`, `BepInEx_win_x64_*` and `PlayerColor` together. Double-click **`INSTALL.bat`** to install offline. If prompted for the game folder, right-click Silksong in your Steam library, choose **Manage → Browse local files**, and paste the folder path.
+2. Extract the entire ZIP to a folder, keeping `SSMP` and `BepInEx_win_x64_*` together. Double-click **`INSTALL.bat`** to install offline. If prompted for the game folder, right-click Silksong in your Steam library, choose **Manage → Browse local files**, and paste the folder path.
 3. Once the installer prints **Done**, launch Silksong from Steam and select **Start Multiplayer**. The installed plugin lives at `BepInEx\plugins\SSMP\SSMP.dll` inside the game folder.
 
 To select a particular Steam library, open PowerShell in the **extracted package folder** and run:
@@ -32,7 +32,7 @@ During co-op, the host and any guest can press `F8` to pause or resume the room.
 
 Everyone shares their location by default, even without a compass equipped. Existing hosts automatically start with location sharing enabled after upgrading. Any sharing preference the host chooses afterward carries over to future sessions.
 
-Hosts can open **Pause → Options → Room settings** during a game or **Settings → Room (Host)** in the multiplayer lobby. The menu covers enemy health scaling, location sharing, overhead names, teammate skins, teams, player-versus-player combat (PvP) and damage per PvP attack. Changes are saved on the host's machine and sent to the players in the room. Guests can view the room rules.
+Hosts can open **Pause → Options → Room settings** during a game or **Settings → Room (Host)** in the multiplayer lobby. The menu covers enemy health scaling, location sharing, overhead names, teammate cloak colours, teams, player-versus-player combat (PvP) and damage per PvP attack. Changes are saved on the host's machine and sent to the players in the room. Guests can view the room rules.
 
 While waiting in a rescue cocoon, press Jump to watch a surviving teammate in the same room. Use Left or Right to switch, then Jump to return. Only the camera moves. Rescuers see off-screen directions and the team's hit count above each cocoon.
 
@@ -46,7 +46,7 @@ After victory or a wipe, the summary appears for eight seconds once you regain c
 
 Hosts and guests can open **Pause → Options → Personal settings** and choose **Mine only** to adjust their own name's weight and colour, their map icon and combat outlines, enemy health bars, the opacity of teammates' tool and Silk Skill effects, and whether to display ping and packet loss. These choices affect only their own screen.
 
-Under **Skin**, players can change their character and slash appearance. When the room allows teammate skins, other players with the same skin assets can see the chosen look. Players using the game's original appearance can also recolour their cloak with Player Color. Teammates need Player Color to see the cloak colour.
+In the multiplayer lobby, open **Settings → Cloak colour** to choose a preset or a custom colour. When the room allows it, teammates can see your cloak colour without installing another mod. Map icons use each player's cloak colour for the outline. You can also match your name and combat outline to your cloak.
 
 Co-op actions are on by default. The host can disable all or individual actions in **Pause → Options → Room settings → Co-op actions**. Rebind the co-op key (default `G` or click the left stick) in **Pause → Co-op save → Co-op key**. Only duet effects remain available in PvP.
 
@@ -85,12 +85,12 @@ GitHub offers the full package. Nexus and Heybox require BepInEx 5 and may lag b
 
 | Situation | What to do |
 | --- | --- |
-| Update to this fork's latest stable release | Close the game and run the fork package's `UPDATE.bat`. It checks GitHub Releases online. If your old package lacks this updater or you're adding Player Color for the first time, extract the new full ZIP and run its `INSTALL.bat`. |
+| Update to this fork's latest stable release | Close the game and run the fork package's `UPDATE.bat`. It checks GitHub Releases online. If your old package lacks this updater, extract the new full ZIP and run its `INSTALL.bat`. |
 | Version mismatch | Reinstall the same fork package on every player's machine, then host again. |
 | Missing multiplayer menu | Look for `winhttp.dll` beside the game executable, then check `BepInEx\plugins\SSMP\SSMP.dll` and `BepInEx\LogOutput.log`. Logs of earlier game starts are kept for 10 days in `BepInEx\SSMP-logs\`. |
 | Find a save backup | The installer attempts to back up existing saves to `save-backups\` beside the script and keeps the latest three archives. Copy any backups you need before deleting the extracted package. In-game backups made before joining are under `ssmp\coop-backups\` in the save profile. |
 
-Send problems with this fork to its maintainer with steps to reproduce and the affected players' logs. The installer includes PDE26jjk's Player Color plugin and masks. See the [Player Color credits](installer/vendor/player-color/CREDITS.txt) and [build and packaging guide](installer/README.md).
+Send problems with this fork to its maintainer with steps to reproduce and the affected players' logs. See the [build and packaging guide](installer/README.md).
 
 For the original mod's Thunderstore setup, Discord and contribution process, see the [upstream README](https://github.com/Extremelyd1/SSMP#readme). The [local contributing guide](CONTRIBUTING.md) documents the inherited code style.
 
@@ -147,7 +147,7 @@ All names for the settings are case-insensitive, but are written in case for cla
 - `TeamsEnabled` (default `false`): allows players to join teams with `/team`.
   Players on the same team cannot damage each other.
     - Aliases: `teams`
-- `AllowSkins` (default `true`): shows teammates in their chosen skins when the matching assets are installed locally. Turning it off displays teammates in the game's original appearance.
+- `AllowSkins` (default `true`): shows teammates' selected cloak colours. Turn this off to show teammates in the original red cloak.
     - Aliases: `skins`
 - `NeedleDamage`: The number of masks of damage that a player's needle swing deals.
     - Aliases: `needledmg`
@@ -208,9 +208,6 @@ All names for the settings are case-insensitive, but are written in case for cla
 - `TacksDamage`: The number of masks of damage that Tacks deal.
     - Aliases: `tackdmg`, `tacksdmg`, `tackdamage`
     - Default: 1
-
-### Skins
-Choose your own appearance under **Settings → Skin** in the multiplayer lobby. Each player needs the matching skin assets to see that appearance on a teammate.
 
 ## Copyright and license
 HKMP is a game modification for Hollow Knight that adds multiplayer.

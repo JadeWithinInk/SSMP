@@ -268,13 +268,13 @@ internal class ClientManager : IClientManager {
     private string? _sentCrestId;
 
     /// <summary>
-    /// What this game last told the server that its player wears through skin mods, empty for the game's own look,
+    /// The last cloak colour sent to the server, empty for the original red,
     /// which the server assumes until told.
     /// </summary>
     private string _sentSkinLook = "";
 
     /// <summary>
-    /// When to tell the server again what the player wears, after a setting of a skin mod changed, or below 0.
+    /// When to tell the server again what the player wears, after a cloak colour change, or below 0.
     /// </summary>
     private float _skinLookDueAt = -1f;
 
@@ -408,7 +408,7 @@ internal class ClientManager : IClientManager {
 
         _playerManager = new PlayerManager(serverSettings, modSettings, netClient, _playerData);
         _modSettings.ChangedEvent += OnModSettingChanged;
-        Skin.PlayerColorMod.ColourChanged += OnCloakColourChanged;
+        Skin.CloakColours.Changed += OnCloakColourChanged;
         _animationManager = new AnimationManager(netClient, _playerManager, serverSettings, _playerData);
         TeammateEffects.Start(modSettings);
         _mapManager = new MapManager(netClient, serverSettings, modSettings);
@@ -640,7 +640,7 @@ internal class ClientManager : IClientManager {
         MonoBehaviourUtil.Instance.OnUpdateEvent += OnUpdateSceneResync;
         MonoBehaviourUtil.Instance.OnUpdateEvent += OnUpdateSkinLook;
         MonoBehaviourUtil.Instance.OnLateUpdateEvent += UpdateTeammateNeedle;
-        _playerManager.LocalSkinLookChanged += OnLocalSkinLookChanged;
+        Skin.CloakColours.Changed += OnLocalSkinLookChanged;
         CustomHooks.HeroControllerStartAction += OnHeroControllerStart;
 
         EventHooks.HeroControllerUpdate += OnHeroControllerUpdate;
@@ -681,7 +681,7 @@ internal class ClientManager : IClientManager {
         MonoBehaviourUtil.Instance.OnUpdateEvent -= OnUpdateSkinLook;
         MonoBehaviourUtil.Instance.OnLateUpdateEvent -= UpdateTeammateNeedle;
         _needleHud.Hide();
-        _playerManager.LocalSkinLookChanged -= OnLocalSkinLookChanged;
+        Skin.CloakColours.Changed -= OnLocalSkinLookChanged;
         _skinLookDueAt = -1f;
         CustomHooks.HeroControllerStartAction -= OnHeroControllerStart;
 
@@ -1145,7 +1145,8 @@ internal class ClientManager : IClientManager {
                 SaveKey = playerInfo.SaveKey,
                 Room = playerInfo.Room
             };
-            _mapManager.SetPlayerCloakColour(playerInfo.Id, Skin.SkinLook.Parse(playerInfo.Skin).MapCloakColour);
+            var colour = Skin.CloakColours.ToColor(_playerData[playerInfo.Id].Look.MapCloakRgb);
+            _mapManager.SetPlayerCloakColour(playerInfo.Id, colour);
         }
 
         // Each connection starts without one: kept from a join that ended before both were ready, it made the host's
@@ -1176,7 +1177,6 @@ internal class ClientManager : IClientManager {
 
         // What the players who were here already wear, and what this game can't show of it; then what this player
         // wears, for them
-        _playerManager.OnSkinsKnown();
         SendSkinLook();
 
         // Only now, because the waiting room has to list the players who were here before this client arrived, and
@@ -1254,47 +1254,37 @@ internal class ClientManager : IClientManager {
             );
         }
 
-        // The skins of Customizer that the player wears are known only once their hero is there
         SendSkinLook();
     }
 
     /// <summary>
-    /// Tells the server what the player wears through skin mods, if that changed since the last time.
+    /// Tells the server the player's cloak colour, if that changed since the last time.
     /// </summary>
     private void SendSkinLook() {
         if (!_netClient.IsConnected) {
             return;
         }
 
-        string look;
-        try {
-            look = _playerManager.LocalSkinLook();
-        } catch (Exception e) {
-            Logger.Warn($"Could not tell what the player wears through skin mods: {e}");
-            return;
-        }
-
+        var look = Skin.SkinLook.Encode(Skin.CloakColours.SelectedRgb);
         if (look == _sentSkinLook) {
             return;
         }
 
-        _mapManager.SetOwnCloakColour(Skin.SkinLook.Parse(look).MapCloakColour);
+        _mapManager.SetOwnCloakColour(Skin.CloakColours.Display);
         _sentSkinLook = look;
         Logger.Info($"Wearing: {(look.Length == 0 ? "the game's own look" : look.Replace('\n', ';'))}");
         SendPlayerSettings();
     }
 
     /// <summary>
-    /// Tells the server all of the player's settings that this game tells it, as last sent: what they wear through
-    /// skin mods and their crest. Each update says all of them, numbered, so the newest that arrives is enough; one
-    /// that was lost and comes again after it is not taken in.
+    /// Sends the crest and cloak colour together. A newer version supersedes any delayed updates.
     /// </summary>
     private void SendPlayerSettings() {
         _netClient.UpdateManager.AddPlayerSettingUpdate(++_settingVersion, _sentSkinLook, _sentCrestType);
     }
 
     /// <summary>
-    /// Callback for a setting of a skin mod changing, which may change what the player wears: told a moment later,
+    /// Callback for the cloak colour changing, which may change what the player wears: told a moment later,
     /// once the player has stopped dragging a slider.
     /// </summary>
     private void OnLocalSkinLookChanged() {
@@ -1312,7 +1302,7 @@ internal class ClientManager : IClientManager {
     }
 
     /// <summary>
-    /// Tells the server what the player wears once a moment has passed after a setting of a skin mod changed.
+    /// Tells the server what the player wears once a moment has passed after a cloak colour change.
     /// </summary>
     private void OnUpdateSkinLook() {
         if (_skinLookDueAt < 0f || Time.unscaledTime < _skinLookDueAt) {
@@ -1425,7 +1415,6 @@ internal class ClientManager : IClientManager {
         _bossRoomCoop.OnPlayerLeaveScene(id);
         _settingsBeforeArrival.Remove(id);
         _playerLinkStallsTold.Remove(id);
-        _playerManager.OnPlayerLeftSkins(id);
 
         UiManager.InternalChatBox.AddMessage(
             playerDisconnect.TimedOut
@@ -1771,12 +1760,6 @@ internal class ClientManager : IClientManager {
         }
     }
 
-    /// <summary>
-    /// Callback for when the colour that Player Color draws this player's cloak in changed, which the name over their
-    /// own head takes where they chose so. It changes at every step of a strip of colours dragged on the settings page,
-    /// and in the menu there is no head: the hero is only asked for where there is one, as asking where there is none
-    /// looks through the whole scene for it.
-    /// </summary>
     private void OnCloakColourChanged() {
         if (_modSettings.ColourFromCloak && _modSettings.ColourOwnName && HeroController.UnsafeInstance != null) {
             _playerManager.RedrawOwnName();
@@ -1970,8 +1953,8 @@ internal class ClientManager : IClientManager {
             allowSkinsChanged = true;
 
             var message = newServerSettings.AllowSkins
-                ? Lang.Pick("Skins are now enabled", "皮肤功能已开启")
-                : Lang.Pick("Skins are no longer enabled", "皮肤功能已关闭");
+                ? Lang.Pick("Cloak colours enabled", "斗篷换色已开启")
+                : Lang.Pick("Cloak colours disabled", "斗篷换色已关闭");
 
             UiManager.InternalChatBox.AddMessage(message);
             Logger.Info(message);
@@ -2010,8 +1993,6 @@ internal class ClientManager : IClientManager {
             }
         }
 
-        // If the allow skins setting changed, every other player's character is dressed again, in their skin or in the
-        // game's own look
         if (allowSkinsChanged) {
             _playerManager.OnSkinsAllowedChanged();
         }
@@ -2040,7 +2021,6 @@ internal class ClientManager : IClientManager {
             return;
         }
 
-        // Customizer dresses the game anew with every room, with the skins that are active then
         SendSkinLook();
 
         _sceneResyncDueAt = -1f;
@@ -2256,7 +2236,7 @@ internal class ClientManager : IClientManager {
 
         if (settingUpdate.UpdateTypes.Contains(PlayerSettingUpdateType.Skin) && playerData.Skin != settingUpdate.Skin) {
             _playerManager.OnPlayerSkinUpdate(id, settingUpdate.Skin);
-            _mapManager.SetPlayerCloakColour(id, Skin.SkinLook.Parse(settingUpdate.Skin).MapCloakColour);
+            _mapManager.SetPlayerCloakColour(id, Skin.CloakColours.ToColor(playerData.Look.MapCloakRgb));
         }
 
         if (settingUpdate.UpdateTypes.Contains(PlayerSettingUpdateType.Crest)

@@ -949,9 +949,8 @@ internal class AnimationManager {
         _playerData = playerData;
         _serverSettings = serverSettings;
 
-        HeroRoomFigure.DressCopy = playerManager.DressStandIn;
-        HeldLook.SheetOf = playerManager.FigureSheet;
-        HeroCopies.Dress = playerManager.DressHeroCopy;
+        HeroRoomFigure.DressCopy = CloakRenderer.FollowCopies;
+        HeroCopies.Dress = CloakRenderer.FollowCopies;
         HeroCopies.CharacterOf = playerManager.CharacterOf;
     }
 

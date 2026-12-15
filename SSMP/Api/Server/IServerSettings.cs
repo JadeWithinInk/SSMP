@@ -37,7 +37,7 @@ public interface IServerSettings {
     bool TeamsEnabled { get; }
 
     /// <summary>
-    /// Whether skins are allowed.
+    /// Whether teammates show their selected cloak colours.
     /// </summary>
     bool AllowSkins { get; }
 

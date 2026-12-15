@@ -67,7 +67,7 @@ internal sealed class RoomSettingsView {
         AddSwitch(rules, nameof(IServerSettings.IsPvpEnabled), "Player vs player", "玩家对战（PvP）");
         AddSwitch(rules, nameof(IServerSettings.TeamsEnabled), "Teams", "允许组队");
         AddSwitch(rules, nameof(IServerSettings.DisplayNames), "Player names", "显示玩家名称");
-        AddSwitch(rules, nameof(IServerSettings.AllowSkins), "Player skins", "允许玩家皮肤");
+        AddSwitch(rules, nameof(IServerSettings.AllowSkins), "Cloak colours", "允许斗篷换色");
         AddSwitch(rules, nameof(IServerSettings.AlwaysShowMapIcons), "Share all map locations", "全员共享地图位置");
         AddSwitch(rules, nameof(IServerSettings.OnlyBroadcastMapIconWithCompass), "Share with compass if above is off", "关闭全员共享时，罗盘可共享");
 

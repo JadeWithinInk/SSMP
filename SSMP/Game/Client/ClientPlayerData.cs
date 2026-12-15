@@ -1,4 +1,5 @@
 using SSMP.Api.Client;
+using SSMP.Game.Client.Skin;
 using SSMP.Internals;
 using SSMP.Util;
 using UnityEngine;
@@ -56,7 +57,15 @@ internal class ClientPlayerData : IClientPlayer {
     public Team Team { get; set; }
 
     /// <inheritdoc />
-    public string Skin { get; set; } = "";
+    public string Skin {
+        get;
+        set {
+            field = value;
+            Look = SkinLook.Parse(value);
+        }
+    } = "";
+
+    internal SkinLook Look { get; private set; }
 
     /// <inheritdoc />
     public CrestType CrestType { get; set; }

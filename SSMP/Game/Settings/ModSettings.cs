@@ -159,12 +159,9 @@ internal class ModSettings : IModSettings {
         }
     } = true;
 
-    /// <summary>
-    /// Whether to use the player's chosen cloak colour for their name and combat outline.
-    /// The original cloak uses <see cref="OwnNameColour"/> for both. Offered only
-    /// where Player Color is installed (USER 10-25: "好想玩联机那个高光跟随player color的颜色呀", then of the name:
-    /// "还有名字颜色没有跟随皮肤"). Kept in the file under the name it had while it was the outlines' alone.
-    /// </summary>
+    public int? CloakRgb { get; set; }
+    public bool OriginalCloak { get; set; }
+
     [JsonProperty("OutlineInCloakColour")]
     public bool ColourFromCloak {
         get;
@@ -200,20 +197,6 @@ internal class ModSettings : IModSettings {
             ChangedEvent?.Invoke(nameof(TeammateEffects));
         }
     } = "normal";
-
-    /// <summary>
-    /// What this player's own slashes are drawn from (Game.Client.Skin.SlashSkin): empty for the skin that Hornet wears,
-    /// "*" for the game's own art, or else the name of the folder of a skin of Silksong Customizer. Only the look of
-    /// this player's own slashes, which the other players see if they have the same skin.
-    /// </summary>
-    public string SlashSkin {
-        get;
-        set {
-            if (field == value) return;
-            field = value;
-            ChangedEvent?.Invoke(nameof(SlashSkin));
-        }
-    } = "";
 
     /// <summary>
     /// Set of addon names for addons that are disabled by the user.
