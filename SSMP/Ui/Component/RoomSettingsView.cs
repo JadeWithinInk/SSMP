@@ -232,7 +232,7 @@ internal sealed class RoomSettingsView {
                 ? Pick("Actions off. Your choices above are saved.", "合作动作已关闭，保留各项设置。")
                 : settings.IsPvpEnabled
                     ? Pick("Only duet effects are available in PvP.", "玩家对战中仅可使用合奏共鸣特效。")
-                    : Pick("Hold the co-op key with Down to brace or Bind to heal.\n" +
+                    : Pick("Hold co-op in air or with Down on ground to brace. Add Bind to heal.\n" +
                         "Stand still and hold the co-op key + Up to offer silk. Release to stop.\n" +
                         "Your teammate presses the co-op key to accept and again to cancel.\n" +
                         "Tethers are disabled during boss fights and locked encounters.\n" +
@@ -243,7 +243,7 @@ internal sealed class RoomSettingsView {
                         "Face each other and swing horizontally to clash without taking damage.\n" +
                         "Both hold co-op and tap Attack to link. Tap co-op again to cut.\n" +
                         "The link drains silk. It binds a flyer for 1.2s on landing.",
-                        "合作键＋下提供借力，合作键＋回血为队友治疗。\n" +
+                        "空中长按合作键架针，地面加按下。队友可连续下劈借力。合作键＋回血援助。\n" +
                         "站稳后按住合作键＋上伸出灵丝，松开即结束。\n" +
                         "队友单按合作键接住，再按一次取消。\n" +
                         "首领战和锁门遭遇战中无法牵引。\n" +

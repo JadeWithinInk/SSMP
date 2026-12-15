@@ -11,8 +11,9 @@ namespace ProtocolCheck;
 internal static class TetherSessionCheck {
     internal static void Run() {
         var boost = new BounceWindow();
-        Require(boost.TryUse(false) && !boost.TryUse(false), "A boost can only happen once before landing.");
-        boost.Land(true);
+        Require(boost.TryUse(0f, false) && !boost.TryUse(.1f, false), "A downstrike cannot boost twice.");
+        boost.EndStrike();
+        Require(!boost.Ready(.2f), "A boost bypassed its cooldown before offering silk.");
         var upper = new TetherSession();
         var lower = new TetherSession();
         var third = new TetherSession();

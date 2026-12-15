@@ -299,9 +299,9 @@ internal sealed partial class QuickSaveInterface {
         } else if (_page == Page.CoopKey) {
             _title.text = Pick("Co-op key", "合作键");
             _hint.text = _bindingFeedback.Length > 0 ? _bindingFeedback :
-                Pick("Hold with Down to brace, Bind to heal or Up to offer silk. Release to stop.\n" +
+                Pick("Hold in air or with Down on ground to brace. Bind to heal, Up to offer silk.\n" +
                     "Tap to catch silk or grab a teammate. Tap again to throw. Jump to break free.",
-                    "合作键＋下提供借力，合作键＋回血援助队友。按住合作键＋上伸丝，松开结束。\n" +
+                    "空中长按合作键架针，地面加按下。合作键＋回血援助，＋上伸丝，松开结束。\n" +
                     "轻按合作键接丝或抓起身边的队友，再按向前扔出。被抓时可按跳跃挣脱。");
             BindRow(_settings.Keybinds.CoopAction, false);
             BindRow(_settings.Keybinds.CoopAction, true);

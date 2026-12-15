@@ -17,7 +17,9 @@ internal partial class CoopSave {
     private ulong _actionCheck;
     private uint _actionRoom;
     private string _aidToken = "";
-    private bool _bracing;
+    private BraceInput _braceInput;
+    private BraceStance _stance;
+    private bool Bracing => _stance != BraceStance.None;
     private bool _actionError;
     private float _safeSince;
     private float _nearHintUntil;
@@ -66,10 +68,11 @@ internal partial class CoopSave {
         return choice.Id;
     }
 
-    private void SetBracing(bool bracing) {
-        if (_bracing == bracing) return;
-        _bracing = bracing;
-        _braceToken = bracing ? Guid.NewGuid().ToString("N") : "";
+    private void SetBracing(BraceStance stance) {
+        if (_stance == stance) return;
+        if (stance == BraceStance.None) _braceToken = "";
+        else if (!Bracing) _braceToken = Guid.NewGuid().ToString("N");
+        _stance = stance;
         _vitalsRefresh = _vitalsNext = 0f;
     }
 
@@ -92,7 +95,8 @@ internal partial class CoopSave {
         _safeSince = 0f;
         if (_nearHintUntil > 0f) _nearHintUntil = -1f;
         _aidToken = "";
-        SetBracing(false);
+        _braceInput = default;
+        SetBracing(BraceStance.None);
         _bouncePartners.Clear();
         ClearCoopBounce();
         NeedolinDuet.Clear();
@@ -127,7 +131,8 @@ internal partial class CoopSave {
             var tether = active && rules.CoopTether && playing;
             var carry = active && rules.CoopHandhold && playing;
             var ready = playing && CoopInput(hero);
-            var held = ready && CoopHeld();
+            var keyHeld = CoopHeld();
+            var held = ready && keyHeld;
             var now = Time.unscaledTime;
 
             if (heal && _rescue == null && PlayerData.instance is { health: > 0, IsAnyCursed: false }) {
@@ -140,16 +145,22 @@ internal partial class CoopSave {
                 _vitalsRefresh = _vitalsNext = 0f;
                 InvalidateAid();
             }
+            var paired = _carry.Peer != null || _tether.Mode != TetherMode.Idle || _aidCast != null;
             TickAid(hero, now);
             var silk = active && rules.CoopCrossSilk && playing;
             TickSilkTraps(active && rules.CoopCrossSilk);
             var crossing = TickCrossSilk(hero, silk, now);
             TickTether(hero, tether && _carry.Peer == null && !crossing, now);
+            var reserved = paired || _releaseTetherKey || _tether.Mode != TetherMode.Idle || crossing || _aidCast != null;
+            var canBrace = bounce && held && !reserved && CanBrace(hero);
+            SetBracing(_braceInput.Read(now, keyHeld, reserved, canBrace, hero.cState.onGround,
+                canBrace && InputHandler.Instance.inputActions.Down.IsPressed));
+            if (Bracing) {
+                _tetherTap = null;
+                _tetherHint = null;
+            }
             TickCarry(hero, carry && !crossing, now);
             var free = _tether.Mode == TetherMode.Idle && _carry.Peer == null && !crossing;
-            SetBracing(free && bounce && held && hero.cState.onGround && !hero.cState.attacking && !hero.cState.isBinding &&
-                !hero.cState.recoiling && !hero.cState.dashing && !hero.cState.swimming &&
-                InputHandler.Instance.inputActions.Down.IsPressed && hero.CheckTouchingGround());
 
             _bouncePartners.Clear();
             if (free && bounce) {
@@ -158,8 +169,8 @@ internal partial class CoopSave {
                         sample.Bracing(_playerData[id].LastRoomOrder, now)) _bouncePartners.Add(id, body);
                 }
             }
-            UpdateCoopBounce(hero, _bracing, _bouncePartners);
-            DrawTether(hero, tether && _carry.Peer == null && !_bracing);
+            UpdateCoopBounce(hero, _bouncePartners);
+            DrawTether(hero, tether && _carry.Peer == null && !Bracing);
             DrawObservedTethers(hero, tether);
             DrawObservedCarries(carry, now);
             DrawSeenSilk(silk, now);
@@ -191,9 +202,9 @@ internal partial class CoopSave {
                 _actionHud.Hide();
                 return;
             }
-            if (silk && ShowCrossSilkPrompt(hero, now)) return;
-            if (tether && ShowTetherPrompt(hero, held)) return;
-            if (carry && ShowCarryPrompt(hero, held)) return;
+            if (!Bracing && silk && ShowCrossSilkPrompt(hero, now)) return;
+            if (!Bracing && tether && ShowTetherPrompt(hero, held)) return;
+            if (!Bracing && carry && ShowCarryPrompt(hero, held)) return;
             ShowActionPrompt(hero, held, bounce, heal, _canOfferTether, silk);
         } catch (Exception error) {
             ResetCoopActions();
@@ -210,7 +221,7 @@ internal partial class CoopSave {
     }
 
     private void ShowActionPrompt(HeroController hero, bool held, bool bounce, bool heal, bool tether, bool silk) {
-        if (_bracing) {
+        if (Bracing) {
             _actionHud.Show(hero.gameObject, Lang.Pick("Ready to boost", "可借力"));
             return;
         }
@@ -224,8 +235,8 @@ internal partial class CoopSave {
             _actionHud.Show(target, hint);
             return;
         }
-        if (bounce && _bouncePartners.Count != 0) {
-            if (FindBouncePartner(hero, _bouncePartners) is { } partner) {
+        if (bounce && _bouncePartners.Count != 0 && _coopBounce.Ready(Time.time)) {
+            if (FindBraceHint(hero) is { } partner) {
                 _actionHud.Show(_bouncePartners[partner], Lang.Pick("Downstrike to bounce", "下劈借力"));
                 return;
             }

@@ -167,13 +167,13 @@ internal partial class CoopSave {
             return;
         }
         if (_carryView.Lowering) {
-            if (enabled && _tether.Mode == TetherMode.Idle && !_bracing && !hero.cState.recoiling &&
+            if (enabled && _tether.Mode == TetherMode.Idle && !Bracing && !hero.cState.recoiling &&
                 !hero.cState.attacking && _carryView.Finish()) return;
             _carryView.Clear();
         }
         var safe = enabled && _lyingBodyHook != null && _tether.Mode == TetherMode.Idle &&
             _tetherTap == null && _tetherHint == null && CanKeepCarrying(hero);
-        var ready = safe && _carry.Peer == null && !_bracing &&
+        var ready = safe && _carry.Peer == null && !Bracing &&
             hero.cState.onGround && !hero.cState.jumping && !hero.cState.dashing && !hero.cState.mantling &&
             !InputHandler.Instance.inputActions.Jump.WasPressed;
         var grabbable = ready && now >= _grabbableAfter;

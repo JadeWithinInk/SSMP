@@ -78,12 +78,14 @@ internal sealed class VitalsSample {
             ? _tether : default;
 
     internal string BraceToken { get; set; } = "";
+    internal bool AirBrace { get; set; }
     internal string AidToken { get; private set; } = "";
     internal float Issued { get; private set; }
     internal float EstimatedTime(float now) => Issued + (now - _received);
 
     internal bool Bracing(long roomOrder, float now) =>
-        _bracing && now - _received < .7f && Read(roomOrder, now) is { Health: > 0 };
+        _bracing && BraceToken.Length == 32 && now >= _received && now - _received < (AirBrace ? .29f : .7f) &&
+        Read(roomOrder, now) is { Health: > 0 };
 
     internal float AlertUntil { get; private set; }
 
@@ -106,6 +108,7 @@ internal sealed class VitalsSample {
         Silk = default;
         Seen = default;
         BraceToken = "";
+        AirBrace = false;
         _tether = bracing ? default : tether;
         _carry = bracing || tether != default ? default : carry;
         _grabbable = grabbable && !bracing && tether == default && carry == default;
@@ -119,6 +122,7 @@ internal sealed class VitalsSample {
 
     internal void Invalidate() {
         BraceToken = "";
+        AirBrace = false;
         _value = null;
         AlertUntil = 0f;
     }
