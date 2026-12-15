@@ -33,6 +33,7 @@ internal static class Program {
         ("--shared-guard", SharedGuardCheck.Run),
         ("--carry", CarrySessionCheck.Run),
         ("--cocoon-crawl", CocoonCrawlCheck.Run),
+        ("--cocoon-rebirth", CocoonRebirthCheck.Run),
         ("--needle-clash", NeedleClashCheck.Run),
         ("--cross-silk", CrossSilkCheck.Run),
         ("--silk-link-fx", SilkLinkTimingCheck.Run),

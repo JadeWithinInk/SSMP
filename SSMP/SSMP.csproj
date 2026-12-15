@@ -53,6 +53,7 @@
         <EmbeddedResource Include="Ui\Resources\Images\*.dat"/>
         <EmbeddedResource Include="..\CHANGELOG.md" LogicalName="SSMP.CHANGELOG.md"/>
         <EmbeddedResource Include="Resource\carry-rider.png"/>
+        <EmbeddedResource Include="Resource\cocoon-release.pcm"/>
         <EmbeddedResource Include="Resource\entity-registry.json"/>
         <EmbeddedResource Include="Resource\action-registry.json"/>
         <EmbeddedResource Include="Resource\string-data.json"/>
