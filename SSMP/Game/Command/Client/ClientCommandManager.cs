@@ -6,7 +6,7 @@ namespace SSMP.Game.Command.Client;
 /// <summary>
 /// Class that manages commands for client-side.
 /// </summary>
-internal class ClientCommandManager : CommandManager<IClientCommand>, IClientCommandManager {
+internal class ClientCommandManager : CommandManager<IClientCommand> {
     internal string Help => string.Join("  ", Commands.Values.Where(command => command is not DebugFightCommand)
         .Select(command => command.Trigger).Distinct().Append("/list").Append("/help"));
 

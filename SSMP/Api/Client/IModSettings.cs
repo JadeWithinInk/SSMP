@@ -3,7 +3,7 @@ using System;
 namespace SSMP.Api.Client;
 
 /// <summary>
-/// Settings related to the client/mod that are accessible to addons.
+/// Client settings.
 /// </summary>
 public interface IModSettings {
     /// <summary>
