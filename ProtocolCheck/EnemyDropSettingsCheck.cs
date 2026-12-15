@@ -48,10 +48,7 @@ internal static class EnemyDropSettingsCheck {
             nameof(ServerSettings.EnemyRosaryDropMultiplier), nameof(ServerSettings.EnemyShellShardDropMultiplier)
         ]), "A connected guest must see one change notification per changed rule.");
 
-        var server = host.GetCopy();
-        server.SetAllProperties(oldConfig, includeHostRules: false);
-        Require(HasDrops(server, OneAndAHalf, Double) && !server.LocalClashHitstop,
-            "An authorized non-host may change existing shared settings, while host rules require the host.");
+        Require(HasDrops(host.GetCopy(), OneAndAHalf, Double), "Copying the host settings changed the drop rules.");
 
         var accepted = new ServerInfo {
             ConnectionResult = ServerConnectionResult.Accepted,

@@ -150,7 +150,7 @@ internal class InputComponent : Component, IInputComponent {
 
         // Unity would otherwise draw nothing at all rather than draw a line taller than this box. That default is
         // survivable in a language whose letters are short and fatal in one whose letters are not: the simplified
-        // Chinese face the game keeps needs about a sixth more height than the chat's box has, so the whole line was
+        // Chinese face the game keeps needs about a sixth more height than the input field has, so the whole line was
         // thrown away and the box stayed empty while the field behind it held every character that was typed.
         //
         // It takes the caret with it, and the caret takes more than it looks: where an input method puts its own

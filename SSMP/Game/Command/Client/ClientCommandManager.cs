@@ -1,3 +1,4 @@
+using System.Linq;
 using SSMP.Api.Command.Client;
 
 namespace SSMP.Game.Command.Client;
@@ -6,6 +7,9 @@ namespace SSMP.Game.Command.Client;
 /// Class that manages commands for client-side.
 /// </summary>
 internal class ClientCommandManager : CommandManager<IClientCommand>, IClientCommandManager {
+    internal string Help => string.Join("  ", Commands.Values.Where(command => command is not DebugFightCommand)
+        .Select(command => command.Trigger).Distinct().Append("/list").Append("/help"));
+
     /// <summary>
     /// Try to process a command given the message.
     /// </summary>

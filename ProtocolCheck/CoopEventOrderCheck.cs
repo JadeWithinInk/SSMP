@@ -85,6 +85,13 @@ internal static partial class CoopEventOrderCheck {
         var uplink = new ServerUpdatePacket();
         uplink.SetSendingPacketData(ServerUpdatePacketId.Reserved11, new EmptyData());
         Require(!Accepted(uplink, new ServerUpdatePacket()), "The reserved uplink must reject the entire payload.");
+        var settings = new ServerUpdatePacket();
+        settings.SetSendingPacketData(ServerUpdatePacketId.Reserved13, new ServerSettingsUpdate {
+            ServerSettings = new production::SSMP.Game.Settings.ServerSettings { CoopActions = false, DisplayNames = false }
+        });
+        Require(!Accepted(settings, new ServerUpdatePacket()), "Clients must not be able to push room rules.");
+        Require(ModVersion.HandshakeVersion != $"{ModVersion.Short}-21mr" &&
+                ModVersion.HandshakeVersion != $"{ModVersion.Short}-22mr", "Incompatible room protocols must not mix.");
         foreach (var reason in new[] { 0, 1, 2 }) {
             var downlink = new ClientUpdatePacket();
             downlink.SetSendingPacketData(ClientUpdatePacketId.ServerClientDisconnect,

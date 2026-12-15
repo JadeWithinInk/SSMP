@@ -1562,7 +1562,7 @@ internal partial class CoopSave {
 
         // Beside the local player when nobody else on their feet is in that room to stand them up
         var besideYou = !IsStandingMemberIn(update.Scene);
-        Chat(
+        Notify(
             besideYou
                 ? Lang.Pick(
                     $"{player.Username} went down. They will stand up beside you in a moment.",

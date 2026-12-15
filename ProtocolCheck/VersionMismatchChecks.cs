@@ -39,10 +39,10 @@ internal static class VersionMismatchChecks {
 
         if (VersionMismatch.FromSteam("", steam) != null || VersionMismatch.FromSteam(steam, steam) != null ||
             VersionMismatch.FromRejection(same, "0.7.2") != null || VersionMismatch.FromRejection("", local) != null ||
-            VersionMismatch.FromRejection("Banned from the server", local) != null ||
+            VersionMismatch.FromRejection("Room is full", local) != null ||
             VersionMismatch.FromRejection("Please update to the latest version in order to use matchmaking!", local) != null ||
             VersionMismatch.FromRejection("Game version mismatch: 1.1.33339", local) != null ||
-            VersionMismatch.FromRejection(same + "\nNot whitelisted on the server", local) != null) {
+            VersionMismatch.FromRejection(same + "\nAn incompatible addon is installed", local) != null) {
             throw new InvalidOperationException("An unrelated failure became a mod version prompt.");
         }
         Console.WriteLine("Mod version mismatch checks passed.");

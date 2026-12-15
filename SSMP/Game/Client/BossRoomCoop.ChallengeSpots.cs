@@ -260,7 +260,7 @@ internal partial class BossRoomCoop {
         Logger.Info($"Holding back challenge '{eventName}' at '{GetPath(fsm)}' in '{state.Name}': {reason}");
         if (Time.unscaledTime >= _nextChallengeNoticeTime) {
             _nextChallengeNoticeTime = Time.unscaledTime + ChallengeNoticeInterval;
-            UiManager.InternalChatBox.AddMessage(WaitingMessage);
+            UiManager.Notify(WaitingMessage);
             Send(BossRoomUpdateKind.Waiting, "", "", "", "", "");
         }
 

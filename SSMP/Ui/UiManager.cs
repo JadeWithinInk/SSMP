@@ -12,7 +12,6 @@ using SSMP.Hooks;
 using SSMP.Logging;
 using SSMP.Networking.Client;
 using SSMP.Networking.Transport.Common;
-using SSMP.Ui.Chat;
 using SSMP.Ui.Component;
 using SSMP.Ui.Util;
 using SSMP.Util;
@@ -36,12 +35,6 @@ internal partial class UiManager : IUiManager {
     /// Used for general UI labels and buttons.
     /// </summary>
     public const int NormalFontSize = 24;
-
-    /// <summary>
-    /// The font size for chat messages (22 pixels).
-    /// Slightly smaller for better chat readability.
-    /// </summary>
-    public const int ChatFontSize = 22;
 
     /// <summary>
     /// The font size for subtitle and secondary text (22 pixels).
@@ -120,17 +113,11 @@ internal partial class UiManager : IUiManager {
     /// </summary>
     internal static GameObject? UiGameObject;
 
-    /// <summary>
-    /// The chat box component for in-game text communication.
-    /// Visible during gameplay for sending and receiving messages.
-    /// </summary>
-    internal static ChatBox InternalChatBox = null!;
-
-    /// <summary>
-    /// Event raised when text is submitted in the chat box.
-    /// Subscribers process the message for network transmission.
-    /// </summary>
-    internal static event Action<string>? ChatInputEvent;
+    private static SystemNotices? _notices;
+    private static LocalCommandInput? _commands;
+    internal static bool EnteringCommand => _commands?.IsOpen == true;
+    internal static void Notify(string message) => _notices?.Show(message);
+    internal event Action<string>? CommandEntered;
 
     #endregion
 
@@ -225,7 +212,7 @@ internal partial class UiManager : IUiManager {
     private ComponentGroup _connectGroup = null!;
 
     /// <summary>
-    /// Component group for in-game UI elements (chat, ping).
+    /// Component group for in-game UI elements (notifications, ping).
     /// Shown during gameplay, hidden in menus and non-gameplay scenes.
     /// </summary>
     private ComponentGroup? _inGameGroup;
@@ -375,19 +362,7 @@ internal partial class UiManager : IUiManager {
     /// </summary>
     public CoopPromptInterface MinigamePrompt => _minigamePromptInterface;
 
-    /// <summary>
-    /// Gets the chat box interface for sending and receiving messages.
-    /// </summary>
-    /// <exception cref="InvalidOperationException">Thrown if UiManager not initialized yet</exception>
-    public IChatBox ChatBox {
-        get {
-            if (InternalChatBox == null) {
-                throw new InvalidOperationException("UiManager is not initialized yet, cannot obtain chat box");
-            }
-
-            return InternalChatBox;
-        }
-    }
+    public void ShowNotification(string message) => Notify(message);
 
     #endregion
 
@@ -423,7 +398,7 @@ internal partial class UiManager : IUiManager {
     /// 1. Registers hooks for UI state changes (paused, scene changes)
     /// 2. Registers language hooks for multiplayer button text
     /// 3. Sets up event hooks for menu navigation
-    /// 4. Creates all UI components (connection menu, chat, ping)
+    /// 4. Creates all UI components (connection menu, notifications, ping)
     /// 5. Registers input checking for hotkeys
     /// </remarks>
     public void Initialize() {
@@ -615,6 +590,7 @@ internal partial class UiManager : IUiManager {
     /// </summary>
     private void OnSceneChanged(UnityEngine.SceneManagement.Scene oldScene, UnityEngine.SceneManagement.Scene newScene) {
         if (EncounterDps.LastRound?.SummaryTimer is { Started: true } timer) timer.Close();
+        _commands?.Close();
         _battleReport?.Close();
         _quickSave?.Reset();
         _updateMenu?.Close();
@@ -762,14 +738,13 @@ internal partial class UiManager : IUiManager {
     }
 
     /// <summary>
-    /// Creates the in-game interface (chat and ping display).
+    /// Creates the in-game interface (notifications and ping display).
     /// </summary>
     private void CreateInGameInterface(ComponentGroup parent) {
         _inGameGroup = new ComponentGroup(parent: parent);
 
-        var infoBoxGroup = new ComponentGroup();
-        InternalChatBox = new ChatBox(infoBoxGroup, _modSettings);
-        InternalChatBox.ChatInputEvent += input => ChatInputEvent?.Invoke(input);
+        _notices = new SystemNotices(UiGameObject!.transform);
+        _commands = new LocalCommandInput(_modSettings, command => CommandEntered?.Invoke(command));
 
         var pingGroup = new ComponentGroup(parent: _inGameGroup);
         _pingInterface = new PingInterface(pingGroup, _modSettings, _netClient);
@@ -1817,6 +1792,11 @@ internal partial class UiManager : IUiManager {
     /// Called every frame by Unity's update system.
     /// </summary>
     private void CheckKeyBinds() {
+        _notices?.Tick();
+        if (_commands != null && _commands.Tick(_connectGroup.IsActive() || CoopMessageBox.IsOpen ||
+            _quickSave is { IsOpen: true } || _coopSave?.SteelPending == true || _updateMenu is { IsOpen: true } ||
+            _bugReportMenu is { IsOpen: true } || _battleReport is { IsOpen: true } ||
+            _giftInterface is { IsOpen: true } || _pauseSettings is { IsOpen: true })) return;
         if (_requestedSteamLobby != null || _returnAfterSave != null) _updateMenu?.Close();
         JoinRequestedRoomWhenReady();
         if (_quickSave != null && (_coopSave?.SteelPending == true || _quickSave.ShowsSteel)) {
@@ -1826,7 +1806,7 @@ internal partial class UiManager : IUiManager {
                 _bugReportMenu?.Close();
                 _pauseSettings?.Close();
                 if (_giftInterface?.IsOpen == true) _giftInterface.Reset();
-                InternalChatBox.CloseForModal();
+                _commands?.Close();
             }
             _quickSave.Tick(_netClient.IsConnected, false, null);
             return;
@@ -1855,7 +1835,7 @@ internal partial class UiManager : IUiManager {
         if (_quickSave is not { IsOpen: true }) _giftInterface?.Tick();
         UpdateQuickSaveEntry();
         _quickSave?.Tick(_netClient.IsConnected, _giftInterface is { IsOpen: true } || _pauseSettings is { IsOpen: true } ||
-            InternalChatBox.IsOpen || _connectInterface.PersonalTextInputActive || CoopMessageBox.IsOpen, _quickEntry);
+            EnteringCommand || _connectInterface.PersonalTextInputActive || CoopMessageBox.IsOpen, _quickEntry);
         if (_pauseSettings is { IsOpen: true } && _giftInterface is not { IsOpen: true }) {
             _pauseSettings.Tick();
         }

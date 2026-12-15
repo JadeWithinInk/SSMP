@@ -1309,14 +1309,14 @@ internal partial class CoopSave {
         Logger.Info($"{name} went down as well, so this wait is over and the game's own death plays out for everyone");
 
         if (rescue.SteelTeam != null) {
-            Chat(Lang.Pick("The whole team has fallen.", "全队已阵亡，开始结算钢魂死亡。"));
+            Notify(Lang.Pick("The whole team has fallen.", "全队已阵亡，开始结算钢魂死亡。"));
             return;
         }
 
         // Knocked out in a spar, everyone down is the spar lost, which the game ends where it wakes a beaten player
         // rather than at a bench
         if (rescue.KnockedOut) {
-            Chat(Lang.Pick(
+            Notify(Lang.Pick(
                 $"{name} went down as well, so the spar is lost.",
                 $"{name} 也倒下了，这场切磋输了。"
             ));
@@ -1324,7 +1324,7 @@ internal partial class CoopSave {
             return;
         }
 
-        Chat(
+        Notify(
             _checkedMembers.Count <= 1
                 ? Lang.Pick(
                     $"{name} died as well, so you are both going back to your bench.",
@@ -1449,8 +1449,7 @@ internal partial class CoopSave {
             // Every press of the pad button is written down as it happens, whatever comes of it. A wait that ended
             // with no line in it could not be told apart from a player who never pressed anything, and a player who
             // pressed the way out and was not let out cannot tell us whether the press never reached the game or came
-            // too early to count. The chat no longer takes it: the gamepad goes on playing while the chat is open,
-            // and only the keyboard types into it (see ChatHeldKeys).
+            // too early to count.
             var padButtonDown = IsPadButtonDown(_modSettings.Keybinds.CoopLeave, out var pad);
             if (padButtonDown && !padButtonWasDown) {
                 var into = Time.unscaledTime - waiting.StartTime;
@@ -2655,7 +2654,7 @@ internal partial class CoopSave {
                 ShowRescueBurst(hero.transform.position);
             }
 
-            Chat(
+            Notify(
                 rescue.StandUpNote ?? (
                     rescue.HitsBy.Count > 1
                         ? Lang.Pick("Your teammates pulled you back up.", "队友们把你拉起来了。")
@@ -3014,7 +3013,7 @@ internal partial class CoopSave {
 
             // Another member is still on their feet, who can pull up everyone who is down
             var standing = JoinNames(GetStandingMembers().Select(member => member.Username));
-            Chat(Lang.Pick(
+            Notify(Lang.Pick(
                 $"{player.Username} went down as well. {standing} can still pull up everyone who is down.",
                 $"{player.Username} 也倒下了。{standing} 还能把倒下的人都救起来。"
             ));
@@ -3027,7 +3026,7 @@ internal partial class CoopSave {
         }
 
         if (!localDown && knockedOut) {
-            Chat(
+            Notify(
                 SceneUtil.GetCurrentSceneName() == update.Scene
                     ? Lang.Pick(
                         $"{player.Username} was knocked out. Go up to them and press up to pull them up.",
@@ -3040,7 +3039,7 @@ internal partial class CoopSave {
                     )
             );
         } else if (!localDown) {
-            Chat(
+            Notify(
                 SceneUtil.GetCurrentSceneName() == update.Scene
                     ? Lang.Pick(
                         $"{player.Username} died. Hit their cocoon {RescueHits} times to break them out.",
@@ -3328,7 +3327,7 @@ internal partial class CoopSave {
 
         _membersBeingPulledUp.Remove(player.Id);
         if (Time.unscaledTime - time <= StoodUpWordTime) {
-            Chat(Lang.Pick($"You pulled {player.Username} up.", $"你把 {player.Username} 拉起来了。"));
+            Notify(Lang.Pick($"You pulled {player.Username} up.", $"你把 {player.Username} 拉起来了。"));
         }
     }
 

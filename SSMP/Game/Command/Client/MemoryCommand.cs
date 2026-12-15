@@ -34,7 +34,7 @@ internal class MemoryCommand : IClientCommand, ICommandWithDescription {
     /// <inheritdoc />
     public void Execute(string[] arguments) {
         if (!GoIntoMemoryOfBeatenBoss()) {
-            UiManager.InternalChatBox.AddMessage(Lang.Pick(
+            UiManager.Notify(Lang.Pick(
                 "There is no memory here of a boss you have beaten, or you can't go anywhere right now.",
                 "这里没有你打败过的首领的记忆，或者你现在没法离开。"
             ));

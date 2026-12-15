@@ -421,7 +421,7 @@ internal partial class BossRoomCoop {
             return;
         }
 
-        // TEMPORARY debug: a chat command another player typed is carried out wherever the local player is
+        // TEMPORARY debug: a command another player typed is carried out wherever the local player is
         if (update.Kind == BossRoomUpdateKind.DebugCommand) {
             OnDebugCommand(update);
             return;
@@ -688,7 +688,7 @@ internal partial class BossRoomCoop {
         }
 
         progress.NextNoticeTime = Time.unscaledTime + NoticeInterval;
-        UiManager.InternalChatBox.AddMessage(WaitingMessage);
+        UiManager.Notify(WaitingMessage);
         Send(BossRoomUpdateKind.Waiting, "", "", "", "", "");
     }
 
@@ -943,7 +943,7 @@ internal partial class BossRoomCoop {
         }
 
         _nextTeammateNoticeTime = Time.unscaledTime + NoticeInterval;
-        UiManager.InternalChatBox.AddMessage(TeammateWaitingMessage);
+        UiManager.Notify(TeammateWaitingMessage);
     }
 
     /// <summary>

@@ -409,7 +409,7 @@ internal partial class CoopSave {
                     broken.CarriedBy.Add(player.Id);
                     if (!broken.StillCarried) {
                         broken.StillCarried = true;
-                        Chat(
+                        Notify(
                             Lang.Pick(
                                 $"Your delivery broke, but {player.Username} still carries theirs. If they deliver it, " +
                                 "you get the reward too.",
@@ -429,7 +429,7 @@ internal partial class CoopSave {
                     var failed = JoinNames(
                         broken.Members.Select(id => _playerData.TryGetValue(id, out var member) ? member.Username : "?")
                     );
-                    Chat(Lang.Pick(
+                    Notify(Lang.Pick(
                         broken.Members.Count == 1
                             ? $"{failed} doesn't carry this delivery either, so it failed."
                             : $"{failed} don't carry this delivery either, so it failed.",
@@ -475,7 +475,7 @@ internal partial class CoopSave {
         if (local.IsAccepted && !local.IsCompleted && IsCarriedDelivery(FindQuest(name))) {
             _brokenDeliveries.Remove(name);
             SendDeliveryAnswer(player, report, name, value, DeliveryStillCarried);
-            Chat(
+            Notify(
                 _checkedMembers.Count <= 1
                     ? Lang.Pick(
                         $"{player.Username}'s delivery broke, but yours is still intact. If you deliver it, you both " +
@@ -526,7 +526,7 @@ internal partial class CoopSave {
 
         SendDeliveryAnswer(player, report, name, value, DeliveryFailed);
         if (wasActive) {
-            Chat(Lang.Pick(
+            Notify(Lang.Pick(
                 $"{player.Username}'s delivery broke too, so the delivery failed.",
                 $"{player.Username} 那份也坏了，所以这次托运失败了。"
             ));
@@ -802,7 +802,7 @@ internal partial class CoopSave {
                 SendConfirmAnswer(wait.PartnerId, wait.Key, true);
             }
 
-            Chat(GetHeldStepGoesOnMessage(JoinNames(waits.Select(wait => wait.PartnerName)), members.Count, true));
+            Notify(GetHeldStepGoesOnMessage(JoinNames(waits.Select(wait => wait.PartnerName)), members.Count, true));
             Logger.Info($"[Deliveries] Every member waited at the step that ends '{wish}', so all go on and end it");
             return false;
         }
@@ -838,7 +838,7 @@ internal partial class CoopSave {
         SendToMembers(ask);
         var missing = held.GetMissingNames();
         var missingNames = JoinNames(missing);
-        Chat(members.Count == 1
+        Notify(members.Count == 1
             ? Lang.Pick(
                 $"The wish here is completed once {missingNames} reads to this point too, by both of you at once. " +
                 "What comes after it waits until then.",
@@ -1028,7 +1028,7 @@ internal partial class CoopSave {
         if (SceneUtil.GetCurrentSceneName() == summon.Scene || partner.IsInLocalScene) {
             if (Vector2.Distance(hero.transform.position, GetSummonTarget(partner, summon)) <= SummonNearDistance) {
                 _summon = null;
-                Chat(Lang.Pick(
+                Notify(Lang.Pick(
                     $"{partner.Username} handed in what was to be delivered, which counts for you too.",
                     $"{partner.Username} 交了要送的东西，你这份也算交了。"
                 ));
@@ -1036,7 +1036,7 @@ internal partial class CoopSave {
             }
 
             StartSummonFade(hero, summon, now);
-            ChatSummoned(partner);
+            NotifySummoned(partner);
             return;
         }
 
@@ -1060,7 +1060,7 @@ internal partial class CoopSave {
 
         summon.Stage = SummonStage.Loading;
         summon.StageTime = now;
-        ChatSummoned(partner);
+        NotifySummoned(partner);
         Logger.Info(
             $"[Deliveries] Bringing the local player to the delivery of {partner.Username} in '{summon.Scene}'"
         );
@@ -1069,8 +1069,8 @@ internal partial class CoopSave {
     /// <summary>
     /// Tells the local player that they are brought to a delivery that a member handed in.
     /// </summary>
-    private void ChatSummoned(ClientPlayerData partner) {
-        Chat(Lang.Pick(
+    private void NotifySummoned(ClientPlayerData partner) {
+        Notify(Lang.Pick(
             $"{partner.Username} handed in what was to be delivered, which counts for you too, so you are brought " +
             "there.",
             $"{partner.Username} 交了要送的东西，你这份也算交了，你被带过去了。"
@@ -1195,7 +1195,7 @@ internal partial class CoopSave {
     /// </summary>
     private void SkipSummon(ClientPlayerData partner) {
         _summon = null;
-        Chat(Lang.Pick(
+        Notify(Lang.Pick(
             $"{partner.Username} handed in what was to be delivered, which counts for you too. You can't be brought " +
             "there right now.",
             $"{partner.Username} 交了要送的东西，你这份也算交了。现在没法把你带过去。"

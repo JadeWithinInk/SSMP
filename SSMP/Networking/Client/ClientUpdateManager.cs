@@ -1,6 +1,5 @@
 using System.Linq;
 using SSMP.Animation;
-using SSMP.Game.Settings;
 using SSMP.Internals;
 using SSMP.Math;
 using SSMP.Networking.Packet;
@@ -442,18 +441,6 @@ internal class ClientUpdateManager : UpdateManager<ServerUpdatePacket, ServerUpd
             CurrentUpdatePacket.SetSendingPacketData(
                 ServerUpdatePacketId.RoomPauseRequest, new RoomPauseRequest { ObservedRevision = observedRevision }
             );
-        }
-    }
-
-    /// <summary>
-    /// Set server settings update.
-    /// </summary>
-    /// <param name="serverSettings">The server settings instance that contains the updated values.</param>
-    public void SetServerSettingsUpdate(ServerSettings serverSettings) {
-        var settingsUpdate = new ServerSettingsUpdate { ServerSettings = serverSettings };
-
-        lock (Lock) {
-            CurrentUpdatePacket.SetSendingPacketData(ServerUpdatePacketId.ServerSettings, settingsUpdate);
         }
     }
 

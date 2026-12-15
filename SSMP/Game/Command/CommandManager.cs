@@ -7,7 +7,7 @@ using SSMP.Logging;
 namespace SSMP.Game.Command;
 
 /// <summary>
-/// Abstract base class for client and server-side command managers.
+/// Abstract base class for client-side command managers.
 /// </summary>
 internal abstract class CommandManager<TCommand> : ICommandManager<TCommand> where TCommand : ICommand {
     /// <summary>

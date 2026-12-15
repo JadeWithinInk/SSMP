@@ -1120,7 +1120,7 @@ internal partial class CoopSave {
             return false;
         }
 
-        Chat(Lang.Pick(
+        Notify(Lang.Pick(
             $"{partnerName} already paid for this, so it opens for you too.",
             $"{partnerName} 已经付过了，所以这边对你也打开了。"
         ));
@@ -1405,7 +1405,7 @@ internal partial class CoopSave {
         if (returned == 0) {
             // What the story takes for good is gone for both players, so there is nothing to give back
             if (shared > 0) {
-                Chat(
+                Notify(
                     _checkedMembers.Count <= 1
                         ? Lang.Pick(
                             $"{partnerName} {how}, and what you gave is used up for both of you.",
@@ -1421,7 +1421,7 @@ internal partial class CoopSave {
             return;
         }
 
-        Chat(Lang.Pick(
+        Notify(Lang.Pick(
             $"{partnerName} {how}, so you got your payment back.",
             $"{partnerName}{how}，所以你付的东西退回来了。"
         ));

@@ -132,7 +132,7 @@ internal partial class CoopSave {
         }
 
         SendConfirmAnswer(player.Id, update.Key, true, YesWithoutPlaying);
-        Chat(Lang.Pick(
+        Notify(Lang.Pick(
             $"{player.Username} wants to start the pin contest. It can't be started on your side right now, so they " +
             "don't wait for you.",
             $"{player.Username} 想开始扔飞镖的比赛。你这边现在开不了，所以不用等你。"

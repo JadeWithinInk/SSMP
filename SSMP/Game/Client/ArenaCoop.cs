@@ -1299,7 +1299,7 @@ internal partial class ArenaCoop {
         }
 
         if (gaveUp) {
-            UiManager.InternalChatBox.AddMessage(GaveUpMessage);
+            UiManager.Notify(GaveUpMessage);
         }
 
         return gaveUp;

@@ -55,15 +55,7 @@ internal static class FontManager {
     /// </summary>
     private static TMP_FontAsset[]? _nameFallbackFonts;
 
-    /// <summary>
-    /// The face the chat's messages are drawn in. <see cref="DrawInChatFont"/> draws a text in it.
-    /// </summary>
-    private static TMPro.TMP_FontAsset _chatFont = null!;
-
-    /// <summary>
-    /// The face the chat's input is drawn in.
-    /// </summary>
-    public static TMPro.TMP_FontAsset ChatInputFont = null!;
+    private static TMPro.TMP_FontAsset _hudFont = null!;
 
     /// <summary>
     /// The faces that already have the others hung off them, so that it is done once each.
@@ -113,13 +105,6 @@ internal static class FontManager {
     /// </summary>
     private const string EmojiFontFile = "seguiemj.ttf";
 
-    /// <summary>
-    /// The fonts of Windows that the chat falls back on, in this order, for whatever neither its own face nor the
-    /// emoji font can draw: the face in each file, and what it is there for. Kaomoji are made of the letters of many
-    /// scripts - ಠ_ಠ, ༼ つ ◕_◕ ༽つ, ᕦ(ò_óˇ)ᕤ, (๑•̀ㅂ•́)و✧ - and with only those two to draw
-    /// from, the chat showed a square for each letter of them (USER 10-12, "聊天框打颜文字的时候会有方块"). A file
-    /// that a Windows lacks is left out; one is asked only for what everything before it could not draw.
-    /// </summary>
     private static readonly (string File, int Face)[] ScriptFonts = [
         // Latin, Greek and Cyrillic beyond the plain ones, Arabic, Hebrew, the phonetic letters, accents, and the
         // Thai digits: ๑
@@ -236,7 +221,7 @@ internal static class FontManager {
             Logger.Error("In-game name font is missing!");
         }
 
-        BuildChatFonts();
+        BuildHudFont();
     }
 
     /// <summary>
@@ -396,28 +381,12 @@ internal static class FontManager {
         }
     }
 
-    /// <summary>
-    /// Draws a text in the face the chat's messages use, with the black outline that keeps them readable over a
-    /// bright room.
-    /// </summary>
-    /// <param name="text">The text to draw in it.</param>
-    public static void DrawInChatFont(TMPro.TMP_Text text) {
-        text.font = _chatFont;
+    public static void DrawInHudFont(TMPro.TMP_Text text) {
+        text.font = _hudFont;
         text.OnPreRenderText += FitOldOutlineShader;
     }
 
-    /// <summary>
-    /// Builds the chat's faces. They are TextMeshPro's - the one that comes with Unity, not the old copy the
-    /// game draws its own text with - because the chat has to show emoji and a Unity text cannot: it draws nothing
-    /// its face lacks, and the game has no face with emoji in. This TextMeshPro builds its faces while the game runs,
-    /// so it can take them from the colour emoji font of Windows.
-    ///
-    /// Two faces out of the same font. The messages are drawn from how far each point is from a letter's edge, which
-    /// is what lets them keep their black outline. The input is drawn as plain pixels at the size it is shown: an
-    /// input field ends its text with a character that has no width, and the outline drew that one as a speck after
-    /// the last letter.
-    /// </summary>
-    private static void BuildChatFonts() {
+    private static void BuildHudFont() {
         // The game never uses this TextMeshPro, so the settings every one of its texts reads as it is created were
         // never built into it. A text made before they exist stops on a null halfway through setting itself up and
         // never draws anything, which is why this runs with the loading of the fonts, before any of the interface is
@@ -436,34 +405,28 @@ internal static class FontManager {
         Set("m_EmojiFallbackTextAssets", new List<TMPro.TMP_Asset>());
         Set("m_enableKerning", true);
 
-        // How many pixels tall the chat's text is on this screen, so that what is drawn as plain pixels is drawn at
-        // its own size rather than stretched to it
-        var pixelSize = Mathf.CeilToInt(UiManager.ChatFontSize * Screen.height / 1080f);
+        var pixelSize = Mathf.CeilToInt(UiManager.SubTextFontSize * Screen.height / 1080f);
         var face = UIFontRegular;
 
-        _chatFont = TMPro.TMP_FontAsset.CreateFontAsset(
+        _hudFont = TMPro.TMP_FontAsset.CreateFontAsset(
             face, 48, 6, GlyphRenderMode.SDFAA, 1024, 1024, TMPro.AtlasPopulationMode.Dynamic, true
         );
-        OutlineMessageFace(_chatFont.material);
+        OutlineMessageFace(_hudFont.material);
 
-        ChatInputFont = TMPro.TMP_FontAsset.CreateFontAsset(
-            face, pixelSize, 4, GlyphRenderMode.SMOOTH, 1024, 1024, TMPro.AtlasPopulationMode.Dynamic, true
-        );
-        Set("m_defaultFontAsset", ChatInputFont);
+        Set("m_defaultFontAsset", _hudFont);
 
         // What the face cannot draw is drawn from the fonts of Windows: the emoji first, then the other scripts. Each
         // of these makes its texture only once it has something to draw in it
         var fonts = Environment.GetFolderPath(Environment.SpecialFolder.Fonts);
-        List<TMPro.TMP_FontAsset> messageFallbacks = [], inputFallbacks = [];
+        List<TMPro.TMP_FontAsset> messageFallbacks = [];
 
         var emoji = TMPro.TMP_FontAsset.CreateFontAsset(
             Path.Combine(fonts, EmojiFontFile), 0, pixelSize, 4, GlyphRenderMode.COLOR, 1024, 1024
         );
         if (emoji == null) {
-            Logger.Warn($"Could not load '{EmojiFontFile}', so the chat cannot show emoji");
+            Logger.Warn($"Could not load '{EmojiFontFile}', so HUD names cannot show emoji");
         } else {
             messageFallbacks.Add(emoji);
-            inputFallbacks.Add(emoji);
         }
 
         List<string> missing = [], unreadable = [];
@@ -474,51 +437,36 @@ internal static class FontManager {
                 continue;
             }
 
-            // Drawn the way the face they stand in for is drawn: the messages from the distance to the edges of the
-            // letters, with the same outline, and the input as plain pixels at its own size. A font that cannot be
-            // read is left out, and the rest still come
-            TMPro.TMP_FontAsset? message = null, input = null;
+            TMPro.TMP_FontAsset? message = null;
             try {
                 message = TMPro.TMP_FontAsset.CreateFontAsset(
                     path, faceIndex, 48, 6, GlyphRenderMode.SDFAA, 512, 512
                 );
-                if (message != null) {
-                    input = TMPro.TMP_FontAsset.CreateFontAsset(
-                        path, faceIndex, pixelSize, 4, GlyphRenderMode.SMOOTH, 512, 512
-                    );
-                }
             } catch (Exception e) {
-                Logger.Warn($"Could not load '{file}' for the chat: {e.Message}");
+                Logger.Warn($"Could not load '{file}' for the HUD: {e.Message}");
             }
 
-            if (message == null || input == null) {
-                // The face for the messages is of no use without the one for the input
-                if (message != null) {
-                    UnityEngine.Object.Destroy(message);
-                }
-
+            if (message == null) {
                 unreadable.Add(file);
                 continue;
             }
 
             OutlineMessageFace(message.material);
             messageFallbacks.Add(message);
-            inputFallbacks.Add(input);
         }
 
         if (missing.Count > 0 || unreadable.Count > 0) {
             Logger.Info(
-                $"The chat falls back on {inputFallbacks.Count} fonts; not on this Windows: " +
+                $"The HUD falls back on {messageFallbacks.Count} fonts; not on this Windows: " +
                 $"{string.Join(", ", missing)}; could not be read: {string.Join(", ", unreadable)}"
             );
         }
 
-        _chatFont.fallbackFontAssetTable = messageFallbacks;
-        ChatInputFont.fallbackFontAssetTable = inputFallbacks;
+        _hudFont.fallbackFontAssetTable = messageFallbacks;
     }
 
     /// <summary>
-    /// Gives a face of the chat's messages its black outline, drawn by the game's own shader for faces made of the
+    /// Gives a face of the HUD's messages its black outline, drawn by the game's own shader for faces made of the
     /// distance to the edges of the letters.
     /// </summary>
     /// <param name="material">The material of the face.</param>
@@ -533,7 +481,7 @@ internal static class FontManager {
     }
 
     /// <summary>
-    /// Fits a text in the chat's message face to the shader it is drawn with. The game carries the shaders of an
+    /// Fits a text in the HUD font to the shader it is drawn with. The game carries the shaders of an
     /// older TextMeshPro, which reads how sharp a letter's edge is from the second set of texture coordinates, where
     /// this one writes where its face texture sits instead. The older reading is put back just before the text is
     /// handed on to be drawn; without it the letters came out as rows of spikes.

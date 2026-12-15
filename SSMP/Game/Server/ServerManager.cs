@@ -239,10 +239,6 @@ internal abstract partial class ServerManager : IServerManager {
             ServerUpdatePacketId.CoopCheckUpdate,
             OnCoopCheckUpdate
         );
-        _packetManager.RegisterServerUpdatePacketHandler<ServerSettingsUpdate>(
-            ServerUpdatePacketId.ServerSettings,
-            OnServerSettingsUpdate
-        );
         _packetManager.RegisterServerUpdatePacketHandler<ServerPlayerSettingUpdate>(
             ServerUpdatePacketId.PlayerSetting,
             OnPlayerSettingUpdate
@@ -268,7 +264,6 @@ internal abstract partial class ServerManager : IServerManager {
         _packetManager.DeregisterServerUpdatePacketHandler(ServerUpdatePacketId.RoomPauseRequest);
         _packetManager.DeregisterServerUpdatePacketHandler(ServerUpdatePacketId.CoopHitUpdate);
         _packetManager.DeregisterServerUpdatePacketHandler(ServerUpdatePacketId.CoopCheckUpdate);
-        _packetManager.DeregisterServerUpdatePacketHandler(ServerUpdatePacketId.ServerSettings);
         _packetManager.DeregisterServerUpdatePacketHandler(ServerUpdatePacketId.PlayerSetting);
     }
 
@@ -1488,29 +1483,6 @@ internal abstract partial class ServerManager : IServerManager {
 
             dataAction(idPlayerDataPair.Key);
         }
-    }
-
-    /// <summary>
-    /// Callback method for when a server settings update is received from a player.
-    /// </summary>
-    /// <param name="id">The ID of the player.</param>
-    /// <param name="serverSettingsUpdate">The <see cref="ServerSettingsUpdate"/> packet data.</param>
-    private void OnServerSettingsUpdate(ushort id, ServerSettingsUpdate serverSettingsUpdate) {
-        if (!_playerData.TryGetValue(id, out var playerData)) {
-            Logger.Debug($"Could not process server settings update from unknown player ID: {id}");
-            return;
-        }
-
-        Logger.Info($"Received server settings update from ({id}, {playerData.Username})");
-
-        if (!IsRoomHost(playerData)) {
-            Logger.Info("  Ignoring server settings update from a non-host player");
-            _netServer.GetUpdateManagerForClient(id)?.UpdateServerSettings(InternalServerSettings);
-            return;
-        }
-
-        InternalServerSettings.SetAllProperties(serverSettingsUpdate.ServerSettings);
-        OnUpdateServerSettings();
     }
 
     /// <summary>

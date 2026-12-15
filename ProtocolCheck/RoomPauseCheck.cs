@@ -5,7 +5,6 @@ using System.Reflection;
 using System.Runtime.CompilerServices;
 using production::SSMP.Api.Server;
 using production::SSMP.Game.Server;
-using production::SSMP.Game.Server.Auth;
 using production::SSMP.Game.Settings;
 using production::SSMP.Networking;
 using production::SSMP.Networking.Client;
@@ -58,13 +57,12 @@ internal static partial class CoopEventOrderCheck {
         var network = new NetServer(packets);
         var players = new ConcurrentDictionary<ushort, ServerPlayerData>();
         var links = (ConcurrentDictionary<ushort, NetServerClient>) FindField(network, "_clientsById").GetValue(network)!;
-        var whitelist = new WhiteList();
-        var server = CreateTestServer(network, packets, players, whitelist);
+        var server = CreateTestServer(network, packets, players);
 
         using var host = AddPeer();
         using var guest = AddPeer();
-        players[host.Link.Id] = new ServerPlayerData(host.Link.Id, "host", "host", "host", whitelist) { CurrentScene = "arena" };
-        players[guest.Link.Id] = new ServerPlayerData(guest.Link.Id, "guest", "guest", "guest", whitelist) { CurrentScene = "bench" };
+        players[host.Link.Id] = new ServerPlayerData(host.Link.Id, "host", "host", "host") { CurrentScene = "arena" };
+        players[guest.Link.Id] = new ServerPlayerData(guest.Link.Id, "guest", "guest", "guest") { CurrentScene = "bench" };
 
         guest.Client.RequestRoomPause(guest.State.Revision);
         guest.Client.BeginQuickEpoch(7);
@@ -144,7 +142,7 @@ internal static partial class CoopEventOrderCheck {
     }
 
     private static PauseTestServer CreateTestServer(NetServer network, PacketManager packets,
-        ConcurrentDictionary<ushort, ServerPlayerData> players, WhiteList whitelist) {
+        ConcurrentDictionary<ushort, ServerPlayerData> players) {
         var server = (PauseTestServer) RuntimeHelpers.GetUninitializedObject(typeof(PauseTestServer));
         SetField(server, "_playerData", players);
         SetField(server, "_netServer", network);
@@ -153,15 +151,10 @@ internal static partial class CoopEventOrderCheck {
         SetField(server, "_heldUpTold", new ConcurrentDictionary<ushort, byte>());
         typeof(ServerManager).GetField(nameof(ServerManager.InternalServerSettings))!.SetValue(server, new ServerSettings());
         SetField(server, "AddonManager", new ServerAddonManager(null!));
-        SetField(server, "_banList", new EmptyBanList());
-        SetField(server, "_whiteList", whitelist);
-        SetField(server, "_authorizedList", whitelist);
         InitializeBossParty(server);
         typeof(ServerManager).GetMethod("RegisterPacketHandlers", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(server, null);
         return server;
     }
-
-    private sealed class EmptyBanList : BanList { }
 
     private sealed class PauseTestServer(NetServer network, PacketManager packets)
         : ServerManager(network, packets, new ServerSettings()) {

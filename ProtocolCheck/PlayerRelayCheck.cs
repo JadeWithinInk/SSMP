@@ -199,7 +199,7 @@ internal static class PlayerRelayCheck {
         private readonly ClientUpdateManager _sender;
         private readonly ServerUpdateManager _server;
         private readonly PacketManager _packets = new();
-        internal ServerPlayerData Player { get; } = new(12, "", "", "", null!);
+        internal ServerPlayerData Player { get; } = new(12, "", "", "");
         internal PlayerUpdateType Accepted { get; private set; }
         internal int ForwardedHits { get; private set; }
 

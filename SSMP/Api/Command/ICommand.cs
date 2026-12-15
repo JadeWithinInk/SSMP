@@ -1,7 +1,7 @@
 namespace SSMP.Api.Command;
 
 /// <summary>
-/// Interface for client and server-side commands.
+/// Interface for client-side commands.
 /// </summary>
 public interface ICommand {
     /// <summary>

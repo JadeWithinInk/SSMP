@@ -3,7 +3,7 @@ using System;
 namespace SSMP.Api.Command;
 
 /// <summary>
-/// Interface for managing commands for client and server-side.
+/// Interface for managing commands for client-side.
 /// </summary>
 public interface ICommandManager<in TCommand> {
     /// <summary>

@@ -187,7 +187,7 @@ internal partial class CoopSave {
 
             ForgetWishRead(wish);
             var names = JoinNames(waits.Select(wait => wait.PartnerName));
-            Chat(members.Count == 1
+            Notify(members.Count == 1
                 ? Lang.Pick(
                     $"{names} got to it too, so you both take the wish.",
                     $"{names} 也到了这一步，你们一起接下这个愿望。"
@@ -231,7 +231,7 @@ internal partial class CoopSave {
         SendToMembers(ask);
         var missing = held.GetMissingNames();
         var missingNames = JoinNames(missing);
-        Chat(members.Count == 1
+        Notify(members.Count == 1
             ? Lang.Pick(
                 $"The wish here is taken once {missingNames} reads to this point too, by both of you at once. What " +
                 "comes after it waits until then.",
@@ -338,7 +338,7 @@ internal partial class CoopSave {
         // The members who waited at it answered this wait, and go on with the yes of this player that reached them
         ForgetWishWaits(held.WishKey);
         if (message != null) {
-            Chat(message);
+            Notify(message);
         }
 
         if (IsStepLive(held.Step)) {
@@ -384,7 +384,7 @@ internal partial class CoopSave {
         }
 
         if (message != null) {
-            Chat(message);
+            Notify(message);
         }
 
         var does = held.IsEnd ? "ends" : "begins";
@@ -469,7 +469,7 @@ internal partial class CoopSave {
             }
 
             held.Members.RemoveAll(member => !_checkedMembers.Contains(member.Id));
-            Chat(GetDeliveryEndGoneMessage(goneNames));
+            Notify(GetDeliveryEndGoneMessage(goneNames));
             Logger.Info($"[Deliveries] {goneNames} left, so the step that ends '{held.Wish}' doesn't wait for them");
             if (held.IsAgreed) {
                 ReleaseHeldStep(null);
@@ -575,7 +575,7 @@ internal partial class CoopSave {
 
         if (agreed && wait.IsAgreed && HasReadWish(wait.Wish)) {
             TakeReadWish(wait.Wish);
-            Chat(wait.Members.Count == 1
+            Notify(wait.Members.Count == 1
                 ? Lang.Pick(
                     $"{player.Username} got to the wish that you read to before, so you both took it.",
                     $"{player.Username} 也到了你之前读到的那个愿望，你们一起接下了它。"
@@ -640,7 +640,7 @@ internal partial class CoopSave {
         }
 
         TakeReadWish(wish);
-        Chat(_checkedMembers.Count <= 1
+        Notify(_checkedMembers.Count <= 1
             ? Lang.Pick(
                 $"You and {player.Username} had both read to a wish while the other couldn't hear, so you both took it.",
                 $"你和 {player.Username} 都读到过同一个愿望，之前没能对上，现在你们一起接下了它。"

@@ -1045,7 +1045,7 @@ internal partial class CoopSave {
                 // Its dialogue stands at a step that waits for the members, and talking to it again could move it on
                 // without them (CoopSave.WishRead)
                 var missing = JoinNames(held.GetMissingNames());
-                Chat(Lang.Pick(
+                Notify(Lang.Pick(
                     $"Waiting for {missing} to read to the same point.",
                     $"正在等 {missing} 也读到同一步。"
                 ));
@@ -1085,7 +1085,7 @@ internal partial class CoopSave {
         var members = GetCheckedMembers();
         var absence = GetWishTalkAbsence(marker, members, out var away);
         if (absence != null) {
-            Chat(absence);
+            Notify(absence);
             foreach (var member in away) {
                 Send(CreateWishTalkUpdate(
                     member.Id, npc.gameObject.scene.name, ScenePath.Get(npc.transform), WishTalkRefused
@@ -1638,7 +1638,7 @@ internal partial class CoopSave {
             switch (update.PartCount) {
                 case WishTalkRefused:
                     var refusedAt = ScenePath.Find(update.ObjectPath, update.Scene);
-                    Chat(
+                    Notify(
                         refusedAt != null && refusedAt.GetComponent<QuestBoardInteractable>() != null
                             ? Lang.Pick(
                                 $"{player.Username} wants to use a wish board with you, which needs you close by.",
@@ -2038,17 +2038,17 @@ internal partial class CoopSave {
             refused += refusedAfter;
 
             if (brokenApplies) {
-                Chat(Lang.Pick(
+                Notify(Lang.Pick(
                     $"{player.Username} delivered what broke for you, so you got the reward too.",
                     $"{player.Username} 把你那份坏掉的东西送到了，所以你也拿到了奖励。"
                 ));
             } else if (completionApplies) {
-                Chat(Lang.Pick(
+                Notify(Lang.Pick(
                     $"{player.Username} turned in a wish with you. You paid your own copy and got the reward too.",
                     $"{player.Username} 和你一起交了一个愿望。你出了自己那份，也拿到了奖励。"
                 ));
             } else if (turnedInHere) {
-                Chat(
+                Notify(
                     Lang.Pick(
                         $"{player.Username} turned in the same wish at the same time. You pay your copy and get the reward " +
                         "once, at your board.",
@@ -2057,7 +2057,7 @@ internal partial class CoopSave {
                 );
             } else if (completedHere) {
                 if (!endedTogether) {
-                    Chat(
+                    Notify(
                         Lang.Pick(
                             $"{player.Username} turned in the same wish at the same time. You each paid your own " +
                             "copy and got your own reward.",
@@ -2066,7 +2066,7 @@ internal partial class CoopSave {
                     );
                 }
             } else if (anyCompleted) {
-                Chat(
+                Notify(
                     Lang.Pick(
                         $"{player.Username} turned in a wish that your save had completed already, so you didn't pay or " +
                         "get the reward again.",
@@ -2074,19 +2074,19 @@ internal partial class CoopSave {
                     )
                 );
             } else if (anyNewApplies && items > 0) {
-                Chat(Lang.Pick(
+                Notify(Lang.Pick(
                     $"{player.Username} accepted a wish with you, and you got what came with it too.",
                     $"{player.Username} 和你一起接了一个愿望，附带的东西你也拿到了。"
                 ));
             } else if (accepted > 0) {
-                Chat(Lang.Pick(
+                Notify(Lang.Pick(
                     $"{player.Username} accepted {CountWishes(accepted)}. Your wish log has the same now.",
                     $"{player.Username} 接了 {CountWishes(accepted)}。你的愿望记录现在也一样了。"
                 ));
             }
 
             if (refused > 0) {
-                Chat(
+                Notify(
                     Lang.Pick(
                         $"{player.Username} accepted a delivery whose item you didn't get, so it isn't accepted for you.",
                         $"{player.Username} 接了一个托运，但那件东西你没拿到，所以你这边没有接下。"

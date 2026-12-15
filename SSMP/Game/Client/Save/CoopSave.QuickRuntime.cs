@@ -439,7 +439,7 @@ internal partial class CoopSave {
         if (PlayerData.instance.atBench || hero.controlReqlinquished) {
             if (PlayerData.instance.atBench && !_quickReturnNoticed) {
                 _quickReturnNoticed = true;
-                Chat(Lang.Pick("Get up to go back to where the save was made.", "站起来就会回到快速存档的位置。"));
+                Notify(Lang.Pick("Get up to go back to where the save was made.", "站起来就会回到快速存档的位置。"));
             }
             return;
         }

@@ -52,7 +52,7 @@ internal partial class CoopSave {
     private const int CopyOfCompletedWish = -1;
 
     /// <summary>
-    /// How many wishes that the partner is short for are named in chat at most, one line each.
+    /// How many wishes that the partner is short for are named in notifications at most, one line each.
     /// </summary>
     private const int MaxShortCopyNotices = 3;
 
@@ -149,7 +149,7 @@ internal partial class CoopSave {
     }
 
     /// <summary>
-    /// Says how short a copy is, for chat: loose rosaries are named as such, because rosaries on strings don't count
+    /// Says how short a copy is, for display: loose rosaries are named as such, because rosaries on strings don't count
     /// until they are broken off, so a player can have plenty and still be short.
     /// </summary>
     /// <param name="who">The player who is short, or null for the local player.</param>
@@ -487,7 +487,7 @@ internal partial class CoopSave {
 
             if (silent.Count == 0 && notices < MaxShortCopyNotices) {
                 notices++;
-                Chat(
+                Notify(
                     DescribeShortCopy(shortName, amount, needed, counter) + (resumed.Members.Count == 1
                         ? Lang.Pick(
                             $" So \"{quest.GetPopupName()}\" stays on the board this time. Both of you pay one to hand it in.",
@@ -503,7 +503,7 @@ internal partial class CoopSave {
 
         if (leftOut != null && silent.Count > 0) {
             var names = JoinNames(silent);
-            Chat(resumed.Members.Count == 1
+            Notify(resumed.Members.Count == 1
                 ? Lang.Pick(
                     $"{names}'s game didn't answer in time (the connection may be lagging), so the wishes " +
                     "that take something from both of you stay on the board this time. Try again in a moment.",
@@ -538,7 +538,7 @@ internal partial class CoopSave {
         SendToMembers(ask);
 
         var names = JoinNames(members.Select(member => member.Username));
-        Chat(Lang.Pick(
+        Notify(Lang.Pick(
             $"Waiting for {names} to agree to donate together.",
             $"正在等 {names} 同意一起捐。"
         ));
@@ -560,7 +560,7 @@ internal partial class CoopSave {
         var unasked = members.FindAll(member => !resumed.IsAsked(member.Id));
         if (unasked.Count > 0) {
             var newNames = JoinNames(unasked.Select(member => member.Username));
-            Chat(Lang.Pick(
+            Notify(Lang.Pick(
                 $"{newNames} came in while the others were asked, so nothing was donated. Donate again to ask everyone.",
                 $"{newNames} 是刚进来的，还没问过，所以这次没捐。再捐一次就会问到所有人。"
             ));
@@ -575,7 +575,7 @@ internal partial class CoopSave {
 
             // A member whose game found their own copy short said what it has
             if (no.WishValues.Count > 0 && ReadCopies(no).Lacks(quest, out var amount, out var needed, out var counter)) {
-                Chat(DescribeShortCopy(name, amount, needed, counter) + (resumed.Members.Count == 1
+                Notify(DescribeShortCopy(name, amount, needed, counter) + (resumed.Members.Count == 1
                     ? Lang.Pick(
                         " So nothing was donated. Both of you pay the donation.",
                         "所以这次没捐。捐赠需要你们两个各出一份。"
@@ -591,7 +591,7 @@ internal partial class CoopSave {
                 return false;
             }
 
-            Chat(DescribeNoNobodyGave(name, no.Part) ?? Lang.Pick(
+            Notify(DescribeNoNobodyGave(name, no.Part) ?? Lang.Pick(
                 $"{name} didn't agree, so nothing was donated.",
                 $"{name} 没有同意，所以这次没捐。"
             ));
@@ -602,7 +602,7 @@ internal partial class CoopSave {
         var silent = resumed.GetUnansweredNames();
         if (silent.Count > 0) {
             var names = JoinNames(silent);
-            Chat(silent.Count == 1
+            Notify(silent.Count == 1
                 ? Lang.Pick(
                     $"{names}'s game didn't answer in time (the connection may be lagging), so nothing was " +
                     "donated. Try again in a moment.",
@@ -643,7 +643,7 @@ internal partial class CoopSave {
             Logger.Info($"{player.Username} agreed to the donation '{hold.Quest.name}', {after:0.0} s after the question");
             var missing = hold.GetUnansweredNames();
             if (missing.Count > 0) {
-                ChatStillWaiting(player.Username, missing);
+                NotifyStillWaiting(player.Username, missing);
             }
 
             return true;

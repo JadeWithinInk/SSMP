@@ -275,14 +275,14 @@ internal partial class CoopSave {
                     : accepted > 0
                         ? Lang.Pick($"accepted {CountWishes(accepted)}", $"接了 {CountWishes(accepted)}")
                         : Lang.Pick($"completed {CountWishes(completed)}", $"完成了 {CountWishes(completed)}");
-                Chat(Lang.Pick(
+                Notify(Lang.Pick(
                     $"{player.Username} {what}. Your wish log has the same now.",
                     $"{player.Username} {what}。你的愿望记录现在也一样了。"
                 ));
             }
 
             if (refused > 0) {
-                Chat(
+                Notify(
                     Lang.Pick(
                         $"{player.Username} accepted a delivery whose item you don't carry, so it isn't accepted for you.",
                         $"{player.Username} 接了一个托运，但你身上没有那件东西，所以你这边没有接下。"

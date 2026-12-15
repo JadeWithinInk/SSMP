@@ -24,7 +24,7 @@ internal static class RescueViewCheck {
         Require(watch.Target == 6, "A downed teammate stayed selected.");
         watch.Update([6, 8], false, true, 1);
         watch.Update([6, 8], true, true, 0);
-        Require(watch.Target == 6, "Paused or chat input switched view.");
+        Require(watch.Target == 6, "Paused or command input switched view.");
         watch.Update([8], true, false, 0);
         Require(watch.Target == 8, "A disconnect did not select the only survivor.");
         watch.Update([8], true, true, 0);

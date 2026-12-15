@@ -45,6 +45,7 @@ public enum ServerUpdatePacketId {
     /// </summary>
     PlayerDeath = 10,
 
+    /// <summary>Reserved to preserve packet bit positions.</summary>
     Reserved11 = 11,
 
     /// <summary>
@@ -53,10 +54,8 @@ public enum ServerUpdatePacketId {
     /// </summary>
     SaveUpdate = 12,
     
-    /// <summary>
-    /// Server settings are updated.
-    /// </summary>
-    ServerSettings = 13,
+    /// <summary>Reserved to preserve packet bit positions.</summary>
+    Reserved13 = 13,
  
     /// <summary>
     /// Player settings are update for the local player.

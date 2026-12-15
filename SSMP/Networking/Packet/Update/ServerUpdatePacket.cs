@@ -14,7 +14,6 @@ internal class ServerUpdatePacket : UpdatePacket<ServerUpdatePacketId> {
         ServerUpdatePacketId.SliceAck or
         ServerUpdatePacketId.PlayerDisconnect or
         ServerUpdatePacketId.PlayerSetting or
-        ServerUpdatePacketId.ServerSettings or
         ServerUpdatePacketId.RoomPauseRequest;
 
     /// <inheritdoc />
@@ -33,9 +32,8 @@ internal class ServerUpdatePacket : UpdatePacket<ServerUpdatePacketId> {
             case ServerUpdatePacketId.PlayerLeaveScene:
                 return new ServerPlayerLeaveScene();
             case ServerUpdatePacketId.Reserved11:
+            case ServerUpdatePacketId.Reserved13:
                 throw new System.FormatException("Reserved client-to-server update ID");
-            case ServerUpdatePacketId.ServerSettings:
-                return new ServerSettingsUpdate();
             case ServerUpdatePacketId.PlayerSetting:
                 return new ServerPlayerSettingUpdate();
             case ServerUpdatePacketId.BattleSceneUpdate:

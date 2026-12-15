@@ -36,7 +36,7 @@ internal partial class UiManager {
                       GameCameras.instance.mainCamera != null;
         round.SummaryTimer.Tick(Time.realtimeSinceStartupAsDouble, visible);
         if (!visible || round.SummaryTimer.Closed || !Application.isFocused || CoopMessageBox.IsOpen ||
-            InternalChatBox.IsOpen || _giftInterface is { IsOpen: true } || _quickSave is { IsOpen: true } ||
+            EnteringCommand || _giftInterface is { IsOpen: true } || _quickSave is { IsOpen: true } ||
             _connectInterface.PersonalTextInputActive) return null;
         return round;
     }

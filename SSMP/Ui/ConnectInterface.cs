@@ -2032,7 +2032,7 @@ internal partial class ConnectInterface {
 
         // The same waiting room as a Steam lobby's, which shows the lobby ID to send and copies it: hosting starts
         // now, and the save is chosen once both players are ready. Hosting went straight into the save menu before,
-        // with the ID in an English line of the chat, while whoever joined waited in their room for a host who never
+        // with the ID in an English notice, while whoever joined waited in their room for a host who never
         // came to one to say they were ready.
         ShowHostWaitingRoom(WaitingRoomEntry.LobbyId, lobbyId);
         StartHostWithoutSavePressed?.Invoke("0.0.0.0", actualPort, username, TransportType.HolePunch, null);

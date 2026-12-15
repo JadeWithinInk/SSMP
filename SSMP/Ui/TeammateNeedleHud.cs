@@ -99,7 +99,7 @@ internal sealed class TeammateNeedleHud {
         _needle.preserveAspect = true;
 
         _label = MakeRect("Teammate name", _root).gameObject.AddComponent<TextMeshProUGUI>();
-        Resources.FontManager.DrawInChatFont(_label);
+        Resources.FontManager.DrawInHudFont(_label);
         _label.fontSize = 27f;
         _label.color = new Color32(248, 210, 155, 255);
         _label.richText = false;

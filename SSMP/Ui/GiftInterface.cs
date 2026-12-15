@@ -134,7 +134,7 @@ internal sealed class GiftInterface {
             if (_notice.text.Length != 0 && Time.unscaledTime >= _toastUntil) _notice.text = "";
             return;
         }
-        if (!Application.isFocused || UiManager.InternalChatBox.IsOpen || !InSettings || CoopMessageBox.IsOpen) {
+        if (!Application.isFocused || UiManager.EnteringCommand || !InSettings || CoopMessageBox.IsOpen) {
             Reset();
             return;
         }
@@ -186,7 +186,7 @@ internal sealed class GiftInterface {
         InputManager.ActiveDevice.GetControl(InputControlType.Action2).IsPressed;
 
     public void OpenFromSettings() {
-        if (!InSettings || IsOpen || !_net.IsConnected || UiManager.InternalChatBox.IsOpen ||
+        if (!InSettings || IsOpen || !_net.IsConnected || UiManager.EnteringCommand ||
             CoopMessageBox.IsOpen || InputHandler.Instance?.inputActions is not { } actions) return;
         _toast = "";
         _waitingForRelease = ClosingButtonHeld();

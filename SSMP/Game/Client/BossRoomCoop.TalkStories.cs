@@ -162,7 +162,7 @@ internal partial class BossRoomCoop {
             // A player who handed theirs over doesn't do so again: the talk, which takes no event, ends as the game
             // ends it then (PlayMakerNPC.OnStartDialogue), and they hear what the scene waits for
             Logger.Info($"The story scene '{GetPath(fsm)}' still waits, for which the local player handed theirs over");
-            UiManager.InternalChatBox.AddMessage(HaveOthersPaid(visit) ? TalkStoryGatherMessage : TalkStoryPaidMessage);
+            UiManager.Notify(HaveOthersPaid(visit) ? TalkStoryGatherMessage : TalkStoryPaidMessage);
             return true;
         }
 
@@ -188,7 +188,7 @@ internal partial class BossRoomCoop {
             (allPaid ? "every player to be next to it" : "the other players' shares")
         );
         visit.HeardAllPaid |= allPaid;
-        UiManager.InternalChatBox.AddMessage(allPaid ? TalkStoryGatherMessage : TalkStoryPaidMessage);
+        UiManager.Notify(allPaid ? TalkStoryGatherMessage : TalkStoryPaidMessage);
 
         // The talk waits in the prompt's state for the frame, and goes on to its end from outside the FSM's own run, as
         // a state that it is still in the middle of is no place to switch it from (see UpdateTalkStories)
@@ -374,11 +374,11 @@ internal partial class BossRoomCoop {
         if (!IsLocalTalkStoryPaid(visit.Story)) {
             if (!visit.HeardTeammatePaid) {
                 visit.HeardTeammatePaid = true;
-                UiManager.InternalChatBox.AddMessage(TalkStoryTeammatePaidMessage);
+                UiManager.Notify(TalkStoryTeammatePaidMessage);
             }
         } else if (!visit.HeardAllPaid && HaveOthersPaid(visit) && !MayTalkStoryWake(visit, false)) {
             visit.HeardAllPaid = true;
-            UiManager.InternalChatBox.AddMessage(TalkStoryGatherMessage);
+            UiManager.Notify(TalkStoryGatherMessage);
         }
     }
 
@@ -396,7 +396,7 @@ internal partial class BossRoomCoop {
         Logger.Info($"The story scene '{update.Path}' started in the game of player {update.PlayerId}");
         if (IsLocalTalkStoryPaid(visit.Story) && visit.Fsm.ActiveState?.Name == visit.Story.WaitState &&
             !IsLocalHeroInStoryTrigger(visit.Where)) {
-            UiManager.InternalChatBox.AddMessage(TalkStoryComeMessage);
+            UiManager.Notify(TalkStoryComeMessage);
         }
     }
 

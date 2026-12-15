@@ -65,7 +65,7 @@ internal class AddonCommand : IClientCommand, ICommandWithDescription {
                 );
             }
 
-            UiManager.InternalChatBox.AddMessage(message);
+            UiManager.Notify(message);
             return;
         }
 
@@ -75,7 +75,7 @@ internal class AddonCommand : IClientCommand, ICommandWithDescription {
         }
 
         if (_netClient.ConnectionStatus != ClientConnectionStatus.NotConnected) {
-            UiManager.InternalChatBox.AddMessage(Lang.Pick(
+            UiManager.Notify(Lang.Pick(
                 "Cannot toggle addons while connecting or connected to a server.",
                 "连接中或已连上服务器时不能开关附加组件。"
             ));
@@ -87,12 +87,12 @@ internal class AddonCommand : IClientCommand, ICommandWithDescription {
                 var addonName = arguments[i];
 
                 if (_addonManager.TryEnableAddon(addonName)) {
-                    UiManager.InternalChatBox.AddMessage(Lang.Pick(
+                    UiManager.Notify(Lang.Pick(
                         $"Successfully enabled '{addonName}'",
                         $"已启用「{addonName}」"
                     ));
                 } else {
-                    UiManager.InternalChatBox.AddMessage(Lang.Pick(
+                    UiManager.Notify(Lang.Pick(
                         $"Could not enable addon '{addonName}'",
                         $"启用不了附加组件「{addonName}」"
                     ));
@@ -103,12 +103,12 @@ internal class AddonCommand : IClientCommand, ICommandWithDescription {
                 var addonName = arguments[i];
 
                 if (_addonManager.TryDisableAddon(addonName)) {
-                    UiManager.InternalChatBox.AddMessage(Lang.Pick(
+                    UiManager.Notify(Lang.Pick(
                         $"Successfully disabled '{addonName}'",
                         $"已停用「{addonName}」"
                     ));
                 } else {
-                    UiManager.InternalChatBox.AddMessage(Lang.Pick(
+                    UiManager.Notify(Lang.Pick(
                         $"Could not disable addon '{addonName}'",
                         $"停用不了附加组件「{addonName}」"
                     ));
@@ -118,10 +118,10 @@ internal class AddonCommand : IClientCommand, ICommandWithDescription {
     }
 
     /// <summary>
-    /// Sends the command usage to the chat box.
+    /// Sends the command usage to the local player.
     /// </summary>
     private void SendUsage() {
-        UiManager.InternalChatBox.AddMessage(Lang.Pick(
+        UiManager.Notify(Lang.Pick(
             $"Usage: {Trigger} <enable|disable|list> [addon(s)]",
             $"用法：{Trigger} <enable|disable|list> [附加组件]"
         ));

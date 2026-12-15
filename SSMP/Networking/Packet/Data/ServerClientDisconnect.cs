@@ -33,5 +33,6 @@ internal class ServerClientDisconnect : IPacketData {
 /// The reason for the disconnect from the server.
 /// </summary>
 public enum DisconnectReason {
+    /// <summary>The server is shutting down.</summary>
     Shutdown = 0
 }

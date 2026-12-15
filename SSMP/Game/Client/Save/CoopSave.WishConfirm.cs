@@ -397,7 +397,7 @@ internal partial class CoopSave {
 
             NoteWishAgreedAtPrompt(GetWishKey(met));
             var all = members.Count > 1;
-            Chat(met.Kind switch {
+            Notify(met.Kind switch {
                 WishConfirmRace => Lang.Pick(
                     all ? "You all said yes, so you race together." : "You both said yes, so you race together.",
                     "你们都选了「是」，一起跑。"
@@ -442,7 +442,7 @@ internal partial class CoopSave {
 
             // Their question waits for the rest of them too, which nothing else says here
             if (members.Count > 1) {
-                Chat(Lang.Pick(
+                Notify(Lang.Pick(
                     $"{agreed.PartnerName} said yes to this first. It goes through once all of you have. Answer no " +
                     "to take it back.",
                     $"{agreed.PartnerName} 先选了「是」，等所有人都同意就一起成立。选「否」就可以收回。"
@@ -477,7 +477,7 @@ internal partial class CoopSave {
         var missing = held.GetMissingNames();
         var names = JoinNames(missing);
         var one = missing.Count == 1;
-        Chat(meeting is { Kind: WishConfirmRace }
+        Notify(meeting is { Kind: WishConfirmRace }
             ? Lang.Pick(
                 one
                     ? $"The race starts once {names} talks to the racer and says yes too. Answer no to take it back."
@@ -631,7 +631,7 @@ internal partial class CoopSave {
 
             if (told.Count > 0) {
                 var names = JoinNames(told);
-                Chat(Lang.Pick(
+                Notify(Lang.Pick(
                     told.Count == 1
                         ? $"You said no, so {names} doesn't get it either."
                         : $"You said no, so {names} don't get it either.",
@@ -762,7 +762,7 @@ internal partial class CoopSave {
 
         Logger.Info($"The question of {name} about {held.What} didn't go through, and the yes here answers no");
         _wishConfirm = null;
-        Chat(Lang.Pick(
+        Notify(Lang.Pick(
             $"It didn't go through on the side of {name} in the end, so it didn't here either, and nothing was taken.",
             $"{name} 那边最后没有成立，所以你这边也没有成立，什么都没有拿走。"
         ));
@@ -952,7 +952,7 @@ internal partial class CoopSave {
             if (wish == null) {
                 // Falling through to the items would accept the wish without asking anybody, silently
                 Logger.Warn("A prompt about a wish could not be read, so the partner was not asked about it");
-                Chat(Lang.Pick(
+                Notify(Lang.Pick(
                     "This wish could not be shared with your teammate, so it was left to you.",
                     "这个愿望没能和队友共享，所以只留给你了。"
                 ));
@@ -1214,7 +1214,7 @@ internal partial class CoopSave {
                     // A donation that this player was asked about in a box, or said yes to, didn't go through after
                     // all. One that never got to be shown here needs no word.
                     if (!wasWaiting && update.Records.Count > 0 && update.Records[0] == WishConfirmDonate) {
-                        Chat(Lang.Pick(
+                        Notify(Lang.Pick(
                             $"The donation of {player.Username} didn't go through in the end, so nothing was taken.",
                             $"{player.Username} 那边最后没有捐成，什么都没有拿走。"
                         ));
@@ -1233,7 +1233,7 @@ internal partial class CoopSave {
                             break;
                         }
 
-                        Chat(Lang.Pick(
+                        Notify(Lang.Pick(
                             $"The yes of {partnerAt.PartnerName} no longer stands.",
                             $"{partnerAt.PartnerName} 的「是」已经不算数了。"
                         ));
@@ -1273,7 +1273,7 @@ internal partial class CoopSave {
             if (begin.IsAgreed) {
                 ReleaseHeldStep(GetHeldStepGoesOnMessage(player.Username, begin.Members.Count, begin.IsEnd));
             } else {
-                ChatStillWaiting(player.Username, begin.GetMissingNames());
+                NotifyStillWaiting(player.Username, begin.GetMissingNames());
             }
 
             return;
@@ -1291,7 +1291,7 @@ internal partial class CoopSave {
         if (agreed) {
             held.Yes.Add(player.Id);
             if (!held.IsAgreed) {
-                ChatStillWaiting(player.Username, held.GetMissingNames());
+                NotifyStillWaiting(player.Username, held.GetMissingNames());
                 return;
             }
 
@@ -1303,7 +1303,7 @@ internal partial class CoopSave {
         _wishConfirm = null;
         TellHeldConfirmIsOver(held, player.Id);
         DropWaitsOfEndedHold(held);
-        Chat(message);
+        Notify(message);
         DeclineHeld(held);
     }
 
@@ -1327,7 +1327,7 @@ internal partial class CoopSave {
         if (held.Box == null || !Equals(BoxCurrentYesField?.GetValue(held.Box), held.Callback)) {
             // Whatever the box holds now belongs to a prompt of its own, which must keep both its answers
             TellAgreedItemsHoldIsOver(held, false);
-            Chat(Lang.Pick(
+            Notify(Lang.Pick(
                 $"{lastName} agreed, but the prompt was gone by then, so nothing was taken.",
                 $"{lastName} 同意了，但那时候提示已经没了，所以什么都没拿走。"
             ));
@@ -1337,7 +1337,7 @@ internal partial class CoopSave {
         // The real button checks again whether it can be pressed, and would quietly do nothing if it can't
         if (GetInactiveYesText(held.Box).Length > 0) {
             TellAgreedItemsHoldIsOver(held, false);
-            Chat(Lang.Pick(
+            Notify(Lang.Pick(
                 $"{lastName} agreed, but you can't do this any more.",
                 $"{lastName} 同意了，但你已经不能这么做了。"
             ));
@@ -1345,7 +1345,7 @@ internal partial class CoopSave {
             return;
         }
 
-        Chat(message);
+        Notify(message);
         NoteWishAgreedAtPrompt(held.WishKey);
         held.Proceed();
         TellAgreedItemsHoldIsOver(held, true);
@@ -1367,9 +1367,9 @@ internal partial class CoopSave {
     /// <summary>
     /// Tells the local player that a member said yes too, while others still have to.
     /// </summary>
-    private void ChatStillWaiting(string name, List<string> missing) {
+    private void NotifyStillWaiting(string name, List<string> missing) {
         var names = JoinNames(missing);
-        Chat(Lang.Pick(
+        Notify(Lang.Pick(
             $"{name} said yes too. Still waiting for {names}.",
             $"{name} 也同意了。还在等 {names}。"
         ));
@@ -1442,7 +1442,7 @@ internal partial class CoopSave {
 
         _wishConfirm = null;
         if (message != null) {
-            Chat(message);
+            Notify(message);
         }
 
         // A yes that went the way of the question of a member no longer stands, which that question has to hear: with
@@ -1613,7 +1613,7 @@ internal partial class CoopSave {
             KeepWishWait(wait);
             held.Yes.Add(player.Id);
             if (!held.IsAgreed) {
-                ChatStillWaiting(player.Username, held.GetMissingNames());
+                NotifyStillWaiting(player.Username, held.GetMissingNames());
                 return;
             }
 
@@ -1652,7 +1652,7 @@ internal partial class CoopSave {
             KeepWishWait(wait);
             begin.Yes.Add(player.Id);
             if (!begin.IsAgreed) {
-                ChatStillWaiting(player.Username, begin.GetMissingNames());
+                NotifyStillWaiting(player.Username, begin.GetMissingNames());
                 return;
             }
 
@@ -1674,7 +1674,7 @@ internal partial class CoopSave {
             }
 
             TakeReadWish(asked.Wish);
-            Chat(_checkedMembers.Count <= 1
+            Notify(_checkedMembers.Count <= 1
                 ? Lang.Pick(
                     $"{player.Username} got to the wish that you read to before, so you both took it.",
                     $"{player.Username} 也到了你之前读到的那个愿望，你们一起接下了它。"
@@ -1688,7 +1688,7 @@ internal partial class CoopSave {
         }
 
         KeepWishWait(wait);
-        Chat(isRead && asked.Kind == WishConfirmDeliveryEnd
+        Notify(isRead && asked.Kind == WishConfirmDeliveryEnd
             ? Lang.Pick(
                 $"{player.Username} read to where a delivery wish is completed. Talk to the same character and read " +
                 "to that point too, and you complete it together.",
@@ -1839,7 +1839,7 @@ internal partial class CoopSave {
         Send(refusal);
 
         var two = _checkedMembers.Count <= 1;
-        Chat(DescribeShortCopy(null, amount, needed, counter) + (isDonation
+        Notify(DescribeShortCopy(null, amount, needed, counter) + (isDonation
             ? two
                 ? Lang.Pick(
                     $" So {partnerName} couldn't donate this time. Both of you pay the donation.",
@@ -1918,7 +1918,7 @@ internal partial class CoopSave {
     /// <summary>
     /// Why a box couldn't be shown, for a message to the local player (see <see cref="WhyConfirmCantShowNow"/>).
     /// </summary>
-    private static string DescribeCantShowForChat(string why) {
+    private static string DescribeCantShow(string why) {
         return why switch {
             CantShowPaused => Lang.Pick("the game was paused", "游戏暂停着"),
             CantShowDialogue => Lang.Pick("you were in dialogue", "你在对话"),
@@ -1939,11 +1939,11 @@ internal partial class CoopSave {
     /// Tells the local player about a question of a member that waited here and was never shown, since otherwise they
     /// would never know they were asked: what it was about and why its box couldn't come up.
     /// </summary>
-    private void ChatQuestionNeverShown(PendingAsk pending) {
-        var why = DescribeCantShowForChat(pending.Why);
+    private void NotifyQuestionNeverShown(PendingAsk pending) {
+        var why = DescribeCantShow(pending.Why);
         var name = pending.PartnerName;
         if (GetAskDonation(pending.Update) is { } wish && FindQuest(wish) is { } donation) {
-            Chat(Lang.Pick(
+            Notify(Lang.Pick(
                 $"{name} wanted to donate to \"{donation.GetPopupName()}\" with you, but the question couldn't come up " +
                 $"here ({why}), so nothing was donated.",
                 $"{name} 想和你一起捐赠「{donation.GetPopupName()}」，可你这边一直弹不出确认框（{why}），所以这次没捐。"
@@ -1952,7 +1952,7 @@ internal partial class CoopSave {
         }
 
         var items = GetAskedItemNames(pending.Update);
-        Chat(items.Count > 0
+        Notify(items.Count > 0
             ? Lang.Pick(
                 $"{name} wanted to use up {string.Join(", ", items)}, but the question couldn't come up here ({why}), " +
                 "so nothing was used up.",
@@ -2376,7 +2376,7 @@ internal partial class CoopSave {
             }
 
             SendConfirmAnswer(wishWait.PartnerId, wishWait.Key, false, NoBecauseNotThere);
-            Chat(wishWait.Kind == WishConfirmRace
+            Notify(wishWait.Kind == WishConfirmRace
                 ? Lang.Pick(
                     $"You didn't say yes to the racer in time, so the race of {wishWait.PartnerName} didn't start.",
                     $"你没有及时去跟对手说话选「是」，所以 {wishWait.PartnerName} 那边的比赛没有开始。"
@@ -2418,7 +2418,7 @@ internal partial class CoopSave {
                 SendConfirmAnswer(pending.PartnerId, pending.Update.Key, false, NoBecauseCantShow);
 
                 // The box never came up here, so the local player would otherwise never know they were asked
-                ChatQuestionNeverShown(pending);
+                NotifyQuestionNeverShown(pending);
             } else if (_partnerConfirm == null) {
                 // Words of an end that this player missed hold the one box this question can be asked in, and between
                 // the two of them it is the question that costs something. Left alone the words wait out their own

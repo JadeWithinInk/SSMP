@@ -155,7 +155,7 @@ internal partial class CoopSave {
                 _nextGiftSave = Time.unscaledTime + 3;
                 if (!_giftSaveFailureTold) {
                     _giftSaveFailureTold = true;
-                    Chat(Lang.Pick("Couldn't save the rosary transfer. Retrying.", "念珠赠送记录保存失败，正在重试。"));
+                    Notify(Lang.Pick("Couldn't save the rosary transfer. Retrying.", "念珠赠送记录保存失败，正在重试。"));
                 }
             }
         }
@@ -245,7 +245,7 @@ internal partial class CoopSave {
             ReceiveGiftTransfer(link, account, new RosaryTransfer { RequestId = id, Amount = amount, Sequence = sequence });
         } else if (!_savingGift && !CurrencyIsSettling && account.Acknowledge(id, sequence)) {
             RecordGiftWallet();
-            Chat(Lang.Pick($"{link.Name} received your rosaries.", $"{link.Name} 已收到你赠送的念珠。"));
+            Notify(Lang.Pick($"{link.Name} received your rosaries.", $"{link.Name} 已收到你赠送的念珠。"));
         }
     }
 
@@ -261,13 +261,13 @@ internal partial class CoopSave {
         var cap = GlobalSettings.Gameplay.GetCurrencyCap(CurrencyType.Money);
         if (!account.TryCredit(transfer, LooseRosaries, cap)) {
             if (transfer.Amount > cap - LooseRosaries && _deferredGiftNotices.Add(link.PeerKey)) {
-                Chat(Lang.Pick("Make room in your purse to receive the pending rosaries.", "身上的念珠已接近上限，腾出空间后会自动到账。"));
+                Notify(Lang.Pick("Make room in your purse to receive the pending rosaries.", "身上的念珠已接近上限，腾出空间后会自动到账。"));
             }
             return;
         }
         ChangeGiftPurse(transfer.Amount);
         _deferredGiftNotices.Remove(link.PeerKey);
         RecordGiftWallet();
-        Chat(Lang.Pick($"{link.Name} gave you {transfer.Amount} rosaries.", $"收到了 {link.Name} 赠送的 {transfer.Amount} 枚念珠。"));
+        Notify(Lang.Pick($"{link.Name} gave you {transfer.Amount} rosaries.", $"收到了 {link.Name} 赠送的 {transfer.Amount} 枚念珠。"));
     }
 }
