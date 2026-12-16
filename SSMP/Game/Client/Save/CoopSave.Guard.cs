@@ -55,15 +55,22 @@ internal partial class CoopSave {
 
     private bool GuardPath(ushort peer, string link, out GameObject partner) {
         if (!ActionPeer(peer, out partner)) return false;
-        var hero = HeroController.instance.gameObject;
         if (link.Length != 0) {
-            if (!ActionSettings().CoopCrossSilk || _cross.Suspended || _cross.GuardLink(peer) != link ||
-                GuardVitals(peer, Time.unscaledTime) == null) return false;
-        } else if (((Vector2) (hero.transform.position - partner.transform.position)).sqrMagnitude >
-                   SharedGuard.Radius * SharedGuard.Radius) {
-            return false;
+            return ActionSettings().CoopCrossSilk && !_cross.Suspended && _cross.GuardLink(peer) == link &&
+                GuardVitals(peer, Time.unscaledTime) != null;
         }
-        return SilkPath(hero, partner);
+        var hero = HeroController.instance.gameObject;
+        var a = (Vector2) SilkHand(hero);
+        var b = (Vector2) SilkHand(partner);
+        if (!((b - a).sqrMagnitude <= SharedGuard.Radius * SharedGuard.Radius)) return false;
+        Physics2D.Linecast(a, b, new ContactFilter2D().NoFilter(), _silkHits);
+        foreach (var hit in _silkHits) {
+            var c = hit.collider;
+            if (c.gameObject.layer == (int) PhysLayers.ENEMIES ||
+                c.transform.IsChildOf(hero.transform) || c.transform.IsChildOf(partner.transform)) continue;
+            if (BlocksSilk(c)) return false;
+        }
+        return true;
     }
 
     private ushort? GuardPartner(out string link) {
@@ -84,7 +91,7 @@ internal partial class CoopSave {
 
     private VitalsSample? GuardVitals(ushort peer, float now) {
         if (!_vitals.TryGetValue(peer, out var sample) || !sample.RecentSilk(_playerData[peer].LastRoomOrder, now) ||
-            !sample.Silk.Paid || sample.Silk.Token != _cross.Signal.Echo || sample.Silk.Echo != _cross.Signal.Token) {
+            !sample.Silk.IsLive || sample.Silk.Token != _cross.Signal.Echo || sample.Silk.Echo != _cross.Signal.Token) {
             return null;
         }
         return sample;
@@ -151,7 +158,7 @@ internal partial class CoopSave {
                 if (notice is not { } effect) return;
                 var view = GivenGuard(offer.Peer);
                 if (effect.HitSide is { } side) {
-                    offer.Settle(_cross, SpendGuardSilk, EndGuardLink);
+                    offer.Settle(_cross, SpendGuardSilk);
                     GuardImpact(view, offer, partner, (CollisionSide) side);
                 } else {
                     view.Start(effect.Lease, now);
@@ -172,18 +179,17 @@ internal partial class CoopSave {
                 return;
             }
             if (round != null && round == EncounterDps.Current) round.Guard();
-            offer.Settle(_cross, SpendGuardSilk, EndGuardLink);
+            offer.Settle(_cross, SpendGuardSilk);
             GuardImpact(GivenGuard(offer.Peer), offer, target, (CollisionSide) update.PartCount);
         } catch (Exception error) {
             GuardFailure(error);
         }
     }
 
-    private void EndGuardLink() => StopCrossSilk("guard cost");
-
-    private bool SpendGuardSilk() {
+    private void SpendGuardSilk() {
+        if (PlayerData.instance.silk < 1) return;
+        HeroController.instance.TakeSilk(1);
         _vitalsNext = _vitalsRefresh = 0f;
-        return SpendCrossSilk() && PlayerData.instance.silk > 0;
     }
 
     private void TickGuards(HeroController hero, float now) {
@@ -240,7 +246,7 @@ internal partial class CoopSave {
             try {
                 var kind = self ? GuardMessage.SelfBlocked : GuardMessage.Blocked;
                 Send(offer.Packet(kind, _checkKey, _visitRoom, _visit, (ushort) side));
-                offer.Settle(_cross, SpendGuardSilk, EndGuardLink);
+                offer.Settle(_cross, SpendGuardSilk);
                 GuardImpact(_ownGuard, offer, hero.gameObject, side);
             } catch (Exception error) {
                 GuardFailure(error);

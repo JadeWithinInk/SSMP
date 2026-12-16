@@ -73,7 +73,6 @@ internal partial class CoopSave {
     private readonly SilkSnareHistory _silkHistory = new();
     private ulong _silkSerial;
     private int _snareRequests;
-    private float _requestStarted;
     private float _requestSweepEnd;
     private float _silkBounceUntil;
 
@@ -122,46 +121,45 @@ internal partial class CoopSave {
     private static string SnarePath(HealthManager enemy) =>
         OwnCreatures.PathOf(enemy.gameObject)?.Path ?? ScenePath.Get(enemy.transform);
 
-    private void SendSnare(ushort action, Guid token, string path, List<float> points) {
+    private void SendSnare(ushort action, Guid token, string path, List<float> points, ushort sweep = 0) {
         if (!_netClient.IsConnected) return;
         SendToRoomMembers(new CoopSaveUpdate {
             Kind = CoopSaveUpdateKind.SilkSnare, Key = _checkKey, Scene = _visitRoom, Part = action,
-            PartnerKey = token.ToString("N"), ObjectPath = path, Sequence = ++_silkSerial,
+            PartnerKey = token.ToString("N"), ObjectPath = path, Sequence = ++_silkSerial, PartCount = sweep,
             Amounts = [_visit, unchecked((int) GuardClock.RunId)], PlayTime = Time.unscaledTime, Values = points
         });
     }
 
-    private bool TrySilkCapture(HealthManager enemy, Guid token, Vector2 left, Vector2 right) {
+    private void TrySilkCapture(HealthManager enemy, Guid token, Vector2 left, Vector2 right) {
         if (_visit <= 0 || _visitRoom != enemy.gameObject.scene.name || _silkImmunity.ContainsKey(enemy) ||
-            !SilkPrisoner.TryLand(enemy, out var landing)) return false;
+            !SilkPrisoner.TryLand(enemy, out var landing)) return;
         var start = (Vector2) enemy.transform.position;
         var path = SnarePath(enemy);
-        if (OwnCreatures.FindTold(_visitRoom, path) != enemy.gameObject) return false;
-        if (IsSceneHost?.Invoke() == true)
-            return AuthorizeSnare(enemy, token, path, left, right, start, landing);
-        if (IsSceneClient?.Invoke() != true) return false;
-        SendSnare(SilkSnareRules.Request, token, path, Points(left, right, start, landing));
-        if (_snareRequests++ == 0) {
-            _requestStarted = Time.unscaledTime;
-            _requestSweepEnd = Time.time + SilkSnareRules.Sweep;
+        if (OwnCreatures.FindTold(_visitRoom, path) != enemy.gameObject) return;
+        if (IsSceneHost?.Invoke() == true) {
+            AuthorizeSnare(enemy, token, path, left, right, start, landing);
+            return;
         }
-        return true;
+        if (IsSceneClient?.Invoke() != true) return;
+        if (Time.time >= _requestSweepEnd) _snareRequests = 0;
+        if (_snareRequests >= SilkSnareRules.Limit) return;
+        if (_snareRequests++ == 0) _requestSweepEnd = Time.time + SilkSnareRules.Sweep;
+        SendSnare(SilkSnareRules.Request, token, path, Points(left, right, start, landing));
     }
 
     private static List<float> Points(Vector2 left, Vector2 right, Vector2 start, Vector2 floor) =>
         [left.x, left.y, right.x, right.y, start.x, start.y, floor.y];
 
-    private bool AuthorizeSnare(HealthManager enemy, Guid token, string path, Vector2 left, Vector2 right,
+    private void AuthorizeSnare(HealthManager enemy, Guid token, string path, Vector2 left, Vector2 right,
         Vector2 start, Vector2 landing) {
         var now = Time.time;
         var remaining = _silkHistory.Remaining(token, now);
         if (!_silkHistory.CanCapture(token, path, now) ||
-            !BeginSnare(enemy, token, null, path, left, right, start, landing, now + remaining)) return false;
-        _silkHistory.Capture(token, path, now + remaining, now);
+            !BeginSnare(enemy, token, null, path, left, right, start, landing, now + remaining)) return;
+        if (_silkHistory.Capture(token, path, now + remaining, now) is not { } sweep) return;
         var points = Points(left, right, start, landing);
         points.Add(remaining);
-        SendSnare(SilkSnareRules.Capture, token, path, points);
-        return true;
+        SendSnare(SilkSnareRules.Capture, token, path, points, sweep.Id);
     }
 
     internal void OnSilkDownstrike(HealthManager enemy, CoopHitUpdate hit, bool remote) {
@@ -250,11 +248,11 @@ internal partial class CoopSave {
                 return;
             }
             var end = Time.time + v[7] - Mathf.Max(0f, lag);
-            if (_silkHistory.Capture(token, path, end, Time.time) is not { } started) return;
+            if (_silkHistory.Capture(token, path, end, Time.time, message.PartCount) is not { } sweep) return;
             var obj = OwnCreatures.FindTold(_visitRoom, path);
             if (obj == null || !obj.TryGetComponent<HealthManager>(out var enemy)) return;
             BeginSnare(enemy, token, from, path, new(v[0], v[1]), new(v[2], v[3]), new(v[4], v[5]),
-                new(v[4], v[6]), started);
+                new(v[4], v[6]), sweep.End);
         } catch (Exception error) {
             Logger.Warn($"Silk snare rejected: {error.Message}");
         }
@@ -266,7 +264,7 @@ internal partial class CoopSave {
         if (message.Key != _checkKey || message.Scene != _visitRoom || message.Amounts[0] != _visit ||
             !_silkHistory.CanCapture(token, path, Time.time) || !ActionPeer(from, out var leader)) return true;
         GameObject partner;
-        if (_cross.Peer == from && _cross.Signal.Paid && !_cross.Signal.Leader &&
+        if (_cross.Peer == from && _cross.Signal.IsLive && !_cross.Signal.Leader &&
             _cross.Signal.Echo == message.PartnerKey) {
             partner = HeroController.instance.gameObject;
         } else {
@@ -283,7 +281,7 @@ internal partial class CoopSave {
         var pos = (Vector2) enemy.transform.position;
         if (((Vector2) SilkHand(leader) - a).sqrMagnitude <= 16f &&
             ((Vector2) SilkHand(partner) - b).sqrMagnitude <= 16f &&
-            (pos - new Vector2(v[4], v[5])).sqrMagnitude <= 9f && SilkPath(leader, partner) &&
+            (pos - new Vector2(v[4], v[5])).sqrMagnitude <= 9f &&
             SilkSnareRules.NearLine(v, pos.x, pos.y, 2.5f) && SilkPrisoner.TryLand(enemy, out var floor))
             AuthorizeSnare(enemy, token, path, a, b, pos, floor);
         return true;

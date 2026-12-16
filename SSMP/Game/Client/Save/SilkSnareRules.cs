@@ -40,10 +40,6 @@ internal static class SilkSnareRules {
         } else if (message.Part != Request || v.Count != 7) return false;
         foreach (var number in v)
             if (!float.IsFinite(number)) return false;
-        var dx = v[2] - v[0];
-        var dy = v[3] - v[1];
-        var length = dx * dx + dy * dy;
-        if (!(length >= 1f && length <= CrossSilk.Reach * CrossSilk.Reach)) return false;
         var depth = v[5] - v[6];
         return depth is > 0f and <= MaxDepth && NearLine(v, v[4], v[5], 3f);
     }
@@ -51,7 +47,9 @@ internal static class SilkSnareRules {
     internal static bool NearLine(IReadOnlyList<float> line, float x, float y, float radius) {
         var dx = line[2] - line[0];
         var dy = line[3] - line[1];
-        var t = System.Math.Clamp(((x - line[0]) * dx + (y - line[1]) * dy) / (dx * dx + dy * dy), 0f, 1f);
+        var lengthSquared = dx * dx + dy * dy;
+        if (lengthSquared <= 0f || !float.IsFinite(lengthSquared)) return false;
+        var t = System.Math.Clamp(((x - line[0]) * dx + (y - line[1]) * dy) / lengthSquared, 0f, 1f);
         var a = x - line[0] - dx * t;
         var b = y - line[1] - dy * t;
         return a * a + b * b <= radius * radius;
@@ -96,16 +94,18 @@ internal sealed class SilkFall(float depth) {
 }
 
 internal sealed class SilkSnareHistory {
-    private sealed class Sweep(float end) {
+    private sealed class Sweep(Guid token, float end, ushort id) {
+        internal readonly Guid Token = token;
         internal readonly float End = end;
+        internal readonly ushort Id = id;
         internal readonly HashSet<string> Targets = [];
         internal readonly HashSet<string> Impacts = [];
     }
 
     private readonly Dictionary<ushort, ulong> _latest = [];
     private readonly List<(Guid Token, CoopSaveUpdate Request, float Until)> _pending = [];
-    private readonly Dictionary<Guid, Sweep> _sweeps = [];
-    private readonly List<Guid> _expired = [];
+    private readonly List<Sweep> _sweeps = [];
+    private ushort _lastSweep;
 
     internal bool NewMessage(ushort sender, ulong number) {
         if (number <= _latest.GetValueOrDefault(sender)) return false;
@@ -113,36 +113,43 @@ internal sealed class SilkSnareHistory {
         return true;
     }
 
-    internal bool Spent(Guid token, float now) =>
-        _sweeps.TryGetValue(token, out var sweep) && now >= sweep.End && now < sweep.End + 6f;
-
-    internal bool Full(Guid token) => _sweeps.TryGetValue(token, out var sweep) &&
-        sweep.Targets.Count >= SilkSnareRules.Limit;
-
-    internal bool IsSpentPair(int pair, float now) {
-        foreach (var (id, sweep) in _sweeps)
-            if (now >= sweep.End && now < sweep.End + 6f && id.GetHashCode() == pair) return true;
-        return false;
+    private Sweep? Active(Guid token, float now, ushort id = 0) {
+        for (var i = _sweeps.Count - 1; i >= 0; i--) {
+            var sweep = _sweeps[i];
+            if (sweep.Token != token) continue;
+            var active = id == 0 ? now < sweep.End : id == sweep.Id;
+            return active ? sweep : null;
+        }
+        return null;
     }
 
     internal bool CanCapture(Guid token, string path, float now) =>
-        !_sweeps.TryGetValue(token, out var sweep) ||
-        now < sweep.End && sweep.Targets.Count < SilkSnareRules.Limit && !sweep.Targets.Contains(path);
+        Active(token, now) is not { } sweep ||
+        sweep.Targets.Count < SilkSnareRules.Limit && !sweep.Targets.Contains(path);
 
-    internal float Remaining(Guid token, float now) => _sweeps.TryGetValue(token, out var sweep)
+    internal float Remaining(Guid token, float now) => Active(token, now) is { } sweep
         ? System.Math.Clamp(sweep.End - now, 0f, SilkSnareRules.Sweep) : SilkSnareRules.Sweep;
 
-    internal float? Capture(Guid token, string path, float end, float now) {
-        _expired.Clear();
-        foreach (var (key, previous) in _sweeps)
-            if (previous.End + 6f <= now) _expired.Add(key);
-        foreach (var key in _expired) _sweeps.Remove(key);
-        if (!_sweeps.TryGetValue(token, out var sweep)) _sweeps[token] = sweep = new Sweep(end);
-        return sweep.Targets.Count < SilkSnareRules.Limit && sweep.Targets.Add(path) ? sweep.End : null;
+    internal (float End, ushort Id)? Capture(Guid token, string path, float end, float now, ushort id = 0) {
+        var sweep = Active(token, now, id);
+        if (sweep == null) {
+            for (var i = _sweeps.Count - 1; i >= 0; i--)
+                if (_sweeps[i].End + 6f <= now) _sweeps.RemoveAt(i);
+            if (id == 0) id = (ushort) (_lastSweep % ushort.MaxValue + 1);
+            _lastSweep = id;
+            sweep = new Sweep(token, end, id);
+            _sweeps.Add(sweep);
+        }
+        return sweep.Targets.Count < SilkSnareRules.Limit && sweep.Targets.Add(path) ? (sweep.End, sweep.Id) : null;
     }
 
-    internal bool Impact(Guid token, string path) => _sweeps.TryGetValue(token, out var sweep) &&
-        sweep.Targets.Contains(path) && sweep.Impacts.Add(path);
+    internal bool Impact(Guid token, string path) {
+        for (var i = _sweeps.Count - 1; i >= 0; i--) {
+            var sweep = _sweeps[i];
+            if (sweep.Token == token && sweep.Targets.Contains(path)) return sweep.Impacts.Add(path);
+        }
+        return false;
+    }
 
     internal void WaitForPair(Guid token, CoopSaveUpdate request, float now, float lag) {
         var count = 0;

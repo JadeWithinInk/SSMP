@@ -127,11 +127,9 @@ internal static class SharedGuardCheck {
         var a = new CrossSilk();
         var b = new CrossSilk();
         void Join() {
-            a.Offer(8, 0);
-            b.Offer(3, 0);
-            Require(a.GuardLink(8) == null && b.Advance(3, a.Signal, .1f, .1f, () => true) &&
-                a.Advance(8, b.Signal, .2f, .2f, () => true) && a.GuardLink(8) == null &&
-                b.Advance(3, a.Signal, .3f, .3f, () => true) && a.Advance(8, b.Signal, .4f, .4f, () => true) &&
+            a.Offer(8);
+            Require(a.GuardLink(8) == null && b.Advance(3, a.Signal, .1f) && b.GuardLink(3) == null &&
+                a.Advance(8, b.Signal, .1f) && b.Advance(3, a.Signal, .1f) &&
                 a.GuardLink(8) != null && a.GuardLink(8) == b.GuardLink(3) && a.GuardLink(3) == null,
                 "A partial or different link allowed a shield.");
         }
@@ -147,10 +145,10 @@ internal static class SharedGuardCheck {
             !sender.Reply(accepted, GuardMessage.Accepted, 4.31f, out _) &&
             sender.Track(offer with { Serial = 2, Sent = 4.45f }, round), "Duplicate acceptance or overlapping sends.");
         Require(receiver.Consume(5.96f, out var block) && !receiver.Consume(5.97f, out _),
-            "A funded link did not last one second or blocked twice.");
+            "A linked shield did not last one second or blocked twice.");
         var silkA = 2;
         var silkB = 1;
-        block.Settle(b, () => --silkB > 0, b.Clear);
+        block.Settle(b, () => silkB--);
         var receipt = GuardOffer.Read(Wire(block, 8, GuardMessage.Blocked, 2), 119, "Room", 3)!.Value;
         Require(!sender.Reply(receipt with { Peer = 7 }, GuardMessage.Blocked, 5f, out _) &&
             !sender.Reply(receipt with { Link = "" }, GuardMessage.Blocked, 5f, out _) &&
@@ -158,16 +156,17 @@ internal static class SharedGuardCheck {
         Require(sender.Reply(receipt, GuardMessage.Blocked, 5.12f, out var credit) && credit == round,
             "A valid block receipt was lost after a newer offer.");
         credit!.Guard();
-        receipt.Settle(a, () => --silkA > 0, a.Clear);
+        receipt.Settle(a, () => silkA--);
         Require(!sender.Reply(receipt, GuardMessage.Blocked, 5.13f, out _) &&
             !sender.Reply(receipt, GuardMessage.Accepted, 5.14f, out _) &&
-            silkA == 1 && silkB == 0 && !b.Joined && a.Joined, "A block was charged twice or empty silk kept a link.");
+            silkA == 1 && silkB == 0 && b.Joined && a.Joined, "A block was charged twice or empty silk cut a link.");
         round.Finish();
         Require(round.Report!.Rows[0].Guards == 1, "Only actual blocks should appear in the report.");
         a.Clear();
+        b.Clear();
         Join();
-        receipt.Settle(a, () => --silkA > 0, a.Clear);
-        Basic.Settle(a, () => --silkA > 0, a.Clear);
+        receipt.Settle(a, () => silkA--);
+        Basic.Settle(a, () => silkA--);
         Require(a.Joined && silkA == 1, "An old or basic guard charged a new link.");
         var early = offer with { Serial = 3, Sent = 6f };
         Require(sender.Track(early, null) && sender.Reply(early, GuardMessage.Blocked, 6.2f, out _) &&

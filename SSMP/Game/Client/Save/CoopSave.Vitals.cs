@@ -70,6 +70,7 @@ internal partial class CoopSave {
         }
         if (player.IsInLocalScene) {
             sample.Silk = SilkSignal.Decode(update.Part, update.ObjectPath, update.FsmName);
+            if (_cross.Peer != null) sample.TakeSilkOffer(player.LastRoomOrder, now);
         }
         if (BraceImpact.Read(update) is { } hit) ReceiveBraceImpact(player.Id, hit, now);
     }
@@ -176,11 +177,14 @@ internal partial class CoopSave {
                 lift?.WriteTo(update);
                 if (_cross.Peer == id) {
                     var silk = _cross.Signal;
-                    update.Part = silk.Paid ? SilkSignal.Live : SilkSignal.Offer;
+                    update.Part = silk.IsLive ? SilkSignal.Live : SilkSignal.Offer;
                     update.ObjectPath = silk.Token!;
                     update.FsmName = silk.Echo!;
-                } else if (_cross.Joined && _cross.Peer is { } end) {
-                    update.FlagValues = [SilkSignal.Live, end, _cross.Signal.Pair];
+                } else if (_cross.Peer is { } end) {
+                    update.FlagValues = _cross.Joined ? [SilkSignal.Live, end, _cross.Signal.Pair] : [SilkSignal.Offer];
+                } else if (update.Part == 0 && update.FlagValues.Count == 0 &&
+                    _vitals.TryGetValue(id, out var sample) && sample.HandledSilkOffer) {
+                    update.FlagValues = [SilkSignal.Offer];
                 }
             }
             Send(update);

@@ -147,9 +147,9 @@ internal partial class CoopSave {
             }
             var paired = _carry.Peer != null || _tether.Mode != TetherMode.Idle || _aidCast != null;
             TickAid(hero, now);
-            var silk = active && rules.CoopCrossSilk && playing;
-            TickSilkTraps(active && rules.CoopCrossSilk);
-            var crossing = TickCrossSilk(hero, silk, now);
+            var silk = active && rules.CoopCrossSilk;
+            TickSilkTraps(silk);
+            var crossing = TickCrossSilk(hero, silk, playing, now);
             if (!active || !rules.CoopGuard || !playing) ClearGuards();
             else TickGuards(hero, now);
             if (active && rules.CoopGuard && (playing || _rescue != null && IsSceneHost?.Invoke() == true &&
@@ -174,7 +174,7 @@ internal partial class CoopSave {
             DrawTether(hero, tether && _carry.Peer == null && !Bracing);
             DrawObservedTethers(hero, tether);
             DrawObservedCarries(carry, now);
-            DrawSeenSilk(silk, now);
+            DrawSeenSilk(silk && playing, now);
             TickNeedleClash(hero, active && rules.CoopClash && playing, now);
             NeedolinDuet.Update(active && rules.CoopDuet && _rescue == null);
 

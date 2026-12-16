@@ -49,9 +49,21 @@ internal sealed class VitalsSample {
 
     internal SilkSignal Silk { get; set; }
     internal SeenSilk Seen { get; set; }
+    private string? _lastSilkOffer;
+
+    internal bool BusyWithOther => Seen != default || Observed != default || CarryView != default ||
+        _tether != default || _carry != default;
+
+    internal bool HandledSilkOffer => Silk.IsOffer && _lastSilkOffer == Silk.Token;
+
+    internal bool TakeSilkOffer(long order, float now) {
+        if (!Silk.IsOffer || HandledSilkOffer || !RecentSilk(order, now)) return false;
+        _lastSilkOffer = Silk.Token;
+        return true;
+    }
 
     internal float SilkAge(long order, float now) =>
-        Read(order, now) is { Health: > 0 } ? now - _received : float.PositiveInfinity;
+        order == _roomOrder && _value is { Health: > 0 } ? now - _received : float.PositiveInfinity;
 
     internal bool RecentSilk(long order, float now) => SilkAge(order, now) is >= 0f and < CrossSilk.Lease;
 
