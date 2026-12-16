@@ -8,13 +8,14 @@ internal sealed partial class SilkComboView() : SilkMesh("SSMP silk resonance", 
     private float _half;
     private bool? _sounded;
     private bool _failed;
+    private TwinStormView? _storm;
 
     internal void Draw(ComboShow show, Vector3 a, Vector3 b, Vector3 c, Vector3 d, float age,
         StormMotion? motion = null) {
         if (_failed) return;
         var form = show.Form;
         var duration = show.Duration;
-        var radius = motion?.Radius(Time.time) ?? show.Radius;
+        var radius = show.Radius;
         var fold = motion?.Fold(Time.time) ?? 0f;
         var burst = show.Phase == ComboPhase.Burst;
         if (age < 0f || age >= duration || fold >= 1f) {
@@ -44,25 +45,17 @@ internal sealed partial class SilkComboView() : SilkMesh("SSMP silk resonance", 
             if (!Begin(centre)) return;
             var t = age / duration;
             var fade = SmoothStep(0f, 1f, (duration - age) / .14f);
-            if (motion != null) {
-                age = motion.Age(Time.time);
-                fade *= 1f - fold * fold;
-                radius *= 1f - .85f * fold;
-                _half *= 1f - fold;
-            }
             var delay = form switch { ComboForm.Cross => .2f, ComboForm.Sever => .08f, _ => 0f };
-            if (burst && form is ComboForm.Storm or ComboForm.Corridor or ComboForm.Cocoon) {
-                Wave(form == ComboForm.Storm ? 0f : _half, radius, t, form == ComboForm.Cocoon);
+            if (form is ComboForm.Storm or ComboForm.Corridor) {
+                _storm ??= new TwinStormView(this);
+                age = motion?.Age(Time.time) ?? age;
+                _storm.Draw(show, age, motion, fold, fade);
+            } else if (burst && form == ComboForm.Cocoon) {
+                CocoonWave(radius, t);
             } else {
                 switch (form) {
                     case ComboForm.Web:
                         Web(age, fade);
-                        break;
-                    case ComboForm.Storm:
-                        Vortex(radius, age, fade);
-                        break;
-                    case ComboForm.Corridor:
-                        Spiral(radius, age, fade);
                         break;
                     case ComboForm.Cross:
                         Trace((Vector2) (a - centre), (Vector2) (b - centre), (Vector2) (c - centre),
@@ -126,47 +119,6 @@ internal sealed partial class SilkComboView() : SilkMesh("SSMP silk resonance", 
             Glow(spot, _axis, _normal, 1.16f, .36f, Gold, light);
             Glint(spot, _axis, _normal, .24f, White, light);
             Glint(_axis * (side * _half), _axis, _normal, .15f, Gold, light);
-        }
-    }
-
-    private void Vortex(float radius, float age, float fade) {
-        var grow = SmoothStep(.72f, 1f, age / .11f);
-        for (var strand = 0; strand < 10; strand++) {
-            var outer = strand < 5;
-            var turn = strand * 2f * PI / 5f + (outer ? age * 7.8f : -age * 10.4f);
-            var reach = radius * grow * (outer ? 1f : .74f + .08f * Sin(age * 9f + strand));
-            for (var i = 0; i <= 32; i++) {
-                var u = i / 32f;
-                var a = turn + (outer ? 1f : -1f) * (2.35f * u - .78f);
-                var flutter = .05f * Sin(7f * u + strand + age * 6f);
-                var r = reach * (.71f + .29f * u + (outer ? flutter * (1f - u) : flutter));
-                Path[i] = new Vector3(r * Cos(a), r * Sin(a));
-            }
-            Thread(33, outer ? .088f : .062f, outer ? White : Gold, fade);
-            Glint(Path[31], Vector3.right, Vector3.up, .105f, Gold, fade);
-        }
-        Glow(Vector3.zero, Vector3.right, Vector3.up, radius, radius, Gold, .2f * fade);
-    }
-
-    private void Spiral(float radius, float age, float fade) {
-        var turns = Clamp(_half / Max(radius, .4f), 2f, 5f);
-        for (var strand = 0; strand < 6; strand++) {
-            for (var i = 0; i <= 64; i++) {
-                var u = i / 64f;
-                var angle = PI * (turns * u + strand / 3f) - age * 17f;
-                var x = (2f * u - 1f) * _half + .29f * radius * Cos(angle);
-                Path[i] = _axis * x + _normal * (radius * Sin(angle));
-            }
-            Thread(65, strand % 2 == 0 ? .067f : .036f, strand % 2 == 0 ? White : Gold, fade);
-        }
-        for (var side = -1; side <= 1; side += 2) {
-            for (var i = 0; i <= 32; i++) {
-                var u = i / 32f;
-                var lift = .95f + .035f * Sin(u * 12f + age * 8f);
-                Path[i] = _axis * ((2f * u - 1f) * _half) + _normal * (side * radius * lift);
-            }
-            Thread(33, .051f, Gold, fade);
-            Glint(Path[27], _axis, _normal, .16f, White, fade);
         }
     }
 
@@ -244,39 +196,26 @@ internal sealed partial class SilkComboView() : SilkMesh("SSMP silk resonance", 
         }
     }
 
-    private void Wave(float half, float radius, float t, bool cocoon) {
+    private void CocoonWave(float radius, float t) {
         var fade = 1f - t;
         var reach = radius * (1f - .57f * fade * fade * fade);
-        if (!cocoon) {
-            var flash = 1f - SmoothStep(0f, 1f, t / .48f);
-            for (var side = -1; side <= 1; side += 2) {
-                WaveEdge(half, radius, side);
-                Thread(37, .045f + .10f * flash, Gold, fade, 0f);
-                Stroke(37, .076f, White, flash);
-            }
-            Glow(Vector3.zero, _axis, _normal, half + radius, radius, Gold, .45f * flash);
-        }
         for (var side = -1; side <= 1; side += 2) {
-            WaveEdge(half, reach, side);
-            Thread(37, (cocoon ? .14f : .085f) * fade, White, fade, 0f);
+            for (var i = 0; i <= 34; i++) {
+                var angle = PI * (i / 34f - .5f);
+                Path[i + 1] = side * (_axis * (_half + reach * Cos(angle)) + _normal * (reach * Sin(angle)));
+            }
+            Path[0] = -_normal * (side * reach);
+            Path[36] = -Path[0];
+            Thread(37, .14f * fade, White, fade, 0f);
         }
         for (var i = 0; i < 24; i++) {
             var angle = i * 2.4f;
             var dir = _axis * Cos(angle) + _normal * Sin(angle);
-            var offset = _axis * (half * Cos(angle)) + dir * (reach * (.78f + .085f * (i % 5)));
+            var offset = _axis * (_half * Cos(angle)) + dir * (reach * (.78f + .085f * (i % 5)));
             Path[0] = offset;
-            Path[1] = offset + dir * (.32f * fade) + (cocoon ? Vector3.up * (.22f * t) : Vector3.zero);
+            Path[1] = offset + dir * (.32f * fade) + Vector3.up * (.22f * t);
             Stroke(2, .045f, i % 2 == 0 ? White : Gold, fade);
         }
-    }
-
-    private void WaveEdge(float half, float reach, int side) {
-        for (var i = 0; i <= 34; i++) {
-            var angle = PI * (i / 34f - .5f);
-            Path[i + 1] = side * (_axis * (half + reach * Cos(angle)) + _normal * (reach * Sin(angle)));
-        }
-        Path[0] = -_normal * (side * reach);
-        Path[36] = -Path[0];
     }
 
     private static void Chime(ComboForm form, Vector3 centre, bool burst) {
