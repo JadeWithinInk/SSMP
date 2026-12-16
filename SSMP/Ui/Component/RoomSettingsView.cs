@@ -201,7 +201,7 @@ internal sealed class RoomSettingsView {
         AddSwitch(page, nameof(IServerSettings.CoopClash), "Needle clash", "互相碰针");
         AddSwitch(page, nameof(IServerSettings.CoopCrossSilk), "Crossed silk", "交叉丝线");
         AddSwitch(page, nameof(IServerSettings.CoopSilkCombos), "Silk combos", "组合技能");
-        const float helpHeight = 20 * RowHeight;
+        const float helpHeight = 21 * RowHeight;
         var note = Label(page.Root, "CoopHelp", "", .03f, .97f, page.Height, TextAnchor.UpperLeft, height: helpHeight);
         page.RefreshRows.Add((settings, _) => {
             note.text = (!settings.CoopActions
@@ -222,7 +222,8 @@ internal sealed class RoomSettingsView {
                     "Face each other and swing horizontally to clash without taking damage.\n" +
                     "Hold co-op and tap Attack to link to the nearest free ally in the room.\n" +
                     "No range, time or silk cost. Either player can tap co-op to cut.\n" +
-                    "Cast silk skills within 0.5s of each other to trigger a combo.\n" +
+                    "Cast Thread Storm while an ally’s storm is active to join it.\n" +
+                    "Other combos require both players to act within 0.5s.\n" +
                     "Dash apart while linked to slash, or bind together nearby for a cocoon.",
                     "空中长按合作键架针，地面加按下。队友可连续下劈借力。合作键＋回血援助。\n" +
                     "站稳后按合作键＋上掷出织针，命中后自动把队友拉到身边。\n" +
@@ -240,7 +241,8 @@ internal sealed class RoomSettingsView {
                     "面对面横挥织针可碰出火花，双方都不会因此受伤。\n" +
                     "按住合作键轻按攻击，自动连上同场景最近的空闲队友。\n" +
                     "连线不耗丝，可穿墙，不限距离和时长。任一方再按合作键断开。\n" +
-                    "两人在 0.5 秒内分别施放丝技，触发灵丝共鸣。\n" +
+                    "队友的灵丝风暴还没结束时，释放同一招就能合体。\n" +
+                    "其他组合技能需要两人在 0.5 秒内出招。\n" +
                     "连线后同时向两侧冲刺使出断弦斩。靠近队友同时敷丝结成双生蚕茧。")) +
                 "\n" + Pick("Rebind in Pause → Co-op save → Co-op key.", "改键请前往「暂停 → 联机存档 → 合作键」。");
         });
