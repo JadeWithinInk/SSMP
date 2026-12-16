@@ -18,6 +18,7 @@ internal static class SilkComboCheck {
     internal static void Run() {
         Wire();
         Pairing();
+        LinkedWeb();
         StormOverlap();
         StormTiming();
         Darts();
@@ -33,6 +34,15 @@ internal static class SilkComboCheck {
             return new(new Packet(packet.ToArray()));
         }
         var cast = Cast(ComboAction.Dart, 1);
+        var linked = cast with { LinkPair = -57 };
+        Require(ComboInput.Read(Copy(linked.Packet(42, "Hall", 3)), 42, "Hall", 3, out var signalled) &&
+            signalled == linked, "A cast lost its link identity.");
+        var web = ComboShow.Empower(new(5, linked, 10), new(7, -57));
+        var strike = web.WithWebHit(new(-1, 3), .4f);
+        Require(ComboShow.Read(Copy(strike.Packet(42, "Hall", 3, 21, 11, 10)), 42, "Hall", 3, out var synced) &&
+            synced == strike && synced.WebImpact && synced.Localize(7, 9).MatchesLink(new(ComboWire.Self, -57)) &&
+            !ComboShow.Read(Copy(web.WithWebHit(default, 3f).Packet(42, "Hall", 3, 21, 12, 10)), 42, "Hall", 3, out _),
+            "A web impact lost its contact, age or partner, or outlived the web.");
         var input = Copy(cast.Packet(42, "Hall", 3));
         Require(ComboWire.Route(input.Part, false, true) && !ComboWire.Route(input.Part, true, false) &&
             ComboInput.Read(input, 42, "Hall", 3, out var read) && read == cast, "Invalid cast route or payload.");
@@ -100,6 +110,60 @@ internal static class SilkComboCheck {
         Require(!Send(1, first) && Send(2, second) && Match() == null, "Departure left a stale cast.");
         book.Clear(10.55f);
         Require(!Send(2, second), "An earlier scene's cast survived reset.");
+    }
+
+    private static void LinkedWeb() {
+        var book = new SilkCombo();
+        SeenSilk? Partner(ushort id) => new((ushort) (3 - id), -57);
+        bool Send(ushort id, ComboAction action, float at = 10, ulong serial = 1) =>
+            book.Accept(id, Cast(action, id == 1 ? -4 : 0, at, serial) with { LinkPair = -57 }, at, at, Partner(id));
+        ComboPair? Match(float now) => book.Match(now, true, (_, _) => ComboLink.Linked);
+
+        foreach (var id in new ushort[] { 1, 2 }) {
+            book.Clear(9);
+            Require(Send(id, ComboAction.Silk) && Match(10) == null &&
+                book.TakeLinkedWeb(Partner) is { LinkedWeb: true, Duration: 3f } web &&
+                web.First == id && web.Second == 3 - id && web.MatchesLink(Partner(id)) &&
+                !web.MatchesLink(null) && !web.MatchesLink(new(web.Second, 12)) &&
+                !Send(id, ComboAction.Silk) && book.TakeLinkedWeb(Partner) == null,
+                "A linked cast must empower only its own link once, from either end.");
+        }
+        book.Clear(9);
+        Require(book.Accept(1, Cast(ComboAction.Silk, 1), 10, 10, Partner(1)) && book.TakeLinkedWeb(Partner) == null,
+            "A newly joined link reused an earlier cast.");
+        Require(book.Accept(1, Cast(ComboAction.Silk, 1, 10, 9) with { LinkPair = -56 }, 10, 10, Partner(1)) &&
+            book.TakeLinkedWeb(Partner) == null, "A late cast empowered a replacement link.");
+        Require(Send(1, ComboAction.Dash, 10, 2) && Send(2, ComboAction.Bind) && book.TakeLinkedWeb(Partner) == null,
+            "A dash or bind empowered the line.");
+        Require(Send(1, ComboAction.Silk, 11, 3) && book.TakeLinkedWeb(_ => null) == null &&
+            book.TakeLinkedWeb(Partner) == null, "A suspended link queued an old cast.");
+        book.Clear(9);
+        Require(Send(1, ComboAction.Storm) && book.TakeLinkedWeb(Partner) is { } first &&
+            Send(1, ComboAction.Extend, 10.7f) && book.TakeLinkedWeb(Partner) == null &&
+            book.CanEnterStorm(1) && Send(2, ComboAction.Storm, 11) && Match(11) is { Form: ComboForm.Storm } &&
+            book.TakeLinkedWeb(Partner) == null && first.Form == ComboForm.Web,
+            "The link consumed a storm or replayed the web on extension or fusion.");
+        book.Clear(9);
+        Send(2, ComboAction.Storm);
+        var live = book.TakeLinkedWeb(Partner)!.Value;
+        book.ObserveStormUse(live, _ => true);
+        Require(book.CanEnterStorm(2, false) && Send(1, ComboAction.Dart, 10.6f) &&
+            book.TakeLinkedWeb(Partner) is { } next && next.MatchesLink(Partner(1)) &&
+            book.Accept(1, Cast(ComboAction.DartEnd, 4, 10.8f), 10.8f, 10.8f) &&
+            Match(10.8f) is { Form: ComboForm.Pierce } && book.TakeLinkedWeb(Partner) == null,
+            "A linked web blocked a later dart crossing.");
+        book.Clear(9);
+        Send(1, ComboAction.Storm);
+        Send(2, ComboAction.Silk);
+        Require(Match(10) == null && book.TakeLinkedWeb(Partner) is { LinkedWeb: true } &&
+            book.CanEnterStorm(1), "Same-frame linked casts stole a storm for an ordinary web.");
+        var hit = (live with { Mask = 0 }).WithWebHit(default, .8f);
+        book.ObserveStormUse(hit, _ => true);
+        Require(book.CanEnterStorm(2, false), "A web hit consumed a later storm.");
+        var takeover = live with { Form = ComboForm.Pierce, First = 1, Second = 2, Mask = 0 };
+        Require(takeover.SupersedesWeb(live) && !takeover.SupersedesWeb(hit) &&
+            !(takeover with { First = 3, Second = 4 }).SupersedesWeb(live),
+            "A dedicated combo replaced the wrong web.");
     }
 
     private static void StormOverlap() {

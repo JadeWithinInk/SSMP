@@ -92,7 +92,9 @@ internal partial class CoopSave {
             _silkThread.Hide();
             return true;
         }
-        DrawOwnSilk(hero, partner, id, _cross.Joined);
+        var web = _cross.Joined && HasComboWeb(ComboWire.Self, id);
+        if (web) _silkThread.Hide();
+        else DrawOwnSilk(hero, partner, id, _cross.Joined);
         if (!_cross.Joined) return true;
         if (!joined) _silkHintUntil = now + 1.2f;
         var a = SilkHand(hero.gameObject);
@@ -100,7 +102,6 @@ internal partial class CoopSave {
         var delta = (Vector2) (b - a);
         if (_cross.Signal.Leader && delta.sqrMagnitude > 0f && float.IsFinite(delta.sqrMagnitude)) {
             var token = Guid.ParseExact(_cross.Signal.Token!, "N");
-            var web = HasComboWeb(id);
             var filter = new ContactFilter2D { useTriggers = true };
             filter.SetLayerMask(1 << (int) PhysLayers.ENEMIES);
             Physics2D.OverlapBox((a + b) * .5f, new Vector2(delta.magnitude, .045f),
@@ -162,6 +163,7 @@ internal partial class CoopSave {
             foreach (var id in _checkedMembers) {
                 var link = SilkAt(id, now);
                 if (id >= link.Peer || !link.Matches(id, SilkAt(link.Peer, now)) ||
+                    HasComboWeb(id, link.Peer) ||
                     !ActionPeer(id, out var left) || !ActionPeer(link.Peer, out var right)) continue;
                 if (!_seenSilk.TryGetValue(id, out var line)) _seenSilk[id] = line = new CrossSilkView();
                 line.Draw(SilkOrigin(left), SilkOrigin(right), link.Peer, true, link.Pair);

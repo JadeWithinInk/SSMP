@@ -37,19 +37,22 @@ internal static class ComboWire {
 
 internal readonly record struct ComboInput(ComboAction Action, uint Run, ulong Serial, float Time, Vector2 Position,
     bool Right) {
+    internal int? LinkPair { get; init; }
+    internal bool CanWeave => Action is ComboAction.Silk or ComboAction.Storm or ComboAction.Dart;
+
     internal CoopSaveUpdate Packet(ulong key, string scene, int visit) => new() {
         Kind = CoopSaveUpdateKind.SilkCombo, Key = key, Scene = scene, Part = ComboWire.Input, PartCount = (ushort) Action,
         Sequence = Serial, PlayTime = Time, Amounts = [visit, unchecked((int) Run), Right ? 1 : 0],
-        Values = [Position.X, Position.Y]
+        Values = [Position.X, Position.Y], FlagValues = LinkPair is { } pair ? [pair] : []
     };
 
     internal static bool Read(CoopSaveUpdate data, ulong key, string scene, int visit, out ComboInput input) {
         input = default;
         if (data.Part != ComboWire.Input || data.PartCount > (ushort) ComboAction.Cancel ||
-            data.Amounts is not [_, var run, 0 or 1] || data.Values is not [var x, var y] ||
+            data.Amounts is not [_, var run, 0 or 1] || data.Values is not [var x, var y] || data.FlagValues.Count > 1 ||
             !ComboWire.Valid(data, key, scene, visit)) return false;
         input = new((ComboAction) data.PartCount, unchecked((uint) run), data.Sequence, data.PlayTime,
-            new(x, y), data.Amounts[2] == 1);
+            new(x, y), data.Amounts[2] == 1) { LinkPair = data.FlagValues is [var pair] ? pair : null };
         return true;
     }
 }
@@ -58,6 +61,23 @@ internal readonly record struct ComboShow(Guid Token, ComboForm Form, ComboPhase
     ushort First, ushort Second, ulong FirstCast, ulong SecondCast,
     Vector2 A, Vector2 B, Vector2 C, Vector2 D, float Radius, float Duration) {
     internal bool LiveStorm => Phase == ComboPhase.Live && Form is ComboForm.Storm or ComboForm.Corridor;
+    internal bool LinkedWeb => Form == ComboForm.Web && Mask == 1;
+    internal bool WebImpact => Form == ComboForm.Web && Phase == ComboPhase.Live && D.X == 1f;
+    internal ComboShow WithWebHit(Vector2 point, float age) => this with { C = point, D = new(1f, age) };
+
+    internal static ComboShow Empower(ComboCast cast, SeenSilk link) =>
+        new(Guid.NewGuid(), ComboForm.Web, ComboPhase.Live, 1, cast.Peer, link.Peer, cast.Start.Serial,
+            LinkStamp(link), cast.Start.Position, default, default, default, SilkCombo.WebRadius, SilkCombo.WebDuration);
+
+    private static ulong LinkStamp(SeenSilk link) => 1UL + unchecked((uint) link.Pair);
+
+    internal bool MatchesLink(SeenSilk? current) => LinkedWeb && current is { } link &&
+        link.Peer == Second && LinkStamp(link) == SecondCast;
+
+    internal bool SupersedesWeb(ComboShow web) => web.LinkedWeb && Phase == ComboPhase.Live &&
+        Form is ComboForm.Storm or ComboForm.Corridor or ComboForm.Cross or ComboForm.Pierce or ComboForm.Sever &&
+        (First == web.First && (Second == web.Second || FirstCast == web.FirstCast) ||
+         Second == web.First && (First == web.Second || SecondCast == web.FirstCast));
 
     internal bool ReplacesPierceTrail(ComboShow prior) =>
         Form == ComboForm.Pierce && Phase == ComboPhase.Burst &&
@@ -88,7 +108,7 @@ internal readonly record struct ComboShow(Guid Token, ComboForm Form, ComboPhase
             (ushort) first, (ushort) second, unchecked((uint) lowA | ((ulong) highA << 32)),
             unchecked((uint) lowB | ((ulong) highB << 32)), new(ax, ay), new(bx, by), new(cx, cy), new(dx, dy),
             data.Values[8], data.Values[9]);
-        return true;
+        return !show.WebImpact || show.D.Y >= 0f && show.D.Y < show.Duration;
     }
 
     internal ComboShow Localize(ushort local, ushort host) {
@@ -102,6 +122,8 @@ internal sealed class ComboCast(ushort peer, ComboInput input, float at) {
     internal readonly ComboInput Start = input;
     internal readonly float At = at;
     internal bool Used;
+    internal SeenSilk? PendingWeb;
+    internal bool WoveWeb;
     internal bool Blocked;
     internal ComboAction State = input.Action;
     internal float Changed = at;
@@ -181,6 +203,8 @@ internal sealed class StormMotion(float started, float radius) {
 internal sealed class SilkCombo {
     internal const float Window = .5f;
     internal const float StormRadius = 2.5f;
+    internal const float WebRadius = .065f;
+    internal const float WebDuration = 3f;
     private readonly List<ComboCast> _casts = [];
     private readonly List<(ushort Peer, ComboInput Input, float At)> _early = [];
     private readonly Dictionary<ushort, float> _left = [];
@@ -197,7 +221,7 @@ internal sealed class SilkCombo {
     }
 
     internal void ObserveStormUse(ComboShow show, Func<ushort, bool> stillCasting) {
-        if (show.Phase != ComboPhase.Live || show.Form is not
+        if (show.LinkedWeb || show.WebImpact || show.Phase != ComboPhase.Live || show.Form is not
             (ComboForm.Storm or ComboForm.Corridor or ComboForm.Pierce or ComboForm.Web)) return;
         Mark(show.First);
         Mark(show.Second);
@@ -240,7 +264,7 @@ internal sealed class SilkCombo {
         }
     }
 
-    internal bool Accept(ushort peer, ComboInput input, float at, float now) {
+    internal bool Accept(ushort peer, ComboInput input, float at, float now, SeenSilk? link = null) {
         if (!float.IsFinite(at) || at < _since || now - at is < -.1f or > 1f ||
             _left.TryGetValue(peer, out var left) && at <= left) return false;
         Expire(now);
@@ -259,6 +283,8 @@ internal sealed class SilkCombo {
             prior.State = ComboAction.Cancel;
         }
         var cast = new ComboCast(peer, input, at);
+        if (input.CanWeave && link is { } other && other.Peer != peer && input.LinkPair == other.Pair)
+            cast.PendingWeb = other;
         _casts.Add(cast);
         for (var i = _early.Count - 1; i >= 0; --i) {
             var early = _early[i];
@@ -267,6 +293,18 @@ internal sealed class SilkCombo {
             _early.RemoveAt(i);
         }
         return true;
+    }
+
+    internal ComboShow? TakeLinkedWeb(Func<ushort, SeenSilk?> current) {
+        foreach (var cast in _casts) {
+            if (cast.PendingWeb is not { } link) continue;
+            cast.PendingWeb = null;
+            if (cast.Used || cast.State == ComboAction.Cancel || current(cast.Peer) != link) continue;
+            cast.WoveWeb = true;
+            if (cast.Start.Action == ComboAction.Silk) cast.Used = true;
+            return ComboShow.Empower(cast, link);
+        }
+        return null;
     }
 
     internal ComboPair? Match(float now, bool web, Func<ushort, ushort, ComboLink> link,
@@ -290,6 +328,8 @@ internal sealed class SilkCombo {
                 var paired = relation == ComboLink.Linked;
                 if (relation == ComboLink.Blocked ||
                     Select(a, b, distance, paired, web && together, out var entry) is not { } form) continue;
+                if (form == ComboForm.Web && (a.WoveWeb || b.WoveWeb || a.PendingWeb != null || b.PendingWeb != null))
+                    continue;
                 var rank = (paired ? 3 : 0) + (form switch { ComboForm.Cross => 2, ComboForm.Web => 0, _ => 1 });
                 if (rank < bestRank || rank == bestRank && distance >= nearest) continue;
                 if (form == ComboForm.Pierce && !paired &&

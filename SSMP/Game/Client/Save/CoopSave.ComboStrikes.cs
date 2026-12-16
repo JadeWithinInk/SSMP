@@ -9,6 +9,7 @@ namespace SSMP.Game.Client.Save;
 
 internal partial class CoopSave {
     private readonly Dictionary<Guid, WebContacts> _webContacts = [];
+    private readonly List<Vector2> _webHits = new(4);
     private readonly List<Collider2D> _comboShapes = [];
     private readonly Dictionary<HealthManager, (HealthManager Part, Vector2 Point)> _comboTargets = [];
 
@@ -41,7 +42,12 @@ internal partial class CoopSave {
             var obj = enemy.gameObject;
             if (obj.scene.name != _visitRoom && OwnCreatures.PathOf(obj)?.Scene != _visitRoom ||
                 PersonalPlaces.Contains(obj) || OwnCreatures.FightsCreatures(obj)) continue;
-            var point = shape.ClosestPoint(a);
+            var origin = a;
+            if (form == ComboForm.Web && length > 0f) {
+                var along = Vector2.Dot((Vector2) shape.bounds.center - a, delta) / delta.sqrMagnitude;
+                origin += delta * Mathf.Clamp01(along);
+            }
+            var point = shape.ClosestPoint(origin);
             if (form == ComboForm.Pierce && !PierceReachable(a, delta, point)) continue;
             if (!_comboTargets.TryGetValue(enemy, out var previous) ||
                 (point - a).sqrMagnitude < (previous.Point - a).sqrMagnitude) {
@@ -63,6 +69,7 @@ internal partial class CoopSave {
             var before = enemy.hp;
             if (form != ComboForm.Cocoon && (damage <= 0 || !SilkStrike(hero, hit.Part, damage, a.x) ||
                     enemy != null && !enemy.isDead && enemy.hp >= before)) continue;
+            if (web != null && _webHits.Count < 4) _webHits.Add(hit.Point);
             if (!nearest.HasValue || (hit.Point - a).sqrMagnitude < (nearest.Value - a).sqrMagnitude) {
                 nearest = hit.Point;
             }
