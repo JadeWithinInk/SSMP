@@ -44,6 +44,9 @@ internal sealed class CrossSilk {
     internal bool Suspended { get; private set; }
     internal string StopReason { get; private set; } = "";
 
+    internal string? GuardLink(ushort peer) =>
+        Joined && Peer == peer ? (Signal.Leader ? Signal.Token : Signal.Echo) : null;
+
     internal void Offer(ushort peer, float now) {
         if (Peer != null) return;
         Peer = peer;

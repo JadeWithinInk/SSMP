@@ -1079,7 +1079,7 @@ internal partial class CoopSave {
     private void PartnerLeft(ushort id, string? how, string? username = null) {
         _vitals.Remove(id);
         ForgetCoopPartner(id);
-        _guards.Forget(id);
+        ForgetGuard(id);
         if (_carry.Peer == id || _carryTap?.Id == id) ReleaseCarry();
         if (_tether.Peer == id || _tetherTap?.Id == id) StopTether();
         ForgetGiftPeer(id);
@@ -1223,6 +1223,11 @@ internal partial class CoopSave {
     /// ……不用敲环就在，但是我朋友那边需要敲").
     /// </summary>
     public void OnCoopSaveUpdate(CoopSaveUpdate update) {
+        if (update.Kind == CoopSaveUpdateKind.PerfectParry) {
+            ReceivePerfectParry(update);
+            return;
+        }
+
         if (update.Kind == CoopSaveUpdateKind.SilkSnare) {
             ReceiveSilkSnare(update);
             return;

@@ -168,7 +168,7 @@ internal static class EncounterDpsCheck {
         round.Add(2, "partner", "b");
         var data = new CoopSaveUpdate {
             Kind = CoopSaveUpdateKind.EncounterDps, PlayerId = 2, Scene = "A", ObjectPath = "Arena",
-            Key = 33, Sequence = 6, Amounts = [100, 0, 0, 0, 0, 1], PlayTime = 10f
+            Key = 33, Sequence = 6, Amounts = [100, 0, 0, 0, 0, 0, 1], PlayTime = 10f
         };
         round.Receive(data);
         data.Sequence = 7;
@@ -263,6 +263,7 @@ internal static class EncounterDpsCheck {
         b.ConfirmRescue(1, 12);
         b.Parry();
         b.Parry();
+        b.Guard();
         b.Hit();
         b.Parry();
         b.Down();
@@ -274,6 +275,8 @@ internal static class EncounterDpsCheck {
         a.Parry();
         a.Parry();
         a.Parry();
+        a.Guard();
+        a.Guard();
         a.Tick(2, data => b.Receive(Wire(data, 1)));
         b.Tick(2, data => a.Receive(Wire(data, 2)));
         a.Tick(0, data => b.Receive(Wire(data, 1)));
@@ -303,7 +306,8 @@ internal static class EncounterDpsCheck {
         Require(report.Complete && report.Victory && !report.Arena && report.Seconds == 4 &&
                 first.Local && !second.Local && first.Share == .5 && second.Share == .5 && second.Dps == 15 &&
                 first.Damage == 60 && second.Damage == 60 && first.Parries == 3 && second.Parries == 3 &&
-                first.Rescues == 1 && second.Rescues == 1 && second.Downs == 2 && second.Hits == 2,
+                first.Guards == 2 && second.Guards == 1 && first.Rescues == 1 && second.Rescues == 1 &&
+                second.Downs == 2 && second.Hits == 2,
             "Report counters, shares, assisted rescue or terminal clock incorrect.");
     }
 
@@ -312,20 +316,20 @@ internal static class EncounterDpsCheck {
         round.Add(2, "B", "b");
         var packet = new CoopSaveUpdate {
             Kind = CoopSaveUpdateKind.EncounterDps, Scene = "A", ObjectPath = "Boss", PlayerId = 2,
-            Sequence = 8, Key = 12, PlayTime = 1, Amounts = [5, 1, 1, 2, 1, 1]
+            Sequence = 8, Key = 12, PlayTime = 1, Amounts = [5, 1, 1, 2, 1, 1, 1]
         };
         round.Receive(packet);
         packet.Part = 1;
         foreach (var totals in new List<int>[] {
-            [99], [99, 0, 1, 2, 1, 1], [99, 1, 1, 2, 0, 1], [99, 1, 1, 2, -1, 1],
-            [99, 1, 1, 2, 1, 2], [99, 1, 1, 2, 1, 1, 24]
+            [99], [99, 0, 1, 2, 1, 1, 1], [99, 1, 1, 2, 0, 1, 1], [99, 1, 1, 2, -1, 1, 1],
+            [99, 1, 1, 2, 1, 1], [99, 1, 1, 2, 1, 0, 1], [99, 1, 1, 2, 1, -1, 1], [99, 1, 1, 2, 1, 1, 24]
         }) {
             packet.Amounts = totals;
             round.Receive(packet);
         }
 
         round.Leave(2);
-        packet.Amounts = [99, 1, 1, 2, 1, 1];
+        packet.Amounts = [99, 1, 1, 2, 1, 1, 1];
         round.Receive(packet);
         round.Finish();
         var report = round.Report!;
@@ -342,7 +346,7 @@ internal static class EncounterDpsCheck {
         untracked.Record(8);
         untracked.Parry();
         untracked.Down();
-        untracked.Tick(1, data => Require(Wire(data, 1).Amounts.SequenceEqual([8, 0, 1, 0, 1, 0]),
+        untracked.Tick(1, data => Require(Wire(data, 1).Amounts.SequenceEqual([8, 0, 1, 0, 1, 0, 0]),
             "Unexpected counter layout or reliability flag."), true);
         packet.Sequence = 10;
         untracked.Receive(packet);

@@ -225,8 +225,6 @@ internal class CoopAttackCheck {
 
     internal uint RunId => _runId;
 
-    internal uint GuardRunOf(ushort id) => _memberGames.TryGetValue(id, out var member) ? member.RunId : 0;
-
     internal float? ClashClockOffset(ushort player, uint run) {
         if (!_memberGames.TryGetValue(player, out var game) || game.RunId != run || game.ClockReadings.Count < 2) {
             return null;

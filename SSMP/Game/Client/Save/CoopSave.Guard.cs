@@ -1,118 +1,139 @@
 using System;
 using System.Collections.Generic;
-using System.Runtime.CompilerServices;
 using GlobalEnums;
-using HutongGames.PlayMaker;
 using MonoMod.RuntimeDetour;
 using SSMP.Game.Client.Entity;
 using SSMP.Networking.Packet.Data;
-using SSMP.Util;
 using UnityEngine;
 using Logger = SSMP.Logging.Logger;
 
 namespace SSMP.Game.Client.Save;
 
-using Fsm = HutongGames.PlayMaker.Fsm;
-
 internal partial class CoopSave {
-    private readonly record struct GuardStep(FsmState State, float Started, int Number, uint Leader, bool Local);
-    private sealed class Activation {
-        internal float Previous = -1f;
-        internal float Started = -1f;
-        internal int Frame = -1;
-    }
-
     internal CoopAttackCheck GuardClock { private get; set; } = null!;
     private readonly SharedGuard _guards = new();
-    private readonly Dictionary<Fsm, GuardStep> _guardSteps = [];
-    private readonly ConditionalWeakTable<DamageHero, Activation> _activations = new();
+    private readonly GuardView _ownGuard = new();
+    private readonly Dictionary<ushort, GuardView> _givenGuards = [];
+    private readonly List<ushort> _endedGuards = [];
     private Hook? _guardActivationHook;
+    private DamageHero? _blockedContact;
+    private float _contactUntil;
     private ulong _guardSerial;
     private bool _guardError;
     private float _guardSince;
+    private int _guardFrame = -1;
 
     private void OnGuardActivation(Action<DamageHero> orig, DamageHero self) {
-        try {
-            if (_actionCheck != 0 && ActionSettings() is { CoopActions: true, CoopGuard: true }) {
-                var activation = _activations.GetValue(self, static _ => new Activation());
-                activation.Previous = activation.Started;
-                activation.Started = FsmTime.RealtimeSinceStartup;
-                activation.Frame = Time.frameCount;
-            } else {
-                _activations.Remove(self);
-            }
-        } catch (Exception error) {
-            GuardFailure(error);
-        }
+        if (ReferenceEquals(_blockedContact, self)) _blockedContact = null;
         orig(self);
     }
 
-    private void ClearGuards() {
+    private void ClearGuards(bool resetCooldown = false) {
         _guardSince = Time.unscaledTime;
-        _guards.Clear();
-        _guardSteps.Clear();
+        _guards.Clear(resetCooldown);
+        _blockedContact = null;
+        _ownGuard.Clear();
+        foreach (var view in _givenGuards.Values) view.Clear();
+        _givenGuards.Clear();
     }
 
-    private bool GuardReady => _guardActivationHook != null && _actionCheck != 0 && _checkKey == _actionCheck &&
+    private void ForgetGuard(ushort id) {
+        _perfect.Forget(id, Time.unscaledTime);
+        if (_guards.Active?.Offer.Peer == id) _ownGuard.Clear();
+        _guards.Forget(id, Time.unscaledTime);
+        if (_givenGuards.Remove(id, out var view)) view.Clear();
+    }
+
+    private GuardView GivenGuard(ushort peer) {
+        if (!_givenGuards.TryGetValue(peer, out var view)) _givenGuards[peer] = view = new();
+        return view;
+    }
+
+    private bool GuardReady => _actionCheck != 0 && _checkKey == _actionCheck &&
         ClientManager.RoomsEntered == _actionRoom && _visit > 0 && InActionSession && PlayingActions(HeroController.instance) &&
         ActionSettings() is { CoopActions: true, CoopGuard: true };
 
-    private void RememberGuardStep(Fsm fsm, FsmState state, CoopSaveUpdate? step, bool local) {
-        if (fsm.Name != "Control" || step is not { PartCount: 0, FlagValues.Count: 1 } ||
-            fsm.ActiveState != state || state.Name != step.StateName || _actionCheck == 0 || step.Scene != _visitRoom ||
-            ActionSettings() is not { CoopActions: true, CoopGuard: true }) return;
-        var run = local ? GuardClock.RunId : GuardClock.GuardRunOf(step.PlayerId);
-        if (run != 0) _guardSteps[fsm] = new GuardStep(state, state.RealStartTime, step.FlagValues[0], run, local);
-    }
-
-    private bool IdentifyAttack(GameObject source, out GuardAttack attack, out float age) {
-        attack = default;
-        age = 0f;
-        if (source == null || !source.TryGetComponent<DamageHero>(out var damage) || !damage.isActiveAndEnabled ||
-            damage.hazardType != HazardType.ENEMY || damage.damageDealt <= 0 ||
-            !_activations.TryGetValue(damage, out var activation) || source.GetComponents<DamageHero>().Length != 1) return false;
-        age = FsmTime.RealtimeSinceStartup - activation.Started;
-        if (ThrownThings.TryGetMark(source, out var mark)) {
-            var path = ThrownThings.PathOf(source);
-            if (path == null || ThrownThings.Find(path) != source || activation.Frame != mark.NamedIn) return false;
-            attack = new GuardAttack(path, _visit, "", 0, 0, 0, damage.damageDealt, (int) damage.hazardType);
-        } else {
-            var owner = OwnCreatures.Owning(source);
-            if (owner == null || owner == source || !source.transform.IsChildOf(owner.transform) ||
-                !damage.canClashTink || !owner.TryGetComponent<HealthManager>(out var health) || health.isDead ||
-                PlayMakerFSM.FindFsmOnGameObject(owner, "Control") is not { } machine ||
-                !_guardSteps.TryGetValue(machine.Fsm, out var step) || step.State != machine.Fsm.ActiveState ||
-                step.State.RealStartTime != step.Started || step.Local != (IsSceneHost?.Invoke() == true) ||
-                activation.Started < step.Started || activation.Previous >= step.Started ||
-                OwnCreatures.PathOf(source) is not { } address || address.Scene != _visitRoom ||
-                OwnCreatures.FindPath(address.Scene, address.Path) != source) return false;
-            attack = new GuardAttack(address.Path, _visit, step.State.Name, step.Number, step.Leader,
-                OwnLosses.SetsOf(health), damage.damageDealt, (int) damage.hazardType);
+    private bool GuardPath(ushort peer, string link, out GameObject partner) {
+        if (!ActionPeer(peer, out partner)) return false;
+        var hero = HeroController.instance.gameObject;
+        if (link.Length != 0) {
+            if (!ActionSettings().CoopCrossSilk || _cross.Suspended || _cross.GuardLink(peer) != link ||
+                GuardVitals(peer, Time.unscaledTime) == null) return false;
+        } else if (((Vector2) (hero.transform.position - partner.transform.position)).sqrMagnitude >
+                   SharedGuard.Radius * SharedGuard.Radius) {
+            return false;
         }
-        return attack.Valid;
+        return SilkPath(hero, partner);
     }
 
-    private bool GuardNearby(ushort id) {
-        if (!ActionPeer(id, out var player)) return false;
-        var hero = HeroController.instance;
-        var delta = (Vector2) (player.transform.position - hero.transform.position);
-        return delta.sqrMagnitude <= SharedGuard.Radius * SharedGuard.Radius &&
-            ClearPairLine(hero, player.transform.position);
-    }
-
-    internal void TellGuard(GameObject source) {
-        try {
-            if (!GuardReady || !IdentifyAttack(source, out var hit, out var age)) return;
-            var serial = ++_guardSerial;
-            foreach (var id in _checkedMembers) {
-                if (!GuardNearby(id)) continue;
-                Send(new CoopSaveUpdate {
-                    Kind = CoopSaveUpdateKind.CoopGuard, TargetId = id, Key = _checkKey, Scene = _visitRoom,
-                    Sequence = serial, PlayTime = Time.unscaledTime, ObjectPath = hit.Path, StateName = hit.State,
-                    Part = hit.Life, Values = [age], Amounts = [unchecked((int) GuardClock.RunId), hit.Visit, hit.Step,
-                        unchecked((int) hit.Leader), hit.Damage, hit.Hazard]
-                });
+    private ushort? GuardPartner(out string link) {
+        if (_cross.Peer is { } end && _cross.GuardLink(end) is { } token) {
+            link = token;
+            return GuardPath(end, token, out _) ? end : null;
+        }
+        link = "";
+        var origin = HeroController.instance.transform.position;
+        var nearest = new GuardTarget();
+        foreach (var id in _checkedMembers) {
+            if (GuardPath(id, "", out var partner)) {
+                nearest.Consider(id, ((Vector2) (partner.transform.position - origin)).sqrMagnitude);
             }
+        }
+        return nearest.Peer;
+    }
+
+    private VitalsSample? GuardVitals(ushort peer, float now) {
+        if (!_vitals.TryGetValue(peer, out var sample) || !sample.RecentSilk(_playerData[peer].LastRoomOrder, now) ||
+            !sample.Silk.Paid || sample.Silk.Token != _cross.Signal.Echo || sample.Silk.Echo != _cross.Signal.Token) {
+            return null;
+        }
+        return sample;
+    }
+
+    private float? GuardOffset(GuardOffer offer, float now) {
+        var offset = GuardClock.ClashClockOffset(offer.Peer, offer.Run);
+        if (offset.HasValue || !offer.Linked) return offset;
+        return now - GuardVitals(offer.Peer, now)?.EstimatedTime(now);
+    }
+
+    private static HealthManager? MeleeEnemy(DamageHero attack) {
+        if (attack == null || !attack.canClashTink || attack.hazardType != HazardType.ENEMY ||
+            ThrownThings.IsThrown(attack.gameObject)) return null;
+        var part = attack.GetComponentInParent<HealthManager>(true);
+        if (part == null || part.gameObject == attack.gameObject) return null;
+        for (var node = attack.transform; node != part.transform; node = node.parent) {
+            if (node.gameObject.layer == (int) PhysLayers.PROJECTILES || node.TryGetComponent<FireballProjectile>(out _))
+                return null;
+        }
+        var owner = OwnCreatures.OwningHealth(part);
+        var enemy = owner != null && owner.TryGetComponent<HealthManager>(out var main)
+            ? main : part.sendDamageTo != null ? part.sendDamageTo : part;
+        return enemy != null && enemy.isActiveAndEnabled && !enemy.isDead && enemy.hp > 0 &&
+            !OwnCreatures.FightsCreatures(enemy.gameObject) && !PersonalPlaces.Contains(enemy.gameObject) ? enemy : null;
+    }
+
+    internal void TellGuard(DamageHero attack) {
+        try {
+            if (_guardFrame == Time.frameCount || MeleeEnemy(attack) is not { } enemy) return;
+            _guardFrame = Time.frameCount;
+            if (EncounterDps.Active) EncounterDps.Parry();
+            if (!GuardReady) return;
+            var serial = ++_guardSerial;
+            NotePerfectParry(enemy, serial);
+            if (GuardPartner(out var link) is not { } peer) return;
+            var offer = new GuardOffer(peer, GuardClock.RunId, serial, Time.unscaledTime, link);
+            if (offer.Linked) {
+                if (GuardVitals(peer, offer.Sent)?.Read(_playerData[peer].LastRoomOrder, offer.Sent) is not { } other) return;
+                var data = PlayerData.instance;
+                if (GuardTarget.PreferSelf(data.health, data.healthBlue, other)) {
+                    if (!_guards.ProtectSelf(offer)) return;
+                    _ownGuard.Start(_guards.Active!.Value, offer.Sent);
+                    Send(offer.Packet(GuardMessage.SelfGuard, _checkKey, _visitRoom, _visit));
+                    return;
+                }
+            }
+            if (!_guards.Track(offer, EncounterDps.Current)) return;
+            Send(offer.Packet(GuardMessage.Offer, _checkKey, _visitRoom, _visit));
         } catch (Exception error) {
             GuardFailure(error);
         }
@@ -120,27 +141,110 @@ internal partial class CoopSave {
 
     private void ReceiveGuard(CoopSaveUpdate update) {
         try {
-            if (!GuardReady || update.Key != _checkKey || update.Scene != _visitRoom ||
-                update.Amounts is not [var clock, var visit, var step, var leader, var damage, var hazard] ||
-                visit != _visit || update.Values is not [var age] || hazard != (int) HazardType.ENEMY ||
-                !GuardNearby(update.PlayerId)) return;
-            var hit = new GuardAttack(update.ObjectPath, visit, update.StateName, step, unchecked((uint) leader),
-                update.Part, damage, hazard);
-            var run = unchecked((uint) clock);
-            var offset = GuardClock.ClashClockOffset(update.PlayerId, run);
-            if (offset == null || update.PlayTime + offset.Value < _guardSince) return;
-            _guards.Receive(hit, update.PlayerId, run, update.Sequence, update.PlayTime, offset, age, Time.unscaledTime);
+            if (!GuardReady || GuardOffer.Read(update, _checkKey, _visitRoom, _visit) is not { } offer) return;
+            var now = Time.unscaledTime;
+            var kind = (GuardMessage) update.Part;
+            if (kind is GuardMessage.SelfGuard or GuardMessage.SelfBlocked) {
+                if (!GuardPath(offer.Peer, offer.Link, out var partner)) return;
+                var notice = _guards.ObservePartner(offer, kind == GuardMessage.SelfBlocked ? update.PartCount : null,
+                    GuardOffset(offer, now), _guardSince, now);
+                if (notice is not { } effect) return;
+                var view = GivenGuard(offer.Peer);
+                if (effect.HitSide is { } side) {
+                    offer.Settle(_cross, SpendGuardSilk, EndGuardLink);
+                    GuardImpact(view, offer, partner, (CollisionSide) side);
+                } else {
+                    view.Start(effect.Lease, now);
+                }
+                return;
+            }
+            if (kind == GuardMessage.Offer) {
+                if (!GuardPath(offer.Peer, offer.Link, out _) ||
+                    !_guards.Receive(offer, GuardOffset(offer, now), _guardSince, now)) return;
+                _ownGuard.Start(_guards.Active!.Value, now);
+                Send(offer.Packet(GuardMessage.Accepted, _checkKey, _visitRoom, _visit));
+                return;
+            }
+            if (!_guards.Reply(offer, kind, now, out var round) || !ActionPeer(offer.Peer, out var target)) return;
+            if (kind == GuardMessage.Accepted) {
+                if (!GuardPath(offer.Peer, offer.Link, out _)) return;
+                GivenGuard(offer.Peer).Start(new(offer, offer.Sent + offer.Duration), now);
+                return;
+            }
+            if (round != null && round == EncounterDps.Current) round.Guard();
+            offer.Settle(_cross, SpendGuardSilk, EndGuardLink);
+            GuardImpact(GivenGuard(offer.Peer), offer, target, (CollisionSide) update.PartCount);
         } catch (Exception error) {
             GuardFailure(error);
         }
     }
 
-    private bool TryGuardDamage(HeroController hero, GameObject source, int amount, HazardType hazard) {
+    private void EndGuardLink() => StopCrossSilk("guard cost");
+
+    private bool SpendGuardSilk() {
+        _vitalsNext = _vitalsRefresh = 0f;
+        return SpendCrossSilk() && PlayerData.instance.silk > 0;
+    }
+
+    private void TickGuards(HeroController hero, float now) {
         try {
-            if (!_guards.Pending || hazard != HazardType.ENEMY || amount <= 0 || hero.cState.parrying || hero.cState.invulnerable ||
-                hero != HeroController.SilentInstance || !GuardReady || !IdentifyAttack(source, out var hit, out var age) ||
-                hit.Damage != amount || !_guards.Consume(hit, age, Time.unscaledTime, GuardNearby)) return false;
-            ShowRescueBurst(hero.transform.position);
+            _guards.Expire(now);
+            if (now >= _contactUntil) _blockedContact = null;
+            if (_guards.Active is { Offer: var offer } && GuardPath(offer.Peer, offer.Link, out var giver)) {
+                _ownGuard.Draw(SilkOrigin(giver), SilkOrigin(hero.gameObject), now);
+            } else {
+                _guards.Cancel();
+                if (!_ownGuard.DrawImpact(now)) _ownGuard.Clear();
+            }
+            _endedGuards.Clear();
+            foreach (var (peer, view) in _givenGuards) {
+                if (view.DrawImpact(now)) continue;
+                if (now < view.Lease.Until && GuardPath(peer, view.Lease.Offer.Link, out var partner)) {
+                    view.Draw(SilkOrigin(hero.gameObject), SilkOrigin(partner), now);
+                } else {
+                    view.Clear();
+                    _endedGuards.Add(peer);
+                }
+            }
+            foreach (var peer in _endedGuards) _givenGuards.Remove(peer);
+        } catch (Exception error) {
+            GuardFailure(error);
+        }
+    }
+
+    private static bool Guardable(HeroController hero, GameObject source, DamageHero hit) {
+        var state = hero.cState;
+        var body = source.layer == (int) PhysLayers.ENEMIES;
+        if (!hit.isActiveAndEnabled || MeleeEnemy(hit) == null ||
+            !hero.CanTakeDamage() || hero.damageMode != DamageMode.FULL_DAMAGE || hero.IsParrying() ||
+            state.shadowDashing || state.evading && !body || state.whipLashing && body ||
+            state.downspikeInvulnerabilitySteps > 0 && !hit.noBounceCooldown || hero.WillDoBellBindHit()) return false;
+        return true;
+    }
+
+    private bool TryGuardDamage(HeroController hero, GameObject source, int amount, HazardType hazard,
+        DamagePropertyFlags flags, CollisionSide side) {
+        try {
+            if (_guards.Active == null && ReferenceEquals(_blockedContact, null) || hazard != HazardType.ENEMY ||
+                amount <= 0 || (flags & DamagePropertyFlags.Self) != 0 || hero != HeroController.SilentInstance ||
+                source == null || !GuardReady || !source.TryGetComponent<DamageHero>(out var hit) ||
+                hit.damageDealt != amount || !Guardable(hero, source, hit)) return false;
+            var now = Time.unscaledTime;
+            if (ReferenceEquals(hit, _blockedContact) && now < _contactUntil) return true;
+            if (_guards.Active is not { Offer: var pending, Self: var self } || !GuardPath(pending.Peer, pending.Link, out _) ||
+                !_guards.Consume(now, out var offer)) return false;
+            if (_guardActivationHook != null) {
+                _blockedContact = hit;
+                _contactUntil = now + .12f;
+            }
+            try {
+                var kind = self ? GuardMessage.SelfBlocked : GuardMessage.Blocked;
+                Send(offer.Packet(kind, _checkKey, _visitRoom, _visit, (ushort) side));
+                offer.Settle(_cross, SpendGuardSilk, EndGuardLink);
+                GuardImpact(_ownGuard, offer, hero.gameObject, side);
+            } catch (Exception error) {
+                GuardFailure(error);
+            }
             return true;
         } catch (Exception error) {
             GuardFailure(error);
@@ -148,8 +252,20 @@ internal partial class CoopSave {
         }
     }
 
+    private static void GuardImpact(GuardView view, GuardOffer offer, GameObject target, CollisionSide side) {
+        var direction = side switch {
+            CollisionSide.left => Vector3.left,
+            CollisionSide.right => Vector3.right,
+            CollisionSide.top => Vector3.up,
+            CollisionSide.bottom => Vector3.down,
+            _ => target.transform.localScale.x < 0 ? Vector3.right : Vector3.left
+        };
+        var centre = SilkHand(target);
+        if (view.Lease == default || view.Lease.Offer == offer) view.Break(centre, direction, Time.unscaledTime);
+        PlayNeedleClash(centre + direction * .68f, new(true, 1));
+    }
+
     private void GuardFailure(Exception error) {
-        _guards.Clear();
         if (_guardError) return;
         _guardError = true;
         Logger.Warn($"Shared guard skipped: {error}");

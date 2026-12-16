@@ -32,6 +32,7 @@ internal static class Program {
         ("--coop-aid", CoopAidCheck.Run),
         ("--coop-bounce", CoopBounceChecks.Run),
         ("--shared-guard", SharedGuardCheck.Run),
+        ("--perfect-parry", PerfectParryCheck.Run),
         ("--carry", CarrySessionCheck.Run),
         ("--cocoon-crawl", CocoonCrawlCheck.Run),
         ("--cocoon-rebirth", CocoonRebirthCheck.Run),

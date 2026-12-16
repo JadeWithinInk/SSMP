@@ -11,8 +11,8 @@ namespace SSMP.Ui;
 
 internal sealed class EncounterReportMenu {
     private const int PageSize = 4;
-    private static readonly int[] Columns = [-436, -252, -122, -2, 119, 235, 352, 474];
-    private static readonly int[] Widths = [212, 124, 120, 108, 105, 105, 105, 114];
+    private static readonly int[] Columns = [-442, -273, -154, -42, 70, 178, 285, 392, 499];
+    private static readonly int[] Widths = [200, 118, 108, 102, 108, 98, 98, 98, 98];
     private readonly RectTransform _root, _panel;
     private readonly Text _title, _summary, _note;
     private readonly Text[] _headers = new Text[Columns.Length];
@@ -116,7 +116,8 @@ internal sealed class EncounterReportMenu {
         _next.SetText(Pick("Next", "下一页"));
         _back.SetText(Pick("Back", "返回"));
         string[] headings = [Pick("Player", "队员"), Pick("Damage", "伤害"), Pick("Share", "占比"), "DPS",
-            Pick("Hits taken", "受伤"), Pick("Downs", "倒地"), Pick("Assists", "救援"), Pick("Parries", "格挡")];
+            Pick("Hits taken", "受伤"), Pick("Downs", "倒地"), Pick("Assists", "救援"), Pick("Parries", "格挡"),
+            Pick("Guards", "守护")];
         for (var c = 0; c < headings.Length; c++) _headers[c].text = headings[c];
         Render(report);
         _back.Selectable.Select();
@@ -180,7 +181,8 @@ internal sealed class EncounterReportMenu {
             4 => row.Hits.ToString(),
             5 => row.Downs.ToString(),
             6 => row.Rescues.ToString(),
-            _ => row.Parries.ToString()
+            7 => row.Parries.ToString(),
+            _ => row.Guards.ToString()
         };
     }
 
