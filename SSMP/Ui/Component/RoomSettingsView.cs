@@ -206,11 +206,11 @@ internal sealed class RoomSettingsView {
             note.text = (!settings.CoopActions
                 ? Pick("Actions off. Your choices above are saved.", "合作动作已关闭，保留各项设置。")
                 : Pick("Hold co-op in air or with Down on ground to brace. Add Bind to heal.\n" +
-                    "Stand still and hold the co-op key + Up to offer silk. Release to stop.\n" +
-                    "Your teammate presses the co-op key to accept and again to cancel.\n" +
+                    "Stand still and press co-op + Up to pull a teammate. Jump to cancel.\n" +
+                    "With Grab and throw on, you catch them on arrival if safe.\n" +
                     "Tethers are disabled during boss fights and locked encounters.\n" +
-                    "Tap the co-op key to grab a nearby teammate without asking.\n" +
-                    "Tap again to throw forward. The rider can jump to break free.\n" +
+                    "Tap co-op to grab, then tap again to throw. Jump to break free.\n" +
+                    "If you have enough silk, the rider casts Sharpdart using your silk.\n" +
                     "Clash with an enemy in melee to shield the nearest ally within 6 units.\n" +
                     "Blocks one melee hit for 0.8s. No cooldown. Projectiles do not count.\n" +
                     "Linked? Shield whoever has less health for 1s. Ties favor your ally.\n" +
@@ -222,11 +222,11 @@ internal sealed class RoomSettingsView {
                     "Both hold co-op and tap Attack to link. Tap co-op again to cut.\n" +
                     "The link drains silk. It binds a flyer for 1.2s on landing.",
                     "空中长按合作键架针，地面加按下。队友可连续下劈借力。合作键＋回血援助。\n" +
-                    "站稳后按住合作键＋上伸出灵丝，松开即结束。\n" +
-                    "队友单按合作键接住，再按一次取消。\n" +
+                    "站稳后按合作键＋上掷出织针，命中后自动把队友拉到身边。\n" +
+                    "开启抓取且安全时自动抓起队友，再按合作键扔出。途中可按跳跃取消。\n" +
                     "首领战和锁门遭遇战中无法牵引。\n" +
-                    "靠近队友，轻按合作键直接抓起，用灵丝挂在身侧。\n" +
-                    "再按一次向前扔出。被抓的队友可按跳跃或合作键挣脱。\n" +
+                    "轻按合作键抓起队友，再按一次扔出。队友可按跳跃或合作键挣脱。\n" +
+                    "你的灵丝足够时，扔出的队友会使出「丝刃冲刺」，只消耗你的灵丝。\n" +
                     "与敌人近战拼刀，保护 6 单位内最近的队友 0.8 秒，无冷却。\n" +
                     "护丝只挡一次能拼刀的近战攻击。飞行道具和丝技格挡不触发守护。\n" +
                     "交叉丝线连通时，保护两人中血量较少的一方 1 秒，同血优先队友。\n" +

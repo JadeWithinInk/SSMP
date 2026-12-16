@@ -34,6 +34,7 @@ internal sealed class VitalsSample {
     private TeammateVitals? _value;
     private bool _bracing;
     private TetherSignal _tether;
+    private string? _lastNeedle;
     internal ObservedTether Observed { get; set; }
 
     internal ObservedTether ViewOfPair(long order, float now) =>
@@ -78,6 +79,12 @@ internal sealed class VitalsSample {
     internal TetherSignal Tether(long roomOrder, float now) =>
         now - _received is >= 0f and < TetherSession.Lease && Read(roomOrder, now) is { Health: > 0 }
             ? _tether : default;
+
+    internal bool TakeNeedle(long roomOrder, float now) {
+        if (_tether.Mode != TetherMode.Offer || _lastNeedle == _tether.Offer) return false;
+        _lastNeedle = _tether.Offer;
+        return Tether(roomOrder, now).Mode == TetherMode.Offer;
+    }
 
     internal string BraceToken { get; set; } = "";
     internal bool AirBrace { get; set; }

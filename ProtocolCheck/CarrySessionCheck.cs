@@ -85,7 +85,87 @@ internal static class CarrySessionCheck {
             "Only a live, unpaired player in the same room can start the dismount.");
         Require(sample.NewGrab(grab) && !sample.NewGrab(grab) && !sample.NewGrab(default) &&
             !sample.NewGrab(grab) && sample.NewGrab(a.Signal), "A repeated grab captured the same player twice.");
-        Console.WriteLine("Carrying passed: unilateral grab, escape, crossed grabs, directed throws, expiry and replay.");
+        CheckDart(false, false);
+        CheckDart(true, true);
+        CheckTetherCatch();
+        Console.WriteLine("Carrying passed: grab, tether catch, escape, directed throws, Sharpdart, silk payment, expiry and replay.");
+    }
+
+    private static void CheckTetherCatch() {
+        var anchor = new TetherSession();
+        var pulled = new TetherSession();
+        var carrier = new CarrySession();
+        var rider = new CarrySession();
+        anchor.Offer(2, 1f);
+        Require(pulled.Accept(1, anchor.For(2), 1.1f) && anchor.Grant(2, pulled.For(1), 1.2f),
+            "Could not attach the needle.");
+        var grant = anchor.For(2);
+        Require(!rider.RideFromPull(pulled, 1, grant, 1.25f, true) && pulled.BeginPull(1, grant, 1.3f) &&
+            !rider.RideFromPull(pulled, 3, grant, 1.4f, true) &&
+            !rider.RideFromPull(pulled, 1, default, 1.4f, true) &&
+            rider.RideFromPull(pulled, 1, grant, 1.5f, true), "Only a live pull may become a ride.");
+        pulled.Clear();
+        var arrived = Wire(rider.For(1), 2, 1);
+        Require(rider.AwaitingCatch(1, grant, 1.6f) && !rider.AwaitingCatch(1, grant, 2.4f) &&
+            !rider.AwaitingCatch(3, grant, 1.6f) && rider.For(3) == default &&
+            !carrier.CatchFromPull(anchor, 3, arrived, 1.6f) &&
+            !carrier.CatchFromPull(anchor, 2, arrived with { Reply = Guid.NewGuid().ToString("N") }, 1.6f) &&
+            !carrier.CatchFromPull(anchor, 2, default, 1.6f) &&
+            carrier.CatchFromPull(anchor, 2, arrived, 1.6f), "A missing or unrelated landing triggered a grab.");
+        anchor.Clear();
+        Require(carrier.Mode == CarryMode.Carrying && rider.Mode == CarryMode.Riding &&
+            carrier.Advance(2, arrived, 1.7f) && rider.Advance(1, Wire(carrier.For(2), 1, 2), 1.7f) &&
+            !rider.AwaitingCatch(1, grant, 1.8f) && View(carrier, 2).With(1, View(rider, 1)),
+            "The handoff did not settle into an ordinary carry.");
+        carrier.Throw(true, 1.9f);
+        carrier.PowerThrow(2, arrived, () => 4);
+        var dart = Wire(carrier.For(2), 1, 2);
+        Require(dart.SharpDart && rider.TakeThrow(1, dart, 2f) == 1 && rider.TakeThrow(1, dart, 2.1f) == 0,
+            "The next press should throw the caught teammate once with Sharpdart.");
+        carrier.Clear();
+        Require(!carrier.CatchFromPull(anchor, 2, arrived, 2.2f) &&
+            !rider.RideFromPull(pulled, 1, grant, 2.2f, true), "A cleared tether caught a teammate again.");
+    }
+
+    private static void CheckDart(bool right, bool queued) {
+        var carrier = new CarrySession();
+        var rider = new CarrySession();
+        var payments = 0;
+        int Spend() {
+            payments++;
+            return 4;
+        }
+
+        Require(carrier.Grab(2, 0f) && rider.Ride(1, carrier.For(2), .01f, true), "Dart setup failed.");
+        var ready = Wire(rider.For(1), 2, 1);
+        if (queued) carrier.Throw(right, .02f);
+        carrier.PowerThrow(2, ready, Spend);
+        Require(payments == 0 && carrier.Advance(2, ready, .03f) && !carrier.Signal.SharpDart,
+            "Silk was spent before a throw or the rider's capability leaked.");
+        if (!queued) carrier.Throw(right, .04f);
+        carrier.PowerThrow(3, ready, Spend);
+        carrier.PowerThrow(2, ready with { Reply = Guid.NewGuid().ToString("N") }, Spend);
+        Require(payments == 0, "An unrelated rider authorized a charge.");
+        carrier.PowerThrow(2, ready, Spend);
+        carrier.PowerThrow(2, ready, Spend);
+        var dart = Wire(carrier.For(2), 1, 2);
+        Require(payments == 1 && dart.SharpDart && carrier.For(3) == default &&
+            rider.TakeThrow(3, dart, .05f) == 0 && rider.TakeThrow(1, dart, .06f) == (right ? 1 : -1) &&
+            rider.TakeThrow(1, dart, .07f) == 0, "A paid throw must cast once in the chosen direction.");
+        Require(carrier.DeclineDart(3, dart.Reply!) == 0 && carrier.DeclineDart(2, dart.Offer!) == 0 &&
+            carrier.DeclineDart(2, dart.Reply!) == 4 && carrier.DeclineDart(2, dart.Reply!) == 0,
+            "Only the matching throw can refund its actual cost once.");
+        carrier.Clear();
+        Require(carrier.Grab(2, 1f) && rider.Ride(1, carrier.Signal, 1.1f, queued) &&
+            carrier.Advance(2, rider.Signal, 1.2f), "Ordinary throw setup failed.");
+        carrier.Throw(right, 1.3f);
+        carrier.PowerThrow(2, rider.Signal, () => {
+            Require(queued, "A rider without Sharpdart support caused a charge.");
+            return 0;
+        });
+        var normal = Wire(carrier.For(2), 1, 2);
+        Require(!normal.SharpDart && rider.TakeThrow(1, normal, 1.4f) == (right ? 1 : -1) &&
+            carrier.DeclineDart(2, dart.Reply!) == 0, "An unpaid or unsupported throw must stay ordinary.");
     }
 
     private static ObservedCarry View(CarrySession session, ushort partner) {
@@ -104,10 +184,11 @@ internal static class CarrySessionCheck {
         new CoopSaveUpdate {
             Kind = CoopSaveUpdateKind.TeammateVitals, Key = 13, Scene = "A", PlayerId = from, TargetId = to,
             Sequence = 5, Amounts = [4, 5, 0, 8, 9], Part = (ushort) signal.Mode, PartnerKey = "aid",
-            ObjectPath = signal.Offer ?? "", FsmName = signal.Reply ?? ""
+            ObjectPath = signal.Offer ?? "", FsmName = signal.Reply ?? "",
+            PartCount = signal.SharpDart ? CarrySignal.Dart : (ushort) 0
         }.Copy().WriteData(packet);
         var update = new CoopSaveUpdate(new Packet(packet.ToArray()));
-        var decoded = CarrySignal.Decode(update.Part, update.ObjectPath, update.FsmName);
+        var decoded = CarrySignal.Decode(update.Part, update.ObjectPath, update.FsmName, update.PartCount);
         Require(update.IsReliable && update.PlayerId == from && update.TargetId == to &&
             update.PartnerKey == "aid" && decoded == signal &&
             TetherSignal.Decode(update.Part, update.ObjectPath, update.FsmName) == default,

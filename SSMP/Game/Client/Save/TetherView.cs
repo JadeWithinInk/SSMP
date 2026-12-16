@@ -10,7 +10,7 @@ internal sealed class TetherView(Action<Vector3> burst) {
     private CoopPose? _upperPose, _lowerPose;
     private string? _offer;
     private float _offeredAt;
-    private float _askedAt = -1f;
+    private bool _confirmed;
     private float _pullAt = -1f;
     private float _releasedAt = -1f;
     private int _direction;
@@ -19,21 +19,17 @@ internal sealed class TetherView(Action<Vector3> burst) {
     internal bool Pulling => _pullAt >= 0f && _releasedAt < 0f;
     internal bool Recovering => _releasedAt >= 0f;
 
-    internal void Show(HeroController hero, GameObject upper, GameObject? lower, string token, TetherMode mode) {
-        if (upper != _upper || token != _offer || Recovering) {
+    internal void Show(HeroController hero, GameObject upper, GameObject lower, string token, TetherMode mode) {
+        if (upper != _upper || lower != _lower || token != _offer || Recovering) {
             Clear();
             _upper = upper;
+            _lower = lower;
             _offer = token;
             _offeredAt = Time.time;
         }
-        if (_lower != lower) {
-            if (_lowerPose != null) _lowerPose.End();
-            _lowerPose = null;
-            _lower = lower;
-        }
-        if (mode == TetherMode.Request && _askedAt < 0f) _askedAt = Time.time;
+        if (mode != TetherMode.Offer) _confirmed = true;
         if (mode == TetherMode.Pull && _pullAt < 0f) _pullAt = Time.time;
-        var dx = lower == null ? 0f : upper.transform.position.x - lower.transform.position.x;
+        var dx = upper.transform.position.x - lower.transform.position.x;
         if (_direction == 0 || Mathf.Abs(dx) > .1f) {
             _direction = Mathf.Abs(dx) > .1f ? System.Math.Sign(dx) : upper.transform.lossyScale.x < 0f ? -1 : 1;
         }
@@ -56,12 +52,12 @@ internal sealed class TetherView(Action<Vector3> burst) {
     }
 
     private void Draw(HeroController hero, float release) {
-        if (_upper == null) return;
+        if (_upper == null || _lower == null) return;
         var frame = _pullAt >= 0f ? TetherMotion.PullFrame(Time.time - _pullAt) :
-            _askedAt >= 0f ? TetherMotion.CatchFrame(Time.time - _askedAt) : TetherMotion.OfferFrame(Time.time - _offeredAt);
+            TetherMotion.CastFrame(Time.time - _offeredAt, _confirmed);
         try {
             ShowPose(_upper, ref _upperPose, TetherMotion.Upper(frame, release), -_direction);
-            if (_lower != null) ShowPose(_lower, ref _lowerPose, TetherMotion.Lower(frame, release), _direction);
+            ShowPose(_lower, ref _lowerPose, TetherMotion.Lower(frame, release), _direction);
             _thread.Draw(hero, _upper, _lower, frame, release, burst);
         } catch (Exception error) {
             Clear();
@@ -89,6 +85,7 @@ internal sealed class TetherView(Action<Vector3> burst) {
         _upper = _lower = null;
         _offer = null;
         _direction = 0;
-        _askedAt = _pullAt = _releasedAt = -1f;
+        _confirmed = false;
+        _pullAt = _releasedAt = -1f;
     }
 }

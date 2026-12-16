@@ -1081,7 +1081,7 @@ internal partial class CoopSave {
         ForgetCoopPartner(id);
         ForgetGuard(id);
         if (_carry.Peer == id || _carryTap?.Id == id) ReleaseCarry();
-        if (_tether.Peer == id || _tetherTap?.Id == id) StopTether();
+        if (_tether.Peer == id) StopTether();
         ForgetGiftPeer(id);
         var wasChecked = _checkedMembers.Contains(id);
         var hadCheck = _memberChecks.TryGetValue(id, out var check);

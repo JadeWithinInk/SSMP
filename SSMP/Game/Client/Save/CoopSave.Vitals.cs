@@ -58,9 +58,12 @@ internal partial class CoopSave {
         if (!sample.Receive(_checkKey, player.Room, player.LastRoomOrder, update.Key, update.Scene, update.Sequence,
                 update.Amounts, now, update.Part == 1, update.PartnerKey, update.PlayTime,
                 TetherSignal.Decode(update.Part, update.ObjectPath, update.FsmName),
-                CarrySignal.Decode(update.Part, update.ObjectPath, update.FsmName), update.Part == 0 && update.PartCount == CarrySession.Ready)) return;
+                CarrySignal.Decode(update.Part, update.ObjectPath, update.FsmName, update.PartCount),
+                update.Part == 0 && update.PartCount == CarrySession.Ready)) return;
         BraceTiming.ReadStance(update, sample);
         if (update.Part == 0) {
+            if (update.PartCount == CarrySignal.Declined && player.IsInLocalScene && _carryHero != null &&
+                _carry.DeclineDart(player.Id, update.ObjectPath) is > 0 and var cost) _carryHero.AddSilk(cost, true);
             sample.Observed = ObservedTether.Decode(update.FlagValues);
             sample.CarryView = ObservedCarry.Decode(update.FlagValues);
             sample.Seen = SeenSilk.Decode(update.FlagValues);
@@ -154,16 +157,21 @@ internal partial class CoopSave {
                 TargetId = id, Kind = CoopSaveUpdateKind.TeammateVitals, Key = _checkKey,
                 Sequence = serial, Scene = scene, Amounts = stats.Pack(),
                 Part = link != default ? (ushort) link.Mode : (ushort) carry.Mode,
-                PartCount = (ushort) (sameRoom && _carryReady && _carry.Peer == null ? CarrySession.Ready : 0),
+                PartCount = carry.SharpDart ? CarrySignal.Dart :
+                    (ushort) (sameRoom && _carryReady && _carry.Peer == null ? CarrySession.Ready : 0),
                 PartnerKey = _aidToken, PlayTime = now,
                 ObjectPath = link.Offer ?? carry.Offer ?? "",
                 FsmName = link.Request ?? carry.Reply ?? ""
             };
-            if (sameRoom && link == default && _tether.Peer is { } partner)
+            if (sameRoom && link == default && _tether.Mode != TetherMode.Offer && _tether.Peer is { } partner)
                 update.FlagValues = [(int) _tether.Mode, partner, _tether.PairId];
             if (sameRoom && carry == default && (_carry.Linked || _carry.Throwing) && _carry.Peer is { } peer)
                 update.FlagValues = [(int) _carry.Mode, peer, _carry.PairId];
             if (sameRoom) {
+                if (update.Part == 0 && _declinedDart is { } declined && declined.Peer == id) {
+                    update.PartCount = CarrySignal.Declined;
+                    update.ObjectPath = declined.Reply;
+                }
                 if (Bracing) BraceTiming.WriteStance(update, _stance, _braceToken);
                 lift?.WriteTo(update);
                 if (_cross.Peer == id) {
@@ -177,5 +185,6 @@ internal partial class CoopSave {
             }
             Send(update);
         }
+        _declinedDart = null;
     }
 }

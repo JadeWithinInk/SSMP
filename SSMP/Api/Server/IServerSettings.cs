@@ -72,7 +72,7 @@ public interface IServerSettings {
     /// <summary>Whether nearby needolin performers share additional audiovisual effects.</summary>
     bool CoopDuet { get; }
 
-    /// <summary>Whether teammates can accept a silk tether outside boss fights and locked encounters.</summary>
+    /// <summary>Whether players can pull a teammate with a needle outside boss fights and locked encounters.</summary>
     bool CoopTether { get; }
 
     /// <summary>Whether players can grab, carry and throw nearby teammates.</summary>

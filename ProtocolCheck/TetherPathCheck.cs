@@ -56,7 +56,7 @@ internal static class TetherPathCheck {
         var high = new Vector2(200f, 7.56f);
         foreach (var side in new[] { -1f, 1f }) {
             var from = new Vector2(high.X + 8f * side, 5.57f);
-            var expected = high + new Vector2(2.1f * side, .08f);
+            var expected = high + new Vector2(1.2f * side, .08f);
             Require(TetherRoute.TryApproach(from, high, Ledge, _ => true, path) && path.Count == 3 &&
                 Vector2.Distance(path[^1], expected) < .001f && path[1].X == path[2].X && path[0].X == from.X,
                 "The final rise and landing must stay on the approaching player's side of the anchor.");
@@ -71,7 +71,7 @@ internal static class TetherPathCheck {
 
         var flat = new Vector2(8f, 0f);
         Require(TetherRoute.TryApproach(Vector2.Zero, flat, Clear, _ => true, path) &&
-            path.Count == 1 && MathF.Abs(path[0].X - 5.9f) < .001f, "Flat ground lost its direct route.");
+            path.Count == 1 && MathF.Abs(path[0].X - 6.8f) < .001f, "Flat ground lost its direct route.");
         Require(TetherRoute.TryApproach(Vector2.Zero, Vector2.UnitX, Clear, _ => true, path) &&
             path[0].X > 0f, "A nearby teammate pulled the player backwards.");
         Require(TetherRoute.TryApproach(Vector2.Zero, Vector2.UnitY, Clear, _ => true, path) && path[0].X == 0f,
@@ -82,8 +82,8 @@ internal static class TetherPathCheck {
             (_, b) => b.X > 7f ? TetherClearance.Forbidden : TetherClearance.Clear, _ => true, path) &&
             path.Count == 0, "A shorter landing let the tether target someone behind a gate.");
         Require(TetherRoute.TryApproach(Vector2.Zero, flat,
-            (a, b) => a == Vector2.Zero && b.X < 6f ? TetherClearance.Forbidden : TetherClearance.Clear,
-            _ => true, path) && path[0].X >= 6f, "The shorter route must also pass collision checks.");
+            (a, b) => a == Vector2.Zero && b.X < 7f ? TetherClearance.Forbidden : TetherClearance.Clear,
+            _ => true, path) && path[0].X >= 7f, "The shorter route must also pass collision checks.");
     }
 
     private static void Require(bool condition, string message) {

@@ -86,6 +86,7 @@ internal partial class CoopSave {
         ClearSeenSilk();
         ResetSilkTraps();
         ReleaseCarry();
+        _declinedDart = null;
         ClearGuards(true);
         ClearPerfectParries();
         _carryReady = false;
@@ -154,15 +155,11 @@ internal partial class CoopSave {
             if (active && rules.CoopGuard && (playing || _rescue != null && IsSceneHost?.Invoke() == true &&
                     EncounterDps.Paused?.Invoke() != true)) TickPerfectParries(hero, playing, now);
             else ClearPerfectParries();
-            TickTether(hero, tether && _carry.Peer == null && !crossing, now);
+            TickTether(hero, tether && _carry.Peer == null && !crossing && _aidCast == null, now);
             var reserved = paired || _releaseTetherKey || _tether.Mode != TetherMode.Idle || crossing || _aidCast != null;
             var canBrace = bounce && held && !reserved && CanBrace(hero);
             SetBracing(_braceInput.Read(now, keyHeld, reserved, canBrace, hero.cState.onGround,
                 canBrace && InputHandler.Instance.inputActions.Down.IsPressed));
-            if (Bracing) {
-                _tetherTap = null;
-                _tetherHint = null;
-            }
             TickCarry(hero, carry && !crossing, now);
             var free = _tether.Mode == TetherMode.Idle && _carry.Peer == null && !crossing;
 
@@ -207,7 +204,7 @@ internal partial class CoopSave {
                 return;
             }
             if (!Bracing && silk && ShowCrossSilkPrompt(hero, now)) return;
-            if (!Bracing && tether && ShowTetherPrompt(hero, held)) return;
+            if (!Bracing && tether && ShowTetherPrompt(hero)) return;
             if (!Bracing && carry && ShowCarryPrompt(hero, held)) return;
             ShowActionPrompt(hero, held, bounce, heal, _canOfferTether, silk);
         } catch (Exception error) {
@@ -263,7 +260,7 @@ internal partial class CoopSave {
         }
         if (held && (bounce || tether || silk) && hero.cState.onGround) {
             var hint = bounce ? Lang.Pick("↓  Brace", "↓  提供借力") : "";
-            if (tether) hint += Lang.Pick("    ↑  Offer silk", "    ↑  伸出灵丝");
+            if (tether) hint += Lang.Pick("    ↑  Pull teammate", "    ↑  飞针拉人");
             if (silk && InputHandler.Instance is { } input) hint += "    " + ActionKey(input.inputActions.Attack) +
                 Lang.Pick("  Link silk", "  交叉丝线");
             _actionHud.Show(hero.gameObject, hint.TrimStart());

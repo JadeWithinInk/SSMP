@@ -17,32 +17,39 @@ internal static class TetherSessionCheck {
         var upper = new TetherSession();
         var lower = new TetherSession();
         var third = new TetherSession();
-        upper.Offer();
+        upper.Offer(2, 1f);
         var offer = Wire(upper.For(2), 1, 2);
+        upper.Offer(3, 1.01f);
+        Require(upper.Peer == 2 && upper.For(2) == offer && upper.For(3) == default &&
+            !third.Accept(1, upper.For(3), 1f), "A throw must target one player from its first packet.");
         Require(!lower.BeginPull(1, offer, 1) && lower.Mode == TetherMode.Idle,
             "Receiving an offer must not move a player.");
-        Require(lower.Accept(1, offer, 1) && third.Accept(1, offer, 1) &&
-            !lower.Accept(1, offer, 1) && lower.For(3) == default, "Accept only one invitation, addressed to its owner.");
+        Require(lower.Accept(1, offer, 1) && !lower.Accept(1, offer, 1) && lower.For(3) == default,
+            "The target should acknowledge a needle once and only to its sender.");
         var request = Wire(lower.For(1), 2, 1);
-        Require(upper.Grant(2, request, 1.1f) && !upper.Grant(3, third.For(1), 1.1f) && upper.For(3) == default,
+        Require(!upper.Grant(3, request, 1.05f) && upper.Grant(2, request, 1.1f) && upper.For(3) == default,
             "A second teammate must not take over the tether.");
         var grant = Wire(upper.For(2), 1, 2);
         Require(!third.BeginPull(1, grant, 1.2f) && !lower.BeginPull(3, grant, 1.2f) &&
             lower.BeginPull(1, grant, 1.2f) && !lower.BeginPull(1, grant, 1.25f),
-            "Only the consenting player should start moving, exactly once.");
+            "Only the targeted player should start moving, exactly once.");
         Require(upper.Matches(2, Wire(lower.For(1), 2, 1), 1.3f) && lower.Matches(1, grant, 1.3f) &&
             !lower.Matches(1, grant, 3f), "Pinned peers or pull deadline failed.");
         upper.Clear();
         Require(!lower.Matches(1, upper.For(2), 1.4f), "Releasing the upper end did not end the pull.");
         lower.Clear();
         Require(!lower.BeginPull(1, grant, 1.45f), "Late grant restarted a cancelled pull.");
-        upper.Offer();
+        upper.Offer(2, 2f);
         Require(!upper.Grant(2, request, 2f) && lower.Accept(1, upper.For(2), 2f) &&
             !lower.BeginPull(1, grant, 2.1f), "An old visit crossed into the next offer.");
         Require(upper.Grant(2, lower.For(1), 2.1f) && !lower.BeginPull(1, upper.For(2), 4f),
             "A stale handshake should not move either player.");
         lower.Clear();
         Require(!upper.Matches(2, lower.For(1), 2.2f), "The receiver cannot cancel.");
+        upper.Clear();
+        upper.Offer(2, 5f);
+        Require(lower.Accept(1, upper.For(2), 5.1f) && !upper.Waiting(5f + TetherSession.MaxWait) &&
+            !upper.Grant(2, lower.For(1), 7f), "A missed needle caught a player after its deadline.");
 
         var sample = new VitalsSample();
         bool Receive(ulong sequence, TetherSignal link, int health = 5, ulong check = 1, string scene = "A") =>
@@ -54,16 +61,24 @@ internal static class TetherSessionCheck {
         Require(!Receive(3, grant, check: 2) && !Receive(4, grant, scene: "B") &&
             Receive(6, default) && !Receive(5, grant) && sample.Tether(3, 10.1f) == default &&
             Receive(7, grant, 0) && sample.Tether(3, 10.1f) == default, "Session, order or downed guard failed.");
-        Require(Receive(8, offer), "Fresh offer lost.");
+        Require(Receive(8, offer) && sample.TakeNeedle(3, 10.1f) && !sample.TakeNeedle(3, 10.2f) &&
+            Receive(9, offer) && !sample.TakeNeedle(3, 10.3f),
+            "A repeated heartbeat must not pull a player again after escape.");
+        Require(Receive(10, upper.For(2)) && sample.TakeNeedle(3, 10.4f), "A new throw was ignored.");
         sample.Invalidate();
         Require(sample.Tether(3, 10.1f) == default && TetherSignal.Decode(1, offer.Offer!, "") == default &&
+            TetherSignal.Decode(2, offer.Offer!, "") == default &&
+            TetherSignal.Decode((ushort) TetherMode.Offer, offer.Offer!, request.Request!) == default &&
             TetherSignal.Decode(4, offer.Offer!, "bad") == default, "Invalid tether state was accepted.");
         var target = new Target();
         target.Consider(2, 4, 7, true, TetherSession.Reach);
         Require(target.Id == 2, "A reachable high ledge was ignored.");
         target.Consider(3, 4, 7, true, TetherSession.Reach);
-        Require(target.Id == null, "Overlapping offers should require a clear choice.");
-        Console.WriteLine("Tether session passed: boost, consent, three players, directed packets, cancellation, expiry and stale visits.");
+        Require(target.Id == null, "Overlapping targets should require a clear choice.");
+        target.Consider(4, -1, 1, true, TetherSession.Reach);
+        target.Consider(5, 3, 1, true, TetherSession.Reach);
+        Require(target.Id == 5, "The nearer player in front should win over one behind the thrower.");
+        Console.WriteLine("Tether session passed: directed throws, automatic reply, cancellation, expiry and stale visits.");
     }
 
     private static TetherSignal Wire(TetherSignal signal, ushort from, ushort to) {

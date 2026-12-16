@@ -10,6 +10,8 @@ internal partial class CoopSave {
     private HashSet<GameObject> _currentBraces = [];
     private HashSet<GameObject> _previousBraces = [];
     private CoopBounceWindow _coopBounce;
+    private HeroController? _bounceHero;
+    private float _bounceUntil;
     private readonly Dictionary<GameObject, BracePose> _bracePoses = [];
     private string _braceToken = "";
     private BraceImpact? _outgoingLift;
@@ -30,6 +32,7 @@ internal partial class CoopSave {
     }
 
     private void ClearCoopBounce() {
+        StopBounceBoost();
         _bounceAttacks.Clear();
         _braceContact.Clear();
         _currentBraces.Clear();
@@ -96,11 +99,42 @@ internal partial class CoopSave {
             hero.DownspikeBounce(false, null);
         }
 
+        if (_lyingBodyHook != null) {
+            StopBounceBoost();
+            _bounceHero = hero;
+            _bounceUntil = now + .16f;
+            hero.OnTakenDamage += StopBounceBoost;
+        }
         ShowRescueBurst(contact);
         LiftBrace(partners[partner]);
         var sample = _vitals[partner];
         _outgoingLift = new BraceImpact(sample.BraceToken, sample.Issued);
         _vitalsRefresh = _vitalsNext = 0f;
+    }
+
+    private void StopBounceBoost() {
+        if (_bounceHero != null) _bounceHero.OnTakenDamage -= StopBounceBoost;
+        _bounceHero = null;
+    }
+
+    private void StepCoopBounce(HeroController hero) {
+        var state = hero.cState;
+        if (!state.downSpikeBouncing || Time.time >= _bounceUntil || state.onGround || state.recoiling ||
+            state.recoilFrozen || state.isInCutsceneMovement || state.swimming || state.dashing || state.airDashing ||
+            state.backDashing || state.doubleJumping || state.wallSliding || state.mantling || hero.IsStunned ||
+            hero.rb2d == null || hero.rb2d.linearVelocity.y <= 0f || hero.IsInputBlocked() || !CoopInput(hero) ||
+            !InActionSession || _actionCheck != _checkKey || _actionRoom != ClientManager.RoomsEntered ||
+            !PlayingActions(hero) || _tether.Mode != TetherMode.Idle || _carry.Peer != null || _cross.Peer != null ||
+            ActionSettings() is not { CoopActions: true, CoopBounce: true }) {
+            StopBounceBoost();
+            return;
+        }
+
+        var speed = hero.rb2d.linearVelocity;
+        if (state.jumping) speed.y = Mathf.Max(speed.y, hero.JUMP_SPEED * 1.4f);
+        var lateral = hero.move_input * hero.RUN_SPEED * 1.85f;
+        if (speed.x * lateral > 0f && Mathf.Abs(speed.x) < Mathf.Abs(lateral)) speed.x = lateral;
+        hero.rb2d.linearVelocity = speed;
     }
 
     private bool TryBracePoint(HeroController hero, GameObject player, bool hit, out Vector2 point, out Vector2 size) {
