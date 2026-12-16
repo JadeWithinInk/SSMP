@@ -94,6 +94,7 @@ internal static class Program {
         ("--encounter-catchup", EncounterCatchUpCheck.Run),
         ("--combat-health-baseline", CombatHealthBaselineCheck.Run),
         ("--first-hit-source", FirstHitSourceCheck.Run),
+        ("--dialogue-tink", DialogueTinkCheck.Run),
         ("--wound-targeting", WoundTargetingCheck.Run),
         ("--teammate-effects", TeammateEffectsCheck.Run),
         ("--player-relay", PlayerRelayCheck.Run),

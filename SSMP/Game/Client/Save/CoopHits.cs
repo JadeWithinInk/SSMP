@@ -155,11 +155,6 @@ internal partial class CoopHits {
     private static readonly Dictionary<Type, bool> IsPersonalByType = new();
 
     /// <summary>
-    /// The state machine that a tink tells of being struck, if it tells one (see <see cref="HitRoomTink"/>).
-    /// </summary>
-    private static readonly FieldInfo? TinkFsmField = typeof(TinkEffect).GetField("fsm", InstanceFlags);
-
-    /// <summary>
     /// Whether objects of a type count as objects of the room when spawned, for the types that were looked up.
     /// </summary>
     private static readonly Dictionary<Type, bool> IsReplayedWhenSpawnedByType = new();
@@ -3074,6 +3069,11 @@ internal partial class CoopHits {
 
         if (!told.isActiveAndEnabled || !IsRoomObject(told)) {
             NotReplayed(update, "events", "the state machine is switched off or not a part of the room here");
+            return;
+        }
+
+        if (BlocksDialogueTink(target, told)) {
+            NotReplayed(update, "events", "the NPC is in local dialogue or its hit detector is off");
             return;
         }
 
