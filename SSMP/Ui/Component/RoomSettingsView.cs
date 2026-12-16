@@ -200,7 +200,8 @@ internal sealed class RoomSettingsView {
         AddSwitch(page, nameof(IServerSettings.CoopCrawl), "Cocoon crawl", "救援茧蠕动");
         AddSwitch(page, nameof(IServerSettings.CoopClash), "Needle clash", "互相碰针");
         AddSwitch(page, nameof(IServerSettings.CoopCrossSilk), "Crossed silk", "交叉丝线");
-        const float helpHeight = 18 * RowHeight;
+        AddSwitch(page, nameof(IServerSettings.CoopSilkCombos), "Silk combos", "组合技能");
+        const float helpHeight = 20 * RowHeight;
         var note = Label(page.Root, "CoopHelp", "", .03f, .97f, page.Height, TextAnchor.UpperLeft, height: helpHeight);
         page.RefreshRows.Add((settings, _) => {
             note.text = (!settings.CoopActions
@@ -220,7 +221,9 @@ internal sealed class RoomSettingsView {
                     "In a cocoon, move sideways, tap Up to hop or attack to wiggle.\n" +
                     "Face each other and swing horizontally to clash without taking damage.\n" +
                     "Hold co-op and tap Attack to link to the nearest free ally in the room.\n" +
-                    "No range, time or silk cost. Either player can tap co-op to cut.",
+                    "No range, time or silk cost. Either player can tap co-op to cut.\n" +
+                    "Cast silk skills within 0.5s of each other to trigger a combo.\n" +
+                    "Dash apart while linked to slash, or bind together nearby for a cocoon.",
                     "空中长按合作键架针，地面加按下。队友可连续下劈借力。合作键＋回血援助。\n" +
                     "站稳后按合作键＋上掷出织针，命中后自动把队友拉到身边。\n" +
                     "开启抓取且安全时自动抓起队友，再按合作键扔出。途中可按跳跃取消。\n" +
@@ -236,7 +239,9 @@ internal sealed class RoomSettingsView {
                     "在茧里左右移动，按上轻蹦，按攻击晃动。\n" +
                     "面对面横挥织针可碰出火花，双方都不会因此受伤。\n" +
                     "按住合作键轻按攻击，自动连上同场景最近的空闲队友。\n" +
-                    "连线不耗丝，可穿墙，不限距离和时长。任一方再按合作键断开。")) +
+                    "连线不耗丝，可穿墙，不限距离和时长。任一方再按合作键断开。\n" +
+                    "两人在 0.5 秒内分别施放丝技，触发灵丝共鸣。\n" +
+                    "连线后同时向两侧冲刺使出断弦斩。靠近队友同时敷丝结成双生蚕茧。")) +
                 "\n" + Pick("Rebind in Pause → Co-op save → Co-op key.", "改键请前往「暂停 → 联机存档 → 合作键」。");
         });
         page.Height += helpHeight;

@@ -100,13 +100,15 @@ internal partial class CoopSave {
         var delta = (Vector2) (b - a);
         if (_cross.Signal.Leader && delta.sqrMagnitude > 0f && float.IsFinite(delta.sqrMagnitude)) {
             var token = Guid.ParseExact(_cross.Signal.Token!, "N");
+            var web = HasComboWeb(id);
             var filter = new ContactFilter2D { useTriggers = true };
             filter.SetLayerMask(1 << (int) PhysLayers.ENEMIES);
             Physics2D.OverlapBox((a + b) * .5f, new Vector2(delta.magnitude, .045f),
                 Mathf.Atan2(delta.y, delta.x) * Mathf.Rad2Deg, filter, _silkEnemies);
             foreach (var c in _silkEnemies) {
                 if (c == null || !c.TryGetComponent<HealthManager>(out var enemy) || !enemy.isActiveAndEnabled ||
-                    enemy.isDead || enemy.hp <= 0 || !_silkContacts.Enter(enemy.GetInstanceID(), Time.time)) continue;
+                    enemy.isDead || enemy.hp <= 0 ||
+                    !_silkContacts.Enter(enemy.GetInstanceID(), Time.time, web)) continue;
                 var along = Mathf.Clamp01(Vector2.Dot(c.bounds.center - a, delta) / delta.sqrMagnitude);
                 var hp = enemy.hp;
                 var struck = SilkStrike(hero, enemy, 5, hero.transform.position.x);

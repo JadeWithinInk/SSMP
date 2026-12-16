@@ -841,6 +841,8 @@ internal class AnimationManager {
     /// </summary>
     public Func<bool>? IsArriving { get; set; }
 
+    internal Action<AnimationClip>? LocalComboClip { private get; set; }
+
     /// <summary>
     /// How often the local player says again what their character plays (see <see cref="SendClipState"/>), in
     /// seconds: as often as their position.
@@ -1287,6 +1289,7 @@ internal class AnimationManager {
             (ushort) (startedAt * 1000f),
             _stateEffectInfo
         );
+        LocalComboClip?.Invoke(animationClip);
     }
 
     /// <summary>
@@ -1741,6 +1744,7 @@ internal class AnimationManager {
     private void OnThreadStormExtend(PlayMakerFSM fsm) {
         var effectInfo = BaseSilkSkill.GetEffectFlags();
         _netClient.UpdateManager.UpdatePlayerAnimation(AnimationClip.AirSphereRefresh, 0, effectInfo);
+        LocalComboClip?.Invoke(AnimationClip.AirSphereRefresh);
     }
 
     /// <summary>

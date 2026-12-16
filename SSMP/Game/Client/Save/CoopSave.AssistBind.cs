@@ -51,7 +51,11 @@ internal partial class CoopSave {
 
     private void OnAidState(Action<FsmState> orig, FsmState state) {
         if (_aidCast is not { } cast || state.Fsm != cast.Bind) {
-            orig(state);
+            if (state.Name is "Bind Start" or "Heal" && state.Fsm?.Name == "Bind") {
+                ObserveTwinBind(orig, state);
+            } else {
+                orig(state);
+            }
             return;
         }
 

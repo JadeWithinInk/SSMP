@@ -105,8 +105,9 @@ internal sealed class SilkContacts {
     private HashSet<int> _touching = [];
     private readonly Dictionary<int, float> _next = [];
 
-    internal bool Enter(int id, float now) {
-        if (!_touching.Add(id) || _inside.Contains(id) || _next.TryGetValue(id, out var at) && now < at) return false;
+    internal bool Enter(int id, float now, bool web = false) {
+        if (!_touching.Add(id) || web || _inside.Contains(id) || _next.TryGetValue(id, out var at) && now < at)
+            return false;
         _next[id] = now + .65f;
         return true;
     }
@@ -120,5 +121,15 @@ internal sealed class SilkContacts {
         _inside.Clear();
         _touching.Clear();
         _next.Clear();
+    }
+}
+
+internal sealed class WebContacts {
+    private readonly Dictionary<int, float> _next = [];
+
+    internal bool Enter(int id, float now) {
+        if (_next.TryGetValue(id, out var at) && now < at) return false;
+        _next[id] = now + .4f;
+        return true;
     }
 }

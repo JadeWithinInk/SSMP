@@ -81,6 +81,7 @@ internal partial class CoopSave {
         _silkTraps.Clear();
         _silkImmunity.Clear();
         _silkHistory.Clear();
+        _webContacts.Clear();
         _endedTraps.Clear();
         _silkBounceUntil = 0f;
         ClearSilkImpacts();
@@ -130,17 +131,17 @@ internal partial class CoopSave {
         });
     }
 
-    private void TrySilkCapture(HealthManager enemy, Guid token, Vector2 left, Vector2 right) {
+    private void TrySilkCapture(HealthManager enemy, Guid token, Vector2 left, Vector2 right, bool web = false) {
         if (_visit <= 0 || _visitRoom != enemy.gameObject.scene.name || _silkImmunity.ContainsKey(enemy) ||
             !SilkPrisoner.TryLand(enemy, out var landing)) return;
         var start = (Vector2) enemy.transform.position;
         var path = SnarePath(enemy);
         if (OwnCreatures.FindTold(_visitRoom, path) != enemy.gameObject) return;
         if (IsSceneHost?.Invoke() == true) {
-            AuthorizeSnare(enemy, token, path, left, right, start, landing);
+            AuthorizeSnare(enemy, token, path, left, right, start, landing, web);
             return;
         }
-        if (IsSceneClient?.Invoke() != true) return;
+        if (web || IsSceneClient?.Invoke() != true) return;
         if (Time.time >= _requestSweepEnd) _snareRequests = 0;
         if (_snareRequests >= SilkSnareRules.Limit) return;
         if (_snareRequests++ == 0) _requestSweepEnd = Time.time + SilkSnareRules.Sweep;
@@ -151,15 +152,15 @@ internal partial class CoopSave {
         [left.x, left.y, right.x, right.y, start.x, start.y, floor.y];
 
     private void AuthorizeSnare(HealthManager enemy, Guid token, string path, Vector2 left, Vector2 right,
-        Vector2 start, Vector2 landing) {
+        Vector2 start, Vector2 landing, bool web = false) {
         var now = Time.time;
         var remaining = _silkHistory.Remaining(token, now);
         if (!_silkHistory.CanCapture(token, path, now) ||
             !BeginSnare(enemy, token, null, path, left, right, start, landing, now + remaining)) return;
-        if (_silkHistory.Capture(token, path, now + remaining, now) is not { } sweep) return;
+        if (_silkHistory.Capture(token, path, now + remaining, now, web: web) is not { } sweep) return;
         var points = Points(left, right, start, landing);
         points.Add(remaining);
-        SendSnare(SilkSnareRules.Capture, token, path, points, sweep.Id);
+        SendSnare(web ? SilkSnareRules.WebCapture : SilkSnareRules.Capture, token, path, points, sweep.Id);
     }
 
     internal void OnSilkDownstrike(HealthManager enemy, CoopHitUpdate hit, bool remote) {
@@ -220,6 +221,7 @@ internal partial class CoopSave {
             var host = IsSceneHost?.Invoke() == true;
             if (!InActionSession || _actionCheck != _checkKey || _actionRoom != ClientManager.RoomsEntered ||
                 ActionSettings() is not { CoopActions: true, CoopCrossSilk: true } ||
+                message.Part == SilkSnareRules.WebCapture && !ActionSettings().CoopSilkCombos ||
                 !SharesVitals(from) || !_playerData[from].IsInLocalScene ||
                 (!host && IsSceneClient?.Invoke() != true) || !SilkSnareRules.Route(message.Part, !host, host) ||
                 !SilkSnareRules.Read(message, _checkKey, _visitRoom, _visit, out var token) ||
@@ -248,7 +250,8 @@ internal partial class CoopSave {
                 return;
             }
             var end = Time.time + v[7] - Mathf.Max(0f, lag);
-            if (_silkHistory.Capture(token, path, end, Time.time, message.PartCount) is not { } sweep) return;
+            if (_silkHistory.Capture(token, path, end, Time.time, message.PartCount,
+                    message.Part == SilkSnareRules.WebCapture) is not { } sweep) return;
             var obj = OwnCreatures.FindTold(_visitRoom, path);
             if (obj == null || !obj.TryGetComponent<HealthManager>(out var enemy)) return;
             BeginSnare(enemy, token, from, path, new(v[0], v[1]), new(v[2], v[3]), new(v[4], v[5]),

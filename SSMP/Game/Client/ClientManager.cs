@@ -439,6 +439,7 @@ internal class ClientManager {
                 : _serverSettings.LocalClashHitstop
         );
         _coopSave.GuardClock = _coopAttackCheck;
+        _animationManager.LocalComboClip = _coopSave.OnComboClip;
         _coopSave.SilkStrike = _coopHits.StrikeWithSilk;
         _coopSave.ParryStrike = _coopHits.StrikeWithParry;
         _coopHits.SilkDownstrike += _coopSave.OnSilkDownstrike;

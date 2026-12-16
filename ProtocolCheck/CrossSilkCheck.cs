@@ -137,6 +137,20 @@ internal static class CrossSilkCheck {
         Require(!contacts.Enter(6, 2.2f), "Contact jitter inflicted extra damage.");
         contacts.Clear();
         Require(contacts.Enter(6, 2.3f), "Contacts survived a reset.");
+
+        var web = new WebContacts();
+        var other = new WebContacts();
+        Require(web.Enter(7, 0f) && !web.Enter(7, 0f) && web.Enter(8, .25f) && other.Enter(7, 0f),
+            "Duplicate colliders, other enemies or independent webs shared a cooldown.");
+        Require(!web.Enter(7, .399f) && web.Enter(7, .4f) && !web.Enter(7, .401f) &&
+            !web.Enter(8, .4f) && web.Enter(8, .65f), "Web damage was not limited per enemy to 0.4 s.");
+        contacts.EndFrame();
+        Require(!contacts.Enter(7, 3f, true), "A web stacked with the normal thread.");
+        contacts.EndFrame();
+        Require(!contacts.Enter(7, 6f), "An enemy still on the line was hit again at web expiry.");
+        contacts.EndFrame();
+        contacts.EndFrame();
+        Require(contacts.Enter(7, 7f), "A web disabled the next ordinary crossing.");
     }
 
     private static SilkSignal Wire(SilkSignal silk) {

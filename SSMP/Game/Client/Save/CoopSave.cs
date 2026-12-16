@@ -1223,6 +1223,11 @@ internal partial class CoopSave {
     /// ……不用敲环就在，但是我朋友那边需要敲").
     /// </summary>
     public void OnCoopSaveUpdate(CoopSaveUpdate update) {
+        if (update.Kind == CoopSaveUpdateKind.SilkCombo) {
+            ReceiveSilkCombo(update);
+            return;
+        }
+
         if (update.Kind == CoopSaveUpdateKind.PerfectParry) {
             ReceivePerfectParry(update);
             return;
