@@ -51,6 +51,7 @@
 
 - 联机时序、协议、存档和结算逻辑的改动可以补 ProtocolCheck 用例。文案、界面布局、资源替换和数值微调不补。
 - `ProtocolCheck` 不带参数或选项拼错时，会运行耗时很长的状态空间搜索。选项名以 `ProtocolCheck/Program.cs` 为准。
+- 交叉丝线的连线、缠翅和守护分别由 `--cross-silk`、`--silk-snare`、`--shared-guard` 覆盖。缠翅每波的时间窗和数量上限只控制捕获，不能跳过后续触线伤害或结束连线。
 
 ### PR 中的验证说明
 

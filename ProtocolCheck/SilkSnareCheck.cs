@@ -11,12 +11,14 @@ internal static class SilkSnareCheck {
         var token = Guid.NewGuid();
         var notice = new CoopSaveUpdate {
             Kind = CoopSaveUpdateKind.SilkSnare, Key = 9, Scene = "Bonetown", Part = SilkSnareRules.Capture,
-            PartnerKey = token.ToString("N"), Sequence = 4, ObjectPath = "Root/Aspid Collector", PlayTime = 11f,
+            PartnerKey = token.ToString("N"), Sequence = 4, PartCount = 7, ObjectPath = "Root/Aspid Collector",
+            PlayTime = 11f,
             Amounts = [8, 123], Values = [1, 3, 7, 6, 5, 5, 2, SilkSnareRules.Sweep]
         };
         var raw = new Packet();
         notice.Copy().WriteData(raw);
         var message = new CoopSaveUpdate(new Packet(raw.ToArray()));
+        Require(message.PartCount == 7, "The capture lost its sweep identifier.");
         bool Valid() => SilkSnareRules.Read(message, 9, "Bonetown", 8, out var key) && key == token;
         Require(Valid() && !SilkSnareRules.Read(message, 0, "Bonetown", 8, out _) &&
             !SilkSnareRules.Read(message, 8, "Bonetown", 8, out _) &&
@@ -45,24 +47,19 @@ internal static class SilkSnareCheck {
         message.Values[6] = 2;
         message.Values[4] = 99;
         Require(!Valid(), "A distant target was accepted.");
-        var max = CrossSilk.Reach;
-        Require(max == 19.2f && Math.Abs(max / 28.79433f - 2f / 3f) < .0002f,
-            "The link no longer spans two thirds of a 16:9 view.");
-        var target = new CoopTarget();
-        target.Consider(1, max + .01f, 0f, true, max);
-        Require(!target.HasCandidate, "A distant teammate could start a link.");
-        target.Consider(2, max, 0f, true, max);
-        Require(target.Id == 2, "A teammate at maximum reach could not start a link.");
-        message.Values = [0, 0, max, 0, 10, 0, -2];
-        Require(Valid(), "The horizontal limit must be inclusive.");
-        message.Values[2] = max + .01f;
-        Require(!Valid(), "An overlong thread was accepted.");
-        message.Values = [0, 0, 15, 11, 7.5f, 5.5f, 3];
-        Require(Valid(), "A valid diagonal beyond the former limit was rejected.");
-        message.Values[3] = 13;
-        Require(!Valid(), "Vertical separation was ignored.");
-        message.Values = [0, 0, .99f, 0, .5f, 0, -2];
-        Require(!Valid(), "The one-unit damage threshold changed.");
+        message.Values = [0, 0, 120, 0, 60, 0, -2];
+        Require(Valid(), "A flyer on a long thread was rejected.");
+        message.Values = [0, 0, .25f, 0, .1f, 0, -2];
+        Require(Valid(), "A flyer on a short thread was rejected.");
+        foreach (var length in new[] { 0f, float.NaN, float.PositiveInfinity, float.MaxValue }) {
+            message.Values[2] = length;
+            Require(!Valid(), "A degenerate or overflowing thread was accepted.");
+        }
+        message.Part = SilkSnareRules.Capture;
+        message.Values = [0, 0, 120, 90, 60, 45, 43, SilkSnareRules.Sweep];
+        Require(Valid(), "A capture on a long diagonal was rejected.");
+        message.Values[5] = 49;
+        Require(!Valid(), "An enemy off the diagonal was captured.");
         message.Part = SilkSnareRules.Plunge;
         message.Values = [.4f];
         Require(Valid(), "A last-frame downstrike was rejected.");
@@ -106,20 +103,35 @@ internal static class SilkSnareCheck {
         history.Forget(3);
         Require(!history.Waiting, "A disconnected leader left a pending capture.");
         var end = 4f + SilkSnareRules.Sweep;
-        Require(history.CanCapture(token, "a", 4f) && history.Capture(token, "a", end, 4f) == end &&
-            !history.CanCapture(token, "a", 4.01f) && history.Capture(token, "a", end, 4.01f) == null &&
-            !history.Full(token) && !history.Spent(token, 4.1f), "A duplicate took a second slot or closed the line.");
+        var first = history.Capture(token, "a", end, 4f) ?? throw new InvalidOperationException("First sweep failed.");
+        Require(first.End == end && first.Id != 0 && !history.CanCapture(token, "a", 4.01f) &&
+            history.Capture(token, "a", end, 4.01f) == null, "A duplicate took a second slot.");
         Require(history.CanCapture(token, "b", 4.1f) && Math.Abs(history.Remaining(token, 4.1f) - .1f) < .001f &&
-            history.Capture(token, "b", 4.3f, 4.1f) == end && history.Capture(token, "c", 4.35f, 4.15f) == end &&
-            history.Full(token) && !history.CanCapture(token, "d", 4.16f) && history.Capture(token, "d", end, 4.16f) == null,
+            history.Capture(token, "b", 4.3f, 4.1f) == first && history.Capture(token, "c", 4.35f, 4.15f) == first &&
+            !history.CanCapture(token, "d", 4.16f) && history.Capture(token, "d", end, 4.16f) == null,
             "One sweep must share a deadline and catch at most three distinct flyers.");
         var other = Guid.NewGuid();
         history.Capture(other, "a", end, 4f);
-        Require(!history.CanCapture(other, "b", end) && history.Spent(token, end) &&
-            history.IsSpentPair(token.GetHashCode(), 6) && !history.Spent(Guid.NewGuid(), 5) &&
-            !history.Spent(token, 15), "The line did not close once at its original deadline.");
+        var next = end + SilkSnareRules.Sweep;
+        Require(history.CanCapture(token, "d", end) && history.Remaining(token, end) == SilkSnareRules.Sweep,
+            "The same link was unavailable at the previous sweep's deadline.");
+        var second = history.Capture(token, "d", next, end) ??
+            throw new InvalidOperationException("Next sweep failed.");
+        Require(second.End == next && second.Id != first.Id && history.Capture(token, "e", next, end) == second &&
+            history.Capture(token, "f", next, end) == second && !history.CanCapture(token, "g", end),
+            "The second sweep did not have its own three-flyer limit.");
         Require(history.Impact(token, "a") && !history.Impact(token, "a") && history.Impact(token, "b") &&
-            !history.Impact(token, "d") && history.Impact(other, "a"), "Impacts leaked across pairs or victims.");
+            history.Impact(token, "d") && !history.Impact(token, "g") && history.Impact(other, "a"),
+            "Impacts were lost or duplicated across sweeps, pairs or victims.");
+        Require(history.Capture(token, "a", 9.7f, 9.5f)?.End == 9.7f && history.Impact(token, "a") &&
+            !history.Impact(token, "a"), "A new capture of the same flyer lost its impact.");
+        var client = new SilkSnareHistory();
+        Require(client.Capture(token, "a", end, 4f, first.Id) == first &&
+            client.Capture(token, "d", next, 4f, second.Id) == second &&
+            client.Capture(token, "e", 4.6f, 4.5f, second.Id) == second &&
+            client.Capture(token, "e", 4.6f, 4.5f, second.Id) == null &&
+            client.Impact(token, "a") && client.Impact(token, "d"),
+            "Same-frame or delayed messages merged or split the host's sweeps.");
         var downstrike = new CoopHitUpdate { Tag = token.ToString("N"), Path = "a", Took = 7 };
         var packet = new Packet();
         downstrike.Copy().WriteData(packet);
@@ -153,7 +165,7 @@ internal static class SilkSnareCheck {
         history.Clear();
         Require(!history.Impact(token, "c") && history.CanCapture(token, "c", 4.1f),
             "The previous visit retained captures.");
-        Console.WriteLine("Silk snare passed: three flyers, downstrikes, authority, damage, landing and immunity.");
+        Console.WriteLine("Silk snare passed: repeated sweeps, downstrikes, authority, damage, landing and immunity.");
     }
 
     private static void CheckFall(SilkFall fall, float hold) {

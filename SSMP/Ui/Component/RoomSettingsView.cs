@@ -214,13 +214,13 @@ internal sealed class RoomSettingsView {
                     "Clash with an enemy in melee to shield the nearest ally within 6 units.\n" +
                     "Blocks one melee hit for 0.8s. No cooldown. Projectiles do not count.\n" +
                     "Linked? Shield whoever has less health for 1s. Ties favor your ally.\n" +
-                    "Linked shields have a 2s cooldown per player. Blocks cost 1 silk each.\n" +
+                    "Linked shields recharge in 2s. A block spends 1 silk each if available.\n" +
                     "Both clash with the same enemy in melee within 0.3s for a perfect parry.\n" +
                     "Each gains 1 silk and the enemy takes one extra needle strike.\n" +
                     "In a cocoon, move sideways, tap Up to hop or attack to wiggle.\n" +
                     "Face each other and swing horizontally to clash without taking damage.\n" +
-                    "Both hold co-op and tap Attack to link. Tap co-op again to cut.\n" +
-                    "The link drains silk. It binds a flyer for 1.2s on landing.",
+                    "Hold co-op and tap Attack to link to the nearest free ally in the room.\n" +
+                    "No range, time or silk cost. Either player can tap co-op to cut.",
                     "空中长按合作键架针，地面加按下。队友可连续下劈借力。合作键＋回血援助。\n" +
                     "站稳后按合作键＋上掷出织针，命中后自动把队友拉到身边。\n" +
                     "开启抓取且安全时自动抓起队友，再按合作键扔出。途中可按跳跃取消。\n" +
@@ -230,13 +230,13 @@ internal sealed class RoomSettingsView {
                     "与敌人近战拼刀，保护 6 单位内最近的队友 0.8 秒，无冷却。\n" +
                     "护丝只挡一次能拼刀的近战攻击。飞行道具和丝技格挡不触发守护。\n" +
                     "交叉丝线连通时，保护两人中血量较少的一方 1 秒，同血优先队友。\n" +
-                    "连线守护每人冷却 2 秒，挡下攻击时双方各多耗 1 点灵丝。\n" +
+                    "连线守护每人冷却 2 秒，挡下攻击时有灵丝的玩家各消耗 1 点。\n" +
                     "两人在 0.3 秒内分别与同一敌人拼刀，触发双人完美格挡。\n" +
                     "双方各回 1 点灵丝，对该敌人追加一次织针攻击，无需连线。\n" +
                     "在茧里左右移动，按上轻蹦，按攻击晃动。\n" +
                     "面对面横挥织针可碰出火花，双方都不会因此受伤。\n" +
-                    "双方按住合作键并轻按攻击拉起交叉丝线，再按合作键断开。\n" +
-                    "连线持续耗丝。缠住飞怪后自动收丝，落地束缚 1.2 秒。")) +
+                    "按住合作键轻按攻击，自动连上同场景最近的空闲队友。\n" +
+                    "连线不耗丝，可穿墙，不限距离和时长。任一方再按合作键断开。")) +
                 "\n" + Pick("Rebind in Pause → Co-op save → Co-op key.", "改键请前往「暂停 → 联机存档 → 合作键」。");
         });
         page.Height += helpHeight;

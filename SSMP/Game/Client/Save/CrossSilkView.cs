@@ -33,7 +33,7 @@ internal sealed class CrossSilkView() : SilkMesh("SSMP crossed silk", 8) {
         if (!Begin(_origin)) return;
         var delta = new Vector3(b.x - a.x, b.y - a.y);
         var length = delta.magnitude;
-        if (length < .5f) {
+        if (!float.IsFinite(length) || length <= 0f) {
             Finish();
             return;
         }

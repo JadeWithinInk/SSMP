@@ -16,8 +16,8 @@ internal readonly record struct GuardOffer(ushort Peer, uint Run, ulong Serial, 
     internal bool Linked => Link.Length != 0;
     internal float Duration => Linked ? 1f : .8f;
 
-    internal void Settle(CrossSilk silk, Func<bool> spendAndKeep, Action cut) {
-        if (Linked && silk.GuardLink(Peer) == Link && !spendAndKeep()) cut();
+    internal void Settle(CrossSilk silk, Action spend) {
+        if (Linked && silk.GuardLink(Peer) == Link) spend();
     }
 
     internal CoopSaveUpdate Packet(GuardMessage kind, ulong key, string scene, int visit, ushort side = 0) => new() {

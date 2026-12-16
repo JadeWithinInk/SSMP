@@ -2,64 +2,130 @@ extern alias production;
 
 using production::SSMP.Networking.Packet;
 using production::SSMP.Networking.Packet.Data;
+using production::SSMP.Util;
 using SSMP.Game.Client.Save;
 
 namespace ProtocolCheck;
 
 internal static class CrossSilkCheck {
     internal static void Run() {
-        CheckContinuity();
+        Require(ModVersion.HandshakeVersion != $"{ModVersion.Short}-28mr",
+            "A client requiring two inputs and silk payments can join.");
+        CheckTarget();
+        CheckLink();
+        CheckSimultaneousOffers();
+        CheckContacts();
+        Console.WriteLine("Crossed silk passed: nearest peer, automatic reply, long links, stale updates and cuts.");
+    }
+
+    private static void CheckTarget() {
+        var nearest = new SilkTarget();
+        nearest.Consider(1, float.PositiveInfinity);
+        nearest.Consider(2, float.NaN);
+        nearest.Consider(3, -1f);
+        Require(nearest.Peer == null, "Non-finite or negative distances can win.");
+        nearest.Consider(9, 200f * 200f);
+        Require(nearest.Peer == 9, "A distant teammate was excluded.");
+        nearest.Consider(7, 25f);
+        nearest.Consider(6, 25.01f);
+        Require(nearest.Peer == 7, "A near tie must still select the nearest teammate.");
+        nearest.Consider(4, 25f);
+        nearest.Consider(8, 25f);
+        Require(nearest.Peer == 4, "Equal distances depend on the iteration order.");
+        nearest.Consider(10, 0f);
+        Require(nearest.Peer == 10, "Overlapping teammates cannot link.");
+
+        var sample = new VitalsSample();
+        Require(sample.Receive(7, "Hall", 1, 7, "Hall", 1, [4, 5, 0, 0, 0], 0f) &&
+            sample.Read(1, .1f) is { Health: > 0, Silk: 0 } && !sample.BusyWithOther,
+            "A teammate needs silk to be available.");
+        sample.Seen = SeenSilk.Decode([SilkSignal.Offer]);
+        Require(sample.BusyWithOther && !sample.Seen.Matches(2, new(2, 0)),
+            "A pending connection looked idle or fully joined to a third player.");
+        sample.Seen = new(3, 42);
+        Require(sample.BusyWithOther, "A third player could take over an active link.");
+    }
+
+    private static void CheckLink() {
         var a = new CrossSilk();
         var b = new CrossSilk();
-        var spent = 0;
-        bool Pay() {
-            spent++;
-            return true;
-        }
-        a.Offer(2, 0);
-        a.Offer(3, .01f);
-        Require(a.Peer == 2 && !a.Advance(3, default, .1f, .1f, Pay) &&
-            a.Advance(2, default, .2f, .2f, Pay) && spent == 0, "An offer moved to another target or cost silk.");
-        b.Offer(1, .4f);
+        a.Offer(2);
+        a.Offer(3);
+        Require(a.Peer == 2 && !a.Advance(3, default, .1f) && a.Advance(2, default, 3f),
+            "An offer timed out or moved to another target.");
         var open = Wire(a.Signal);
-        Require(b.Advance(1, open, .4f, .4f, Pay) && !b.Joined && spent == 0, "A one-sided offer linked.");
-        Require(a.Advance(2, Wire(b.Signal), .5f, .5f, Pay) && spent == 1 && !a.Joined,
-            "The first payment must wait for a matching echo.");
-        Require(b.Advance(1, Wire(a.Signal), .55f, .55f, Pay) && a.Advance(2, Wire(b.Signal), .6f, .6f, Pay) &&
-            spent == 2 && a.Joined && b.Joined && a.Signal.Leader != b.Signal.Leader &&
-            a.Signal.Pair == b.Signal.Pair, "A funded link must have a single damage owner.");
+        var sample = new VitalsSample();
+        bool Receive(ulong sequence, float now) =>
+            sample.Receive(7, "Hall", 1, 7, "Hall", sequence, [4, 5, 0, 0, 9], now);
+        Require(Receive(43, 1f), "An initial packet was rejected.");
+        sample.Silk = open;
+        Require(!sample.TakeSilkOffer(2, 1f) && !sample.TakeSilkOffer(1, 2f) && !sample.HandledSilkOffer &&
+            Receive(44, 3f), "A stale sample consumed an offer before the next valid heartbeat.");
+        sample.Silk = open;
+        Require(sample.TakeSilkOffer(1, 3.1f) && !sample.TakeSilkOffer(1, 3.1f) &&
+            b.Advance(1, sample.Silk, sample.SilkAge(1, 3.1f)) && !b.Joined && b.Signal.IsLive &&
+            b.Advance(1, open, .2f), "The receiver needed input or replied more than once.");
+        Require(a.Advance(2, Wire(b.Signal), .1f) && b.Advance(1, Wire(a.Signal), .1f) &&
+            a.Joined && b.Joined && a.Signal.Leader != b.Signal.Leader && a.Signal.Pair == b.Signal.Pair,
+            "One input must link two players with one damage owner.");
         var observed = SeenSilk.Decode([SilkSignal.Live, 2, a.Signal.Pair]);
         Require(observed.Matches(1, SeenSilk.Decode([SilkSignal.Live, 1, b.Signal.Pair])) &&
             !observed.Matches(1, new(1, b.Signal.Pair + 1)) && !observed.Matches(1, new(3, b.Signal.Pair)) &&
             SeenSilk.Decode([SilkSignal.Offer, 1, 5]) == default, "An observer joined unrelated players.");
-        Require(!a.Advance(2, default, .65f, .65f, Pay) &&
-            !a.Advance(2, b.Signal with { Echo = Guid.NewGuid().ToString("N") }, .66f, .66f, Pay),
-            "A cancellation or stale pair went unnoticed.");
-        Require(a.Advance(2, b.Signal, 1f, 1f, Pay) && spent == 2 &&
-            a.Advance(2, b.Signal, 1.52f, 1.52f, Pay) && spent == 3 &&
-            !b.Advance(1, a.Signal, 1.56f, 1.56f, Pay, true, 1.01f),
-            "Duplicate updates charged twice or an expired heartbeat survived.");
-        Require(a.Advance(2, b.Signal, 2f, 2f, Pay) && !a.Advance(2, b.Signal, 2.54f, 2.54f, () => false),
-            "An empty spool kept the link active.");
+
+        Require(!a.CutPressed(true, true, true) && !a.CutPressed(true, false, false) &&
+            !a.CutPressed(false, false, false) && !a.CutPressed(true, true, true) &&
+            !a.CutPressed(true, false, false) && a.CutPressed(true, true, true),
+            "Input locks or a held start button cut the link, or a manual cut was ignored.");
+        var signal = b.Signal;
+        Require(Receive(45, 4f), "Live update was refused.");
+        sample.Silk = Wire(a.Signal);
+        Require(!sample.RecentSilk(2, 4.1f) && !sample.RecentSilk(1, 4.75f) &&
+            b.Advance(1, sample.Silk, sample.SilkAge(1, 4.75f)) && b.Suspended &&
+            b.Advance(1, sample.Silk, sample.SilkAge(1, 3604f)) && b.Joined && b.Suspended &&
+            !Receive(42, 3605f) && sample.Silk == a.Signal && Receive(46, 3606f),
+            "A delay ended the link, stale damage was enabled or an old message replaced a live pair.");
+        sample.Silk = Wire(a.Signal);
+        Require(b.Advance(1, sample.Silk, sample.SilkAge(1, 3606.1f)) && !b.Suspended && b.Signal == signal &&
+            !b.Advance(1, sample.Silk, sample.SilkAge(2, 3606.1f)) && !b.Advance(1, sample.Silk, float.NaN),
+            "The link failed to resume, or an invalid/foreign sample kept it alive.");
+        Require(!a.Advance(2, b.Signal with { Echo = Guid.NewGuid().ToString("N") }, .1f) &&
+            !a.Advance(2, b.Signal with { Token = Guid.NewGuid().ToString("N") }, .1f) &&
+            !b.Advance(1, open, .1f), "A stale or changed pair replaced an active link.");
+        Require(Receive(47, 3607f) && sample.Silk == default && !b.Advance(1, sample.Silk, 0f),
+            "The peer did not see a manual cut.");
+        b.Clear();
+        Require(b.Peer == null && !b.Joined && !b.Suspended && b.Signal == default &&
+            !b.Advance(1, a.Signal, .1f) && !b.Advance(1, open, CrossSilk.Lease), "A stale packet revived a link.");
+        sample.Silk = open;
+        Require(sample.HandledSilkOffer && !sample.TakeSilkOffer(1, 3607.1f),
+            "A repeated invitation reopened a cut link.");
         a.Clear();
-        Require(a.Peer == null && !a.Joined && a.Signal == default, "Cleanup left a link alive.");
-        a.Offer(2, 3f);
-        Require(!a.Advance(2, b.Signal, 3.1f, 3.1f, Pay) && !a.Advance(2, default, 5f, 5f, Pay) && spent == 3,
-            "A previous link acknowledged a fresh offer.");
+        a.Offer(2);
+        sample.Silk = Wire(a.Signal);
+        Require(sample.TakeSilkOffer(1, 3607.1f) && b.Advance(1, sample.Silk, .1f) &&
+            !a.Advance(2, signal, .1f), "A new attempt was blocked or an old reply accepted.");
         var token = open.Token!;
         Require(SilkSignal.Decode(31, token, token) == default && SilkSignal.Decode(31, token, "") == default &&
             SilkSignal.Decode(30, Guid.Empty.ToString("N"), "") == default &&
-            SilkSignal.Decode(1, token, "") == default, "A malformed or unrelated packet enabled a link.");
+            SilkSignal.Decode(30, token, a.Signal.Token!) == default && SilkSignal.Decode(1, token, "") == default,
+            "A malformed or unrelated packet enabled a link.");
+    }
 
-        var vitals = new VitalsSample();
-        Require(vitals.Receive(7, "Hall", 1, 7, "Hall", 44, [4, 5, 0, 6, 9], 1f),
-            "A current packet was rejected.");
-        vitals.Silk = open;
-        Require(vitals.RecentSilk(1, 1.1f) && !vitals.RecentSilk(2, 1.1f) && !vitals.RecentSilk(1, 1.75f) &&
-            !vitals.Receive(7, "Hall", 1, 7, "Hall", 43, [4, 5, 0, 6, 9], 1.6f) &&
-            vitals.Silk == open && vitals.Receive(7, "Hall", 1, 7, "Hall", 45, [4, 5, 0, 6, 9], 2f) &&
-            vitals.Silk == default, "A stale message revived a link or fresh cancellation was ignored.");
+    private static void CheckSimultaneousOffers() {
+        var a = new CrossSilk();
+        var b = new CrossSilk();
+        a.Offer(2);
+        b.Offer(1);
+        var first = Wire(a.Signal);
+        var second = Wire(b.Signal);
+        Require(a.Advance(2, second, 0f) && b.Advance(1, first, 0f) && !a.Joined && !b.Joined &&
+            a.Advance(2, Wire(b.Signal), 0f) && b.Advance(1, Wire(a.Signal), 0f) &&
+            a.Joined && b.Joined && a.Signal.Pair == b.Signal.Pair && a.Signal.Leader != b.Signal.Leader,
+            "Simultaneous offers failed to converge on one link.");
+    }
 
+    private static void CheckContacts() {
         var contacts = new SilkContacts();
         Require(contacts.Enter(5, 0) && !contacts.Enter(5, 0) && contacts.Enter(6, 0), "Duplicate collider hit.");
         contacts.EndFrame();
@@ -71,60 +137,12 @@ internal static class CrossSilkCheck {
         Require(!contacts.Enter(6, 2.2f), "Contact jitter inflicted extra damage.");
         contacts.Clear();
         Require(contacts.Enter(6, 2.3f), "Contacts survived a reset.");
-        Console.WriteLine("Crossed silk passed: input locks, brief obstructions, heartbeat jitter, payment and re-entry.");
-    }
-
-    private static void CheckContinuity() {
-        var link = new CrossSilk();
-        var partner = new CrossSilk();
-        var payments = 0;
-        bool Pay() {
-            payments++;
-            return true;
-        }
-        link.Offer(2, 0f);
-        partner.Offer(1, 0f);
-        Require(!link.Advance(2, partner.Signal, .01f, .01f, Pay, false, 0f) && payments == 0,
-            "A blocked path initiated a link.");
-        Require(link.Advance(2, partner.Signal, .02f, .02f, Pay) &&
-            partner.Advance(1, link.Signal, .04f, .04f, Pay) &&
-            link.Advance(2, partner.Signal, .06f, .06f, Pay) &&
-            partner.Advance(1, link.Signal, .08f, .08f, Pay) && payments == 2 && link.Joined, "Handshake failed.");
-        var signal = link.Signal;
-        Require(!link.CutPressed(true, true, true) && !link.CutPressed(true, false, false) &&
-            !link.CutPressed(false, false, false) && !link.CutPressed(true, true, true) &&
-            !link.CutPressed(true, false, false) && link.CutPressed(true, true, true),
-            "An input lock or a held start button looked like a new press, or a manual cut was ignored.");
-        bool Step(float now, bool clear, float age = 0) =>
-            link.Advance(2, partner.Signal, now, now, Pay, clear, age);
-        Require(Step(.1f, false) && link.Suspended && Step(.28f, false) && link.Suspended &&
-            Step(.29f, true) && !link.Suspended && link.Signal == signal && payments == 2,
-            "A momentary obstruction activated damage or restarted the pair.");
-        var vitals = new VitalsSample();
-        Require(vitals.Receive(7, "Hall", 1, 7, "Hall", 1, [4, 5, 0, 6, 9], .48f), "Missing link heartbeat.");
-        Require(Step(.35f, false) && Step(.48f, true) && !link.Suspended &&
-            Step(1.24f, true, vitals.SilkAge(1, 1.24f)) && link.Suspended &&
-            Step(1.41f, true, vitals.SilkAge(1, 1.41f)) && link.Suspended &&
-            vitals.Receive(7, "Hall", 1, 7, "Hall", 2, [4, 5, 0, 5, 9], 1.42f) &&
-            Step(1.43f, true, vitals.SilkAge(1, 1.43f)) && !link.Suspended && link.Signal == signal && payments == 3,
-            "Late heartbeats lost the link, granted free upkeep or charged a new start.");
-        Require(Step(2.33f, true, .03f) && !link.Suspended && payments == 4,
-            "A fresh heartbeat was ignored after a long frame.");
-        Require(!Step(2.34f, true, CrossSilk.PulseTimeout) &&
-            !Step(2.35f, true, vitals.SilkAge(2, 2.35f)) && !Step(2.36f, true, float.NaN),
-            "An expired, foreign-room or invalid sample kept a link alive.");
-        Require(Step(2.4f, false) && !link.Advance(2, default, 2.41f, 2.41f, Pay, false, 0f) &&
-            !link.Advance(2, partner.Signal with { Token = Guid.NewGuid().ToString("N") }, 2.42f, 2.42f, Pay, false, 0f),
-            "The grace period ignored a cancellation or a changed partner token.");
-        Require(!Step(2.61f, false) && link.StopReason == "path blocked", "A lasting obstruction failed to cut.");
-        link.Clear();
-        Require(!link.Suspended && !link.Joined && link.Peer == null, "Reset kept a suspended link.");
     }
 
     private static SilkSignal Wire(SilkSignal silk) {
         var packet = new Packet();
         new CoopSaveUpdate {
-            Kind = CoopSaveUpdateKind.TeammateVitals, Part = silk.Paid ? SilkSignal.Live : SilkSignal.Offer,
+            Kind = CoopSaveUpdateKind.TeammateVitals, Part = silk.IsLive ? SilkSignal.Live : SilkSignal.Offer,
             ObjectPath = silk.Token!, FsmName = silk.Echo!, Amounts = [4, 5, 0, 5, 9]
         }.Copy().WriteData(packet);
         var read = new CoopSaveUpdate(new Packet(packet.ToArray()));
