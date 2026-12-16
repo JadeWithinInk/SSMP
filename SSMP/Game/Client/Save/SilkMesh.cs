@@ -28,7 +28,7 @@ internal abstract class SilkMesh(string name, int order) {
         return circle;
     }
 
-    protected bool Begin(Vector3 centre) {
+    protected bool Begin(Vector3 centre, bool mirror = false) {
         if (_root == null) {
             DisposeMesh();
             var shader = Shader.Find("Sprites/Default");
@@ -43,6 +43,9 @@ internal abstract class SilkMesh(string name, int order) {
             renderer.sortingOrder = order;
         }
         _root.transform.position = centre;
+        if (mirror || _root.transform.localScale.x < 0f) {
+            _root.transform.localScale = mirror ? new Vector3(-1f, 1f, 1f) : Vector3.one;
+        }
         _vertices.Clear();
         _colors.Clear();
         _indices.Clear();
@@ -60,6 +63,24 @@ internal abstract class SilkMesh(string name, int order) {
     private void Vertex(Vector3 position, Color32 color) {
         _vertices.Add(position);
         _colors.Add(color);
+    }
+
+    protected void Triangle(Vector2 a, Vector2 b, Vector2 c, Color color) {
+        var index = _vertices.Count;
+        Vertex(a, color);
+        Vertex(b, color);
+        Vertex(c, color);
+        _indices.Add(index);
+        _indices.Add(index + 1);
+        _indices.Add(index + 2);
+    }
+
+    protected void Quad(Vector2 a, Vector2 b, Vector2 c, Vector2 d, Color left, Color right) {
+        Vertex(a, left);
+        Vertex(d, right);
+        Vertex(b, left);
+        Vertex(c, right);
+        Join(_vertices.Count - 2);
     }
 
     private void Join(int index) {

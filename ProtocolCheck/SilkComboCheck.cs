@@ -21,6 +21,7 @@ internal static class SilkComboCheck {
         StormOverlap();
         StormTiming();
         Darts();
+        Stormpiercer();
         Finish();
         Console.WriteLine("Silk combos passed: authority, event order, timing, geometry, cooldowns and settlement.");
     }
@@ -53,6 +54,15 @@ internal static class SilkComboCheck {
         var both = show with { Phase = ComboPhase.Live, Mask = 3 };
         Require(!ComboShow.Read(Copy(both.Packet(42, "Hall", 3, 21, 16, 10)), 42, "Hall", 3, out _),
             "A single cocoon gave two shields.");
+        var trail = show with { Form = ComboForm.Pierce, Phase = ComboPhase.Live, Mask = 0 };
+        var impact = trail with { Phase = ComboPhase.Burst, D = new(6, 2) };
+        Require(ComboShow.Read(Copy(impact.Packet(42, "Hall", 3, 21, 17, 10)), 42, "Hall", 3, out var burst) &&
+            burst.D == impact.D && burst.ReplacesPierceTrail(trail) &&
+            burst.Localize(5, 7).ReplacesPierceTrail(trail.Localize(5, 7)) &&
+            !burst.ReplacesPierceTrail(trail with { FirstCast = 8 }) &&
+            !burst.ReplacesPierceTrail(trail with { Second = 7 }) &&
+            !burst.ReplacesPierceTrail(burst) && !burst.ReplacesPierceTrail(both),
+            "A rift impact failed to replace only its own trail.");
     }
 
     private static void Pairing() {
@@ -198,6 +208,85 @@ internal static class SilkComboCheck {
         book.Forget(ComboWire.Self, 10.3f);
         Require(book.Match(10.3f, true, (_, _) => ComboLink.Free) is { Form: ComboForm.Pierce },
             "Two guests lost their pending combo when the scene host stopped playing.");
+    }
+
+    private static void Stormpiercer() {
+        var book = new SilkCombo();
+        void Signal(ushort id, ComboAction action, float x, float time, float y = 2f) {
+            var signal = Cast(action, x, time) with { Position = new(x, y) };
+            Require(book.Accept(id, signal, time, time), $"Lost {action} at {time}.");
+        }
+        ComboPair? Match() => book.Match(11, true, (_, _) => ComboLink.Free);
+        foreach (var sign in new[] { 1, -1 }) {
+            book.Clear(9);
+            Signal(1, ComboAction.Storm, 0, 10);
+            Signal(1, ComboAction.Extend, 0, 10.4f);
+            Signal(2, ComboAction.Dart, -4 * sign, 10.65f);
+            Require(Match() == null, "The host committed a predicted trajectory.");
+            Signal(2, ComboAction.DartEnd, 4 * sign, 10.82f);
+            Require(Match() is { Form: ComboForm.Pierce } hit && hit.Entry.X == -2.5f * sign,
+                "A live storm rejected a delayed crossing or reversed its entry point.");
+            Require(!book.Accept(2, Cast(ComboAction.DartEnd, 4 * sign, 10.82f), 10.82f, 11) && Match() == null,
+                "Replaying a dash created a second combo.");
+        }
+        foreach (var y in new[] { 4.5f, 4.51f }) {
+            book.Clear(9);
+            Signal(1, ComboAction.Storm, 0, 10);
+            Signal(2, ComboAction.Dart, -4, 10.65f, y);
+            Signal(2, ComboAction.DartEnd, 4, 10.82f, y);
+            Require(Match() == null, "A late miss was rewarded with a spiral or a web.");
+        }
+        Require(!SilkCombo.ThroughStorm(new(-4, 2.5f), new(4, 2.5f), default, out _) &&
+            !SilkCombo.ThroughStorm(new(-4, 0), new(-2.5f, 0), default, out _) &&
+            !SilkCombo.ThroughStorm(new(2.5f, 0), new(4, 0), default, out _) &&
+            SilkCombo.ThroughStorm(new(0, 0), new(-4, 0), default, out var inside) && inside == Vector2.Zero &&
+            SilkCombo.ThroughStorm(new(-4, 2.49f), new(4, 2.49f), default, out _),
+            "Contact without entering the circle triggered a spiral, or a real crossing was lost.");
+        book.Clear(9);
+        Signal(1, ComboAction.Storm, 0, 10);
+        Signal(2, ComboAction.Dart, -4, 10.6f);
+        Signal(1, ComboAction.StormEnd, 0, 10.61f);
+        Signal(2, ComboAction.DartEnd, 4, 10.8f);
+        Require(Match() == null, "Crossing a storm after it disappeared still applied the buff.");
+        book.Clear(9);
+        Signal(1, ComboAction.Storm, 0, 10);
+        Signal(2, ComboAction.Dart, -4, 10.6f);
+        Signal(1, ComboAction.StormEnd, 0, 10.7f);
+        Signal(2, ComboAction.DartEnd, 4, 10.8f);
+        Require(Match() is { Form: ComboForm.Pierce }, "A storm ending after entry erased the crossing.");
+        book.Clear(9);
+        Signal(1, ComboAction.Storm, 0, 10.5f);
+        Signal(2, ComboAction.Dart, -4, 10.6f);
+        Signal(2, ComboAction.DartEnd, 4, 10.8f);
+        Signal(3, ComboAction.Silk, -3, 10.8f);
+        Require(Match() is { Form: ComboForm.Pierce } && Match() == null,
+            "A closer fallback web stole a confirmed crossing.");
+        book.Clear(9);
+        Signal(1, ComboAction.Storm, 0, 10);
+        Require(book.Accept(2, Cast(ComboAction.Dart, -4, 10.6f) with { Right = true }, 10.6f, 10.6f) &&
+            book.Accept(3, Cast(ComboAction.Dart, 4, 10.61f) with { Right = false }, 10.61f, 10.61f),
+            "An approaching teammate's dash was lost.");
+        Signal(2, ComboAction.DartEnd, 3, 10.77f);
+        Require(book.Match(10.77f, true, (_, _) => ComboLink.Free) == null,
+            "A background storm consumed the first half of an opposing dash pair.");
+        Signal(3, ComboAction.DartEnd, -3, 10.78f);
+        Require(book.Match(10.78f, true, (_, _) => ComboLink.Free) is { Form: ComboForm.Cross } &&
+            book.CanEnterStorm(1), "A confirmed cross lost its partner to a background storm.");
+        book.Clear(9);
+        Signal(1, ComboAction.Storm, 0, 10);
+        Signal(2, ComboAction.Dart, -4, 10.6f);
+        book.Accept(3, Cast(ComboAction.Dart, 4, 10.61f) with { Right = false }, 10.61f, 10.61f);
+        Signal(2, ComboAction.DartEnd, 3, 10.77f);
+        Require(book.Match(10.83f, true, (_, _) => ComboLink.Free) is { Form: ComboForm.Pierce } &&
+            !book.CanEnterStorm(1), "A missing dash end held a valid crossing open indefinitely.");
+
+        var guest = new SilkCombo();
+        var show = default(ComboShow) with { Form = ComboForm.Pierce, First = 1, Second = 2 };
+        guest.ObserveStormUse(show, id => id == 1);
+        Require(!guest.CanEnterStorm(1, false) && guest.CanEnterStorm(2, false),
+            "A guest reused the same storm or blocked the dash player.");
+        guest.ReleaseStorms(_ => false);
+        Require(guest.CanEnterStorm(1, false), "A guest could not enter the next storm.");
     }
 
     private static void Finish() {

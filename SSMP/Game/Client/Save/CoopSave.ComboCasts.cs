@@ -9,7 +9,12 @@ internal partial class CoopSave {
     private ulong _comboCastingSerial;
     private bool _comboNailsPending;
     private Vector2 _comboDartLast;
-    private float _comboDartAt;
+    private SilkComboView? _piercePreview;
+    private Vector2 _pierceEntry;
+    private GameObject? _pierceCaster;
+    private Vector2 _pierceStorm;
+    private float _pierceBegan;
+    private bool _pierceBoostChecked;
     private Rigidbody2D? _comboDartBody;
     private float _comboDartSpeed, _comboDartBoost;
 
@@ -44,10 +49,7 @@ internal partial class CoopSave {
                 _comboNailsPending = true;
                 return;
             }
-            if (action == ComboAction.Dart) {
-                _comboDartLast = SilkHand(hero.gameObject);
-                _comboDartAt = Time.unscaledTime;
-            }
+            if (action == ComboAction.Dart) _comboDartLast = SilkHand(hero.gameObject);
             _comboCastingSerial = StartCombo(action);
             if (_comboCastingSerial != 0) _comboCasting = action;
         } catch (Exception error) {
@@ -83,13 +85,31 @@ internal partial class CoopSave {
         var current = (Vector2) SilkHand(hero.gameObject);
         var previous = _comboDartLast;
         _comboDartLast = current;
-        if (state != "Silk Charge" || _comboDartBody != null || !CrossedComboStorm(previous, current) ||
-            !TryTetherBody(hero, out var origin, out var offset, out var size)) return;
+        if (state is not ("Silk Charge Start" or "Silk Charge")) return;
+        if (_piercePreview == null) {
+            if (!CrossedComboStorm(previous, current, out _pierceEntry, out _pierceCaster)) return;
+            _pierceStorm = SilkHand(_pierceCaster);
+            _pierceBegan = Time.time;
+            _piercePreview = new SilkComboView();
+        }
+        if (_pierceCaster == null) {
+            _piercePreview.Clear();
+            return;
+        }
+        _piercePreview.DrawPierceTrail(hero.gameObject, _pierceCaster, _pierceEntry, current, _pierceStorm,
+            Time.time - _pierceBegan);
+        if (state != "Silk Charge" || _pierceBoostChecked) return;
         var speed = hero.rb2d.linearVelocity;
-        if (!(speed.x * (current.x - previous.x) > 0f)) return;
+        if (!(speed.x * (current.x - _pierceEntry.x) > 0f)) return;
+        _pierceBoostChecked = true;
+        if (!TryTetherBody(hero, out var origin, out var offset, out var size) ||
+            hero.GetComponent<tk2dSpriteAnimator>() is not { CurrentClip.frames.Length: > 0, ClipFps: > 0f } anim)
+            return;
         var boosted = speed.x + Mathf.Clamp(speed.x * .25f, -12f, 12f);
+        var remaining = anim.CurrentClip.frames.Length / anim.ClipFps - anim.ClipTimeSeconds;
+        var reach = Mathf.Abs(boosted) * Mathf.Max(Time.fixedDeltaTime, remaining) + .05f;
         Physics2D.BoxCast(origin + offset, size, 0f, Vector2.right * Mathf.Sign(boosted),
-            new ContactFilter2D().NoFilter(), _silkHits, Mathf.Abs(boosted) * .2f);
+            new ContactFilter2D().NoFilter(), _silkHits, reach);
         foreach (var hit in _silkHits) {
             if (!hit.transform.IsChildOf(hero.transform) && BlocksSilk(hit.collider)) return;
         }
@@ -109,6 +129,10 @@ internal partial class CoopSave {
         _comboCasting = null;
         _comboCastingSerial = 0;
         _comboNailsPending = false;
+        _piercePreview?.Clear();
+        _piercePreview = null;
+        _pierceCaster = null;
+        _pierceBoostChecked = false;
         if (_comboDartBody != null) {
             var speed = _comboDartBody.linearVelocity;
             if (Mathf.Approximately(speed.x, _comboDartBoost))

@@ -42,6 +42,7 @@ internal partial class CoopSave {
             if (obj.scene.name != _visitRoom && OwnCreatures.PathOf(obj)?.Scene != _visitRoom ||
                 PersonalPlaces.Contains(obj) || OwnCreatures.FightsCreatures(obj)) continue;
             var point = shape.ClosestPoint(a);
+            if (form == ComboForm.Pierce && !PierceReachable(a, delta, point)) continue;
             if (!_comboTargets.TryGetValue(enemy, out var previous) ||
                 (point - a).sqrMagnitude < (previous.Point - a).sqrMagnitude) {
                 _comboTargets[enemy] = (part, point);
@@ -71,6 +72,18 @@ internal partial class CoopSave {
         }
         _comboTargets.Clear();
         return nearest;
+    }
+
+    private bool PierceReachable(Vector2 origin, Vector2 path, Vector2 point) {
+        var along = Vector2.Dot(point - origin, path);
+        if (along < 0f) return false;
+        var start = path.sqrMagnitude > 0f ? origin + path * Mathf.Clamp01(along / path.sqrMagnitude) : origin;
+        if ((point - start).sqrMagnitude < .0001f) return true;
+        Physics2D.Linecast(start, point, new ContactFilter2D().NoFilter(), _silkHits);
+        foreach (var hit in _silkHits) {
+            if (hit.collider != null && BlocksSilk(hit.collider)) return false;
+        }
+        return true;
     }
 
     private void MoveComboTarget(HealthManager enemy, ComboForm form, Vector2 start, Vector2 delta) {

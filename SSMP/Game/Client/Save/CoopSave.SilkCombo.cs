@@ -50,16 +50,26 @@ internal partial class CoopSave {
         return hit;
     }
 
-    private bool CrossedComboStorm(Vector2 start, Vector2 current) {
+    private bool CrossedComboStorm(Vector2 start, Vector2 current, out Vector2 entry, out GameObject caster) {
+        entry = default;
+        caster = null!;
+        var nearest = float.PositiveInfinity;
+        var linked = false;
         foreach (var id in _checkedMembers) {
-            if (ActionPeer(id, out var actor) &&
-                actor.GetComponent<tk2dSpriteAnimator>() is { CurrentClip.name: "AirSphere Attack" } animator &&
-                Mathf.Abs(Time.unscaledTime - _comboDartAt - animator.ClipTimeSeconds) <= SilkCombo.Window &&
-                SilkCombo.ThroughStorm(ComboPoint(start), ComboPoint(current), ComboPoint(SilkHand(actor)), out _) &&
-                OpenNeedlePath(HeroController.instance.transform, actor.transform))
-                return true;
+            if (!ActionPeer(id, out var actor) || !_combos.CanEnterStorm(id, _comboHost) ||
+                actor.GetComponent<tk2dSpriteAnimator>()?.CurrentClip?.name != "AirSphere Attack" ||
+                !SilkCombo.ThroughStorm(ComboPoint(start), ComboPoint(current), ComboPoint(SilkHand(actor)), out var point))
+                continue;
+            var relation = ComboRelation(ComboWire.Self, id);
+            var paired = relation == ComboLink.Linked;
+            var distance = (ComboVector(point) - start).sqrMagnitude;
+            if (relation == ComboLink.Blocked || linked && !paired || linked == paired && distance >= nearest) continue;
+            nearest = distance;
+            entry = ComboVector(point);
+            caster = actor;
+            linked = paired;
         }
-        return false;
+        return float.IsFinite(nearest);
     }
 
     private bool HasComboWeb(ushort peer) {
@@ -151,6 +161,7 @@ internal partial class CoopSave {
                 !ActionSettings().CoopCrossSilk) return;
             _comboVersions[show.Token] = data.Sequence;
             _comboReceipts.Enqueue((show.Token, data.Sequence, now + 2f));
+            _combos.ObserveStormUse(show, StillCastingStorm);
             ApplyCombo(show, Time.time - Mathf.Max(0f, now - at), null);
         } catch (Exception error) {
             ComboFailure(error);
@@ -178,7 +189,8 @@ internal partial class CoopSave {
                 }
                 return;
             }
-            if (prior.Show.Token == show.Token || show.Form == ComboForm.Web && show.Phase == ComboPhase.Live &&
+            if (prior.Show.Token == show.Token || show.ReplacesPierceTrail(prior.Show) ||
+                show.Form == ComboForm.Web && show.Phase == ComboPhase.Live &&
                 prior.Show.Form == ComboForm.Web && prior.Includes(show.First) && prior.Includes(show.Second)) {
                 RemoveCombo(i, prior.Show.Token != show.Token);
             }
@@ -201,8 +213,11 @@ internal partial class CoopSave {
         var effect = new ComboEffect(show, started, pair);
         _comboEffects.Add(effect);
         if (show.LiveStorm && show.Mask != 0) effect.Storm!.Refresh(started, show.Radius, true);
-        if (show.Phase == ComboPhase.Burst && show.Form is ComboForm.Storm or ComboForm.Corridor) {
-            effect.View.Draw(show, ComboVector(show.A), ComboVector(show.B), default, default, Time.time - started);
+        if (show.Phase == ComboPhase.Burst && show.Form is ComboForm.Storm or ComboForm.Corridor or ComboForm.Pierce) {
+            effect.View.Draw(show, ComboVector(show.A), ComboVector(show.B), ComboVector(show.C), ComboVector(show.D),
+                Time.time - started);
+            if (show.Form == ComboForm.Pierce && ComboActor(show.First, out var dart) &&
+                ComboActor(show.Second, out var caster)) effect.View.SetRiftVisibility(dart, caster, Time.time - started);
         }
     }
 
@@ -241,12 +256,13 @@ internal partial class CoopSave {
     private void BeginCombo(ComboPair pair) {
         var a = pair.A;
         var b = pair.B;
+        if (pair.Form == ComboForm.Pierce && b.Start.Action == ComboAction.Dart) (a, b) = (b, a);
         var (radius, duration) = pair.Form switch {
             ComboForm.Web => (.065f, 3f),
             ComboForm.Storm => (SilkCombo.StormRadius * 1.8f, 2f),
             ComboForm.Corridor => (1.65f, 2f),
             ComboForm.Cross => (1.45f, .55f),
-            ComboForm.Pierce => (.85f, .36f),
+            ComboForm.Pierce => (.85f, SilkComboView.RiftDuration),
             ComboForm.Sever => (.55f, .42f),
             _ => (1.45f, 3f)
         };
@@ -256,8 +272,7 @@ internal partial class CoopSave {
         if (pair.Form == ComboForm.Cross) {
             show = show with { B = a.End, C = b.Start.Position, D = b.End };
         } else if (pair.Form == ComboForm.Pierce) {
-            var (dart, storm) = a.Start.Action == ComboAction.Dart ? (a, b) : (b, a);
-            show = show with { A = pair.Entry, B = dart.End, C = storm.Start.Position };
+            show = show with { A = pair.Entry, B = a.End, C = b.Start.Position };
         }
         SendCombo(show, pair);
     }
@@ -275,6 +290,7 @@ internal partial class CoopSave {
                 _comboEnabled = true;
             }
             if (EncounterDps.Paused?.Invoke() == true) return;
+            if (!host) _combos.ReleaseStorms(StillCastingStorm);
             TickComboCasts();
             TickTwinCocoon();
             if (_comboPlaying && !playing) _combos.Forget(ComboWire.Self, now);
@@ -316,6 +332,7 @@ internal partial class CoopSave {
                     !TickComboHit(fx, active, a, b, age, now)) continue;
                 if (fx.Storm is { } motion) fx.Visibility!.Apply(first, second, motion.Opacity(Time.time));
                 fx.View.Draw(fx.Show, a, b, ComboVector(show.C), ComboVector(show.D), Time.time - fx.Started, fx.Storm);
+                if (show.Form == ComboForm.Pierce) fx.View.SetRiftVisibility(first, second, age);
             }
         } catch (Exception error) {
             ClearSilkCombos();
@@ -354,15 +371,13 @@ internal partial class CoopSave {
                 fx.Hit = true;
                 if (StrikeCombo(form, a, b, radius, 8, token) is not { } centre) break;
                 var bloom = show with {
-                    Token = Guid.NewGuid(),
                     Phase = ComboPhase.Burst,
                     D = ComboPoint(centre),
-                    Radius = 1.9f,
-                    Duration = .45f
+                    Radius = 1.9f
                 };
                 StrikeCombo(form, centre, centre, bloom.Radius, 7, bloom.Token, true);
                 SendCombo(bloom, pair);
-                break;
+                return false;
             case ComboForm.Storm:
             case ComboForm.Corridor:
                 return TickStorm(fx, pair, a, b, now);
