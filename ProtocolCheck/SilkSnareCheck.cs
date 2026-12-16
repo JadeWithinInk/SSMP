@@ -58,6 +58,9 @@ internal static class SilkSnareCheck {
         message.Part = SilkSnareRules.Capture;
         message.Values = [0, 0, 120, 90, 60, 45, 43, SilkSnareRules.Sweep];
         Require(Valid(), "A capture on a long diagonal was rejected.");
+        message.Part = SilkSnareRules.WebCapture;
+        Require(Valid() && SilkSnareRules.Route(message.Part, true, false) &&
+            !SilkSnareRules.Route(message.Part, false, true), "Only the scene host may authorize web captures.");
         message.Values[5] = 49;
         Require(!Valid(), "An enemy off the diagonal was captured.");
         message.Part = SilkSnareRules.Plunge;
@@ -132,6 +135,16 @@ internal static class SilkSnareCheck {
             client.Capture(token, "e", 4.6f, 4.5f, second.Id) == null &&
             client.Impact(token, "a") && client.Impact(token, "d"),
             "Same-frame or delayed messages merged or split the host's sweeps.");
+        var web = Guid.NewGuid();
+        foreach (var path in new[] { "a", "b", "c", "d", "e" }) {
+            var caught = history.Capture(web, path, end, 4f, web: true) ??
+                throw new InvalidOperationException("Web captures should allow five separate targets.");
+            Require(client.Capture(web, path, end, 4f, caught.Id, true) == caught &&
+                !history.CanCapture(web, path, 4f), "A web target was dropped or counted twice.");
+        }
+        Require(!history.CanCapture(web, "f", 4f) && history.Capture(web, "f", end, 4f, web: true) == null &&
+            history.CanCapture(web, "f", end) && history.Capture(web, "f", next, end, web: true) != null,
+            "The web's five-flyer cap must only apply within one sweep.");
         var downstrike = new CoopHitUpdate { Tag = token.ToString("N"), Path = "a", Took = 7 };
         var packet = new Packet();
         downstrike.Copy().WriteData(packet);

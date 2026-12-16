@@ -1,0 +1,312 @@
+using System;
+using System.Collections.Generic;
+using System.Numerics;
+using SSMP.Networking.Packet.Data;
+
+namespace SSMP.Game.Client.Save;
+
+internal enum ComboAction : ushort {
+    Storm, Dart, Silk, Dash, Bind, Extend, StormEnd, DartEnd, Heal, HealFull, Block, Cancel
+}
+
+internal enum ComboForm : ushort {
+    Web, Storm, Corridor, Cross, Pierce, Sever, Cocoon
+}
+
+internal enum ComboLink { Blocked, Free, Linked }
+internal enum ComboPhase { Live, Burst, Stop }
+
+internal static class ComboWire {
+    internal const ushort Self = ushort.MaxValue;
+    internal const ushort Input = 0, Result = 1;
+
+    internal static bool Route(ushort part, bool fromHost, bool toHost) =>
+        fromHost != toHost && part == (fromHost ? Result : Input);
+
+    internal static bool Valid(CoopSaveUpdate packet, ulong key, string scene, int visit) {
+        if (packet.Kind != CoopSaveUpdateKind.SilkCombo || packet.Key != key || key == 0 || scene.Length == 0 ||
+            packet.Scene != scene || visit <= 0 || packet.Amounts.Count < 2 || packet.Amounts[0] != visit ||
+            packet.Amounts[1] == 0 || packet.Sequence == 0 || !float.IsFinite(packet.PlayTime) || packet.PlayTime < 0f)
+            return false;
+        foreach (var value in packet.Values) {
+            if (!float.IsFinite(value) || MathF.Abs(value) > 100000f) return false;
+        }
+        return true;
+    }
+}
+
+internal readonly record struct ComboInput(ComboAction Action, uint Run, ulong Serial, float Time, Vector2 Position,
+    bool Right) {
+    internal CoopSaveUpdate Packet(ulong key, string scene, int visit) => new() {
+        Kind = CoopSaveUpdateKind.SilkCombo, Key = key, Scene = scene, Part = ComboWire.Input, PartCount = (ushort) Action,
+        Sequence = Serial, PlayTime = Time, Amounts = [visit, unchecked((int) Run), Right ? 1 : 0],
+        Values = [Position.X, Position.Y]
+    };
+
+    internal static bool Read(CoopSaveUpdate data, ulong key, string scene, int visit, out ComboInput input) {
+        input = default;
+        if (data.Part != ComboWire.Input || data.PartCount > (ushort) ComboAction.Cancel ||
+            data.Amounts is not [_, var run, 0 or 1] || data.Values is not [var x, var y] ||
+            !ComboWire.Valid(data, key, scene, visit)) return false;
+        input = new((ComboAction) data.PartCount, unchecked((uint) run), data.Sequence, data.PlayTime,
+            new(x, y), data.Amounts[2] == 1);
+        return true;
+    }
+}
+
+internal readonly record struct ComboShow(Guid Token, ComboForm Form, ComboPhase Phase, int Mask,
+    ushort First, ushort Second, ulong FirstCast, ulong SecondCast,
+    Vector2 A, Vector2 B, Vector2 C, Vector2 D, float Radius, float Duration) {
+    internal CoopSaveUpdate Packet(ulong key, string scene, int visit, uint run, ulong sequence, float now) => new() {
+        Kind = CoopSaveUpdateKind.SilkCombo, Key = key, Scene = scene, Part = ComboWire.Result,
+        PartnerKey = Token.ToString("N"), Sequence = sequence, PartCount = (ushort) Form, PlayTime = now,
+        Amounts = [visit, unchecked((int) run), (int) Phase, Mask, First, Second,
+            unchecked((int) FirstCast), unchecked((int) (FirstCast >> 32)),
+            unchecked((int) SecondCast), unchecked((int) (SecondCast >> 32))],
+        Values = [A.X, A.Y, B.X, B.Y, C.X, C.Y, D.X, D.Y, Radius, Duration]
+    };
+
+    internal static bool Read(CoopSaveUpdate data, ulong key, string scene, int visit, out ComboShow show) {
+        show = default;
+        if (data.Part != ComboWire.Result || data.PartCount > (ushort) ComboForm.Cocoon ||
+            !Guid.TryParseExact(data.PartnerKey, "N", out var token) || token == Guid.Empty ||
+            data.Amounts is not [_, _, >= 0 and <= (int) ComboPhase.Stop, >= 0 and <= 3,
+                var first, var second, var lowA, var highA, var lowB, var highB] ||
+            data.Amounts[2] == (int) ComboPhase.Live && data.Amounts[3] == 3 ||
+            first == second || first is < 0 or > ushort.MaxValue || second is < 0 or > ushort.MaxValue ||
+            (lowA | highA) == 0 || (lowB | highB) == 0 ||
+            data.Values is not [var ax, var ay, var bx, var by, var cx, var cy, var dx, var dy, > 0 and <= 12, > 0 and <= 6] ||
+            !ComboWire.Valid(data, key, scene, visit)) return false;
+        show = new(token, (ComboForm) data.PartCount, (ComboPhase) data.Amounts[2], data.Amounts[3],
+            (ushort) first, (ushort) second, unchecked((uint) lowA | ((ulong) highA << 32)),
+            unchecked((uint) lowB | ((ulong) highB << 32)), new(ax, ay), new(bx, by), new(cx, cy), new(dx, dy),
+            data.Values[8], data.Values[9]);
+        return true;
+    }
+
+    internal ComboShow Localize(ushort local, ushort host) {
+        ushort Client(ushort id) => id == local ? ComboWire.Self : id == ComboWire.Self ? host : id;
+        return this with { First = Client(First), Second = Client(Second) };
+    }
+}
+
+internal sealed class ComboCast(ushort peer, ComboInput input, float at) {
+    internal readonly ushort Peer = peer;
+    internal readonly ComboInput Start = input;
+    internal readonly float At = at;
+    internal bool Used;
+    internal bool Blocked;
+    internal ComboAction State = input.Action;
+    internal float Changed = at;
+    internal float Extended = float.NegativeInfinity;
+    internal Vector2 End = input.Position;
+    internal bool Healed => State is ComboAction.Heal or ComboAction.HealFull;
+
+    internal bool Is(ushort actor, ComboInput signal) =>
+        Peer == actor && Start.Run == signal.Run && Start.Serial == signal.Serial;
+
+    internal bool Apply(ComboInput signal) {
+        if (signal.Time < Start.Time || State is ComboAction.Cancel or ComboAction.DartEnd or ComboAction.StormEnd ||
+            Healed) return false;
+        var when = At + (signal.Time - Start.Time);
+        switch (signal.Action) {
+            case ComboAction.Extend when Start.Action == ComboAction.Storm && when > Extended:
+                Extended = when;
+                break;
+            case ComboAction.StormEnd when Start.Action == ComboAction.Storm:
+            case ComboAction.Heal or ComboAction.HealFull when Start.Action == ComboAction.Bind:
+            case ComboAction.Cancel:
+                break;
+            case ComboAction.DartEnd when Start.Action == ComboAction.Dart &&
+                Vector2.DistanceSquared(Start.Position, signal.Position) <= 32f * 32f:
+                End = signal.Position;
+                break;
+            case ComboAction.Block when Start.Action == ComboAction.Bind && !Blocked:
+                Blocked = true;
+                return true;
+            default:
+                return false;
+        }
+        State = signal.Action;
+        Changed = when;
+        return true;
+    }
+}
+
+internal readonly record struct ComboPair(ComboCast A, ComboCast B, ComboForm Form, Vector2 Entry = default) {
+    internal bool Cancelled => A.State == ComboAction.Cancel || B.State == ComboAction.Cancel;
+    internal bool Healed => A.Healed && B.Healed;
+    internal int BlueMask => (A.State == ComboAction.HealFull ? 2 : 0) | (B.State == ComboAction.HealFull ? 1 : 0);
+    internal bool Grow => MathF.Abs(A.Extended - B.Extended) <= SilkCombo.Window;
+    internal bool FinalWave => A.State == ComboAction.StormEnd && B.State == ComboAction.StormEnd &&
+        MathF.Abs(A.Changed - B.Changed) <= .3f;
+}
+
+internal sealed class SilkCombo {
+    internal const float Window = .5f;
+    internal const float StormRadius = 2.5f;
+    private readonly List<ComboCast> _casts = [];
+    private readonly List<(ushort Peer, ComboInput Input, float At)> _early = [];
+    private readonly Dictionary<ushort, float> _left = [];
+    private readonly Dictionary<(ushort, ushort), float> _sever = [];
+    private float _since;
+
+    internal void Clear(float now) {
+        _casts.Clear();
+        _early.Clear();
+        _left.Clear();
+        _sever.Clear();
+        _since = now;
+    }
+
+    internal void Forget(ushort peer, float now) {
+        _casts.RemoveAll(item => item.Peer == peer);
+        _early.RemoveAll(item => item.Peer == peer);
+        _left[peer] = now;
+    }
+
+    internal void Expire(float now) {
+        for (var i = _casts.Count - 1; i >= 0; --i) {
+            var cast = _casts[i];
+            if (now - cast.Changed > (cast.Used ? 6f : Window + 1f)) _casts.RemoveAt(i);
+        }
+        for (var i = _early.Count - 1; i >= 0; --i) {
+            if (now - _early[i].At > 1f) _early.RemoveAt(i);
+        }
+    }
+
+    internal bool Accept(ushort peer, ComboInput input, float at, float now) {
+        if (!float.IsFinite(at) || at < _since || now - at is < -.1f or > 1f ||
+            _left.TryGetValue(peer, out var left) && at <= left) return false;
+        Expire(now);
+        foreach (var prior in _casts) {
+            if (prior.Is(peer, input)) return prior.Apply(input);
+        }
+        if (input.Action > ComboAction.Bind) {
+            if (_early.Count >= 64) return false;
+            _early.Add((peer, input, at));
+            return true;
+        }
+        if (_casts.Count >= 128) return false;
+        var cast = new ComboCast(peer, input, at);
+        _casts.Add(cast);
+        for (var i = _early.Count - 1; i >= 0; --i) {
+            var early = _early[i];
+            if (!cast.Is(early.Peer, early.Input)) continue;
+            cast.Apply(early.Input);
+            _early.RemoveAt(i);
+        }
+        return true;
+    }
+
+    internal ComboPair? Match(float now, bool web, Func<ushort, ushort, ComboLink> link) {
+        Expire(now);
+        ComboPair? best = null;
+        var linked = false;
+        var nearest = float.PositiveInfinity;
+        for (var i = 0; i < _casts.Count; i++) {
+            var a = _casts[i];
+            if (a.Used || a.State == ComboAction.Cancel) continue;
+            for (var j = i + 1; j < _casts.Count; j++) {
+                var b = _casts[j];
+                if (b.Used || b.State == ComboAction.Cancel || a.Peer == b.Peer ||
+                    MathF.Abs(a.At - b.At) > Window) continue;
+                var distance = Vector2.DistanceSquared(a.Start.Position, b.Start.Position);
+                var relation = link(a.Peer, b.Peer);
+                var paired = relation == ComboLink.Linked;
+                if (relation == ComboLink.Blocked || linked && !paired || linked == paired && distance >= nearest ||
+                    Select(a, b, distance, paired, web, out var entry) is not { } form) continue;
+                if (form == ComboForm.Sever && _sever.TryGetValue(Key(a, b), out var until) &&
+                    MathF.Max(a.At, b.At) < until) continue;
+                best = new(a, b, form, entry);
+                nearest = distance;
+                linked = paired;
+            }
+        }
+        if (best is { } pair) {
+            pair.A.Used = pair.B.Used = true;
+            if (pair.Form == ComboForm.Sever)
+                _sever[Key(pair.A, pair.B)] = MathF.Max(pair.A.At, pair.B.At) + 4f;
+        }
+        return best;
+    }
+
+    private static (ushort, ushort) Key(ComboCast a, ComboCast b) =>
+        a.Peer < b.Peer ? (a.Peer, b.Peer) : (b.Peer, a.Peer);
+
+    private static ComboForm? Select(ComboCast a, ComboCast b, float distance, bool linked, bool web,
+        out Vector2 entry) {
+        entry = default;
+        var x = a.Start;
+        var y = b.Start;
+        if (x.Action == ComboAction.Bind || y.Action == ComboAction.Bind) {
+            return x.Action == y.Action && distance <= 36f ? ComboForm.Cocoon : null;
+        }
+        if (x.Action == ComboAction.Dash || y.Action == ComboAction.Dash) {
+            return x.Action == y.Action && web && linked && x.Right != y.Right &&
+                (x.Right ? x.Position.X > y.Position.X : x.Position.X < y.Position.X) ? ComboForm.Sever : null;
+        }
+        if (x.Action == ComboAction.Storm && y.Action == ComboAction.Storm) {
+            if (a.State == ComboAction.StormEnd || b.State == ComboAction.StormEnd) return null;
+            return distance <= 36f ? ComboForm.Storm : ComboForm.Corridor;
+        }
+        if (x.Action == ComboAction.Dart || y.Action == ComboAction.Dart) {
+            if (x.Action == ComboAction.Dart && a.State != ComboAction.DartEnd ||
+                y.Action == ComboAction.Dart && b.State != ComboAction.DartEnd) return null;
+            if (x.Action == y.Action && Intersection(x.Position, a.End, y.Position, b.End, out _, out _))
+                return ComboForm.Cross;
+            var (dart, storm) = x.Action == ComboAction.Dart ? (a, b) : (b, a);
+            if (storm.Start.Action == ComboAction.Storm && EntersStorm(dart, storm, out entry)) return ComboForm.Pierce;
+        }
+        return web ? ComboForm.Web : null;
+    }
+
+    private static bool EntersStorm(ComboCast dart, ComboCast storm, out Vector2 entry) {
+        entry = default;
+        var duration = dart.Changed - dart.At;
+        if (duration <= 0f) return false;
+        var from = MathF.Max(0f, (storm.At - dart.At) / duration);
+        var to = storm.State == ComboAction.StormEnd ? MathF.Min(1f, (storm.Changed - dart.At) / duration) : 1f;
+        if (from > to) return false;
+        return ThroughStorm(Vector2.Lerp(dart.Start.Position, dart.End, from),
+            Vector2.Lerp(dart.Start.Position, dart.End, to), storm.Start.Position, out entry);
+    }
+
+    internal static bool ThroughStorm(Vector2 a, Vector2 b, Vector2 centre, out Vector2 entry) {
+        entry = default;
+        var delta = b - a;
+        var length = delta.Length();
+        if (length < .01f) return false;
+        var direction = delta / length;
+        var along = Vector2.Dot(centre - a, direction);
+        var chord = StormRadius * StormRadius - Vector2.DistanceSquared(a + along * direction, centre);
+        if (chord < 0f) return false;
+        var half = MathF.Sqrt(chord);
+        if (along + half < 0f || along - half > length) return false;
+        entry = a + MathF.Max(0f, along - half) * direction;
+        return true;
+    }
+
+    internal static bool Intersection(Vector2 a, Vector2 b, Vector2 c, Vector2 d, out Vector2 left, out Vector2 right) {
+        left = right = default;
+        var u = b - a;
+        var v = d - c;
+        if (u.LengthSquared() < .01f || v.LengthSquared() < .01f) return false;
+        static float Cross(Vector2 x, Vector2 y) => x.X * y.Y - x.Y * y.X;
+        var denom = Cross(u, v);
+        if (MathF.Abs(denom) > .001f * u.Length() * v.Length()) {
+            var t = Cross(c - a, v) / denom;
+            var s = Cross(c - a, u) / denom;
+            if (t is < 0f or > 1f || s is < 0f or > 1f) return false;
+            left = right = a + t * u;
+            return true;
+        }
+        if (Vector2.Dot(u, v) >= 0f || MathF.Abs(Cross(c - a, u)) > .65f * u.Length()) return false;
+        var from = MathF.Max(0f, Vector2.Dot(d - a, u) / u.LengthSquared());
+        var to = MathF.Min(1f, Vector2.Dot(c - a, u) / u.LengthSquared());
+        if (from > to) return false;
+        left = a + from * u;
+        right = a + to * u;
+        return true;
+    }
+}

@@ -1043,14 +1043,17 @@ internal abstract partial class ServerManager {
             return;
         }
 
-        if (update.Kind == CoopSaveUpdateKind.SilkSnare) {
-            if (!ServerSettings.CoopActions || !ServerSettings.CoopCrossSilk ||
+        if (update.Kind is CoopSaveUpdateKind.SilkSnare or CoopSaveUpdateKind.SilkCombo) {
+            var combo = update.Kind == CoopSaveUpdateKind.SilkCombo;
+            if (!ServerSettings.CoopActions || !(combo ? ServerSettings.CoopSilkCombos : ServerSettings.CoopCrossSilk) ||
+                !combo && update.Part == Client.Save.SilkSnareRules.WebCapture && !ServerSettings.CoopSilkCombos ||
                 string.IsNullOrEmpty(playerData.CurrentScene) || update.Scene != SceneOf(playerData.CurrentScene)) return;
             update.PlayerId = id;
             foreach (var target in GetCoopTargets(id, update.TargetId, update.RoomTargets)) {
                 if (!_playerData.TryGetValue(target, out var recipient) ||
                     recipient.CurrentScene != playerData.CurrentScene ||
-                    !Client.Save.SilkSnareRules.Route(update.Part, playerData.IsSceneHost, recipient.IsSceneHost)) continue;
+                    !(combo ? Client.Save.ComboWire.Route(update.Part, playerData.IsSceneHost, recipient.IsSceneHost)
+                        : Client.Save.SilkSnareRules.Route(update.Part, playerData.IsSceneHost, recipient.IsSceneHost))) continue;
                 _netServer.GetUpdateManagerForClient(target)?.AddCoopSaveUpdateData(update, target);
             }
             return;

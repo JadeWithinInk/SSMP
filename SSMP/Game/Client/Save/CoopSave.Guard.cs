@@ -25,6 +25,7 @@ internal partial class CoopSave {
 
     private void OnGuardActivation(Action<DamageHero> orig, DamageHero self) {
         if (ReferenceEquals(_blockedContact, self)) _blockedContact = null;
+        _twin.Activate(self);
         orig(self);
     }
 
@@ -38,6 +39,7 @@ internal partial class CoopSave {
     }
 
     private void ForgetGuard(ushort id) {
+        ForgetComboPlayer(id);
         _perfect.Forget(id, Time.unscaledTime);
         if (_guards.Active?.Offer.Peer == id) _ownGuard.Clear();
         _guards.Forget(id, Time.unscaledTime);

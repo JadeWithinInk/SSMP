@@ -38,6 +38,8 @@ internal static class Program {
         ("--cocoon-rebirth", CocoonRebirthCheck.Run),
         ("--needle-clash", NeedleClashCheck.Run),
         ("--cross-silk", CrossSilkCheck.Run),
+        ("--silk-combo", SilkComboCheck.Run),
+        ("--twin-cocoon", TwinCocoonCheck.Run),
         ("--silk-link-fx", SilkLinkTimingCheck.Run),
         ("--silk-snare", SilkSnareCheck.Run),
         ("--tether-session", TetherSessionCheck.Run),

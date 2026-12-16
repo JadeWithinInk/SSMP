@@ -216,6 +216,16 @@ public class ServerSettings : IServerSettings, IEquatable<ServerSettings> {
     } = true;
 
     /// <inheritdoc />
+    public bool CoopSilkCombos {
+        get;
+        set {
+            if (field == value) return;
+            field = value;
+            ChangeEvent?.Invoke(nameof(CoopSilkCombos));
+        }
+    } = true;
+
+    /// <inheritdoc />
     public byte EnemyRosaryDropMultiplier {
         get;
         set {
@@ -243,7 +253,7 @@ public class ServerSettings : IServerSettings, IEquatable<ServerSettings> {
     internal static bool IsCoopRule(string name) =>
         name is nameof(CoopActions) or nameof(CoopBounce) or nameof(CoopHeal) or nameof(CoopDuet) or
             nameof(CoopTether) or nameof(CoopHandhold) or nameof(CoopGuard) or nameof(CoopCrawl) or nameof(CoopClash) or
-            nameof(CoopCrossSilk);
+            nameof(CoopCrossSilk) or nameof(CoopSilkCombos);
 
     /// <summary>
     /// Set all properties in this <see cref="ServerSettings"/> instance to the values from the given

@@ -1,0 +1,169 @@
+extern alias production;
+
+using System.Numerics;
+using production::SSMP.Game.Client.Save;
+using production::SSMP.Networking.Packet;
+using production::SSMP.Networking.Packet.Data;
+
+namespace ProtocolCheck;
+
+internal static class SilkComboCheck {
+    private static ComboInput Cast(ComboAction action, float x, float time = 10, ulong serial = 1) =>
+        new(action, 81, serial, time, new(x, 2), x > 0);
+
+    private static void Require(bool ok, string message) {
+        if (!ok) throw new InvalidOperationException(message);
+    }
+
+    internal static void Run() {
+        Wire();
+        Pairing();
+        Darts();
+        Finish();
+        Console.WriteLine("Silk combos passed: authority, event order, timing, geometry, cooldowns and settlement.");
+    }
+
+    private static void Wire() {
+        static CoopSaveUpdate Copy(CoopSaveUpdate data) {
+            var packet = new Packet();
+            data.Copy().WriteData(packet);
+            return new(new Packet(packet.ToArray()));
+        }
+        var cast = Cast(ComboAction.Dart, 1);
+        var input = Copy(cast.Packet(42, "Hall", 3));
+        Require(ComboWire.Route(input.Part, false, true) && !ComboWire.Route(input.Part, true, false) &&
+            ComboInput.Read(input, 42, "Hall", 3, out var read) && read == cast, "Invalid cast route or payload.");
+        Require(!ComboInput.Read(input, 42, "Hall", 4, out _) && !ComboInput.Read(input, 43, "Hall", 3, out _) &&
+            !ComboInput.Read(input, 42, "Other", 3, out _), "A cast crossed a visit, session or scene.");
+        input.Values[0] = float.NaN;
+        Require(!ComboInput.Read(input, 42, "Hall", 3, out _), "Non-finite trajectory accepted.");
+        var show = new ComboShow(Guid.NewGuid(), ComboForm.Cocoon, ComboPhase.Burst, 2, 5, 9,
+            ulong.MaxValue, 12, new(1, 2), new(3, 4), default, default, 1.4f, .45f);
+        var result = Copy(show.Packet(42, "Hall", 3, 21, 15, 10));
+        Require(ComboWire.Route(result.Part, true, false) && !ComboWire.Route(result.Part, false, true) &&
+            !ComboWire.Route(result.Part, false, false) && !ComboWire.Route(9, true, false) &&
+            ComboShow.Read(result, 42, "Hall", 3, out var other) && show == other, "Invalid host result.");
+        var mapped = show.Localize(5, 7);
+        Require(mapped.First == ComboWire.Self && mapped.Second == 9 &&
+            (show with { First = ComboWire.Self }).Localize(9, 7).First == 7, "Wrong player got the reward.");
+        result.Values[0] = float.PositiveInfinity;
+        Require(!ComboShow.Read(result, 42, "Hall", 3, out _), "Malformed effect accepted.");
+        var both = show with { Phase = ComboPhase.Live, Mask = 3 };
+        Require(!ComboShow.Read(Copy(both.Packet(42, "Hall", 3, 21, 16, 10)), 42, "Hall", 3, out _),
+            "A single cocoon gave two shields.");
+    }
+
+    private static void Pairing() {
+        var book = new SilkCombo();
+        bool Send(ushort id, ComboInput input, float now = 10.6f) => book.Accept(id, input, input.Time, now);
+        ComboPair? Match(bool web = true) => book.Match(10.6f, web, (_, _) => ComboLink.Free);
+        var first = Cast(ComboAction.Storm, -1);
+        var second = Cast(ComboAction.Storm, 1, 10.5f);
+        Require(!Send(1, first, 12) && !Send(1, first, 9) && Send(1, first) && !Send(1, first) &&
+            Send(1, second with { Serial = 2 }) && Match() == null, "Duplicate, stale or solo cast matched.");
+        Require(Send(2, second) && Match() is { Form: ComboForm.Storm } && Match() == null &&
+            !Send(2, second), "Inclusive half-second window or single use failed.");
+        book.Clear(9);
+        Require(Send(3, second with { Time = 10.501f }) && Send(1, first) && Match() == null, "Window widened.");
+        book.Clear(9);
+        Require(Send(2, second with { Position = new(9, 2) }) && Send(1, first) &&
+            Match() is { Form: ComboForm.Corridor }, "Distant storms failed.");
+        book.Clear(9);
+        var silk = Cast(ComboAction.Silk, 0);
+        Send(1, silk);
+        Send(2, Cast(ComboAction.Silk, 3));
+        Send(3, Cast(ComboAction.Silk, 7));
+        Require(Match(false) == null && book.Match(10.6f, true, (a, b) =>
+            a == 1 && b == 3 ? ComboLink.Linked : ComboLink.Free) is { A.Peer: 1, B.Peer: 3, Form: ComboForm.Web } &&
+            Match() == null, "A link lost priority or a third player reused a skill.");
+        book.Clear(9);
+        Send(1, silk);
+        Send(2, Cast(ComboAction.Silk, 5));
+        Send(3, Cast(ComboAction.Silk, 1));
+        Require(Match() is { A.Peer: 1, B.Peer: 3 }, "Nearest available pair lost.");
+        book.Clear(9);
+        Send(1, first);
+        book.Forget(1, 10.55f);
+        Require(!Send(1, first) && Send(2, second) && Match() == null, "Departure left a stale cast.");
+        book.Clear(10.55f);
+        Require(!Send(2, second), "An earlier scene's cast survived reset.");
+    }
+
+    private static void Darts() {
+        var book = new SilkCombo();
+        var a = Cast(ComboAction.Dart, -4);
+        var b = Cast(ComboAction.Dart, 4);
+        book.Accept(1, a, 10, 10);
+        book.Accept(2, b, 10, 10);
+        Require(book.Match(10, true, (_, _) => ComboLink.Free) == null, "A predicted path counted as a hit.");
+        var end = Cast(ComboAction.DartEnd, 3, 10.2f);
+        book.Accept(1, end, 10.2f, 10.2f);
+        book.Accept(2, end with { Position = new(-3, 2) }, 10.2f, 10.2f);
+        Require(book.Match(10.2f, true, (_, _) => ComboLink.Free) is { Form: ComboForm.Cross },
+            "Opposing dashes failed to meet.");
+        Require(SilkCombo.Intersection(new(-4, 2), new(3, 2), new(4, 2), new(-3, 2), out var l, out var r)
+            && l.X == -3 && r.X == 3, "The horizontal overlap was lost.");
+        Require(SilkCombo.Intersection(new(-1, -1), new(1, 1), new(1, -1), new(-1, 1), out l, out r) &&
+            l == Vector2.Zero && r == l && !SilkCombo.Intersection(new(0, 1), new(1, 1), new(0, 3), new(1, 3),
+                out _, out _), "Crossing or parallel tracks misidentified.");
+        book.Clear(9);
+        book.Accept(1, end, 10.2f, 10.25f);
+        book.Accept(1, a, 10, 10.3f);
+        book.Accept(2, Cast(ComboAction.Storm, 0), 10, 10.3f);
+        Require(book.Match(10.3f, true, (_, _) => ComboLink.Free) is { Form: ComboForm.Pierce, Entry.X: -2.5f },
+            "An out-of-order dart end was lost.");
+        book.Clear(9);
+        book.Accept(1, a, 10, 10);
+        book.Accept(1, end, 10.2f, 10.2f);
+        book.Accept(2, Cast(ComboAction.Storm, -4, 10.18f), 10.18f, 10.3f);
+        Require(book.Match(10.3f, true, (_, _) => ComboLink.Free) is { Form: ComboForm.Web },
+            "A storm appeared behind the dart and retroactively upgraded it.");
+        book.Clear(9);
+        for (var i = 0; i < 3; ++i) {
+            var at = new[] { 10f, 11f, 14f }[i];
+            book.Accept(1, Cast(ComboAction.Dash, -2, at, (ulong) i + 1), at, at);
+            book.Accept(2, Cast(ComboAction.Dash, 2, at, (ulong) i + 1), at, at);
+            Require(book.Match(at, true, (_, _) => ComboLink.Free) == null &&
+                (book.Match(at, true, (_, _) => ComboLink.Linked)?.Form == ComboForm.Sever) == (i != 1),
+                "Sever required a link and a four-second cooldown.");
+            book.Forget(ComboWire.Self, at);
+        }
+        book.Clear(9);
+        book.Accept(1, a, 10, 10);
+        book.Accept(1, end, 10.2f, 10.2f);
+        book.Accept(2, Cast(ComboAction.Storm, 0), 10, 10.3f);
+        book.Forget(ComboWire.Self, 10.3f);
+        Require(book.Match(10.3f, true, (_, _) => ComboLink.Free) is { Form: ComboForm.Pierce },
+            "Two guests lost their pending combo when the scene host stopped playing.");
+    }
+
+    private static void Finish() {
+        var book = new SilkCombo();
+        ComboPair Match(ComboAction action) {
+            book.Clear(9);
+            book.Accept(1, Cast(action, 1), 10, 10);
+            book.Accept(2, Cast(action, 2), 10, 10);
+            Require(book.Match(10, true, (_, _) => ComboLink.Blocked) == null, "A wall was ignored.");
+            return book.Match(10, true, (_, _) => ComboLink.Free)!.Value;
+        }
+        var pair = Match(ComboAction.Bind);
+        Require(pair.Form == ComboForm.Cocoon && !pair.Healed, "Unauthorised cocoon bonus.");
+        Require(book.Accept(1, Cast(ComboAction.Block, 1, 10.5f), 10.5f, 10.5f) && pair.A.Blocked &&
+            !book.Accept(1, Cast(ComboAction.Block, 1, 10.5f), 10.5f, 10.6f),
+            "A single cocoon blocked twice.");
+        book.Accept(1, Cast(ComboAction.HealFull, 1, 11), 11, 11);
+        Require(!pair.Healed && book.Accept(2, Cast(ComboAction.Heal, 2, 11), 11, 11) && pair.Healed &&
+            pair.BlueMask == 2, "Overflow did not go to the other player on joint success.");
+        pair = Match(ComboAction.Bind);
+        book.Accept(1, Cast(ComboAction.Cancel, 1, 10.2f), 10.2f, 10.2f);
+        Require(pair.Cancelled && !book.Accept(1, Cast(ComboAction.Heal, 1, 11), 11, 11), "Cancelled bind revived.");
+        pair = Match(ComboAction.Storm);
+        book.Accept(1, Cast(ComboAction.Extend, 1, 10.3f), 10.3f, 10.3f);
+        Require(!pair.Grow, "One extension grew a double storm.");
+        book.Accept(2, Cast(ComboAction.Extend, 2, 10.4f), 10.4f, 10.4f);
+        Require(pair.Grow, "Paired extensions were lost.");
+        book.Accept(1, Cast(ComboAction.StormEnd, 1, 11), 11, 11);
+        Require(!pair.FinalWave && book.Accept(2, Cast(ComboAction.StormEnd, 2, 11.2f), 11.2f, 11.2f) &&
+            pair.FinalWave, "A paired finish did not emit exactly one wave.");
+    }
+}

@@ -90,6 +90,9 @@ public interface IServerSettings {
     /// <summary>Whether teammates may link silk to hit enemies and bring down flying creatures.</summary>
     bool CoopCrossSilk { get; }
 
+    /// <summary>Whether teammates can combine silk skills, linked dashes and binds.</summary>
+    bool CoopSilkCombos { get; }
+
     /// <summary>The multiplier for ordinary enemy rosary drops: 0 original, 1 ×1.5, 2 ×2.</summary>
     byte EnemyRosaryDropMultiplier { get; }
 

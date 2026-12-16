@@ -5,14 +5,14 @@ using SSMP.Networking.Packet.Data;
 namespace SSMP.Game.Client.Save;
 
 internal static class SilkSnareRules {
-    internal const ushort Request = 1, Capture = 2, Cut = 3, Plunge = 4, Impact = 5;
-    internal const int Limit = 3;
+    internal const ushort Request = 1, Capture = 2, Cut = 3, Plunge = 4, Impact = 5, WebCapture = 6;
+    internal const int Limit = 3, WebLimit = 5;
     internal const float Sweep = .2f, Windup = .4f, Hold = 1.2f, PlungeHold = 2f, Immunity = 3f;
     internal const float MaxDepth = 10f;
 
     internal static bool Route(ushort action, bool fromHost, bool toHost) => action switch {
         Request => !fromHost && toHost,
-        Capture or Cut or Plunge or Impact => fromHost && !toHost,
+        Capture or WebCapture or Cut or Plunge or Impact => fromHost && !toHost,
         _ => false
     };
 
@@ -35,7 +35,7 @@ internal static class SilkSnareRules {
         if (message.Part == Plunge) return v is [>= 0f and <= Windup];
         if (message.Part == Impact) return v is [var x, var y, > 0f and <= MaxDepth, 0f or 1f] &&
             float.IsFinite(x) && float.IsFinite(y);
-        if (message.Part == Capture) {
+        if (message.Part is Capture or WebCapture) {
             if (v.Count != 8 || v[7] is < 0f or > Sweep) return false;
         } else if (message.Part != Request || v.Count != 7) return false;
         foreach (var number in v)
@@ -94,10 +94,11 @@ internal sealed class SilkFall(float depth) {
 }
 
 internal sealed class SilkSnareHistory {
-    private sealed class Sweep(Guid token, float end, ushort id) {
+    private sealed class Sweep(Guid token, float end, ushort id, bool web) {
         internal readonly Guid Token = token;
         internal readonly float End = end;
         internal readonly ushort Id = id;
+        internal readonly int Limit = web ? SilkSnareRules.WebLimit : SilkSnareRules.Limit;
         internal readonly HashSet<string> Targets = [];
         internal readonly HashSet<string> Impacts = [];
     }
@@ -125,22 +126,23 @@ internal sealed class SilkSnareHistory {
 
     internal bool CanCapture(Guid token, string path, float now) =>
         Active(token, now) is not { } sweep ||
-        sweep.Targets.Count < SilkSnareRules.Limit && !sweep.Targets.Contains(path);
+        sweep.Targets.Count < sweep.Limit && !sweep.Targets.Contains(path);
 
     internal float Remaining(Guid token, float now) => Active(token, now) is { } sweep
         ? System.Math.Clamp(sweep.End - now, 0f, SilkSnareRules.Sweep) : SilkSnareRules.Sweep;
 
-    internal (float End, ushort Id)? Capture(Guid token, string path, float end, float now, ushort id = 0) {
+    internal (float End, ushort Id)? Capture(Guid token, string path, float end, float now, ushort id = 0,
+        bool web = false) {
         var sweep = Active(token, now, id);
         if (sweep == null) {
             for (var i = _sweeps.Count - 1; i >= 0; i--)
                 if (_sweeps[i].End + 6f <= now) _sweeps.RemoveAt(i);
             if (id == 0) id = (ushort) (_lastSweep % ushort.MaxValue + 1);
             _lastSweep = id;
-            sweep = new Sweep(token, end, id);
+            sweep = new Sweep(token, end, id, web);
             _sweeps.Add(sweep);
         }
-        return sweep.Targets.Count < SilkSnareRules.Limit && sweep.Targets.Add(path) ? (sweep.End, sweep.Id) : null;
+        return sweep.Targets.Count < sweep.Limit && sweep.Targets.Add(path) ? (sweep.End, sweep.Id) : null;
     }
 
     internal bool Impact(Guid token, string path) {

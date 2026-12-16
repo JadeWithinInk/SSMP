@@ -1,0 +1,421 @@
+using System;
+using System.Collections.Generic;
+using SSMP.Networking.Packet.Data;
+using UnityEngine;
+using Logger = SSMP.Logging.Logger;
+using Point = System.Numerics.Vector2;
+
+namespace SSMP.Game.Client.Save;
+
+internal partial class CoopSave {
+    private sealed class ComboEffect(ComboShow show, float started, ComboPair? pair) {
+        internal ComboShow Show = show;
+        internal readonly ComboPair? Pair = pair;
+        internal readonly SilkComboView View = new();
+        internal float Started = started;
+        internal float NextHit;
+        internal float GrewAt = float.NegativeInfinity;
+        internal bool Hit;
+        internal bool Includes(ushort id) => Show.First == id || Show.Second == id;
+    }
+
+    private readonly SilkCombo _combos = new();
+    private readonly List<ComboEffect> _comboEffects = [];
+    private readonly Dictionary<Guid, ulong> _comboVersions = [];
+    private readonly Queue<(Guid Token, ulong Version, float Until)> _comboReceipts = new();
+    private ulong _comboCastId;
+    private ulong _comboRevision;
+    private bool _comboEnabled;
+    private bool _comboHost;
+    private bool _comboPlaying;
+    private bool _comboError;
+    private float _comboSince;
+
+    private bool ComboSession => _comboEnabled && _actionCheck != 0 && _checkKey == _actionCheck &&
+        _actionRoom == ClientManager.RoomsEntered && InActionSession && _visit > 0 &&
+        ActionSettings() is { CoopActions: true, CoopSilkCombos: true } && EncounterDps.Paused?.Invoke() != true;
+
+    private bool ComboReady => ComboSession && PlayingActions(HeroController.instance);
+
+    private static Point ComboPoint(Vector2 v) => new(v.x, v.y);
+    private static Vector2 ComboVector(Point p) => new(p.X, p.Y);
+
+    internal static bool ComboIntersection(Vector2 a, Vector2 b, Vector2 c, Vector2 d, out Vector2 left,
+        out Vector2 right) {
+        var hit = SilkCombo.Intersection(ComboPoint(a), ComboPoint(b), ComboPoint(c), ComboPoint(d), out var l, out var r);
+        left = ComboVector(l);
+        right = ComboVector(r);
+        return hit;
+    }
+
+    private bool CrossedComboStorm(Vector2 start, Vector2 current) {
+        foreach (var id in _checkedMembers) {
+            if (ActionPeer(id, out var actor) &&
+                actor.GetComponent<tk2dSpriteAnimator>() is { CurrentClip.name: "AirSphere Attack" } animator &&
+                Mathf.Abs(Time.unscaledTime - _comboDartAt - animator.ClipTimeSeconds) <= SilkCombo.Window &&
+                SilkCombo.ThroughStorm(ComboPoint(start), ComboPoint(current), ComboPoint(SilkHand(actor)), out _) &&
+                OpenNeedlePath(HeroController.instance.transform, actor.transform))
+                return true;
+        }
+        return false;
+    }
+
+    private bool HasComboWeb(ushort peer) {
+        foreach (var fx in _comboEffects) {
+            if (fx.Show.Form == ComboForm.Web && fx.Includes(ComboWire.Self) && fx.Includes(peer)) return true;
+        }
+        return false;
+    }
+
+    private bool ComboActor(ushort peer, out GameObject body) {
+        if (peer != ComboWire.Self) return ActionPeer(peer, out body);
+        var hero = HeroController.instance;
+        body = hero.gameObject;
+        return _rescue == null && hero.isActiveAndEnabled && !hero.cState.dead && !hero.cState.hazardDeath &&
+            !hero.cState.hazardRespawning && !hero.cState.transitioning && PlayerData.instance.health > 0;
+    }
+
+    private ComboLink ComboRelation(ushort a, ushort b) {
+        if (!ComboActor(a, out var first) || !ComboActor(b, out var second) ||
+            !OpenNeedlePath(first.transform, second.transform)) return ComboLink.Blocked;
+        var now = Time.unscaledTime;
+        var linked = a == ComboWire.Self || b == ComboWire.Self
+            ? _cross.Joined && !_cross.Suspended && _cross.Peer == (a == ComboWire.Self ? b : a)
+            : SilkAt(a, now).Matches(a, SilkAt(b, now)) && SilkAt(a, now).Peer == b;
+        return linked ? ComboLink.Linked : ComboLink.Free;
+    }
+
+    private int ComboHealth(ushort peer) {
+        if (peer == ComboWire.Self) return PlayerData.instance.health + PlayerData.instance.healthBlue;
+        return _vitals.TryGetValue(peer, out var sample) &&
+            sample.Read(_playerData[peer].LastRoomOrder, Time.unscaledTime) is { } other
+            ? other.Health + other.Blue : int.MaxValue;
+    }
+
+    private ulong StartCombo(ComboAction action) {
+        if (!ComboReady || action == ComboAction.Dash &&
+            (!ActionSettings().CoopCrossSilk || !_cross.Joined || _cross.Suspended)) return 0;
+        var serial = ++_comboCastId;
+        UpdateCombo(serial, action);
+        return serial;
+    }
+
+    private void UpdateCombo(ulong serial, ComboAction action) {
+        if (serial == 0 || !ComboSession || action != ComboAction.Cancel && !ComboReady) return;
+        var hero = HeroController.instance;
+        var now = Time.unscaledTime;
+        var input = new ComboInput(action, GuardClock.RunId, serial, now, ComboPoint(SilkHand(hero.gameObject)),
+            hero.cState.facingRight);
+        if (IsSceneHost?.Invoke() == true) {
+            _combos.Accept(ComboWire.Self, input, now, now);
+        } else if (IsSceneClient?.Invoke() == true) {
+            SendToRoomMembers(input.Packet(_checkKey, _visitRoom, _visit));
+        }
+    }
+
+    private void ReceiveSilkCombo(CoopSaveUpdate data) {
+        try {
+            var peer = data.PlayerId;
+            var host = IsSceneHost?.Invoke() == true;
+            if (!ComboSession || host != _comboHost || !host && IsSceneClient?.Invoke() != true ||
+                !SharesVitals(peer) || !_playerData[peer].IsInLocalScene ||
+                !ComboWire.Route(data.Part, !host, host)) return;
+            var now = Time.unscaledTime;
+            if (!ComboWire.Valid(data, _checkKey, _visitRoom, _visit)) return;
+            var offset = GuardClock.ClashClockOffset(peer, unchecked((uint) data.Amounts[1]));
+            if (offset == null && _vitals.TryGetValue(peer, out var sample) &&
+                sample.Read(_playerData[peer].LastRoomOrder, now) != null) offset = now - sample.EstimatedTime(now);
+            if (offset == null) return;
+            var at = data.PlayTime + offset.Value;
+            if (!float.IsFinite(at) || at < _comboSince || now - at is < -.1f or > 1f) return;
+            if (host) {
+                if (!ComboInput.Read(data, _checkKey, _visitRoom, _visit, out var input) ||
+                    !ActionPeer(peer, out var player)) return;
+                var tolerance = 8f + 48f * Mathf.Max(0f, now - at);
+                if (((Vector2) SilkHand(player) - ComboVector(input.Position)).sqrMagnitude > tolerance * tolerance)
+                    return;
+                _combos.Accept(peer, input, at, now);
+                return;
+            }
+            if (!ComboShow.Read(data, _checkKey, _visitRoom, _visit, out var wire) ||
+                data.TargetId == ComboWire.Self || data.TargetId == peer ||
+                _comboVersions.TryGetValue(wire.Token, out var last) && last >= data.Sequence) return;
+            var show = wire.Localize(data.TargetId, peer);
+            if (show.First == show.Second || show.Form is ComboForm.Web or ComboForm.Sever &&
+                !ActionSettings().CoopCrossSilk) return;
+            _comboVersions[show.Token] = data.Sequence;
+            _comboReceipts.Enqueue((show.Token, data.Sequence, now + 2f));
+            ApplyCombo(show, Time.time - Mathf.Max(0f, now - at), null);
+        } catch (Exception error) {
+            ComboFailure(error);
+        }
+    }
+
+    private void SendCombo(ComboShow show, ComboPair pair) {
+        SendToRoomMembers(show.Packet(_checkKey, _visitRoom, _visit, GuardClock.RunId, ++_comboRevision, Time.unscaledTime));
+        ApplyCombo(show, Time.time, pair);
+    }
+
+    private void ApplyCombo(ComboShow show, float started, ComboPair? pair) {
+        for (var i = _comboEffects.Count - 1; i >= 0; i--) {
+            var prior = _comboEffects[i];
+            if (prior.Show.Token == show.Token && show.Phase == ComboPhase.Live &&
+                prior.Show.Phase == ComboPhase.Live) {
+                var shield = prior.Show.Mask;
+                prior.Show = show;
+                if (show.Form != ComboForm.Cocoon) prior.Started = started;
+                else if (shield != 0 && show.Mask == 0 &&
+                    ComboActor(shield == 1 ? show.First : show.Second, out var protectedPlayer)) {
+                    PlayNeedleClash(SilkHand(protectedPlayer), new(true, 1));
+                }
+                return;
+            }
+            if (prior.Show.Token == show.Token || show.Form == ComboForm.Web && show.Phase == ComboPhase.Live &&
+                prior.Show.Form == ComboForm.Web && prior.Includes(show.First) && prior.Includes(show.Second)) {
+                RemoveCombo(i, prior.Show.Token != show.Token);
+            }
+        }
+        if (show.Phase != ComboPhase.Stop && (!ComboActor(show.First, out _) || !ComboActor(show.Second, out _)))
+            return;
+        if (show.Form == ComboForm.Cocoon && (show.First == ComboWire.Self || show.Second == ComboWire.Self)) {
+            var mine = show.First == ComboWire.Self;
+            var serial = mine ? show.FirstCast : show.SecondCast;
+            var chosen = (show.Mask & (mine ? 1 : 2)) != 0;
+            if (show.Phase == ComboPhase.Live) {
+                ArmTwinCocoon(serial, chosen);
+            } else {
+                var success = show.Phase == ComboPhase.Burst;
+                if (success) ArmTwinCocoon(serial, false);
+                EndTwinCocoon(serial, success, chosen);
+            }
+        }
+        if (show.Phase != ComboPhase.Stop) _comboEffects.Add(new(show, started, pair));
+    }
+
+    private void RemoveCombo(int index, bool cancel = true) {
+        var effect = _comboEffects[index];
+        _comboEffects.RemoveAt(index);
+        var show = effect.Show;
+        if (cancel && show.Form == ComboForm.Cocoon && show.Phase == ComboPhase.Live) {
+            if (show.First == ComboWire.Self) EndTwinCocoon(show.FirstCast, false, false);
+            if (show.Second == ComboWire.Self) EndTwinCocoon(show.SecondCast, false, false);
+        }
+        effect.View.Clear();
+        EndComboStrikes(show.Token);
+    }
+
+    private void ForgetComboPlayer(ushort peer) {
+        _combos.Forget(peer, Time.unscaledTime);
+        for (var i = _comboEffects.Count - 1; i >= 0; i--) {
+            if (_comboEffects[i].Includes(peer)) RemoveCombo(i);
+        }
+    }
+
+    private void ClearSilkCombos() {
+        _comboEnabled = false;
+        _comboPlaying = false;
+        _comboSince = Time.unscaledTime;
+        _combos.Clear(_comboSince);
+        _comboVersions.Clear();
+        _comboReceipts.Clear();
+        while (_comboEffects.Count != 0) RemoveCombo(_comboEffects.Count - 1);
+        ClearTwinCocoon();
+        ClearComboCasts();
+    }
+
+    private void BeginCombo(ComboPair pair) {
+        var a = pair.A;
+        var b = pair.B;
+        var (radius, duration) = pair.Form switch {
+            ComboForm.Web => (.065f, 3f),
+            ComboForm.Storm => (SilkCombo.StormRadius * 1.8f, 2f),
+            ComboForm.Corridor => (1.65f, 2f),
+            ComboForm.Cross => (1.45f, .55f),
+            ComboForm.Pierce => (.85f, .36f),
+            ComboForm.Sever => (.55f, .42f),
+            _ => (1.45f, 3f)
+        };
+        var shield = pair.Form == ComboForm.Cocoon ? (ComboHealth(a.Peer) <= ComboHealth(b.Peer) ? 1 : 2) : 0;
+        var show = new ComboShow(Guid.NewGuid(), pair.Form, ComboPhase.Live, shield, a.Peer, b.Peer,
+            a.Start.Serial, b.Start.Serial, a.Start.Position, b.Start.Position, default, default, radius, duration);
+        if (pair.Form == ComboForm.Cross) {
+            show = show with { B = a.End, C = b.Start.Position, D = b.End };
+        } else if (pair.Form == ComboForm.Pierce) {
+            var (dart, storm) = a.Start.Action == ComboAction.Dart ? (a, b) : (b, a);
+            show = show with { A = pair.Entry, B = dart.End, C = storm.Start.Position };
+        }
+        SendCombo(show, pair);
+    }
+
+    private void TickSilkCombos(bool enabled, bool playing, bool silk, float now) {
+        try {
+            var host = IsSceneHost?.Invoke() == true;
+            if (!enabled || !host && IsSceneClient?.Invoke() != true) {
+                if (_comboEnabled) ClearSilkCombos();
+                return;
+            }
+            if (!_comboEnabled || _comboHost != host) {
+                ClearSilkCombos();
+                _comboHost = host;
+                _comboEnabled = true;
+            }
+            if (EncounterDps.Paused?.Invoke() == true) return;
+            TickComboCasts();
+            TickTwinCocoon();
+            if (_comboPlaying && !playing) _combos.Forget(ComboWire.Self, now);
+            _comboPlaying = playing;
+            while (_comboReceipts.Count != 0 && _comboReceipts.Peek().Until <= now) {
+                var item = _comboReceipts.Dequeue();
+                if (_comboVersions.TryGetValue(item.Token, out var version) && item.Version == version)
+                    _comboVersions.Remove(item.Token);
+            }
+            if (host) {
+                while (_combos.Match(now, silk, ComboRelation) is { } pair) BeginCombo(pair);
+            }
+            for (var i = _comboEffects.Count - 1; i >= 0; --i) {
+                var fx = _comboEffects[i];
+                var show = fx.Show;
+                if (!ComboActor(show.First, out var first) || !ComboActor(show.Second, out var second) ||
+                    !playing && fx.Includes(ComboWire.Self) && show.Form is not ComboForm.Web ||
+                    !silk && show.Form is ComboForm.Web or ComboForm.Sever ||
+                    show.Phase == ComboPhase.Live && show.Form == ComboForm.Cocoon &&
+                    (((Vector2) (first.transform.position - second.transform.position)).sqrMagnitude > 36f ||
+                     !OpenNeedlePath(first.transform, second.transform))) {
+                    if (fx.Pair is { } ended) SendCombo(show with { Phase = ComboPhase.Stop }, ended);
+                    else RemoveCombo(i);
+                    continue;
+                }
+                var age = Time.time - fx.Started;
+                if (age >= show.Duration) {
+                    RemoveCombo(i);
+                    continue;
+                }
+                var a = ComboVector(show.A);
+                var b = ComboVector(show.B);
+                if (show.Phase == ComboPhase.Live && show.Form is not (ComboForm.Cross or ComboForm.Pierce)) {
+                    a = SilkHand(first);
+                    b = SilkHand(second);
+                }
+                if (fx.Pair is { } active && show.Phase == ComboPhase.Live &&
+                    !TickComboHit(fx, active, a, b, age, now)) continue;
+                fx.View.Draw(fx.Show, a, b, ComboVector(show.C), ComboVector(show.D), age);
+            }
+        } catch (Exception error) {
+            ClearSilkCombos();
+            ComboFailure(error);
+        }
+    }
+
+    private bool TickComboHit(ComboEffect fx, ComboPair pair, Vector2 a, Vector2 b, float age, float now) {
+        var show = fx.Show;
+        var form = show.Form;
+        var radius = show.Radius;
+        var token = show.Token;
+        if (pair.Cancelled) {
+            SendCombo(show with { Phase = ComboPhase.Stop }, pair);
+            return false;
+        }
+        switch (form) {
+            case ComboForm.Web:
+                StrikeCombo(form, a, b, radius, 10, token);
+                break;
+            case ComboForm.Sever:
+                if (!fx.Hit && age >= .08f) {
+                    fx.Hit = true;
+                    StrikeCombo(form, a, b, radius, 15, token);
+                }
+                break;
+            case ComboForm.Cross:
+                if (!fx.Hit && age >= .2f && ComboIntersection(a, b, ComboVector(show.C), ComboVector(show.D),
+                    out var left, out var right)) {
+                    fx.Hit = true;
+                    StrikeCombo(form, left, right, radius, 20, token);
+                }
+                break;
+            case ComboForm.Pierce:
+                if (fx.Hit) break;
+                fx.Hit = true;
+                if (StrikeCombo(form, a, b, radius, 8, token) is not { } centre) break;
+                var bloom = show with {
+                    Token = Guid.NewGuid(),
+                    Phase = ComboPhase.Burst,
+                    D = ComboPoint(centre),
+                    Radius = 1.9f,
+                    Duration = .45f
+                };
+                StrikeCombo(form, centre, centre, bloom.Radius, 7, bloom.Token, true);
+                SendCombo(bloom, pair);
+                break;
+            case ComboForm.Storm:
+            case ComboForm.Corridor:
+                return TickStorm(fx, pair, a, b, now);
+            case ComboForm.Cocoon:
+                if (show.Mask == 1 && pair.A.Blocked || show.Mask == 2 && pair.B.Blocked) {
+                    SendCombo(show with { Mask = 0 }, pair);
+                }
+                if (pair.Healed) {
+                    var burst = show with {
+                        Phase = ComboPhase.Burst,
+                        Mask = pair.BlueMask,
+                        A = ComboPoint(a),
+                        B = ComboPoint(b),
+                        Radius = 2.8f,
+                        Duration = .45f
+                    };
+                    StrikeCombo(form, a, b, burst.Radius, 0, token, true);
+                    SendCombo(burst, pair);
+                    return false;
+                }
+                break;
+        }
+        return true;
+    }
+
+    private bool TickStorm(ComboEffect fx, ComboPair pair, Vector2 a, Vector2 b, float now) {
+        var show = fx.Show;
+        var left = a;
+        var right = b;
+        if (show.Form == ComboForm.Storm) left = right = (a + b) * .5f;
+        if (pair.FinalWave) {
+            var wave = show with {
+                Phase = ComboPhase.Burst,
+                A = ComboPoint(a),
+                B = ComboPoint(b),
+                Radius = show.Radius + 1.15f,
+                Duration = .42f
+            };
+            StrikeCombo(show.Form, left, right, wave.Radius, 10, show.Token, true);
+            SendCombo(wave, pair);
+            return false;
+        }
+        if (pair.A.State == ComboAction.StormEnd || pair.B.State == ComboAction.StormEnd) {
+            if (pair.A.State == ComboAction.StormEnd && now - pair.A.Changed > .45f ||
+                pair.B.State == ComboAction.StormEnd && now - pair.B.Changed > .45f) {
+                SendCombo(show with { Phase = ComboPhase.Stop }, pair);
+                return false;
+            }
+            return true;
+        }
+        var extension = Mathf.Min(pair.A.Extended, pair.B.Extended);
+        if (pair.Grow && extension > fx.GrewAt) {
+            fx.GrewAt = Mathf.Max(pair.A.Extended, pair.B.Extended);
+            fx.Started = Time.time;
+            fx.Show = show = show with {
+                Radius = Mathf.Min(show.Radius + .48f,
+                show.Form == ComboForm.Storm ? 6f : 2.7f)
+            };
+            SendToRoomMembers(show.Packet(_checkKey, _visitRoom, _visit, GuardClock.RunId, ++_comboRevision, now));
+        }
+        if (Time.time >= fx.NextHit) {
+            fx.NextHit = Time.time + .28f;
+            StrikeCombo(show.Form, left, right, show.Radius, 4, show.Token);
+        }
+        return true;
+    }
+
+    private void ComboFailure(Exception error) {
+        if (_comboError) return;
+        _comboError = true;
+        Logger.Warn($"Silk combo skipped: {error}");
+    }
+}

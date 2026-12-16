@@ -89,6 +89,7 @@ internal partial class CoopSave {
         _declinedDart = null;
         ClearGuards(true);
         ClearPerfectParries();
+        ClearSilkCombos();
         _carryReady = false;
         _grabbableAfter = 0f;
         _blockedUntil = 0f;
@@ -148,6 +149,7 @@ internal partial class CoopSave {
             var paired = _carry.Peer != null || _tether.Mode != TetherMode.Idle || _aidCast != null;
             TickAid(hero, now);
             var silk = active && rules.CoopCrossSilk;
+            TickSilkCombos(active && rules.CoopSilkCombos, playing, silk, now);
             TickSilkTraps(silk);
             var crossing = TickCrossSilk(hero, silk, playing, now);
             if (!active || !rules.CoopGuard || !playing) ClearGuards();
@@ -180,7 +182,7 @@ internal partial class CoopSave {
 
             if (!_modSettings.CoopActionsHintShown) {
                 var available = rules.CoopDuet || bounce || heal || tether || carry || silk ||
-                    rules.CoopGuard || rules.CoopClash || rules.CoopCrawl;
+                    rules.CoopGuard || rules.CoopClash || rules.CoopCrawl || rules.CoopSilkCombos;
                 if (!ready || !active || !available || !hero.cState.onGround ||
                     EncounterDps.Active || Time.time < _vitalsCombatUntil || IsHeroLockedInArena?.Invoke() == true ||
                     HudGlobalHide.IsHidden || GameCameras.SilentInstance?.IsHudVisible != true) {
