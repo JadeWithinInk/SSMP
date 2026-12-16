@@ -66,10 +66,14 @@ internal abstract class SilkMesh(string name, int order) {
     }
 
     protected void Triangle(Vector2 a, Vector2 b, Vector2 c, Color color) {
+        Triangle(a, b, c, color, color, color);
+    }
+
+    protected void Triangle(Vector2 a, Vector2 b, Vector2 c, Color first, Color second, Color third) {
         var index = _vertices.Count;
-        Vertex(a, color);
-        Vertex(b, color);
-        Vertex(c, color);
+        Vertex(a, first);
+        Vertex(b, second);
+        Vertex(c, third);
         _indices.Add(index);
         _indices.Add(index + 1);
         _indices.Add(index + 2);
@@ -116,6 +120,19 @@ internal abstract class SilkMesh(string name, int order) {
         }
     }
 
+    protected void GridVertex(Vector3 point, Color32 color, int row, int column, int columns) {
+        var index = _vertices.Count;
+        Vertex(point, color);
+        if (row == 0 || column == 0) return;
+        var prev = index - columns;
+        _indices.Add(prev - 1);
+        _indices.Add(prev);
+        _indices.Add(index);
+        _indices.Add(prev - 1);
+        _indices.Add(index);
+        _indices.Add(index - 1);
+    }
+
     protected void Glow(Vector3 point, Vector3 axis, Vector3 normal, float width, float height, Color hue, float alpha) {
         if (alpha <= .001f) return;
         var small = width < .18f;
@@ -130,16 +147,7 @@ internal abstract class SilkMesh(string name, int order) {
             Color32 color = hue;
             for (var i = 0; i <= count; i++) {
                 var v = Ring[i * Ring.Length / count % Ring.Length];
-                var index = _vertices.Count;
-                Vertex(point + (axis * v.x + normal * v.y) * radius, color);
-                if (row == 0 || i == 0) continue;
-                var prev = index - count - 1;
-                _indices.Add(prev - 1);
-                _indices.Add(prev);
-                _indices.Add(index);
-                _indices.Add(prev - 1);
-                _indices.Add(index);
-                _indices.Add(index - 1);
+                GridVertex(point + (axis * v.x + normal * v.y) * radius, color, row, i, count + 1);
             }
         }
     }

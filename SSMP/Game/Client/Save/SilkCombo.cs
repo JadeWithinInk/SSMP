@@ -154,17 +154,18 @@ internal readonly record struct ComboPair(ComboCast A, ComboCast B, ComboForm Fo
 internal sealed class StormMotion(float started, float radius) {
     private float _from = radius;
     private float _target = radius;
-    private float _grown;
+    private float _grown = float.NegativeInfinity;
     private float _released = float.PositiveInfinity;
 
     internal float Age(float now) => MathF.Max(0f, now - started);
+    internal float GrowthAge(float now) => MathF.Max(0f, now - _grown);
 
     private static float Ease(float t) {
         t = System.Math.Clamp(t, 0f, 1f);
         return t * t * (3f - 2f * t);
     }
 
-    internal float Radius(float now) => _from + (_target - _from) * Ease((now - _grown) / .075f);
+    internal float Radius(float now) => _from + (_target - _from) * Ease(GrowthAge(now) / .075f);
     internal float Fold(float now) => Ease((now - _released) / .12f);
     internal float Opacity(float now) => 1f - Ease(Age(now) / .12f) * (1f - Fold(now)) * .94f;
 
