@@ -14,7 +14,7 @@ namespace SSMP.Game.Client.Save;
 using Fsm = HutongGames.PlayMaker.Fsm;
 
 internal partial class CoopHits {
-    internal Action<GameObject>? SuccessfulGuard { get; set; }
+    internal Action<DamageHero>? SuccessfulGuard { get; set; }
     private readonly CoopAttackCheck _attackCheck;
     private const string CreatureMoment = "creature-hitstop";
     private readonly Dictionary<GameObject, CreatureHold> _clashHolds = new();

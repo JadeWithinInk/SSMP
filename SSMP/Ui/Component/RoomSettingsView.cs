@@ -200,7 +200,7 @@ internal sealed class RoomSettingsView {
         AddSwitch(page, nameof(IServerSettings.CoopCrawl), "Cocoon crawl", "救援茧蠕动");
         AddSwitch(page, nameof(IServerSettings.CoopClash), "Needle clash", "互相碰针");
         AddSwitch(page, nameof(IServerSettings.CoopCrossSilk), "Crossed silk", "交叉丝线");
-        const float helpHeight = 13 * RowHeight;
+        const float helpHeight = 18 * RowHeight;
         var note = Label(page.Root, "CoopHelp", "", .03f, .97f, page.Height, TextAnchor.UpperLeft, height: helpHeight);
         page.RefreshRows.Add((settings, _) => {
             note.text = (!settings.CoopActions
@@ -211,7 +211,12 @@ internal sealed class RoomSettingsView {
                     "Tethers are disabled during boss fights and locked encounters.\n" +
                     "Tap the co-op key to grab a nearby teammate without asking.\n" +
                     "Tap again to throw forward. The rider can jump to break free.\n" +
-                    "A parry protects a nearby teammate only from the same confirmed hit.\n" +
+                    "Clash with an enemy in melee to shield the nearest ally within 6 units.\n" +
+                    "Blocks one melee hit for 0.8s. No cooldown. Projectiles do not count.\n" +
+                    "Linked? Shield whoever has less health for 1s. Ties favor your ally.\n" +
+                    "Linked shields have a 2s cooldown per player. Blocks cost 1 silk each.\n" +
+                    "Both clash with the same enemy in melee within 0.3s for a perfect parry.\n" +
+                    "Each gains 1 silk and the enemy takes one extra needle strike.\n" +
                     "In a cocoon, move sideways, tap Up to hop or attack to wiggle.\n" +
                     "Face each other and swing horizontally to clash without taking damage.\n" +
                     "Both hold co-op and tap Attack to link. Tap co-op again to cut.\n" +
@@ -222,7 +227,12 @@ internal sealed class RoomSettingsView {
                     "首领战和锁门遭遇战中无法牵引。\n" +
                     "靠近队友，轻按合作键直接抓起，用灵丝挂在身侧。\n" +
                     "再按一次向前扔出。被抓的队友可按跳跃或合作键挣脱。\n" +
-                    "格挡成功后，若确认队友也受到同一击，可为紧挨着的队友挡下。\n" +
+                    "与敌人近战拼刀，保护 6 单位内最近的队友 0.8 秒，无冷却。\n" +
+                    "护丝只挡一次能拼刀的近战攻击。飞行道具和丝技格挡不触发守护。\n" +
+                    "交叉丝线连通时，保护两人中血量较少的一方 1 秒，同血优先队友。\n" +
+                    "连线守护每人冷却 2 秒，挡下攻击时双方各多耗 1 点灵丝。\n" +
+                    "两人在 0.3 秒内分别与同一敌人拼刀，触发双人完美格挡。\n" +
+                    "双方各回 1 点灵丝，对该敌人追加一次织针攻击，无需连线。\n" +
                     "在茧里左右移动，按上轻蹦，按攻击晃动。\n" +
                     "面对面横挥织针可碰出火花，双方都不会因此受伤。\n" +
                     "双方按住合作键并轻按攻击拉起交叉丝线，再按合作键断开。\n" +

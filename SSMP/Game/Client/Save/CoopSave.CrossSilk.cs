@@ -4,6 +4,7 @@ using GlobalEnums;
 using SSMP.Ui;
 using SSMP.Util;
 using UnityEngine;
+using Logger = SSMP.Logging.Logger;
 
 namespace SSMP.Game.Client.Save;
 
@@ -20,15 +21,17 @@ internal partial class CoopSave {
     private HeroController? _silkHero;
     private float _silkHintUntil;
     private ushort? _silkInvitation;
-    private bool _silkCancelReady;
     private bool _answeringSilk;
 
-    private void StopCrossSilk() {
+    private void OnSilkDamage() => StopCrossSilk("damage");
+
+    private void StopCrossSilk(string reason) {
         if (_silkInvitation == null && _cross.Peer == null) return;
         _silkInvitation = null;
         _silkThread.Clear();
         if (_cross.Peer == null) return;
-        if (_silkHero != null) _silkHero.OnTakenDamage -= StopCrossSilk;
+        if (_silkHero != null) _silkHero.OnTakenDamage -= OnSilkDamage;
+        Logger.Info($"[CrossSilk] {(_cross.Joined ? "link" : "offer")} ended: {reason}");
         _silkHero = null;
         _cross.Clear();
         _snareRequests = 0;
@@ -86,19 +89,23 @@ internal partial class CoopSave {
 
     private bool TickCrossSilk(HeroController hero, bool enabled, float now) {
         var busy = _cross.Peer != null;
-        if (!enabled || !CoopInput(hero) || _carry.Peer != null || _tether.Mode != TetherMode.Idle ||
-            hero.cState.isMaggoted || hero.cState.isBinding || hero.cState.recoiling || hero.IsStunned ||
+        if (!enabled || _carry.Peer != null || _tether.Mode != TetherMode.Idle ||
+            hero.cState.isMaggoted || hero.cState.isInCutsceneMovement ||
             hero.cState.GetState("isCaptured") || PlayerData.instance is not { disableSilkAbilities: false, IsAnyCursed: false }) {
-            StopCrossSilk();
+            StopCrossSilk(enabled ? "unavailable" : "disabled or not playing");
             return busy;
         }
         if (_cross.Peer == null) {
+            if (!CoopInput(hero) || hero.cState.isBinding || hero.cState.recoiling || hero.IsStunned) {
+                StopCrossSilk("input unavailable");
+                return false;
+            }
             var actions = InputHandler.Instance.inputActions;
             var start = CoopHeld() && actions.Attack.WasPressed && !actions.Down.IsPressed && !actions.Up.IsPressed &&
                 !actions.Cast.IsPressed && _stance != BraceStance.Ground && !_releaseTetherKey;
             var candidate = PlayerData.instance.silk > 0 ? SilkTarget(hero, now, start) : null;
             if (candidate is not { } target || !ActionPeer(target, out var other)) {
-                StopCrossSilk();
+                StopCrossSilk("no target");
                 return false;
             }
             _silkInvitation = target;
@@ -109,33 +116,39 @@ internal partial class CoopSave {
             if (!start) return false;
             _cross.Offer(target, now);
             _silkHero = hero;
-            hero.OnTakenDamage += StopCrossSilk;
-            _silkCancelReady = false;
+            hero.OnTakenDamage += OnSilkDamage;
             _vitalsRefresh = _vitalsNext = 0f;
             return true;
         }
-        if (!CoopHeld()) _silkCancelReady = true;
+        if (_cross.CutPressed(CoopInput(hero), CoopHeld(), CoopPressed())) {
+            StopCrossSilk("manual");
+            return true;
+        }
         var id = _cross.Peer.Value;
-        if (_silkHero != hero || _silkCancelReady && CoopPressed() || !ActionPeer(id, out var partner) ||
-            !_vitals.TryGetValue(id, out var sample)) {
-            StopCrossSilk();
+        if (_silkHero != hero || !ActionPeer(id, out var partner) || !_vitals.TryGetValue(id, out var sample)) {
+            StopCrossSilk("player unavailable");
             return true;
         }
         var a = SilkHand(hero.gameObject);
         var b = SilkHand(partner);
         var before = _cross.Signal;
         if (before.Paid && _silkHistory.Spent(Guid.ParseExact(before.Leader ? before.Token! : before.Echo!, "N"), Time.time)) {
-            StopCrossSilk();
+            StopCrossSilk("snare complete");
             return true;
         }
         var joined = _cross.Joined;
-        var remote = sample.RecentSilk(_playerData[id].LastRoomOrder, now) ? sample.Silk : default;
-        if (!SilkPath(hero.gameObject, partner) ||
-            !_cross.Advance(id, remote, now, Time.time, _paySilk ??= SpendCrossSilk)) {
-            StopCrossSilk();
+        var age = sample.SilkAge(_playerData[id].LastRoomOrder, now);
+        var clearPath = SilkPath(hero.gameObject, partner);
+        if (!_cross.Advance(id, sample.Silk, now, Time.time, _paySilk ??= SpendCrossSilk, clearPath, age)) {
+            var distance = ((Vector2) (b - a)).magnitude;
+            StopCrossSilk($"{_cross.StopReason}, distance={distance:F2}, sampleAge={age:F3}s");
             return true;
         }
         if (before != _cross.Signal || joined != _cross.Joined) _vitalsNext = _vitalsRefresh = 0f;
+        if (_cross.Suspended) {
+            _silkThread.Hide();
+            return true;
+        }
         DrawOwnSilk(hero, partner, id, _cross.Joined);
         if (!_cross.Joined) return true;
         if (!joined) _silkHintUntil = now + 1.2f;

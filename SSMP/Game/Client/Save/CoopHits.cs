@@ -1711,6 +1711,14 @@ internal partial class CoopHits {
         attack is NailSlash && (hero.cState.downAttacking || hero.cState.isScrewDownAttacking);
 
     internal bool StrikeWithSilk(HeroController hero, HealthManager enemy, int damage, float originX) {
+        return StrikeTogether(hero, enemy, damage, originX, false);
+    }
+
+    internal void StrikeWithParry(HeroController hero, HealthManager enemy) {
+        StrikeTogether(hero, enemy, PlayerData.instance.nailDamage, hero.transform.position.x, true);
+    }
+
+    private bool StrikeTogether(HeroController hero, HealthManager enemy, int damage, float originX, bool parry) {
         if (!HasMembers || _isReplaying || _isMakingRemoteHit || enemy.isDead || enemy.hp <= 0 ||
             IsHeroCocoon(enemy) || PersonalPlaces.Contains(enemy.gameObject)) return false;
         var hit = new HitInstance {
@@ -1718,6 +1726,13 @@ internal partial class CoopHits {
             AttackType = AttackTypes.Generic, DamageDealt = damage, Multiplier = 1f,
             Direction = enemy.transform.position.x >= originX ? 0f : 180f
         };
+        if (parry) {
+            hit.AttackType = AttackTypes.Nail;
+            hit.IsUsingNeedleDamageMult = true;
+            hit.SilkGeneration = HitSilkGeneration.None;
+            hit.StunDamage = 1f;
+            hit.MagnitudeMultiplier = 1f;
+        }
         var response = MakeDamagerHit(enemy, hit, hero);
         if (response.response == IHitResponder.Response.None) return false;
         CreatureHitEvent?.Invoke();
@@ -2654,13 +2669,10 @@ internal partial class CoopHits {
     /// to go to the partner.
     /// </summary>
     private void OnFsmSendEvent(Action<PlayMakerFSM, string> orig, PlayMakerFSM self, string eventName) {
-        if (eventName is "PARRIED" or "NAIL CLASH" && !_isReplaying && !_isMakingRemoteHit &&
-            HeroController.SilentInstance is { } hero && hero != null &&
-            (eventName == "PARRIED" && self == hero.silkSpecialFSM && hero.cState.parrying ||
-             eventName == "NAIL CLASH" && self == hero.sprintFSM && Clashing && !_grabWonClash)) {
-            if (EncounterDps.Active) EncounterDps.Parry();
-            var source = eventName == "NAIL CLASH" ? _clashAttack?.gameObject : _parryAttack;
-            if (source != null && !TakesAnothersBlow) SuccessfulGuard?.Invoke(source);
+        if (eventName == "NAIL CLASH" && !_isReplaying && !_isMakingRemoteHit && !TakesAnothersBlow &&
+            !_grabWonClash && _clashAttack != null && HeroController.SilentInstance is { } hero &&
+            hero != null && self == hero.sprintFSM) {
+            SuccessfulGuard?.Invoke(_clashAttack);
         }
 
         // Told here as usual, and written down with the dice it rolled, for the partner's game to be told the same with
