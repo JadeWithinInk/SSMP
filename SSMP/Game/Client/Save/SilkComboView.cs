@@ -55,7 +55,7 @@ internal sealed partial class SilkComboView() : SilkMesh("SSMP silk resonance", 
             } else {
                 switch (form) {
                     case ComboForm.Web:
-                        Web(age, fade);
+                        HunterString(centre, age, duration - age);
                         break;
                     case ComboForm.Cross:
                         Trace((Vector2) (a - centre), (Vector2) (b - centre), (Vector2) (c - centre),
@@ -100,26 +100,6 @@ internal sealed partial class SilkComboView() : SilkMesh("SSMP silk resonance", 
     private void Thread(int count, float width, Color colour, float alpha, float taper = 1f) {
         Stroke(count, width * 3.7f, colour, .19f * alpha, taper);
         Stroke(count, width, colour, alpha, taper);
-    }
-
-    private void Web(float age, float fade) {
-        var pulse = Repeat(age / .4f, 1f);
-        var light = fade * SmoothStep(.35f, 1f, age / .12f);
-        for (var strand = -1; strand <= 1; strand++) {
-            for (var i = 0; i <= 48; i++) {
-                var u = i / 48f;
-                var twist = Sin(PI * u) * Sin(u * 16f - age * 11f) * (.12f + .15f * (1f - pulse));
-                Path[i] = _axis * ((2f * u - 1f) * _half) + _normal * (strand * twist);
-            }
-            Thread(49, strand == 0 ? .095f : .037f, Gold, light, .5f);
-            if (strand == 0) Stroke(49, .027f, White, light, .5f);
-        }
-        for (var side = -1; side <= 1; side += 2) {
-            var spot = _axis * (side * _half * pulse);
-            Glow(spot, _axis, _normal, 1.16f, .36f, Gold, light);
-            Glint(spot, _axis, _normal, .24f, White, light);
-            Glint(_axis * (side * _half), _axis, _normal, .15f, Gold, light);
-        }
     }
 
     private void Trace(Vector3 a, Vector3 b, Vector3 c, Vector3 d, float radius, float beat, float t) {
