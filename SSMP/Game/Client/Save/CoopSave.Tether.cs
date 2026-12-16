@@ -12,7 +12,6 @@ internal partial class CoopSave {
     private readonly List<Vector2> _tetherPath = new(3);
     private readonly TetherView _tetherView;
     private float _catchAt;
-    private string? _hintOffer;
     private TetherMode _otherEnd;
     private HeroController? _tetherHero;
     private int _tetherHealth;
@@ -22,8 +21,6 @@ internal partial class CoopSave {
     private bool _canOfferTether;
     private int _tetherStep;
     private float _blockedUntil;
-    private (ushort Id, TetherSignal Signal, float Time)? _tetherTap;
-    private GameObject? _tetherHint;
     private bool _tetherError;
 
     private bool FreeForPair(HeroController hero, bool running = false) {
@@ -46,36 +43,51 @@ internal partial class CoopSave {
     private bool TetherPeer(ushort id, HeroController hero, out GameObject player, out TetherSignal signal) {
         signal = default;
         if (!ActionPeer(id, out player) || !_vitals.TryGetValue(id, out var sample)) return false;
-        signal = sample.Tether(_playerData[id].LastRoomOrder, Time.unscaledTime);
+        var order = _playerData[id].LastRoomOrder;
+        var now = Time.unscaledTime;
+        signal = sample.Tether(order, now);
         var distance = ((Vector2) player.transform.position - hero.rb2d.position).sqrMagnitude;
-        return signal.Mode != TetherMode.Idle && distance <= TetherSession.Reach * TetherSession.Reach;
+        return distance <= TetherSession.Reach * TetherSession.Reach && sample.Read(order, now) is { Health: > 0 };
     }
 
-    private ushort? FindTether(HeroController hero, TetherMode mode) {
+    private ushort? FindNeedleTarget(HeroController hero, float now) {
         var choice = new CoopTarget();
         foreach (var id in _checkedMembers) {
-            if (!TetherPeer(id, hero, out var player, out var signal) || signal.Mode != mode ||
-                mode == TetherMode.Request && signal.Offer != _tether.Signal.Offer) continue;
+            if (!TetherPeer(id, hero, out var player, out var signal) || signal != default) continue;
+            var sample = _vitals[id];
+            var order = _playerData[id].LastRoomOrder;
+            if (sample.ViewOfPair(order, now) != default || sample.ViewOfCarry(order, now) != default ||
+                sample.Seen != default || sample.Silk != default || sample.Carry(order, now) != default) continue;
             var delta = (Vector2) player.transform.position - hero.rb2d.position;
-            if (delta.sqrMagnitude < 1f) continue;
+            if (delta.sqrMagnitude < 1f || !NeedlePath(hero, player.transform.position)) continue;
             choice.Consider(id, delta.x, delta.y, hero.cState.facingRight, TetherSession.Reach);
         }
         return choice.Id;
     }
 
+    private ushort? TakeIncomingNeedle(HeroController hero, float now) {
+        var choice = new CoopTarget();
+        foreach (var (id, sample) in _vitals) {
+            if (!_playerData.TryGetValue(id, out var member) || !sample.TakeNeedle(member.LastRoomOrder, now) ||
+                !ActionPeer(id, out var player)) continue;
+            var delta = player.transform.position - hero.transform.position;
+            if (delta.sqrMagnitude >= 1f)
+                choice.Consider(id, delta.x, delta.y, hero.cState.facingRight, TetherSession.Reach);
+        }
+        return choice.Id;
+    }
+
     private void TrackTether(HeroController hero) {
+        _blockedUntil = 0f;
         _tetherHero = hero;
         _tetherHealth = PlayerData.instance.health + PlayerData.instance.healthBlue;
         hero.OnTakenDamage += BreakTether;
-        _tetherTap = null;
         _vitalsNext = _vitalsRefresh = 0f;
     }
 
     private void BreakTether() => StopTether(false);
 
     private void StopTether(bool stopMotion = true, bool landed = false) {
-        _tetherTap = null;
-        _tetherHint = null;
         if (_tether.Mode == TetherMode.Idle) return;
         _otherEnd = TetherMode.Idle;
         if (landed) _tetherView.Land();
@@ -100,58 +112,66 @@ internal partial class CoopSave {
         _tetherVelocity = default;
     }
 
-    private bool HasTetherOffer(float now) {
-        foreach (var (id, sample) in _vitals) {
-            if (_playerData.TryGetValue(id, out var player) && player.IsInLocalScene &&
-                sample.Tether(player.LastRoomOrder, now).Mode == TetherMode.Offer) return true;
-        }
-        return false;
-    }
-
     private void TickTether(HeroController hero, bool enabled, float now) {
-        _tetherHint = null;
         _canOfferTether = false;
         var held = CoopHeld();
         if (!held) _releaseTetherKey = false;
-        if (!enabled || (_tether.Mode == TetherMode.Idle && !held && _tetherTap == null &&
-            !HasTetherOffer(now)) || !CanTether(hero)) {
+        var incoming = TakeIncomingNeedle(hero, now);
+        if (!enabled || (_tether.Mode == TetherMode.Idle && !held && incoming == null) || !CanTether(hero)) {
             StopTether();
             return;
         }
 
         var actions = InputHandler.Instance.inputActions;
-        var up = held && actions.Up.IsPressed && !actions.Down.IsPressed;
-        if (_tether.Mode is TetherMode.Offer or TetherMode.Anchor) {
-            if (!up || !hero.cState.onGround || !hero.CheckTouchingGround() ||
-                (hero.rb2d.position - _tetherOrigin).sqrMagnitude > .09f) {
+        if (_tether.Peer is { } partner) {
+            if (EscapePressed() || actions.Attack.WasPressed) {
                 StopTether();
                 return;
             }
-            if (_tether.Mode == TetherMode.Offer && FindTether(hero, TetherMode.Request) is { } asker &&
-                TetherPeer(asker, hero, out _, out var request) && _tether.Grant(asker, request, now)) {
-                _vitalsNext = _vitalsRefresh = 0f;
-            }
-            if (_tether.Peer is { } partner) {
-                if (!TetherPeer(partner, hero, out _, out var reply) || !_tether.Matches(partner, reply, now)) {
-                    var arrived = _tetherView.Pulling && ActionPeer(partner, out var nearby) &&
-                        ((Vector2) nearby.transform.position - hero.rb2d.position).sqrMagnitude < 9f;
-                    StopTether(landed: arrived);
+            if (_tether.Mode is TetherMode.Offer or TetherMode.Anchor) {
+                if (!hero.cState.onGround || !hero.CheckTouchingGround() ||
+                    (hero.rb2d.position - _tetherOrigin).sqrMagnitude > .09f ||
+                    !TetherPeer(partner, hero, out var target, out var reply)) {
+                    StopTether();
+                    return;
+                }
+                if (_tether.Mode == TetherMode.Offer) {
+                    if (!_tether.Grant(partner, reply, now)) {
+                        if (!_tether.Waiting(now)) StopTether();
+                        return;
+                    }
+                    _vitalsNext = _vitalsRefresh = 0f;
+                }
+                if (reply == default && ActionSettings().CoopHandhold && CanKeepCarrying(hero)) {
+                    var rider = _vitals[partner].Carry(_playerData[partner].LastRoomOrder, now);
+                    if (_tether.CanCatch(partner, rider, now)) {
+                        var offset = (Vector2) target.transform.position - hero.rb2d.position;
+                        if (offset.sqrMagnitude > CarrySession.Reach * CarrySession.Reach ||
+                            !ClearPairLine(hero, target.transform.position)) return;
+                        if (_carry.CatchFromPull(_tether, partner, rider, now)) {
+                            StopTether();
+                            BeginCarry(hero);
+                            _carryHintUntil = now + 2f;
+                            return;
+                        }
+                    }
+                }
+                if (!_tether.Matches(partner, reply, now)) {
+                    StopTether(landed: _tetherView.Pulling &&
+                        ((Vector2) target.transform.position - hero.rb2d.position).sqrMagnitude < 9f);
                     return;
                 }
                 _otherEnd = reply.Mode;
+                return;
             }
-            return;
-        }
-        if (_tether.Peer is { } anchor) {
-            if (CoopPressed() || actions.Jump.WasPressed || actions.Attack.WasPressed ||
-                !LiveAnchor(hero, anchor, out var body, out var signal)) {
+            if (!LiveAnchor(hero, partner, out var body, out var signal)) {
                 StopTether();
                 return;
             }
             if (_tether.Mode == TetherMode.Request && signal.Mode == TetherMode.Anchor &&
                 Time.time - _catchAt >= TetherMotion.Windup) {
                 if (!TryTetherPath(hero, body.transform.position, _tetherPath) || _tetherPath.Count == 0 ||
-                    !_tether.BeginPull(anchor, signal, now)) {
+                    !_tether.BeginPull(partner, signal, now)) {
                     StopTether();
                     _blockedUntil = now + 1f;
                     return;
@@ -162,32 +182,23 @@ internal partial class CoopSave {
             return;
         }
 
-        if (_releaseTetherKey) return;
+        if (_releaseTetherKey || actions.Cast.IsPressed || actions.Attack.IsPressed || actions.Jump.WasPressed) return;
         _canOfferTether = held && hero.cState.onGround && hero.CheckTouchingGround() &&
             Mathf.Abs(hero.rb2d.linearVelocity.x) < .2f;
-        if (up && _canOfferTether) {
+        if (_canOfferTether && actions.Up.IsPressed && !actions.Down.IsPressed) {
+            _releaseTetherKey = true;
+            if (FindNeedleTarget(hero, now) is not { } target) {
+                _blockedUntil = now + 1f;
+                return;
+            }
             _tetherOrigin = hero.rb2d.position;
-            _tether.Offer();
+            _tether.Offer(target, now);
             TrackTether(hero);
             return;
         }
 
-        if (up || actions.Down.IsPressed || actions.Cast.IsPressed || actions.Attack.IsPressed ||
-            FindTether(hero, TetherMode.Offer) is not { } id ||
-            !TetherPeer(id, hero, out var provider, out var offer)) {
-            _tetherTap = null;
-            return;
-        }
-        _tetherHint = provider;
-        _hintOffer = offer.Offer;
-        if (CoopPressed()) _tetherTap = (id, offer, now);
-        if (_tetherTap is not { } tap) return;
-        if (tap.Id != id || tap.Signal != offer || now - tap.Time > .35f) {
-            _tetherTap = null;
-            return;
-        }
-        if (held) return;
-        _tetherTap = null;
+        if (CoopPressed() || incoming is not { } id ||
+            !TetherPeer(id, hero, out var provider, out var offer)) return;
         if (!TryTetherPath(hero, provider.transform.position, _tetherPath)) {
             _blockedUntil = now + 1f;
             return;
@@ -208,9 +219,9 @@ internal partial class CoopSave {
             if (_tetherHero != hero || !InActionSession || _actionCheck != _checkKey ||
                 _actionRoom != ClientManager.RoomsEntered || !PlayingActions(hero) ||
                 ActionSettings() is not { CoopActions: true, CoopTether: true } ||
-                !CanTether(hero) || InputHandler.Instance.inputActions.Jump.WasPressed ||
-                CoopPressed() || _tether.Peer is not { } id ||
-                !LiveAnchor(hero, id, out _, out _)) {
+                !CanTether(hero) || EscapePressed() || InputHandler.Instance.inputActions.Attack.WasPressed ||
+                _tether.Peer is not { } id ||
+                !LiveAnchor(hero, id, out var anchor, out var signal)) {
                 StopTether();
                 return;
             }
@@ -221,6 +232,16 @@ internal partial class CoopSave {
                 _tetherStep++;
             }
             if (_tetherStep == _tetherPath.Count) {
+                var now = Time.unscaledTime;
+                var offset = (Vector2) anchor.transform.position - start;
+                if (ActionSettings().CoopHandhold && now >= _grabbableAfter && CanKeepCarrying(hero) &&
+                    offset.sqrMagnitude <= CarrySession.Reach * CarrySession.Reach &&
+                    SafeTetherLanding(hero, _tetherPath[^1]) && ClearPairLine(hero, anchor.transform.position) &&
+                    _carry.RideFromPull(_tether, id, signal, now, DartPayment(hero) != null)) {
+                    StopTether();
+                    BeginRide(hero, anchor, now);
+                    return;
+                }
                 StopTether(landed: true);
                 return;
             }
@@ -245,41 +266,30 @@ internal partial class CoopSave {
             _tetherView.Clear();
             return;
         }
-        if (_tether.Mode == TetherMode.Offer) {
-            _tetherView.Show(hero, hero.gameObject, null, _tether.Signal.Offer!, TetherMode.Offer);
-        } else if (_tether.Peer is { } id && ActionPeer(id, out var partner)) {
-            var upper = _tether.Mode == TetherMode.Anchor;
+        if (_tether.Peer is { } id && ActionPeer(id, out var partner)) {
+            var upper = _tether.Mode is TetherMode.Offer or TetherMode.Anchor;
             _tetherView.Show(hero, upper ? hero.gameObject : partner, upper ? partner : hero.gameObject,
-                _tether.Signal.Offer!, upper ? _otherEnd : _tether.Mode);
+                _tether.Signal.Offer!, _tether.Mode == TetherMode.Anchor ? _otherEnd : _tether.Mode);
         } else if (_tetherView.Recovering && FreeForPair(hero)) {
             _tetherView.Recover(hero);
-        } else if (_tetherHint != null && _hintOffer != null) {
-            var looking = hero.cState.onGround && Mathf.Abs(hero.rb2d.linearVelocity.x) < .2f;
-            _tetherView.Show(hero, _tetherHint, looking ? hero.gameObject : null, _hintOffer, TetherMode.Offer);
         } else {
             _tetherView.Clear();
         }
     }
 
-    private bool ShowTetherPrompt(HeroController hero, bool held) {
-        var mode = _tether.Mode;
+    private bool ShowTetherPrompt(HeroController hero) {
         if (_tetherView.Recovering) {
             _actionHud.Hide();
             return true;
         }
-        if (mode == TetherMode.Idle && _tetherHint == null && Time.unscaledTime >= _blockedUntil) return false;
+        if (_tether.Mode == TetherMode.Idle && Time.unscaledTime >= _blockedUntil) return false;
         var key = ActionKey(_modSettings.Keybinds.CoopAction);
-        var text = mode switch {
-            TetherMode.Offer => Lang.Pick("Offering silk · Release to cancel", "已伸出灵丝 · 松开取消"),
-            TetherMode.Anchor => Lang.Pick("Hold steady · Release to cancel", "保持站稳 · 松开取消"),
-            TetherMode.Request => Lang.Pick($"Catching · {key} to cancel", $"正在接丝 · {key} 取消"),
-            TetherMode.Pull => Lang.Pick($"{key}  Release", $"{key}  松开灵丝"),
-            _ when Time.unscaledTime < _blockedUntil => Lang.Pick("Path blocked", "牵引路径受阻"),
-            _ when !held || _tetherTap != null => Lang.Pick($"Tap {key} to catch", $"轻按 {key} 接住灵丝"),
-            _ => null
+        var text = _tether.Mode switch {
+            TetherMode.Offer or TetherMode.Anchor => Lang.Pick($"Pulling · {key} to cancel", $"飞针牵引 · {key} 取消"),
+            TetherMode.Request or TetherMode.Pull => Lang.Pick($"Jump or {key} to break free", $"跳跃或 {key} 挣脱"),
+            _ => Lang.Pick("No clear path to a teammate", "没有可牵引的队友")
         };
-        if (text == null) return false;
-        _actionHud.Show(mode == TetherMode.Idle && _tetherHint != null ? _tetherHint : hero.gameObject, text);
+        _actionHud.Show(hero.gameObject, text);
         return true;
     }
 }

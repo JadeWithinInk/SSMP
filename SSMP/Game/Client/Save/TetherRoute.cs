@@ -12,7 +12,7 @@ internal enum TetherClearance {
 
 internal static class TetherRoute {
     private const float MaxLength = 15f;
-    private const float LandingGap = 2.1f;
+    private const float LandingGap = 1.2f;
 
     internal static bool InReach(Vector2 from, Vector2 anchor) =>
         Vector2.DistanceSquared(from, anchor) <= TetherSession.Reach * TetherSession.Reach;

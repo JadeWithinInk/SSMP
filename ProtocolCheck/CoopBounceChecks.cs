@@ -27,7 +27,7 @@ internal static class CoopBounceChecks {
     private static void CheckInput() {
         var input = new BraceInput();
         Require(input.Read(1f, true, false, true, false, false) == BraceStance.None &&
-            input.Read(1.1f, false, false, true, false, false) == BraceStance.None, "A tap caught silk and braced.");
+            input.Read(1.1f, false, false, true, false, false) == BraceStance.None, "A tap triggered an air brace.");
         Require(input.Read(2f, true, false, true, false, false) == BraceStance.None &&
             input.Read(2.15f, true, false, true, false, false) == BraceStance.Air &&
             input.Read(2.18f, true, false, true, true, false) == BraceStance.None,

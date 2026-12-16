@@ -34,7 +34,8 @@ internal partial class CoopSave {
         foreach (var (key, view) in _observedTethers) {
             var upper = ObservedAt(key.Upper);
             var lower = ObservedAt(key.Lower);
-            if (ActionPeer(key.Upper, out var standing) && ActionPeer(key.Lower, out var moving)) {
+            if (CarryAt(key.Lower, Time.unscaledTime) == default && CarryAt(key.Upper, Time.unscaledTime) == default &&
+                ActionPeer(key.Upper, out var standing) && ActionPeer(key.Lower, out var moving)) {
                 if (upper.Partner == key.Lower && upper.PairId == key.Pair && upper.With(key.Upper, lower)) {
                     view.Show(hero, standing, moving, "", lower.Mode);
                     continue;

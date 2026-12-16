@@ -10,68 +10,41 @@ internal sealed class TetherThread {
     private Material? _ownedMaterial;
     private ParticleSystem? _sparks;
     private LineRenderer _core = null!, _halo = null!, _tail = null!;
-    private LineRenderer _reach = null!, _reachHalo = null!, _glint = null!, _glintHalo = null!;
+    private LineRenderer _glint = null!, _glintHalo = null!;
+    private Transform? _needle;
+    private Bounds _needleBounds;
+    private LineRenderer? _point;
     private float _last = -1f, _lastRelease = -1f;
     private float _nextMote;
 
-    internal void Draw(HeroController hero, GameObject upper, GameObject? lower, float frame, float releaseFrame,
+    internal void Draw(HeroController hero, GameObject upper, GameObject lower, float frame, float releaseFrame,
         Action<Vector3> burst) {
-        if (frame < 46f || releaseFrame >= 12f || upper == null || hero == null) {
+        if (frame < TetherMotion.Throw || releaseFrame >= TetherMotion.Retract || hero == null) {
             Clear();
             return;
         }
         if (_root == null && (releaseFrame >= 0f || !Prepare(hero))) return;
 
         var top = upper.transform.position;
-        var below = lower != null ? lower.transform.position : top;
+        var below = lower.transform.position;
         var dx = below.x - top.x;
         var side = Mathf.Abs(dx) > .1f ? Mathf.Sign(dx) : -Mathf.Sign(upper.transform.lossyScale.x);
         var depth = hero.transform.position.z + .034f;
-        var start = top + (frame switch {
-            < 109f => new Vector3(side * .34f, -.98f),
-            < 135f => new Vector3(side * .45f, -.50f),
-            _ => new Vector3(side * .28f, -.78f)
-        });
-        var hand = below + (frame switch {
-            < 90f => new Vector3(-side * .48f, -.61f),
-            < 101f => new Vector3(-side * .57f, -.93f),
-            < 117f => new Vector3(-side * .29f, -.42f - .56f * Mathf.SmoothStep(0f, 1f, (frame - 101f) / 14f)),
-            < 128f => new Vector3(-side * .16f, .14f),
-            _ => new Vector3(-side * .18f, -.79f)
-        });
-        var open = Mathf.Clamp01((frame - 46f) / 19f);
-        var reach = lower == null ? 1f : Mathf.Clamp01(Mathf.Abs(dx) / 8f);
-        var drop = lower == null ? 1f : Mathf.Clamp01((top.y - below.y) / 2f);
-        var tip = start + new Vector3(side * reach * (4.08f - .13f * Mathf.Sin(frame * .12f)),
-            -1.12f * drop + .11f * Mathf.Sin(frame * .15f));
-        var joined = lower != null && frame > 101f;
-        var end = joined ? hand : Vector3.Lerp(start, tip, open * (2f - open)) + Vector3.up * (Mathf.Sin(open * Mathf.PI) * 1.1f);
-        var reaching = lower != null && frame is >= 90f and <= 101f && releaseFrame < 0f;
-        _reach.enabled = _reachHalo.enabled = reaching;
-        if (reaching) {
-            var t = (frame - 90f) / 11f;
-            for (var i = 0; i <= 16; i++) {
-                var f = t * i / 16f;
-                var p = Vector3.Lerp(hand, tip, f) + Vector3.up * (.45f * Mathf.Sin(Mathf.PI * f) * (1f - t));
-                p.z = depth;
-                _reach.SetPosition(i, p);
-                _reachHalo.SetPosition(i, p);
-                if (i == 16 && (int) frame != (int) _last) Spark(p, 1, .75f);
-            }
-        }
-
-        var tight = Mathf.SmoothStep(0f, 1f, (frame - 100f) / 10f);
-        var bow = (frame < 108f ? .045f : .155f) * open * (1f - tight) + .058f;
+        var start = top + new Vector3(side * .34f, -.98f);
+        var target = below + new Vector3(-side * .18f, -.58f);
+        start.z = target.z = depth;
+        var tip = Vector3.Lerp(start, target, TetherMotion.Flight(frame));
+        var tight = Mathf.SmoothStep(0f, 1f, (frame - TetherMotion.Hit) / (TetherMotion.Launch - TetherMotion.Hit));
+        var bow = .12f * (1f - tight) + .036f;
         if (releaseFrame >= 0f) {
-            end = Vector3.Lerp(end, start, releaseFrame / 12f);
-            bow += .23f * Mathf.Sin(releaseFrame / 12f * Mathf.PI);
+            tip = Vector3.Lerp(tip, start, releaseFrame / TetherMotion.Retract);
+            bow += .23f * Mathf.Sin(releaseFrame / TetherMotion.Retract * Mathf.PI);
         }
+        var end = DrawNeedle(start, tip);
         var amount = Mathf.Clamp01(Vector2.Distance(start, end) / 2f);
         var slack = (1f - .83f * tight) * amount;
         Vector3 Point(float t, float offset = 0f) {
             var p = Vector3.Lerp(start, end, t);
-            if (start.y > end.y)
-                p.y = Mathf.Lerp(start.y, end.y, Mathf.Pow(t, frame < 102f ? 5.2f : 3.9f));
             p.y += Mathf.Sin(t * Mathf.PI) * (bow * amount * (.074f * Mathf.Sin(t * 7f - frame * .146f) - 1f) +
                 offset * (.19f + .08f * Mathf.Cos(10f * t - frame * .18f)) + .022f * Mathf.Sin(t * 16f - frame * .33f));
             p.z = depth - offset * .005f;
@@ -86,9 +59,9 @@ internal sealed class TetherThread {
         }
 
         var releasing = releaseFrame >= 0f;
-        var returning = frame is > 101f and < 115f && !releasing;
-        var progress = returning ? .57f * (1f - (frame - 101f) / 14f) : 1f;
-        _glint.enabled = _glintHalo.enabled = frame < 115f || releasing;
+        var returning = frame >= TetherMotion.Hit && frame < TetherMotion.Launch;
+        var progress = returning ? 1f - tight : 1f;
+        _glint.enabled = _glintHalo.enabled = frame < TetherMotion.Launch || releasing;
         if (_glint.enabled) {
             var radius = returning ? .047f : .013f;
             for (var i = 0; i <= 8; i++) {
@@ -97,21 +70,36 @@ internal sealed class TetherThread {
                 _glintHalo.SetPosition(i, p);
             }
         }
-        var catchFlash = !releasing && lower != null && _last < 101f && frame is >= 101f and < 115f;
-        var pullFlash = !releasing && _last < 115f && frame is >= 115f and < 120f;
-        if (catchFlash || pullFlash || releasing && _lastRelease < 1f && releaseFrame >= 1f) {
-            var bright = catchFlash ? tip : pullFlash ? start : end;
-            bright.z = depth;
-            Spark(bright, 17, 2.6f);
-            burst(bright);
-        } else if (_last < 46f && frame < 65f || _last < 65f && frame is >= 65f and < 90f) {
-            Spark(Point(1f), 9, 1.8f);
+        if (!releasing && _last < TetherMotion.Hit && frame >= TetherMotion.Hit) {
+            Spark(tip, 17, 2.6f);
+            burst(tip);
+        } else if (releasing && _lastRelease < 0f) {
+            Spark(tip, 9, 1.8f);
+        } else if (_last < TetherMotion.Throw) {
+            Spark(start, 7, 1.6f);
         } else if (Time.time >= _nextMote) {
             Spark(Point(progress), 1, .52f);
             _nextMote = Time.time + .05f;
         }
         _last = frame;
         _lastRelease = releaseFrame;
+    }
+
+    private Vector3 DrawNeedle(Vector3 start, Vector3 tip) {
+        var delta = tip - start;
+        var axis = delta.normalized;
+        var length = Mathf.Min(2.15f, delta.magnitude * .8f);
+        if (_needle != null) {
+            var scale = length / _needleBounds.size.x;
+            var rotation = Quaternion.Euler(0f, 0f, Mathf.Atan2(-axis.y, -axis.x) * Mathf.Rad2Deg);
+            var point = new Vector3(_needleBounds.min.x, _needleBounds.center.y);
+            _needle.localScale = Vector3.one * scale;
+            _needle.SetPositionAndRotation(tip - rotation * (point * scale), rotation);
+        } else if (_point != null) {
+            _point.SetPosition(0, tip - axis * length);
+            _point.SetPosition(1, tip);
+        }
+        return tip - axis * (length * .93f);
     }
 
     private bool Prepare(HeroController hero) {
@@ -145,8 +133,20 @@ internal sealed class TetherThread {
         _tail = Strand("Filament", .02f, new Color(1f, .94f, .78f, .68f), Segments + 1);
         _glint = Strand("Glint", .082f, new Color(1f, .98f, .86f, .96f), 9);
         _glintHalo = Strand("Glint halo", .168f, new Color(1f, .90f, .63f, .27f), 9);
-        _reach = Strand("Catch", .037f, new Color(1f, .99f, .92f, .98f), 17);
-        _reachHalo = Strand("Catch halo", .105f, new Color(1f, .87f, .58f, .19f), 17);
+        var clip = hero.GetComponent<tk2dSpriteAnimator>()?.GetClipByName("Harpoon Needle");
+        if (CoopPose.Usable(clip)) {
+            var frame = clip!.frames[^1];
+            var needle = new GameObject("Tether needle") { layer = _root.layer };
+            needle.transform.SetParent(_root.transform, false);
+            var sprite = tk2dBaseSprite.AddComponent<tk2dSprite>(needle, frame.spriteCollection, frame.spriteId);
+            _needleBounds = sprite.GetBounds();
+            if (_needleBounds.size.x > 0f) _needle = needle.transform;
+            else needle.SetActive(false);
+        }
+        if (_needle == null) {
+            _point = Strand("Needle", .16f, Color.white, 2);
+            _point.endWidth = .01f;
+        }
         var glow = hero.transform.Find("Bind Effects/Pt Heal");
         if (glow != null && glow.TryGetComponent<ParticleSystemRenderer>(out var source) && source.sharedMaterial != null) {
             _sparks = _root.AddComponent<ParticleSystem>();
@@ -188,6 +188,8 @@ internal sealed class TetherThread {
         }
         if (_ownedMaterial != null) Object.Destroy(_ownedMaterial);
         _root = null;
+        _needle = null;
+        _point = null;
         _ownedMaterial = null;
         _sparks = null;
         _last = _lastRelease = -1f;

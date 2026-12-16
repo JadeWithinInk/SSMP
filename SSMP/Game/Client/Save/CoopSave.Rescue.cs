@@ -753,6 +753,7 @@ internal partial class CoopSave {
         if (_carry.Mode == CarryMode.Riding && _carryHero == self) StopCarryVelocity(self);
         if (_tether.Mode == TetherMode.Pull && _tetherHero == self) StopTetherVelocity(self);
         orig(self);
+        if (_bounceHero == self) StepCoopBounce(self);
         if (_tether.Mode == TetherMode.Pull && _tetherHero == self) StepTether(self);
         if (_carry.Mode == CarryMode.Riding && _carryHero == self) StepCarry(self);
 

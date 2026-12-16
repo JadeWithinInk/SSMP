@@ -10,6 +10,13 @@ internal partial class CoopSave {
     private readonly List<RaycastHit2D> _tetherHits = [];
     private readonly List<Point> _tetherRoute = [];
 
+    private bool NeedlePath(HeroController hero, Vector2 target) {
+        var anchor = hero.rb2d.position;
+        TetherClearance Sweep(Point a, Point b) => SweepTether(hero, new Vector2(a.X, a.Y),
+            new Vector2(b.X, b.Y), Vector2.one * .1f);
+        return TetherRoute.TryPlan(new Point(target.x, target.y), new Point(anchor.x, anchor.y), Sweep, _tetherRoute);
+    }
+
     private bool TryTetherPath(HeroController hero, Vector2 anchor, List<Vector2> points) {
         points.Clear();
         if (!TryTetherBody(hero, out var origin, out var offset, out var size)) return false;

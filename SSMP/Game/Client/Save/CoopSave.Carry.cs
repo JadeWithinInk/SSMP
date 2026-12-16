@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using HutongGames.PlayMaker.Actions;
 using SSMP.Util;
 using UnityEngine;
 using Logger = SSMP.Logging.Logger;
@@ -21,6 +22,7 @@ internal partial class CoopSave {
     private int _carryHealth;
     private float _carryHintUntil;
     private ushort? _lastCarryHint;
+    private (ushort Peer, string Reply)? _declinedDart;
 
     private void ReleaseCarry() => EndCarry(false);
 
@@ -44,7 +46,11 @@ internal partial class CoopSave {
         }
         _carryHero = null;
         if (!active) return;
-        if (_carry.Mode == CarryMode.Riding) _grabbableAfter = Time.unscaledTime + CarrySession.Lease;
+        if (_carry.Mode == CarryMode.Riding) {
+            _grabbableAfter = Time.unscaledTime + CarrySession.Lease;
+            if (_carry.Signal.SharpDart && _carry.Peer is { } carrier)
+                _declinedDart = (carrier, _carry.Signal.Reply!);
+        }
         _carry.Clear();
         _vitalsNext = _vitalsRefresh = 0f;
         _carryHintUntil = 0f;
@@ -94,6 +100,10 @@ internal partial class CoopSave {
 
     private bool EscapePressed() => CoopPressed() || InputHandler.Instance.inputActions.Jump.WasPressed;
 
+    private bool AwaitingCatch(ushort id, float now) =>
+        _vitals.TryGetValue(id, out var sample) && _playerData.TryGetValue(id, out var player) &&
+        _carry.AwaitingCatch(id, sample.Tether(player.LastRoomOrder, now), now);
+
     private void StepCarry(HeroController hero) {
         try {
             if (!InActionSession || _actionCheck != _checkKey || _actionRoom != ClientManager.RoomsEntered ||
@@ -109,6 +119,7 @@ internal partial class CoopSave {
                 EndCarry(true);
                 return;
             }
+            if (AwaitingCatch(id, Time.unscaledTime)) return;
             var body = hero.rb2d;
             var delta = (Vector2) carrier.transform.position - body.position;
             _carryLag = delta.sqrMagnitude > 2.25f ? _carryLag + Time.fixedDeltaTime : 0f;
@@ -134,11 +145,66 @@ internal partial class CoopSave {
         _vitalsNext = _vitalsRefresh = 0f;
     }
 
-    private void LaunchPassenger(HeroController hero, int direction, float now) {
+    private void BeginRide(HeroController hero, GameObject carrier, float now) {
+        BeginCarry(hero);
+        hero.ResetInputQueues();
+        hero.AddInputBlocker(_carry);
+        _lastRideAt = now;
+        _carryHintUntil = now + 2f;
+        _carryHint = carrier;
+        _carryView.Show(carrier, hero.gameObject);
+    }
+
+    private int SpendThrowSilk() {
+        var data = PlayerData.instance;
+        if (_carryHero == null || data.disableSilkAbilities || data.IsAnyCursed || _carryHero.cState.isMaggoted) return 0;
+        var cost = data.SilkSkillCost;
+        var before = data.silk;
+        if (cost <= 0 || before < cost) return 0;
+        _carryHero.TakeSilk(cost, SilkSpool.SilkTakeSource.ActiveUse);
+        return before - data.silk;
+    }
+
+    private static TakeSilk? DartPayment(HeroController hero) {
+        var skill = hero.silkSpecialFSM;
+        if (skill == null || !skill.isActiveAndEnabled ||
+            skill.GetStateOrNull("Silk Charge Begin") is not { } begin ||
+            skill.GetStateOrNull("Silk Charge Start") == null || skill.GetStateOrNull("Silk Charge") == null) return null;
+        TakeSilk? payment = null;
+        foreach (var action in begin.Actions) {
+            if (!action.Enabled || action is not TakeSilk take) continue;
+            if (payment != null) return null;
+            payment = take;
+        }
+        return payment;
+    }
+
+    private static bool CastThrownDart(HeroController hero) {
+        if (DartPayment(hero) is not { } payment || hero.silkSpecialFSM.ActiveStateName != "Idle" ||
+            !hero.CanDoSpecial() || hero.cState.isMaggoted || hero.cState.wallSliding || hero.cState.wallScrambling ||
+            PlayerData.instance is not { disableSilkAbilities: false, IsAnyCursed: false } ||
+            hero.silkSpecialFSM.FsmVariables.FindFsmFloat("Silk Charge Cooldown") is { } cooldown && cooldown.Value > Time.time)
+            return false;
+        payment.Enabled = false;
+        try {
+            hero.silkSpecialFSM.SendEvent("SILK CHARGE");
+            return hero.cState.GetState("isUsingSilkSkill");
+        } finally {
+            payment.Enabled = true;
+        }
+    }
+
+    private void LaunchPassenger(HeroController hero, ushort carrier, CarrySignal signal, float now) {
+        var direction = signal.Direction;
         EndCarry(false, direction);
         _grabbableAfter = now + CarrySession.Lease;
         if (direction > 0) hero.FaceRight();
         else hero.FaceLeft();
+        ShowRescueBurst(hero.transform.position + Vector3.down * .55f);
+        if (signal.SharpDart) {
+            if (CastThrownDart(hero)) return;
+            _declinedDart = (carrier, signal.Reply!);
+        }
         var speed = 18f * direction;
         hero.rb2d.linearVelocity = new Vector2(speed, 15.5f);
         hero.AddExtraAirMoveVelocity(new HeroController.DecayingVelocity {
@@ -147,7 +213,6 @@ internal partial class CoopSave {
             SkipBehaviour = HeroController.DecayingVelocity.SkipBehaviours.WhileMovingBackward,
             CancelOnTurn = true
         });
-        ShowRescueBurst(hero.transform.position + Vector3.down * .55f);
     }
 
     private void TickCarry(HeroController hero, bool enabled, float now) {
@@ -171,8 +236,7 @@ internal partial class CoopSave {
                 !hero.cState.attacking && _carryView.Finish()) return;
             _carryView.Clear();
         }
-        var safe = enabled && _lyingBodyHook != null && _tether.Mode == TetherMode.Idle &&
-            _tetherTap == null && _tetherHint == null && CanKeepCarrying(hero);
+        var safe = enabled && _lyingBodyHook != null && _tether.Mode == TetherMode.Idle && CanKeepCarrying(hero);
         var ready = safe && _carry.Peer == null && !Bracing &&
             hero.cState.onGround && !hero.cState.jumping && !hero.cState.dashing && !hero.cState.mantling &&
             !InputHandler.Instance.inputActions.Jump.WasPressed;
@@ -203,14 +267,9 @@ internal partial class CoopSave {
             else if (signal == default) nearby.Consider(id, delta.x, delta.y, hero.cState.facingRight);
         }
         if (grabs.Id is { } carrier && !EscapePressed() && !controls.Attack.IsPressed && !controls.Cast.IsPressed &&
-            CarryPeer(hero, carrier, now, out var partner, out var request) && _carry.Ride(carrier, request, now)) {
-            BeginCarry(hero);
-            hero.ResetInputQueues();
-            hero.AddInputBlocker(_carry);
-            _lastRideAt = now;
-            _carryHintUntil = now + 2f;
-            _carryHint = partner;
-            _carryView.Show(partner, hero.gameObject);
+            CarryPeer(hero, carrier, now, out var partner, out var request) &&
+            _carry.Ride(carrier, request, now, DartPayment(hero) != null)) {
+            BeginRide(hero, partner, now);
             return;
         }
         if (controls.Down.IsPressed || controls.Up.IsPressed || controls.Cast.IsPressed || controls.Attack.IsPressed ||
@@ -242,6 +301,11 @@ internal partial class CoopSave {
             EndCarry(true);
             return;
         }
+        if (AwaitingCatch(peer, now) && ActionPeer(peer, out var anchor)) {
+            _carryHint = anchor;
+            _carryView.Show(anchor, hero.gameObject);
+            return;
+        }
         if (_carry.Linked && _vitals.TryGetValue(peer, out var sample) && ActionPeer(peer, out _) &&
             sample.ReleasedCarry(_playerData[peer].LastRoomOrder, now)) {
             EndCarry(true);
@@ -254,7 +318,7 @@ internal partial class CoopSave {
         var previous = _carry.Mode;
         var direction = _carry.TakeThrow(peer, signal, now);
         if (direction != 0) {
-            LaunchPassenger(hero, direction, now);
+            LaunchPassenger(hero, peer, signal, now);
             return;
         }
         if (!_carry.Advance(peer, signal, now)) {
@@ -267,6 +331,7 @@ internal partial class CoopSave {
             _carryHintUntil = now + 2f;
         }
         if (_carry.Throwing) {
+            _carry.PowerThrow(peer, signal, SpendThrowSilk);
             _carryView.Launch(_carry.Signal.Direction);
             ShowRescueBurst(hero.transform.position + Vector3.down * .55f);
             return;

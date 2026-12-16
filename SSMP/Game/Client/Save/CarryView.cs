@@ -18,6 +18,7 @@ internal sealed class CarryView {
     private MeshRenderer? _body;
     private MeshRenderer _carrier = null!, _changing = null!;
     private tk2dSpriteAnimator _animator = null!;
+    private tk2dSpriteAnimator? _riderAnimator;
     private MeshFilter _figure = null!, _copy = null!;
     private SpriteRenderer _mask = null!, _cloak = null!;
     private readonly LineRenderer[] _silk = new LineRenderer[6];
@@ -67,6 +68,13 @@ internal sealed class CarryView {
         var arc = Mathf.Clamp01(elapsed / .18f);
         root.localScale = new Vector3(side, 1f, 1f);
         root.position = point + new Vector3(.16f * side, -.61f, -.08f);
+        if (_riderAnimator != null && _riderAnimator.CurrentClip?.name is
+            "Silk Charge Antic" or "Silk Charge Antic Zap" or "Silk Charge" or "Silk Charge Zap") {
+            if (_mask.enabled) SetVisible(false);
+            root.localRotation = Quaternion.identity;
+            DrawFigure(point, 1f, side);
+            return;
+        }
         if (elapsed < .18f) {
             root.localRotation = Quaternion.Euler(0f, 0f, side * 18f * Mathf.Sin(arc * Mathf.PI));
             var slack = Mathf.Clamp01(1f - elapsed / .09f);
@@ -294,6 +302,7 @@ internal sealed class CarryView {
         var shader = Shader.Find("Sprites/Default");
         if (shader == null) return false;
         _animator = carrier.GetComponent<tk2dSpriteAnimator>();
+        _riderAnimator = rider.GetComponent<tk2dSpriteAnimator>();
         _ink = new Material(shader);
         _root = new GameObject("SSMP Carry") { layer = carrier.layer };
         _changing = Part<MeshRenderer>("Change", 2);
@@ -352,6 +361,7 @@ internal sealed class CarryView {
         _throwDirection = 0;
         if (_body != null) _body.forceRenderingOff = false;
         _body = null;
+        _riderAnimator = null;
         _rider = null;
         ReleaseColour();
         Lowering = false;

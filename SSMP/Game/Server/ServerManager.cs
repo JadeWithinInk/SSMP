@@ -1064,6 +1064,7 @@ internal abstract partial class ServerManager {
              guarded.CurrentScene != playerData.CurrentScene)) return;
         if ((update.Kind is CoopSaveUpdateKind.CoopAid or CoopSaveUpdateKind.CoopGuard ||
              update.Kind == CoopSaveUpdateKind.TeammateVitals && (Client.Save.CarrySignal.IsAction(update.Part) ||
+                 Client.Save.TetherSignal.IsAction(update.Part) ||
                  update.Part is Client.Save.SilkSignal.Offer or Client.Save.SilkSignal.Live)) &&
             (update.RoomTargets != null || update.TargetId == CoopTargets.Everyone)) return;
         if (update.Kind is CoopSaveUpdateKind.HostSave or CoopSaveUpdateKind.WishBoardAvailability &&
