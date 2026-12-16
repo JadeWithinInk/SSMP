@@ -59,6 +59,11 @@ internal readonly record struct ComboShow(Guid Token, ComboForm Form, ComboPhase
     Vector2 A, Vector2 B, Vector2 C, Vector2 D, float Radius, float Duration) {
     internal bool LiveStorm => Phase == ComboPhase.Live && Form is ComboForm.Storm or ComboForm.Corridor;
 
+    internal bool ReplacesPierceTrail(ComboShow prior) =>
+        Form == ComboForm.Pierce && Phase == ComboPhase.Burst &&
+        prior.Form == ComboForm.Pierce && prior.Phase == ComboPhase.Live &&
+        First == prior.First && Second == prior.Second && FirstCast == prior.FirstCast && SecondCast == prior.SecondCast;
+
     internal CoopSaveUpdate Packet(ulong key, string scene, int visit, uint run, ulong sequence, float now) => new() {
         Kind = CoopSaveUpdateKind.SilkCombo, Key = key, Scene = scene, Part = ComboWire.Result,
         PartnerKey = Token.ToString("N"), Sequence = sequence, PartCount = (ushort) Form, PlayTime = now,
@@ -179,19 +184,46 @@ internal sealed class SilkCombo {
     private readonly List<(ushort Peer, ComboInput Input, float At)> _early = [];
     private readonly Dictionary<ushort, float> _left = [];
     private readonly Dictionary<(ushort, ushort), float> _sever = [];
+    private readonly List<ushort> _spentStorms = [];
     private float _since;
+
+    internal bool CanEnterStorm(ushort peer, bool host = true) {
+        if (!host) return !_spentStorms.Contains(peer);
+        foreach (var cast in _casts) {
+            if (cast.Peer == peer && !cast.Used && cast.Storming) return true;
+        }
+        return false;
+    }
+
+    internal void ObserveStormUse(ComboShow show, Func<ushort, bool> stillCasting) {
+        if (show.Phase != ComboPhase.Live || show.Form is not
+            (ComboForm.Storm or ComboForm.Corridor or ComboForm.Pierce or ComboForm.Web)) return;
+        Mark(show.First);
+        Mark(show.Second);
+        void Mark(ushort peer) {
+            if (peer != ComboWire.Self && stillCasting(peer) && !_spentStorms.Contains(peer)) _spentStorms.Add(peer);
+        }
+    }
+
+    internal void ReleaseStorms(Func<ushort, bool> stillCasting) {
+        for (var i = _spentStorms.Count - 1; i >= 0; i--) {
+            if (!stillCasting(_spentStorms[i])) _spentStorms.RemoveAt(i);
+        }
+    }
 
     internal void Clear(float now) {
         _casts.Clear();
         _early.Clear();
         _left.Clear();
         _sever.Clear();
+        _spentStorms.Clear();
         _since = now;
     }
 
     internal void Forget(ushort peer, float now) {
         _casts.RemoveAll(item => item.Peer == peer);
         _early.RemoveAll(item => item.Peer == peer);
+        _spentStorms.Remove(peer);
         _left[peer] = now;
     }
 
@@ -240,25 +272,32 @@ internal sealed class SilkCombo {
         Func<ushort, bool>? stillCasting = null) {
         Expire(now, stillCasting);
         ComboPair? best = null;
-        var linked = false;
+        var bestRank = -1;
         var nearest = float.PositiveInfinity;
         for (var i = 0; i < _casts.Count; i++) {
             var a = _casts[i];
             if (a.Used || a.State == ComboAction.Cancel) continue;
             for (var j = i + 1; j < _casts.Count; j++) {
                 var b = _casts[j];
-                if (b.Used || b.State == ComboAction.Cancel || a.Peer == b.Peer ||
-                    MathF.Abs(a.At - b.At) > Window && !(a.Storming && b.Storming)) continue;
+                if (b.Used || b.State == ComboAction.Cancel || a.Peer == b.Peer) continue;
+                var together = MathF.Abs(a.At - b.At) <= Window;
+                if (!together && !(a.Storming && b.Storming) &&
+                    !(a.State == ComboAction.DartEnd && b.Start.Action == ComboAction.Storm) &&
+                    !(b.State == ComboAction.DartEnd && a.Start.Action == ComboAction.Storm)) continue;
                 var distance = Vector2.DistanceSquared(a.Start.Position, b.Start.Position);
                 var relation = link(a.Peer, b.Peer);
                 var paired = relation == ComboLink.Linked;
-                if (relation == ComboLink.Blocked || linked && !paired || linked == paired && distance >= nearest ||
-                    Select(a, b, distance, paired, web, out var entry) is not { } form) continue;
+                if (relation == ComboLink.Blocked ||
+                    Select(a, b, distance, paired, web && together, out var entry) is not { } form) continue;
+                var rank = (paired ? 3 : 0) + (form switch { ComboForm.Cross => 2, ComboForm.Web => 0, _ => 1 });
+                if (rank < bestRank || rank == bestRank && distance >= nearest) continue;
+                if (form == ComboForm.Pierce && !paired &&
+                    AwaitCross(a.State == ComboAction.DartEnd ? a : b, now, link)) continue;
                 if (form == ComboForm.Sever && _sever.TryGetValue(Key(a, b), out var until) &&
                     MathF.Max(a.At, b.At) < until) continue;
                 best = new(a, b, form, entry);
                 nearest = distance;
-                linked = paired;
+                bestRank = rank;
             }
         }
         if (best is { } pair) {
@@ -267,6 +306,19 @@ internal sealed class SilkCombo {
                 _sever[Key(pair.A, pair.B)] = MathF.Max(pair.A.At, pair.B.At) + 4f;
         }
         return best;
+    }
+
+    private bool AwaitCross(ComboCast dart, float now, Func<ushort, ushort, ComboLink> link) {
+        if (now - dart.Changed >= .05f) return false;
+        var right = dart.End.X > dart.Start.Position.X;
+        foreach (var other in _casts) {
+            if (other.Used || other.State != ComboAction.Dart || other.Peer == dart.Peer ||
+                other.Start.Right == right || other.At > dart.Changed || MathF.Abs(other.At - dart.At) > Window ||
+                MathF.Abs(other.Start.Position.Y - dart.End.Y) > .65f ||
+                (other.Start.Position.X > dart.Start.Position.X) != right) continue;
+            if (link(dart.Peer, other.Peer) != ComboLink.Blocked) return true;
+        }
+        return false;
     }
 
     private static (ushort, ushort) Key(ComboCast a, ComboCast b) =>
@@ -305,7 +357,7 @@ internal sealed class SilkCombo {
         if (duration <= 0f) return false;
         var from = MathF.Max(0f, (storm.At - dart.At) / duration);
         var to = storm.State == ComboAction.StormEnd ? MathF.Min(1f, (storm.Changed - dart.At) / duration) : 1f;
-        if (from > to) return false;
+        if (from >= to) return false;
         return ThroughStorm(Vector2.Lerp(dart.Start.Position, dart.End, from),
             Vector2.Lerp(dart.Start.Position, dart.End, to), storm.Start.Position, out entry);
     }
@@ -318,10 +370,11 @@ internal sealed class SilkCombo {
         var direction = delta / length;
         var along = Vector2.Dot(centre - a, direction);
         var chord = StormRadius * StormRadius - Vector2.DistanceSquared(a + along * direction, centre);
-        if (chord < 0f) return false;
+        if (chord <= 0f) return false;
         var half = MathF.Sqrt(chord);
-        if (along + half < 0f || along - half > length) return false;
-        entry = a + MathF.Max(0f, along - half) * direction;
+        var begin = MathF.Max(0f, along - half);
+        if (MathF.Min(length, along + half) - begin < .0001f) return false;
+        entry = a + begin * direction;
         return true;
     }
 
