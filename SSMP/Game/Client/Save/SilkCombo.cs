@@ -57,6 +57,8 @@ internal readonly record struct ComboInput(ComboAction Action, uint Run, ulong S
 internal readonly record struct ComboShow(Guid Token, ComboForm Form, ComboPhase Phase, int Mask,
     ushort First, ushort Second, ulong FirstCast, ulong SecondCast,
     Vector2 A, Vector2 B, Vector2 C, Vector2 D, float Radius, float Duration) {
+    internal bool LiveStorm => Phase == ComboPhase.Live && Form is ComboForm.Storm or ComboForm.Corridor;
+
     internal CoopSaveUpdate Packet(ulong key, string scene, int visit, uint run, ulong sequence, float now) => new() {
         Kind = CoopSaveUpdateKind.SilkCombo, Key = key, Scene = scene, Part = ComboWire.Result,
         PartnerKey = Token.ToString("N"), Sequence = sequence, PartCount = (ushort) Form, PlayTime = now,
@@ -101,6 +103,7 @@ internal sealed class ComboCast(ushort peer, ComboInput input, float at) {
     internal float Extended = float.NegativeInfinity;
     internal Vector2 End = input.Position;
     internal bool Healed => State is ComboAction.Heal or ComboAction.HealFull;
+    internal bool Storming => State is ComboAction.Storm or ComboAction.Extend;
 
     internal bool Is(ushort actor, ComboInput signal) =>
         Peer == actor && Start.Run == signal.Run && Start.Serial == signal.Serial;
@@ -140,6 +143,33 @@ internal readonly record struct ComboPair(ComboCast A, ComboCast B, ComboForm Fo
     internal bool Grow => MathF.Abs(A.Extended - B.Extended) <= SilkCombo.Window;
     internal bool FinalWave => A.State == ComboAction.StormEnd && B.State == ComboAction.StormEnd &&
         MathF.Abs(A.Changed - B.Changed) <= .3f;
+    internal int EndedStorm => A.State == ComboAction.StormEnd ? 1 : B.State == ComboAction.StormEnd ? 2 : 0;
+}
+
+internal sealed class StormMotion(float started, float radius) {
+    private float _from = radius;
+    private float _target = radius;
+    private float _grown;
+    private float _released = float.PositiveInfinity;
+
+    internal float Age(float now) => MathF.Max(0f, now - started);
+
+    private static float Ease(float t) {
+        t = System.Math.Clamp(t, 0f, 1f);
+        return t * t * (3f - 2f * t);
+    }
+
+    internal float Radius(float now) => _from + (_target - _from) * Ease((now - _grown) / .075f);
+    internal float Fold(float now) => Ease((now - _released) / .12f);
+    internal float Opacity(float now) => 1f - Ease(Age(now) / .12f) * (1f - Fold(now)) * .94f;
+
+    internal void Refresh(float now, float target, bool closing) {
+        if (closing) _released = MathF.Min(_released, now);
+        if (target <= _target || !float.IsPositiveInfinity(_released)) return;
+        _from = Radius(now);
+        _target = target;
+        _grown = now;
+    }
 }
 
 internal sealed class SilkCombo {
@@ -165,10 +195,12 @@ internal sealed class SilkCombo {
         _left[peer] = now;
     }
 
-    internal void Expire(float now) {
+    private void Expire(float now, Func<ushort, bool>? stillCasting = null) {
         for (var i = _casts.Count - 1; i >= 0; --i) {
             var cast = _casts[i];
-            if (now - cast.Changed > (cast.Used ? 6f : Window + 1f)) _casts.RemoveAt(i);
+            if (now - cast.Changed <= (cast.Used ? 6f : Window + 1f)) continue;
+            if (!cast.Used && cast.Storming && (stillCasting == null || stillCasting(cast.Peer))) continue;
+            _casts.RemoveAt(i);
         }
         for (var i = _early.Count - 1; i >= 0; --i) {
             if (now - _early[i].At > 1f) _early.RemoveAt(i);
@@ -188,6 +220,11 @@ internal sealed class SilkCombo {
             return true;
         }
         if (_casts.Count >= 128) return false;
+        foreach (var prior in _casts) {
+            if (prior.Peer != peer || prior.Used || !prior.Storming) continue;
+            if (prior.Start.Run == input.Run && prior.Start.Serial > input.Serial) return false;
+            prior.State = ComboAction.Cancel;
+        }
         var cast = new ComboCast(peer, input, at);
         _casts.Add(cast);
         for (var i = _early.Count - 1; i >= 0; --i) {
@@ -199,8 +236,9 @@ internal sealed class SilkCombo {
         return true;
     }
 
-    internal ComboPair? Match(float now, bool web, Func<ushort, ushort, ComboLink> link) {
-        Expire(now);
+    internal ComboPair? Match(float now, bool web, Func<ushort, ushort, ComboLink> link,
+        Func<ushort, bool>? stillCasting = null) {
+        Expire(now, stillCasting);
         ComboPair? best = null;
         var linked = false;
         var nearest = float.PositiveInfinity;
@@ -210,7 +248,7 @@ internal sealed class SilkCombo {
             for (var j = i + 1; j < _casts.Count; j++) {
                 var b = _casts[j];
                 if (b.Used || b.State == ComboAction.Cancel || a.Peer == b.Peer ||
-                    MathF.Abs(a.At - b.At) > Window) continue;
+                    MathF.Abs(a.At - b.At) > Window && !(a.Storming && b.Storming)) continue;
                 var distance = Vector2.DistanceSquared(a.Start.Position, b.Start.Position);
                 var relation = link(a.Peer, b.Peer);
                 var paired = relation == ComboLink.Linked;

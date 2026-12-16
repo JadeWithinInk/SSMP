@@ -18,6 +18,8 @@ internal static class SilkComboCheck {
     internal static void Run() {
         Wire();
         Pairing();
+        StormOverlap();
+        StormTiming();
         Darts();
         Finish();
         Console.WriteLine("Silk combos passed: authority, event order, timing, geometry, cooldowns and settlement.");
@@ -64,7 +66,8 @@ internal static class SilkComboCheck {
         Require(Send(2, second) && Match() is { Form: ComboForm.Storm } && Match() == null &&
             !Send(2, second), "Inclusive half-second window or single use failed.");
         book.Clear(9);
-        Require(Send(3, second with { Time = 10.501f }) && Send(1, first) && Match() == null, "Window widened.");
+        Require(Send(3, Cast(ComboAction.Silk, 1, 10.501f)) && Send(1, first) && Match() == null,
+            "A different silk skill bypassed the half-second window.");
         book.Clear(9);
         Require(Send(2, second with { Position = new(9, 2) }) && Send(1, first) &&
             Match() is { Form: ComboForm.Corridor }, "Distant storms failed.");
@@ -87,6 +90,66 @@ internal static class SilkComboCheck {
         Require(!Send(1, first) && Send(2, second) && Match() == null, "Departure left a stale cast.");
         book.Clear(10.55f);
         Require(!Send(2, second), "An earlier scene's cast survived reset.");
+    }
+
+    private static void StormOverlap() {
+        var book = new SilkCombo();
+        void Signal(ushort id, ComboAction action, float at, float x = 1f, ulong serial = 1) =>
+            book.Accept(id, Cast(action, x, at, serial), at, at);
+        ComboPair? Match(float now) => book.Match(now, true, (_, _) => ComboLink.Free);
+        Signal(1, ComboAction.Storm, 0f);
+        Signal(1, ComboAction.Extend, .4f);
+        Signal(2, ComboAction.Storm, .6f, 5);
+        Require(Match(.6f) is { Form: ComboForm.Storm, A.At: 0, A.Changed: .4f, B.At: .6f },
+            "A teammate could not join an active storm after 600 ms without resetting its clock.");
+        Signal(3, ComboAction.Storm, .61f);
+        Require(Match(.61f) == null, "A third storm reused a matched cast.");
+        foreach (var end in new[] { ComboAction.StormEnd, ComboAction.Cancel }) {
+            book.Clear(1);
+            Signal(1, ComboAction.Storm, 1);
+            Signal(1, end, 1.3f);
+            Signal(2, ComboAction.Storm, 1.31f);
+            Require(Match(1.31f) == null, "An ended or interrupted storm was revived.");
+        }
+        book.Clear(2);
+        Signal(1, ComboAction.Storm, 2);
+        Signal(2, ComboAction.Storm, 4, 12);
+        Require(Match(4) is { Form: ComboForm.Corridor }, "An active storm expired while still casting.");
+        book.Clear(5);
+        Signal(1, ComboAction.Storm, 5);
+        Signal(1, ComboAction.Storm, 5.2f, 12, 2);
+        Signal(1, ComboAction.StormEnd, 5.3f, 12, 2);
+        Signal(2, ComboAction.Storm, 5.4f);
+        Require(Match(5.4f) == null, "A superseded storm remained available.");
+        book.Clear(6);
+        Signal(1, ComboAction.Storm, 6);
+        Signal(2, ComboAction.Storm, 8, 12);
+        Require(book.Match(8, true, (_, _) => ComboLink.Free, id => id != 1) == null,
+            "A missing end signal left a stale storm in the room.");
+    }
+
+    private static void StormTiming() {
+        var motion = new StormMotion(0, 4.5f);
+        Require(motion.Opacity(0) == 1f && motion.Opacity(.15f) < .1f, "Native storms did not fade.");
+        var previous = 4.5f;
+        for (var i = 0; i < 3; ++i) {
+            var start = .2f * (i + 1);
+            var next = previous + .48f;
+            motion.Refresh(start, next, false);
+            for (var frame = 0; frame < 8; frame++) {
+                var at = start + frame / 60f;
+                var radius = motion.Radius(at);
+                Require(radius >= previous && radius <= next && motion.Age(at) == at,
+                    "An extension reset the rotation or shrank the storm.");
+                previous = radius;
+            }
+            Require(previous == next, "Extension did not reach the new boundary.");
+        }
+        motion.Refresh(1, previous, true);
+        motion.Refresh(1.06f, previous + .48f, false);
+        Require(motion.Fold(1) == 0f && motion.Fold(1.06f) is > 0f and < 1f && motion.Fold(1.13f) == 1f &&
+            motion.Radius(1.2f) == previous && motion.Opacity(1.2f) == 1f,
+            "A late extension kept the combined visual alive or hid the remaining storm.");
     }
 
     private static void Darts() {
@@ -163,7 +226,8 @@ internal static class SilkComboCheck {
         book.Accept(2, Cast(ComboAction.Extend, 2, 10.4f), 10.4f, 10.4f);
         Require(pair.Grow, "Paired extensions were lost.");
         book.Accept(1, Cast(ComboAction.StormEnd, 1, 11), 11, 11);
-        Require(!pair.FinalWave && book.Accept(2, Cast(ComboAction.StormEnd, 2, 11.2f), 11.2f, 11.2f) &&
+        Require(pair.EndedStorm == 1 && !pair.FinalWave &&
+            book.Accept(2, Cast(ComboAction.StormEnd, 2, 11.2f), 11.2f, 11.2f) &&
             pair.FinalWave, "A paired finish did not emit exactly one wave.");
     }
 }
