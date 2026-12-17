@@ -103,6 +103,7 @@ internal readonly record struct ComboShow(Guid Token, ComboForm Form, ComboPhase
 
     internal static bool Read(CoopSaveUpdate data, ulong key, string scene, int visit, out ComboShow show) {
         show = default;
+        if (!SilkCombo.CrosscutEnabled && data.PartCount == (ushort) ComboForm.Cross) return false;
         if (data.Part != ComboWire.Result || data.PartCount > (ushort) ComboForm.Cocoon ||
             !Guid.TryParseExact(data.PartnerKey, "N", out var token) || token == Guid.Empty ||
             data.Amounts is not [_, _, >= 0 and <= (int) ComboPhase.Stop, >= 0 and <= 3,
@@ -225,6 +226,7 @@ internal sealed class StormMotion(float started, float radius) {
 }
 
 internal sealed class SilkCombo {
+    internal static bool CrosscutEnabled => false;
     internal const float Window = .5f;
     internal const float StormRadius = 2.5f;
     internal const float WebRadius = .065f;
@@ -357,7 +359,7 @@ internal sealed class SilkCombo {
                     continue;
                 var rank = (paired ? 3 : 0) + (form switch { ComboForm.Cross => 2, ComboForm.Web => 0, _ => 1 });
                 if (rank < bestRank || rank == bestRank && distance >= nearest) continue;
-                if (form == ComboForm.Pierce && !paired &&
+                if (CrosscutEnabled && form == ComboForm.Pierce && !paired &&
                     AwaitCross(a.State == ComboAction.DartEnd ? a : b, now, link)) continue;
                 if (form == ComboForm.Sever && _sever.TryGetValue(Key(a, b), out var until) &&
                     MathF.Max(a.At, b.At) < until) continue;
@@ -409,7 +411,8 @@ internal sealed class SilkCombo {
         if (x.Action == ComboAction.Dart || y.Action == ComboAction.Dart) {
             if (x.Action == ComboAction.Dart && a.State != ComboAction.DartEnd ||
                 y.Action == ComboAction.Dart && b.State != ComboAction.DartEnd) return null;
-            if (x.Action == y.Action && Intersection(x.Position, a.End, y.Position, b.End, out _, out _))
+            if (CrosscutEnabled && x.Action == y.Action &&
+                Intersection(x.Position, a.End, y.Position, b.End, out _, out _))
                 return ComboForm.Cross;
             var (dart, storm) = x.Action == ComboAction.Dart ? (a, b) : (b, a);
             if (storm.Start.Action == ComboAction.Storm && EntersStorm(dart, storm, out entry)) return ComboForm.Pierce;
