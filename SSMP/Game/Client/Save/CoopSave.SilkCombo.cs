@@ -15,6 +15,7 @@ internal partial class CoopSave {
         internal readonly StormMotion? Storm = show.LiveStorm ? new(started, show.Radius) : null;
         internal readonly StormVisibility? Visibility = show.LiveStorm ? new() : null;
         internal LanceAttack? Lance;
+        internal readonly GuardBattle? Guard = show.Form == ComboForm.StormGuard ? new() : null;
         internal float Started = started;
         internal float NextHit;
         internal float GrewAt = pair is { } active ? Mathf.Max(active.A.At, active.B.At) : float.NegativeInfinity;
@@ -157,6 +158,10 @@ internal partial class CoopSave {
             if (offset == null) return;
             var at = data.PlayTime + offset.Value;
             if (!float.IsFinite(at) || at < _comboSince || now - at is < -.1f or > 1f) return;
+            if (data.StateName == StormReport.Name) {
+                if (StormReport.Read(data, out var report)) ReceiveStormReport(peer, report, at);
+                return;
+            }
             if (host) {
                 if (!ComboInput.Read(data, _checkKey, _visitRoom, _visit, out var input) ||
                     !ActionPeer(peer, out var player)) return;
@@ -206,6 +211,10 @@ internal partial class CoopSave {
         }
         for (var i = _comboEffects.Count - 1; i >= 0; i--) {
             var prior = _comboEffects[i];
+            if (prior.Show.Token == show.Token && (prior.Guard != null || show.Form == ComboForm.StormGuard)) {
+                if (StormGuard.Follows(prior.Show, show)) ApplyStormGuard(prior, show, started);
+                return;
+            }
             if (prior.Show.Token == show.Token && show.Phase == ComboPhase.Live &&
                 prior.Show.Phase == ComboPhase.Live) {
                 if (show.Form == ComboForm.Lance || prior.Show.Form == ComboForm.Lance) {
@@ -251,6 +260,7 @@ internal partial class CoopSave {
         if (show.Phase == ComboPhase.Stop) return;
         var effect = new ComboEffect(show, started, pair) { Lance = lance };
         _comboEffects.Add(effect);
+        if (effect.Guard != null) ApplyStormGuard(effect, show, started);
         if (show.Form == ComboForm.Lance) ShowLanceContact(effect, show, 0, latency);
         if (impact) effect.View.WebHit(ComboVector(show.C), latency);
         if (show.LiveStorm && show.Mask != 0) effect.Storm!.Refresh(started, show.Radius, true);
@@ -267,6 +277,7 @@ internal partial class CoopSave {
         var effect = _comboEffects[index];
         _comboEffects.RemoveAt(index);
         var show = effect.Show;
+        if (effect.Guard != null) EndStormGuard(effect);
         if (cancel && show.Form == ComboForm.Cocoon && show.Phase == ComboPhase.Live) {
             if (show.First == ComboWire.Self) EndTwinCocoon(show.FirstCast, false, false);
             if (show.Second == ComboWire.Self) EndTwinCocoon(show.SecondCast, false, false);
@@ -292,6 +303,7 @@ internal partial class CoopSave {
         _comboReceipts.Clear();
         while (_comboEffects.Count != 0) RemoveCombo(_comboEffects.Count - 1);
         ClearTwinCocoon();
+        ClearStormGuard();
         ClearComboCasts();
     }
 
@@ -299,7 +311,8 @@ internal partial class CoopSave {
         var a = pair.A;
         var b = pair.B;
         if (pair.Form == ComboForm.Pierce && b.Start.Action == ComboAction.Dart ||
-            pair.Form == ComboForm.Lance && b.Start.Action == ComboAction.Silk) (a, b) = (b, a);
+            pair.Form == ComboForm.Lance && b.Start.Action == ComboAction.Silk ||
+            pair.Form == ComboForm.StormGuard && b.Start.Action == ComboAction.Storm) (a, b) = (b, a);
         var (radius, duration) = pair.Form switch {
             ComboForm.Web => (SilkCombo.WebRadius, SilkCombo.WebDuration),
             ComboForm.Storm => (SilkCombo.StormRadius * 1.8f, 2f),
@@ -307,13 +320,16 @@ internal partial class CoopSave {
             ComboForm.Cross => (1.45f, .55f),
             ComboForm.Pierce => (.85f, SilkComboView.RiftDuration),
             ComboForm.Lance => (SpiralLance.Radius, SpiralLance.Lifetime),
+            ComboForm.StormGuard => (SilkCombo.StormRadius, StormGuard.Window),
             ComboForm.Sever => (.55f, .42f),
             _ => (1.45f, 3f)
         };
         var show = new ComboShow(Guid.NewGuid(), pair.Form, ComboPhase.Live, 0, a.Peer, b.Peer,
             a.Start.Serial, b.Start.Serial, a.Start.Position, b.Start.Position, default, default, radius, duration);
         LanceAttack? lance = null;
-        if (pair.Form == ComboForm.Lance) {
+        if (pair.Form == ComboForm.StormGuard) {
+            show = show with { C = new(Mathf.Max(0f, Time.unscaledTime - b.At), 0f) };
+        } else if (pair.Form == ComboForm.Lance) {
             lance = BeginLance(ref show, pair.Entry);
             if (lance == null) return;
         } else if (pair.Form == ComboForm.Cross) {
@@ -354,6 +370,7 @@ internal partial class CoopSave {
             if (EncounterDps.Paused?.Invoke() == true) return;
             if (!host) _combos.ReleaseStorms(StillCastingStorm);
             TickComboCasts();
+            SettleStormHit();
             TickTwinCocoon();
             if (_comboPlaying && !playing) _combos.Forget(ComboWire.Self, now);
             _comboPlaying = playing;
@@ -363,7 +380,7 @@ internal partial class CoopSave {
                     _comboVersions.Remove(item.Token);
             }
             if (host) {
-                while (_combos.Match(now, silk, ComboRelation, StillCastingStorm, StillBinding, LanceOpen) is { } pair)
+                while (_combos.Match(now, silk, ComboRelation, StillCastingStorm, StillBinding, LanceOpen, GuardOpen) is { } pair)
                     BeginCombo(pair);
                 while (_combos.TakeLinkedWeb(WebPartner) is { } web) {
                     if (silk) BeginLinkedWeb(web);
@@ -379,8 +396,15 @@ internal partial class CoopSave {
                     show.Phase == ComboPhase.Live && show.Form == ComboForm.Cocoon &&
                     (((Vector2) (first.transform.position - second.transform.position)).sqrMagnitude > 36f ||
                      !OpenNeedlePath(first.transform, second.transform))) {
-                    if (host) SendCombo(show with { Phase = ComboPhase.Stop }, fx.Pair);
-                    else RemoveCombo(i);
+                    if (host && fx.Guard == null) SendCombo(show with { Phase = ComboPhase.Stop }, fx.Pair);
+                    else {
+                        if (host) StopStormGuard(fx);
+                        RemoveCombo(i);
+                    }
+                    continue;
+                }
+                if (fx.Guard != null) {
+                    if (!TickStormGuard(fx, first, second)) RemoveCombo(i);
                     continue;
                 }
                 var age = Time.time - fx.Started;

@@ -897,7 +897,8 @@ internal partial class CoopSave {
 
         // What hits the player is written down as it was when the game told it of the hurt, if it did, since what it
         // does on that can take it away (OnHurtSourceTold), and as it is after the hurt otherwise
-        if (!_replayingTwinHit && (TryGuardDamage(self, go, damageAmount, hazardType, damagePropertyFlags, damageSide) ||
+        if (!_replayingTwinHit && (TryStormGuard(self, go, damageAmount, hazardType, damagePropertyFlags, damageSide, playWoundAudio) ||
+            TryGuardDamage(self, go, damageAmount, hazardType, damagePropertyFlags, damageSide) ||
             TryTwinBlock(self, go, damageAmount, hazardType, damagePropertyFlags, damageSide, playWoundAudio))) return;
         var healthBefore = PlayerData.instance == null ? 0 : PlayerData.instance.health;
         var (lastSource, lastSourceText) = (_hurtSource, _hurtSourceText);

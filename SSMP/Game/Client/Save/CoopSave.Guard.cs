@@ -25,6 +25,7 @@ internal partial class CoopSave {
 
     private void OnGuardActivation(Action<DamageHero> orig, DamageHero self) {
         if (ReferenceEquals(_blockedContact, self)) _blockedContact = null;
+        if (ReferenceEquals(_stormContact, self)) _stormContact = null;
         _twin.Activate(self);
         orig(self);
     }

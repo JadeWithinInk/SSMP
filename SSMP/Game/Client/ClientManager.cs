@@ -444,6 +444,7 @@ internal class ClientManager {
         _coopSave.ParryStrike = _coopHits.StrikeWithParry;
         _coopHits.SilkDownstrike += _coopSave.OnSilkDownstrike;
         _coopHits.SuccessfulGuard = _coopSave.TellGuard;
+        _coopHits.SuccessfulStitch = _coopSave.TellStitch;
         _coopHits.CreatureHitEvent += _coopSave.NoteVitalsCombat;
         _minigameCoop = new MinigameCoop(netClient, _playerData, () => _coopSave.CheckedMemberIds, uiManager);
         _coopStateCheck = new CoopStateCheck(

@@ -2669,6 +2669,14 @@ internal partial class CoopHits {
     /// to go to the partner.
     /// </summary>
     private void OnFsmSendEvent(Action<PlayMakerFSM, string> orig, PlayMakerFSM self, string eventName) {
+        if (eventName == "PARRIED" && !_isReplaying && !_isMakingRemoteHit && !TakesAnothersBlow &&
+            _parryAttack != null && _parryAttack.TryGetComponent<DamageHero>(out var source) &&
+            HeroController.SilentInstance is { } defender && self == defender.silkSpecialFSM &&
+            self.ActiveStateName == "Parry Stance") {
+            orig(self, eventName);
+            if (self.ActiveStateName == ParryClashState) SuccessfulStitch?.Invoke(source);
+            return;
+        }
         if (eventName == "NAIL CLASH" && !_isReplaying && !_isMakingRemoteHit && !TakesAnothersBlow &&
             !_grabWonClash && _clashAttack != null && HeroController.SilentInstance is { } hero &&
             hero != null && self == hero.sprintFSM) {

@@ -51,11 +51,24 @@ internal partial class CoopSave {
             } else if (_comboCasting == ComboAction.Dart) {
                 FinishComboCast(clip is Clip.SilkChargeRecover or Clip.SilkChargeRecoverZap or Clip.SilkChargeEnd
                     ? ComboAction.DartEnd : ComboAction.Cancel);
+            } else if (_comboCasting == ComboAction.Silk && _comboCastingSerial != 0 &&
+                _comboCastingSerial == _stitchSerial && clip != Clip.ParryClash) {
+                FinishComboCast(ComboAction.Cancel);
             } else {
                 ClearComboCasts();
             }
             if (next is not { } action || !ComboReady) return;
             var hero = HeroController.instance;
+            if (clip is Clip.ParryStance or Clip.ParryStanceGround) {
+                _comboCasting = action;
+                _comboCastingSerial = ++_comboCastId;
+                StartStitch(_comboCastingSerial);
+                var link = ActionSettings().CoopCrossSilk ? WebPartner(ComboWire.Self) : null;
+                var input = new ComboInput(action, GuardClock.RunId, _comboCastingSerial, Time.unscaledTime,
+                    ComboPoint(SilkHand(hero.gameObject)), hero.cState.facingRight) { LinkPair = link?.Pair, Stitch = true };
+                PublishCombo(input, link);
+                return;
+            }
             if (clip == Clip.NeedleThrowThrowing && LanceDamager(hero.gameObject)?.GetComponent<Collider2D>() is { } blade) {
                 _comboCasting = action;
                 _comboCastingSerial = ++_comboCastId;
