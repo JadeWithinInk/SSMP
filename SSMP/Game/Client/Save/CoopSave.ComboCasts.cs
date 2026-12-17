@@ -5,9 +5,17 @@ using Clip = SSMP.Animation.AnimationClip;
 namespace SSMP.Game.Client.Save;
 
 internal partial class CoopSave {
+    private sealed class ThrownSpear(ComboInput input, SeenSilk? link, Collider2D blade) {
+        internal ComboInput Input = input;
+        internal readonly SeenSilk? Link = link;
+        internal readonly Collider2D Blade = blade;
+        internal int Peak;
+    }
+
     private ComboAction? _comboCasting;
     private ulong _comboCastingSerial;
     private bool _comboNailsPending;
+    private ThrownSpear? _comboSpear;
     private Vector2 _comboDartLast;
     private SilkComboView? _piercePreview;
     private Vector2 _pierceEntry;
@@ -33,6 +41,10 @@ internal partial class CoopSave {
                 _ => null
             };
             if (next == _comboCasting) return;
+            if (_comboSpear != null) {
+                if (clip is Clip.NeedleThrowOut or Clip.NeedleThrowThread or Clip.NeedleThrowBurst) return;
+                if (ComboReady) SampleSpear(_comboSpear, true);
+            }
             if (_comboCasting == ComboAction.Storm) {
                 FinishComboCast(clip is Clip.AirSphereEnd or Clip.AirSphereDissipate
                     ? ComboAction.StormEnd : ComboAction.Cancel);
@@ -44,6 +56,15 @@ internal partial class CoopSave {
             }
             if (next is not { } action || !ComboReady) return;
             var hero = HeroController.instance;
+            if (clip == Clip.NeedleThrowThrowing && LanceDamager(hero.gameObject)?.GetComponent<Collider2D>() is { } blade) {
+                _comboCasting = action;
+                _comboCastingSerial = ++_comboCastId;
+                var link = ActionSettings().CoopCrossSilk ? WebPartner(ComboWire.Self) : null;
+                var input = new ComboInput(action, GuardClock.RunId, _comboCastingSerial, Time.unscaledTime,
+                    ComboPoint(SilkHand(hero.gameObject)), hero.cState.facingRight) { LinkPair = link?.Pair };
+                _comboSpear = new(input, link, blade);
+                return;
+            }
             if (clip == Clip.SilkBossNeedleCast && hero.silkSpecialFSM?.ActiveStateName == "BossNeedle Antic") {
                 _comboCasting = action;
                 _comboNailsPending = true;
@@ -58,10 +79,46 @@ internal partial class CoopSave {
         }
     }
 
+    private void SampleSpear(ThrownSpear spear, bool close) {
+        var input = spear.Input;
+        var elapsed = Mathf.RoundToInt((Time.unscaledTime - input.Time) * 1000f);
+        var prior = input.Spear ?? Array.Empty<int>();
+        close |= elapsed is < 0 or >= SpearFlight.MaxMillis;
+        if (!close && spear.Blade != null && spear.Blade.isActiveAndEnabled) {
+            var bounds = spear.Blade.bounds;
+            var distance = input.Right ? bounds.max.x - input.Position.X : input.Position.X - bounds.min.x;
+            var reach = Mathf.RoundToInt(distance * 1000f);
+            if (reach > SpearFlight.Reach(spear.Peak) && reach <= SpearFlight.MaxReach) {
+                if (spear.Peak == 0) input = input with { Position = new(input.Position.X, bounds.center.y) };
+                spear.Peak = SpearFlight.Sample(elapsed, reach);
+                if (prior.Length > 0 && reach - SpearFlight.Reach(prior[^1]) < 1000) return;
+                close = prior.Length == SpearFlight.Samples - 1;
+            } else if (reach == SpearFlight.Reach(spear.Peak)) {
+                return;
+            } else {
+                close = true;
+            }
+        } else if (!close && spear.Peak == 0) {
+            return;
+        } else {
+            close = true;
+        }
+        if (close) _comboSpear = null;
+        if (spear.Peak != 0) {
+            if (prior.Length == 0 || prior[^1] != spear.Peak) prior = [.. prior, spear.Peak];
+            spear.Input = input = input with { Spear = close ? [.. prior, 0] : prior };
+        }
+        PublishCombo(input, spear.Link);
+    }
+
     private void TickComboCasts() {
-        if (!_comboNailsPending && _comboCasting is not (ComboAction.Storm or ComboAction.Dart)) return;
+        if (_comboSpear == null && !_comboNailsPending && _comboCasting is not (ComboAction.Storm or ComboAction.Dart)) return;
         if (!ComboReady) {
             FinishComboCast(ComboAction.Cancel);
+            return;
+        }
+        if (_comboSpear is { } spear) {
+            SampleSpear(spear, false);
             return;
         }
         var hero = HeroController.instance;
@@ -129,6 +186,7 @@ internal partial class CoopSave {
         _comboCasting = null;
         _comboCastingSerial = 0;
         _comboNailsPending = false;
+        _comboSpear = null;
         _piercePreview?.Clear();
         _piercePreview = null;
         _pierceCaster = null;
