@@ -40,6 +40,14 @@ internal sealed class CarryView {
         Draw(Time.time - _start);
     }
 
+    internal void CatchFromTether(GameObject carrier, GameObject rider) {
+        Clear();
+        if (!Prepare(carrier, rider)) return;
+        _pickup += Vector3.up * .38f;
+        _start -= Shift + .016f;
+        Draw(Time.time - _start);
+    }
+
     internal void Lower() {
         if (_root == null || Lowering) return;
         Lowering = true;

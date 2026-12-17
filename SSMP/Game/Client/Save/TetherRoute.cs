@@ -42,6 +42,47 @@ internal static class TetherRoute {
         return false;
     }
 
+    internal static bool TryPull(Vector2 from, Vector2 anchor, Func<Vector2, Vector2, TetherClearance> sweep,
+        Func<Vector2, bool> supported, List<Vector2> path, bool grab) {
+        if (!TryApproach(from, anchor, sweep, supported, path)) return false;
+        var end = path[^1];
+        var gap = from.X - anchor.X;
+        if (!grab && MathF.Abs(gap) > 3.8f) {
+            var apart = new Vector2(anchor.X + MathF.Sign(gap) * 1.72f, end.Y);
+            if (supported(apart) && sweep(apart, end) == TetherClearance.Clear) end = apart;
+        }
+
+        var delta = end - from;
+        var distance = delta.Length();
+        if (distance < 1.6f || MathF.Abs(delta.X) < 1.1f) return true;
+        var count = System.Math.Clamp((int) MathF.Ceiling(distance / .31f), 9, 36);
+        var rise = System.Math.Clamp((delta.Y - .25f) / 2.25f, 0f, 1f);
+        var lift = System.Math.Clamp(distance * .154f, .29f, 1.34f) + rise * .76f;
+        var original = path.Count;
+        for (var pass = 0; pass < 4; pass++) {
+            var previous = from;
+            var length = 0f;
+            for (var i = 1; i <= count; i++) {
+                var t = (float) i / count;
+                var along = t + (t * (.41f + .59f * t) - t) * rise;
+                var up = t + (1f - MathF.Pow(1f - t, 3f) - t) * rise;
+                var height = lift * MathF.Sin(t * MathF.PI) * (1f + rise * (.36f - .64f * t));
+                var point = i == count ? end : from + new Vector2(delta.X * along, delta.Y * up + height);
+                length += Vector2.Distance(previous, point);
+                if (length > MaxLength || sweep(previous, point) != TetherClearance.Clear) break;
+                path.Add(point);
+                previous = point;
+            }
+            if (path.Count == original + count) {
+                path.RemoveRange(0, original);
+                return true;
+            }
+            path.RemoveRange(original, path.Count - original);
+            lift *= .62f;
+        }
+        return true;
+    }
+
     internal static bool TryPlan(Vector2 from, Vector2 anchor,
         Func<Vector2, Vector2, TetherClearance> sweep, List<Vector2> path) {
         path.Clear();

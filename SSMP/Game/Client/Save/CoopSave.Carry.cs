@@ -102,7 +102,7 @@ internal partial class CoopSave {
 
     private bool AwaitingCatch(ushort id, float now) =>
         _vitals.TryGetValue(id, out var sample) && _playerData.TryGetValue(id, out var player) &&
-        _carry.AwaitingCatch(id, sample.Tether(player.LastRoomOrder, now), now);
+        _carry.AwaitingCatch(id, sample.TetherAtStep(player.LastRoomOrder, now, TetherStepTolerance), now);
 
     private void StepCarry(HeroController hero) {
         try {
@@ -145,14 +145,15 @@ internal partial class CoopSave {
         _vitalsNext = _vitalsRefresh = 0f;
     }
 
-    private void BeginRide(HeroController hero, GameObject carrier, float now) {
+    private void BeginRide(HeroController hero, GameObject carrier, float now, bool fromPull = false) {
         BeginCarry(hero);
         hero.ResetInputQueues();
         hero.AddInputBlocker(_carry);
         _lastRideAt = now;
         _carryHintUntil = now + 2f;
         _carryHint = carrier;
-        _carryView.Show(carrier, hero.gameObject);
+        if (fromPull) _carryView.CatchFromTether(carrier, hero.gameObject);
+        else _carryView.Show(carrier, hero.gameObject);
     }
 
     private int SpendThrowSilk() {

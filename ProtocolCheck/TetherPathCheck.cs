@@ -46,6 +46,7 @@ internal static class TetherPathCheck {
         }
         Require(TetherRoute.TryPlan(start, new Vector2(6f, 8f), Platform, path), "The reach boundary must be inclusive.");
         CheckLanding(path);
+        CheckPull(path);
         Console.WriteLine("Tether paths passed: reach, ledges, barriers, stale paths, spacing and narrow landings.");
     }
 
@@ -84,6 +85,39 @@ internal static class TetherPathCheck {
         Require(TetherRoute.TryApproach(Vector2.Zero, flat,
             (a, b) => a == Vector2.Zero && b.X < 7f ? TetherClearance.Forbidden : TetherClearance.Clear,
             _ => true, path) && path[0].X >= 7f, "The shorter route must also pass collision checks.");
+    }
+
+    private static void CheckPull(List<Vector2> path) {
+        static TetherClearance Clear(Vector2 _, Vector2 __) => TetherClearance.Clear;
+        static TetherClearance Ceiling(Vector2 a, Vector2 b) =>
+            MathF.Max(a.Y, b.Y) > .1f ? TetherClearance.Terrain : TetherClearance.Clear;
+        static TetherClearance Hazard(Vector2 a, Vector2 b) =>
+            b.X > 3f && b.Y > .12f ? TetherClearance.Forbidden : TetherClearance.Clear;
+
+        var start = Vector2.Zero;
+        var flat = new Vector2(8f, 0f);
+        Require(TetherRoute.TryPull(start, flat, Clear, _ => true, path, false) && path.Count == 21 &&
+            path.Max(p => p.Y) is > .95f and < 1.1f && MathF.Abs(path[^1].X - 6.28f) < .001f,
+            "A flat pull should arc gently and land beside the thrower.");
+        Require(TetherRoute.TryPull(start, flat, Clear, _ => true, path, true) &&
+            MathF.Abs(path[^1].X - 6.8f) < .001f, "An automatic catch lost its close approach.");
+        Require(TetherRoute.TryPull(start, flat, Ceiling, _ => true, path, false) && path.Count == 1 &&
+            path[0] == new Vector2(6.8f, .08f), "A low ceiling lost the original safe landing.");
+        Require(TetherRoute.TryPull(start, flat, Hazard, _ => true, path, true) && path.Count == 1 &&
+            path[0].Y == .08f, "A failed arc left waypoints inside a hazard.");
+        Require(!TetherRoute.TryPull(start, flat, (_, _) => TetherClearance.Forbidden, _ => true, path, false) &&
+            path.Count == 0, "An arc bypassed a forbidden direct path.");
+        Require(TetherRoute.TryPull(start, flat, Clear, p => p.X > 6.6f, path, false) &&
+            path[^1].X > 6.6f, "The wider landing moved onto unsupported ground.");
+
+        foreach (var side in new[] { -1f, 1f }) {
+            var high = new Vector2(side * 8f, 2f);
+            TetherClearance Lip(Vector2 a, Vector2 b) =>
+                a.X * side < 4f && b.X * side >= 4f && a.Y < 2f ? TetherClearance.Terrain : TetherClearance.Clear;
+            Require(TetherRoute.TryPull(start, high, Lip, _ => true, path, false) && path.Count == 22 &&
+                path.Max(p => p.Y) > 3f && Vector2.Distance(path[^1], new Vector2(side * 6.28f, 2.08f)) < .001f,
+                "The high arc must clear the lip and stay on the original side of the thrower.");
+        }
     }
 
     private static void Require(bool condition, string message) {

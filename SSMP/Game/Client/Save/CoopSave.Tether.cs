@@ -9,9 +9,10 @@ namespace SSMP.Game.Client.Save;
 
 internal partial class CoopSave {
     private readonly TetherSession _tether = new();
-    private readonly List<Vector2> _tetherPath = new(3);
-    private readonly TetherView _tetherView;
-    private float _catchAt;
+    private readonly List<Vector2> _tetherPath = new(32);
+    private readonly TetherView _tetherView = new();
+    private static float TetherStepTolerance => Time.inFixedTimeStep ? Time.fixedUnscaledDeltaTime : 0f;
+    private float _catchAt, _pullStarted;
     private TetherMode _otherEnd;
     private HeroController? _tetherHero;
     private int _tetherHealth;
@@ -45,7 +46,7 @@ internal partial class CoopSave {
         if (!ActionPeer(id, out player) || !_vitals.TryGetValue(id, out var sample)) return false;
         var order = _playerData[id].LastRoomOrder;
         var now = Time.unscaledTime;
-        signal = sample.Tether(order, now);
+        signal = sample.TetherAtStep(order, now, TetherStepTolerance);
         var distance = ((Vector2) player.transform.position - hero.rb2d.position).sqrMagnitude;
         return distance <= TetherSession.Reach * TetherSession.Reach && sample.Read(order, now) is { Health: > 0 };
     }
@@ -100,6 +101,7 @@ internal partial class CoopSave {
         _tetherVelocity = default;
         _tetherPath.Clear();
         _tetherStep = 0;
+        _pullStarted = 0f;
         _releaseTetherKey = true;
         _tether.Clear();
         _vitalsNext = _vitalsRefresh = 0f;
@@ -151,6 +153,7 @@ internal partial class CoopSave {
                         if (_carry.CatchFromPull(_tether, partner, rider, now)) {
                             StopTether();
                             BeginCarry(hero);
+                            _carryView.CatchFromTether(hero.gameObject, target);
                             _carryHintUntil = now + 2f;
                             return;
                         }
@@ -176,6 +179,7 @@ internal partial class CoopSave {
                     _blockedUntil = now + 1f;
                     return;
                 }
+                _pullStarted = Time.time;
                 _tetherOrigin = body.transform.position;
                 _vitalsNext = _vitalsRefresh = 0f;
             }
@@ -214,6 +218,15 @@ internal partial class CoopSave {
         TetherPeer(id, hero, out body, out signal) && _tether.Matches(id, signal, Time.unscaledTime) &&
         ((Vector2) body.transform.position - _tetherOrigin).sqrMagnitude <= .36f;
 
+    private float PullRemaining(Vector2 start) {
+        var distance = 0f;
+        for (var i = _tetherStep; i < _tetherPath.Count; ++i) {
+            distance += Vector2.Distance(start, _tetherPath[i]);
+            start = _tetherPath[i];
+        }
+        return distance;
+    }
+
     private void StepTether(HeroController hero) {
         try {
             if (_tetherHero != hero || !InActionSession || _actionCheck != _checkKey ||
@@ -239,13 +252,25 @@ internal partial class CoopSave {
                     SafeTetherLanding(hero, _tetherPath[^1]) && ClearPairLine(hero, anchor.transform.position) &&
                     _carry.RideFromPull(_tether, id, signal, now, DartPayment(hero) != null)) {
                     StopTether();
-                    BeginRide(hero, anchor, now);
+                    BeginRide(hero, anchor, now, fromPull: true);
                     return;
                 }
                 StopTether(landed: true);
                 return;
             }
-            var next = Vector2.MoveTowards(start, _tetherPath[_tetherStep], Mathf.Min(.35f, 14f * Time.fixedDeltaTime));
+            var speed = TetherMotion.PullSpeed(Time.time - _pullStarted, PullRemaining(start));
+            var budget = Mathf.Min(.46f, speed * Time.fixedDeltaTime);
+            var next = start;
+            while (_tetherStep < _tetherPath.Count - 1) {
+                var corner = _tetherPath[_tetherStep];
+                var segment = Vector2.Distance(next, corner);
+                if (segment >= budget || Vector2.Dot(corner - next, _tetherPath[_tetherStep + 1] - corner) <= 0f)
+                    break;
+                budget -= segment;
+                next = corner;
+                _tetherStep++;
+            }
+            next = Vector2.MoveTowards(next, _tetherPath[_tetherStep], budget);
             if (!ClearTetherStep(hero, next) || !SafeTetherLanding(hero, _tetherPath[^1])) {
                 StopTether();
                 _blockedUntil = Time.unscaledTime + 1f;
@@ -268,8 +293,13 @@ internal partial class CoopSave {
         }
         if (_tether.Peer is { } id && ActionPeer(id, out var partner)) {
             var upper = _tether.Mode is TetherMode.Offer or TetherMode.Anchor;
+            var pulling = _tether.Mode == TetherMode.Pull;
+            var grab = ActionSettings().CoopHandhold && (upper && _otherEnd == TetherMode.Pull ||
+                pulling && Time.unscaledTime >= _grabbableAfter) &&
+                CanKeepCarrying(hero);
             _tetherView.Show(hero, upper ? hero.gameObject : partner, upper ? partner : hero.gameObject,
-                _tether.Signal.Offer!, _tether.Mode == TetherMode.Anchor ? _otherEnd : _tether.Mode);
+                _tether.Signal.Offer!, _tether.Mode == TetherMode.Anchor ? _otherEnd : _tether.Mode,
+                _tetherVelocity, pulling ? PullRemaining(hero.rb2d.position) : -1f, grab);
         } else if (_tetherView.Recovering && FreeForPair(hero)) {
             _tetherView.Recover(hero);
         } else {

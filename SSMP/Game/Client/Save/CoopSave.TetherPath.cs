@@ -28,7 +28,7 @@ internal partial class CoopSave {
         bool Safe(Point point) => SafeTetherLanding(hero, new Vector2(point.X, point.Y));
         TetherClearance Sweep(Point a, Point b) => SweepTether(hero, new Vector2(a.X, a.Y) + offset,
             new Vector2(b.X, b.Y) + offset, size);
-        if (!TetherRoute.TryApproach(start, end, Sweep, Safe, _tetherRoute)) return false;
+        if (!TetherRoute.TryPull(start, end, Sweep, Safe, _tetherRoute, ActionSettings().CoopHandhold)) return false;
         foreach (var point in _tetherRoute) points.Add(new Vector2(point.X, point.Y));
         return true;
     }
