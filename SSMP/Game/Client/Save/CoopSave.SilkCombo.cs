@@ -16,6 +16,7 @@ internal partial class CoopSave {
         internal readonly StormVisibility? Visibility = show.LiveStorm ? new() : null;
         internal LanceAttack? Lance;
         internal readonly GuardBattle? Guard = show.Form == ComboForm.StormGuard ? new() : null;
+        internal readonly RuneBattle? Rune = show.Form == ComboForm.RuneSurge ? new() : null;
         internal float Started = started;
         internal float NextHit;
         internal float GrewAt = pair is { } active ? Mathf.Max(active.A.At, active.B.At) : float.NegativeInfinity;
@@ -163,6 +164,10 @@ internal partial class CoopSave {
                 return;
             }
             if (host) {
+                if (data.StateName == RuneReport.Name) {
+                    if (RuneReport.Read(data, out var report) && ActionPeer(peer, out _)) AcceptRunes(peer, report);
+                    return;
+                }
                 if (!ComboInput.Read(data, _checkKey, _visitRoom, _visit, out var input) ||
                     !ActionPeer(peer, out var player)) return;
                 var tolerance = 8f + 48f * Mathf.Max(0f, now - at);
@@ -209,8 +214,18 @@ internal partial class CoopSave {
             started -= show.Lance.Age;
             if (Time.time - started >= show.Duration) return;
         }
+        if (show.Form == ComboForm.RuneSurge && show.Phase == ComboPhase.Live) {
+            started -= show.C.X;
+            if (Time.time - started >= show.Duration) return;
+        }
         for (var i = _comboEffects.Count - 1; i >= 0; i--) {
             var prior = _comboEffects[i];
+            if (prior.Show.Token == show.Token && (prior.Rune != null || show.Form == ComboForm.RuneSurge)) {
+                if (!RuneSurge.Follows(prior.Show, show)) return;
+                if (show.Phase == ComboPhase.Stop) RemoveCombo(i);
+                else ApplyRunes(prior, show, started);
+                return;
+            }
             if (prior.Show.Token == show.Token && (prior.Guard != null || show.Form == ComboForm.StormGuard)) {
                 if (StormGuard.Follows(prior.Show, show)) ApplyStormGuard(prior, show, started);
                 return;
@@ -260,6 +275,7 @@ internal partial class CoopSave {
         if (show.Phase == ComboPhase.Stop) return;
         var effect = new ComboEffect(show, started, pair) { Lance = lance };
         _comboEffects.Add(effect);
+        if (effect.Rune != null) ApplyRunes(effect, show, started);
         if (effect.Guard != null) ApplyStormGuard(effect, show, started);
         if (show.Form == ComboForm.Lance) ShowLanceContact(effect, show, 0, latency);
         if (impact) effect.View.WebHit(ComboVector(show.C), latency);
@@ -304,6 +320,8 @@ internal partial class CoopSave {
         while (_comboEffects.Count != 0) RemoveCombo(_comboEffects.Count - 1);
         ClearTwinCocoon();
         ClearStormGuard();
+        foreach (var cast in _runeCasts) cast.Watch.Dispose();
+        _runeCasts.Clear();
         ClearComboCasts();
     }
 
@@ -312,7 +330,7 @@ internal partial class CoopSave {
         var b = pair.B;
         if (pair.Form == ComboForm.Pierce && b.Start.Action == ComboAction.Dart ||
             pair.Form == ComboForm.Lance && b.Start.Action == ComboAction.Silk ||
-            pair.Form == ComboForm.StormGuard && b.Start.Action == ComboAction.Storm) (a, b) = (b, a);
+            pair.Form is ComboForm.StormGuard or ComboForm.RuneSurge && b.Start.Action == ComboAction.Storm) (a, b) = (b, a);
         var (radius, duration) = pair.Form switch {
             ComboForm.Web => (SilkCombo.WebRadius, SilkCombo.WebDuration),
             ComboForm.Storm => (SilkCombo.StormRadius * 1.8f, 2f),
@@ -321,13 +339,21 @@ internal partial class CoopSave {
             ComboForm.Pierce => (.85f, SilkComboView.RiftDuration),
             ComboForm.Lance => (SpiralLance.Radius, SpiralLance.Lifetime),
             ComboForm.StormGuard => (SilkCombo.StormRadius, StormGuard.Window),
+            ComboForm.RuneSurge => (RuneSurge.Range, RuneSurge.Wait),
             ComboForm.Sever => (.55f, .42f),
             _ => (1.45f, 3f)
         };
         var show = new ComboShow(Guid.NewGuid(), pair.Form, ComboPhase.Live, 0, a.Peer, b.Peer,
             a.Start.Serial, b.Start.Serial, a.Start.Position, b.Start.Position, default, default, radius, duration);
         LanceAttack? lance = null;
-        if (pair.Form == ComboForm.StormGuard) {
+        if (pair.Form == ComboForm.RuneSurge) {
+            var ended = a.State == ComboAction.StormEnd;
+            show = show with {
+                A = ended ? a.End : a.Start.Position,
+                Mask = ended ? 1 : 0,
+                C = new(Mathf.Max(0f, Time.unscaledTime - b.At), 0f)
+            };
+        } else if (pair.Form == ComboForm.StormGuard) {
             show = show with { C = new(Mathf.Max(0f, Time.unscaledTime - b.At), 0f) };
         } else if (pair.Form == ComboForm.Lance) {
             lance = BeginLance(ref show, pair.Entry);
@@ -380,12 +406,14 @@ internal partial class CoopSave {
                     _comboVersions.Remove(item.Token);
             }
             if (host) {
-                while (_combos.Match(now, silk, ComboRelation, StillCastingStorm, StillBinding, LanceOpen, GuardOpen) is { } pair)
+                while (_combos.Match(now, silk, ComboRelation, StillCastingStorm, StillBinding,
+                    LanceOpen, GuardOpen, RuneOpen) is { } pair)
                     BeginCombo(pair);
                 while (_combos.TakeLinkedWeb(WebPartner) is { } web) {
                     if (silk) BeginLinkedWeb(web);
                 }
             }
+            CollectRuneCasts();
             for (var i = _comboEffects.Count - 1; i >= 0; --i) {
                 var fx = _comboEffects[i];
                 var show = fx.Show;
@@ -405,6 +433,10 @@ internal partial class CoopSave {
                 }
                 if (fx.Guard != null) {
                     if (!TickStormGuard(fx, first, second)) RemoveCombo(i);
+                    continue;
+                }
+                if (fx.Rune != null) {
+                    if (!TickRunes(fx, first, second)) RemoveCombo(i);
                     continue;
                 }
                 var age = Time.time - fx.Started;

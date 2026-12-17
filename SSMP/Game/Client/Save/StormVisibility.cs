@@ -53,6 +53,26 @@ internal sealed class StormVisibility {
         Register();
     }
 
+    internal void ApplyRuneSurge(GameObject caster, in RunePose pose) {
+        if (_failed || _closing) return;
+        if (!pose.WindActive) {
+            Clear();
+            _closing = true;
+            return;
+        }
+        var fade = .54f * Mathf.SmoothStep(0f, 1f, (pose.Frame - 24f) / 38f);
+        if (pose.Age >= 0f) fade += .43f * Mathf.SmoothStep(0f, 1f, (pose.Age + 3f) / 22f);
+        if (fade <= 0f || caster == null ||
+            caster.GetComponent<tk2dSpriteAnimator>()?.CurrentClip?.name != "AirSphere Attack") {
+            Clear();
+            return;
+        }
+        Restore();
+        _first = caster.transform.Find(BallPath);
+        _opacity = 1f - fade;
+        Register();
+    }
+
     internal void ApplyRift(GameObject dart, GameObject caster, float age) {
         if (_failed || _closing) return;
         Restore();
