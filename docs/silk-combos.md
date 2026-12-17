@@ -9,12 +9,13 @@
 | 一人先出招，另一人怎么接上？两人拉开后如何读范围？ | [双生风暴](#双生风暴) | [关键帧](assets/silk-combos/twin-storm.jpg) · [原速 12 秒](assets/silk-combos/twin-storm.mp4) |
 | 快速位移中，如何区分入圈、命中与收招？ | [穿云破阵](#穿云破阵) | [关键帧](assets/silk-combos/stormpiercer.jpg) · [原速 9 秒](assets/silk-combos/stormpiercer.mp4) |
 | 如何让人看清巨矛穿过了谁，又在哪个目标上停下钻击？ | [贯天螺旋矛](#贯天螺旋矛) | [飞行与钻击时序](../SSMP/Game/Client/Save/SpiralLance.cs) |
+| 两人都能触发反击，如何看清由谁出刀、打向谁？ | [风暴共御](#风暴共御) | [弹反与追击时序](../SSMP/Game/Client/Save/StormGuard.cs) |
 | 常驻连线如何临时强化，结束后又能自然恢复？ | [天罗地网](#天罗地网) | [关键帧](assets/silk-combos/web.jpg) · [原速 15 秒](assets/silk-combos/web.mp4) |
 | 如何让人看懂护盾还在不在、额外治疗给了谁？ | [双生蚕茧](#双生蚕茧) | [关键帧](assets/silk-combos/twin-cocoon.jpg) · [原速 12 秒](assets/silk-combos/twin-cocoon.mp4) |
 | 两道轨迹相交或重合时，原设计在哪里追加伤害？ | [十字绝杀](#十字绝杀)（暂时停用） | [可编辑判定图](assets/silk-combos/crosscut.svg) |
 | 两人向外冲刺时，斩击落在哪一帧、哪条线上？ | [断弦斩](#断弦斩) | [可编辑判定图](assets/silk-combos/snap-slash.svg) |
 
-**版本范围**　[0.7.5](https://github.com/JadeWithinInk/SSMP/releases/tag/v0.7.5) 发布时有六招。当前开发版新增贯天螺旋矛，调整了双生蚕茧，暂时停用十字绝杀。下文保留十字绝杀的设计和实现供后续评审。
+**版本范围**　[0.7.5](https://github.com/JadeWithinInk/SSMP/releases/tag/v0.7.5) 发布时有六招。当前开发版新增贯天螺旋矛和风暴共御，调整了双生蚕茧，暂时停用十字绝杀。下文保留十字绝杀的设计和实现供后续评审。
 
 **如何读图**　四段视频均来自 Unity 图书馆场景 `Library_04`，使用脚本队友，静音、原速、960 × 540、60 fps。每张图从左到右、先上后下，`F000` 是对应视频的第一帧，时间为该帧在整条视频中的位置。跨镜头的图用来比较状态，不能把两张图的时间差当作技能时长。下文距离使用游戏单位，伤害为组合技的基础值。
 
@@ -61,6 +62,16 @@
 - **结算**　矛尖沿飞行轨迹扫过，判定半径 0.68。每个敌人的合击伤害按场景主机的原生丝之矛基础伤害乘 2.2 后取整。以基础伤害 15 为例，沿途其他敌人各受一次 33 点伤害，主目标的 33 点分到刺入、两次钻击和贯出，依次为 8、5、5、15 点，间隔 0.05 秒。每段单独确认命中。目标死亡、离开矛尖或后续一击无效时，巨矛提前贯出，剩余伤害不补发。
 
 对照 [SpearFlight.Enters](../SSMP/Game/Client/Save/SilkCombo.cs) 的入圈时刻、[SpiralLance](../SSMP/Game/Client/Save/SpiralLance.cs) 的飞行轨迹和分段伤害、[CoopSave.SpiralLance](../SSMP/Game/Client/Save/CoopSave.SpiralLance.cs) 的场景主机判定，以及 [SpiralLanceView](../SSMP/Game/Client/Save/SpiralLanceView.cs) 的绞丝与破甲表现。
+
+## 风暴共御
+
+**两人守，一人反击。** A 维持灵丝风暴，B 架起十字绣。无论敌人打向谁，都由 B 反击，两道风暴残影汇向攻击者。前路畅通且落点安全时，B 才会穿到敌人身后。
+
+- **接入**　两人相距不超过 6 单位，或已连通交叉丝线。即使已连线，两人之间也不能有遮挡。从 B 架起十字绣算起，0.8 秒内只接第一记可弹反的敌方近战攻击。没有来袭就正常耗丝收招。
+- **判定**　身体碰撞、地形伤害和投射物不触发共御。保留十字绣原生弹反。B 收针约 0.15 秒后，场景主机对攻击者追加三刀，间隔 0.05 秒，基础伤害依次为 4、4、10。目标提前死亡时停止追击。
+- **待双端实测**　轮流让 A、B 受击，再试同帧受击，确认每次配对只反击一次。靠墙和临崖时核对 B 的落点，分开记录原生反击和三刀追加伤害。
+
+共御窗口和追击时序见 [StormGuard.Counter / NextDamage](../SSMP/Game/Client/Save/StormGuard.cs)。对照 [CoopSave.StormGuard](../SSMP/Game/Client/Save/CoopSave.StormGuard.cs) 的 `DriveStitch`、`FinishStitch` 和 `StrikeStorm` 核对原生动作、落点与伤害。
 
 ## 天罗地网
 

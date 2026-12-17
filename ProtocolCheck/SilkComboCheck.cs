@@ -25,6 +25,8 @@ internal static class SilkComboCheck {
         Darts();
         Stormpiercer();
         LanceDrill();
+        GuardPairing();
+        GuardSettlement();
         Finish();
         Console.WriteLine("Silk combos passed: authority, event order, timing, geometry, cooldowns and settlement.");
     }
@@ -568,5 +570,118 @@ internal static class SilkComboCheck {
             !Transfer(cast with { Lance = third with { Pulse = .21f } }, out _) &&
             !Transfer(cast with { Lance = fourth with { Steps = 5 } }, out _),
             "An invalid trajectory or fabricated drill stage reached the renderer.");
+    }
+
+    private static void GuardPairing() {
+        var book = new SilkCombo();
+        var wind = Cast(ComboAction.Storm, 1, 8);
+        var stance = Cast(ComboAction.Silk, 7) with { Stitch = true };
+        var packet = new Packet();
+        stance.Packet(42, "Hall", 3).Copy().WriteData(packet);
+        var message = new CoopSaveUpdate(new Packet(packet.ToArray()));
+        Require(ComboInput.Read(message, 42, "Hall", 3, out var read) && read == stance,
+            "Stance input lost its identity.");
+        message.PartCount = (ushort) ComboAction.Dart;
+        Require(!ComboInput.Read(message, 42, "Hall", 3, out _), "Another skill entered the parry window.");
+        bool Send(ushort id, ComboInput input, SeenSilk? link = null) =>
+            book.Accept(id, input, input.Time, input.Time, link);
+        ComboPair? Match(float now = 10f, ComboLink link = ComboLink.Free) =>
+            book.Match(now, true, (_, _) => link);
+        Require(Send(1, wind) && Send(2, stance) && Match() is { Form: ComboForm.StormGuard } &&
+            !book.CanEnterStorm(1) && Match() == null, "A late stitch could not protect a sustained storm exactly once.");
+        book.Clear(0);
+        var together = wind with { Time = 10f };
+        var distant = stance with { Position = new(7.01f, 2) };
+        Require(Send(2, distant) && Send(1, together) && Match() is { Form: ComboForm.Web },
+            "A distant, unlinked stance failed to fall back to the web.");
+        book.Clear(0);
+        var link = new SeenSilk(1, 58);
+        Require(Send(2, distant with { LinkPair = 58 }, link) && book.TakeLinkedWeb(_ => link) != null &&
+            Send(1, together) && Match(link: ComboLink.Linked) is { Form: ComboForm.StormGuard },
+            "A linked web consumed a valid guard stance.");
+        book.Clear(0);
+        Require(Send(1, wind) && Send(2, stance) && Match(10.81f) == null, "An expired stance was paired.");
+        book.Clear(0);
+        Require(Send(1, wind) && Send(2, stance) && Match(link: ComboLink.Blocked) == null &&
+            book.Match(10, true, (_, _) => ComboLink.Free, guardOpen: (_, _) => false) == null,
+            "A blocked path or unavailable guard opened a counter.");
+        book.Clear(0);
+        Require(Send(1, wind) && Send(2, stance) && Send(1, wind with { Action = ComboAction.StormEnd, Time = 10f }) &&
+            Match() == null, "A storm that ended already offered protection.");
+        book.Clear(0);
+        Require(Send(2, stance) && Send(1, wind with { Time = 10.1f }) && Match(10.11f) is { Form: ComboForm.Web },
+            "A later storm retroactively granted a counter.");
+    }
+
+    private static void GuardSettlement() {
+        var guard = new ComboShow(Guid.NewGuid(), ComboForm.StormGuard, ComboPhase.Live, 0,
+            1, 2, 7, 11, new(4, 2), new(8, 2), new(.04f, 0), default, SilkCombo.StormRadius, StormGuard.Window);
+        var foe = new ParryEnemy("Main/Scrollkeeper", 42, ulong.MaxValue);
+        var request = new StormReport(guard.Token, 7, GuardSignal.Contact, foe, new(5, 2));
+        var other = request with { Serial = 11, Point = new(8, 2) };
+        var point = new Vector2(10, 2);
+        var packet = new Packet();
+        request.Packet(42, "Hall", 3, 81, 10).Copy().WriteData(packet);
+        var data = new CoopSaveUpdate(new Packet(packet.ToArray()));
+        Require(ComboWire.Valid(data, 42, "Hall", 3) && StormReport.Read(data, out var read) && request == read &&
+            !ComboInput.Read(data, 42, "Hall", 3, out _), "Guard report changed or entered the normal cast queue.");
+        data.ObjectPath = "";
+        Require(!StormReport.Read(data, out _), "An anonymous attack granted a counter.");
+        var denied = request with { Signal = GuardSignal.Denied, Enemy = default };
+        var rejection = denied.Packet(42, "Hall", 3, 81, 10);
+        Require(rejection.Part == ComboWire.Result && StormReport.Read(rejection, out var reply) && reply == denied,
+            "A rejected contact did not reach the affected player.");
+        rejection.Part = ComboWire.Input;
+        Require(!StormReport.Read(rejection, out _), "A client impersonated the host's guard rejection.");
+        Require(StormGuard.Valid(guard) &&
+            StormGuard.Counter(guard, request, 1, .8f, point) == null &&
+            StormGuard.Counter(guard, request, 1, -.01f, point) == null &&
+            StormGuard.Counter(guard, request, 2, .1f, point) == null &&
+            StormGuard.Counter(guard, request, 3, .1f, point) == null &&
+            StormGuard.Counter(guard, request with { Token = Guid.NewGuid() }, 1, .2f, point) == null &&
+            StormGuard.NextDamage(guard.GuardBeat, 2) == 0,
+            "An expired or unrelated attack consumed the stance, or an idle window hit an enemy.");
+        var first = StormGuard.Counter(guard, request, 1, .79f, point)!.Value;
+        var second = StormGuard.Counter(guard, other, 2, .38f, point)!.Value;
+        Require(StormGuard.ShieldResult(first) == null && StormGuard.ShieldResult(second) == false,
+            "The storm took no damage before the defender actually entered the counter.");
+        Require(first.Mask == 1 && second.Mask == 2 && StormGuard.Follows(guard, first) &&
+            StormGuard.Counter(first, other, 2, .79f, point) == null &&
+            StormGuard.Counter(second, request, 1, .38f, point) == null &&
+            !StormGuard.Follows(first, second) && !StormGuard.Follows(first, guard),
+            "The two participants spent one window twice.");
+        var slash = other with { Signal = GuardSignal.Slash, Enemy = default };
+        var confirmation = slash with { Signal = GuardSignal.Confirm };
+        var verified = StormGuard.Advance(first, confirmation, 2)!.Value;
+        Require(StormGuard.ShieldResult(verified) == true &&
+            StormGuard.Advance(verified, confirmation, 2) == null &&
+            StormGuard.Advance(first, confirmation, 1) == null &&
+            StormGuard.ShieldResult(guard with { Phase = ComboPhase.Stop }) == false,
+            "A late, forged or cancelled parry blocked damage.");
+        var end = slash with { Signal = GuardSignal.Catch, Point = new(13, 2) };
+        var dash = StormGuard.Advance(first, slash, 2)!.Value;
+        var landed = StormGuard.Advance(dash, end, 2)!.Value;
+        Require(StormGuard.Advance(first, end, 2) == landed && StormGuard.Advance(landed, slash, 2) == null &&
+            StormGuard.Advance(first, slash, 1) == null && StormGuard.Advance(first, slash with { Serial = 3 }, 2) == null &&
+            StormGuard.Advance(first, end with { Point = new(32, 2) }, 2) == null,
+            "A missing dash packet blocked a catch or a stale event moved another defender.");
+        var prior = landed;
+        var total = 0;
+        foreach (var age in new[] { .15f, .20f, .25f }) {
+            Require(StormGuard.NextDamage(prior.GuardBeat, age - .005f) == 0, "A cut fired early.");
+            total += StormGuard.NextDamage(prior.GuardBeat, age);
+            var cut = prior with { GuardBeat = prior.GuardBeat + 1 };
+            packet = new Packet();
+            cut.Packet(42, "Hall", 3, 81, 8, 10).Copy().WriteData(packet);
+            Require(ComboShow.Read(new(new Packet(packet.ToArray())), 42, "Hall", 3, out var synced) &&
+                synced == cut && StormGuard.Follows(prior, synced) && !StormGuard.Follows(synced, prior),
+                "Counter sequence was lost or a prior step could replay.");
+            prior = cut;
+        }
+        var stop = guard with { Phase = ComboPhase.Stop };
+        Require(total == 18 && StormGuard.NextDamage(prior.GuardBeat, .5f) == 0 &&
+            !StormGuard.Follows(prior, prior) && !StormGuard.Follows(stop, first) &&
+            !StormGuard.Valid(first with { GuardBeat = 8 }) && !StormGuard.Valid(guard with { Mask = 2 }),
+            "The counter replayed, leaked damage or revived a cancelled window.");
     }
 }

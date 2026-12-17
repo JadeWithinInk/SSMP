@@ -36,6 +36,23 @@ internal sealed class StormVisibility {
         Register();
     }
 
+    internal void ApplyGuard(GameObject caster, in StormGuardPose pose) {
+        if (_failed || _closing) return;
+        var delay = pose.ClashAge < 0f ? 0f : 7f / 60f;
+        var fade = Mathf.SmoothStep(0f, 1f, pose.Age / .15f) *
+            (1f - Mathf.SmoothStep(0f, 1f, (pose.CloseAge - delay) / .25f));
+        if (fade <= 0f || caster.GetComponent<tk2dSpriteAnimator>()?.CurrentClip?.name != "AirSphere Attack") {
+            var ended = _registered;
+            Clear();
+            _closing = ended;
+            return;
+        }
+        Restore();
+        _first = caster.transform.Find(BallPath);
+        _opacity = 1f - .80f * fade;
+        Register();
+    }
+
     internal void ApplyRift(GameObject dart, GameObject caster, float age) {
         if (_failed || _closing) return;
         Restore();

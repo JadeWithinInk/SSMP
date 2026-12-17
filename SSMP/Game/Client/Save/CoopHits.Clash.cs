@@ -15,6 +15,7 @@ using Fsm = HutongGames.PlayMaker.Fsm;
 
 internal partial class CoopHits {
     internal Action<DamageHero>? SuccessfulGuard { get; set; }
+    internal Action<DamageHero>? SuccessfulStitch { get; set; }
     private readonly CoopAttackCheck _attackCheck;
     private const string CreatureMoment = "creature-hitstop";
     private readonly Dictionary<GameObject, CreatureHold> _clashHolds = new();

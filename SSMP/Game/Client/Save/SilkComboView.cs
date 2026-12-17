@@ -82,6 +82,7 @@ internal sealed partial class SilkComboView() : SilkMesh("SSMP silk resonance", 
         _failed = true;
         _rift?.Visibility.Clear();
         _lance?.Visibility.Clear();
+        _guard?.Visibility.Clear();
         DisposeMesh();
         SSMP.Logging.Logger.Warn($"Silk resonance display unavailable: {error.Message}");
     }
@@ -169,7 +170,9 @@ internal sealed partial class SilkComboView() : SilkMesh("SSMP silk resonance", 
     internal void Clear() {
         _rift?.Visibility.Clear();
         _lance?.Visibility.Clear();
+        _guard?.Visibility.Clear();
         _lance = null;
+        _guard = null;
         _cocoon = null;
         _failed = false;
         _sounded = null;
