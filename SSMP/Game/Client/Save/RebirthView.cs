@@ -69,7 +69,7 @@ internal sealed class RebirthView {
         _silk.Clear();
     }
 
-    private static void PlaySound(Vector3 at) {
+    internal static void PlaySound(Vector3 at) {
         try {
             if (Time.unscaledTime - _lastSound < .10f) return;
             if (_release == null) {

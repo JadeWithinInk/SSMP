@@ -1,0 +1,65 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1440 440" width="1440" height="440" role="img" aria-labelledby="title desc">
+  <title id="title">断弦斩的拉开方向和出伤范围</title>
+  <desc id="desc">已连线两人各向外普通冲刺，成招后 0.08 秒按当时两人手部之间的连线判定一次。</desc>
+  <defs>
+    <marker id="arrow-a" markerWidth="13" markerHeight="13" refX="11" refY="6" orient="auto" markerUnits="userSpaceOnUse">
+      <path d="M0 0 13 6 0 12 3 6Z" fill="#ff9b96"/>
+    </marker>
+    <marker id="arrow-b" markerWidth="13" markerHeight="13" refX="11" refY="6" orient="auto" markerUnits="userSpaceOnUse">
+      <path d="M0 0 13 6 0 12 3 6Z" fill="#83d8ff"/>
+    </marker>
+    <style>
+      text { font-family: "Microsoft YaHei", "PingFang SC", "Noto Sans CJK SC", sans-serif; fill: #f5f4eb }
+      .head { font-weight: bold; font-size: 30px }
+      .note { fill: #bfcedc; font-size: 23px }
+      .key { fill: #e2e8ea; font-size: 22px }
+      .code { font-family: Consolas, monospace; font-weight: bold; fill: #93cede; font-size: 24px }
+      .a, .b { fill: none; stroke-width: 5; stroke-linecap: round }
+      .a { stroke: #ff9b96; marker-end: url(#arrow-a) }
+      .b { stroke: #83d8ff; marker-end: url(#arrow-b) }
+      .area { fill: #fff4d2; fill-opacity: .14; stroke: #fff4d2; stroke-width: 2; stroke-dasharray: 7 6 }
+      .link { stroke: #fffaf0; stroke-width: 4; fill: none }
+      .tag { font-family: Consolas, monospace; font-size: 26px; fill: #0b111a; font-weight: bold; text-anchor: middle }
+    </style>
+    <g id="player-a"><circle r="20" fill="#ff9b96"/><text class="tag" y="9">A</text></g>
+    <g id="player-b"><circle r="20" fill="#83d8ff"/><text class="tag" y="9">B</text></g>
+  </defs>
+  <rect width="1440" height="440" fill="#0a1018"/>
+  <rect x="12" y="12" width="702" height="348" fill="#151d26"/>
+  <rect x="726" y="12" width="702" height="348" fill="#151d26"/>
+  <g id="labels">
+    <text x="44" y="64" class="code">01</text>
+    <text x="97" y="65" class="head">向外拉开</text>
+    <text x="758" y="64" class="code">02</text>
+    <text x="811" y="65" class="head">丝线绷直</text>
+    <text x="363" y="328" class="note" text-anchor="middle">两人起手相差 ≤ 0.5 秒，使用普通冲刺</text>
+    <text x="1077" y="328" class="note" text-anchor="middle">取出伤时双手的位置，随高低差倾斜</text>
+  </g>
+  <g id="launch">
+    <path class="link" d="M232 192Q355 250 494 192"/>
+    <path d="M232 192Q351 262 494 192" stroke="#bbd8ed" stroke-width="1.5" fill="none"/>
+    <path class="a" d="M196 192H78"/>
+    <path class="b" d="M530 192H648"/>
+    <use href="#player-a" x="232" y="192"/>
+    <use href="#player-b" x="494" y="192"/>
+    <text x="363" y="142" class="key" text-anchor="middle">先建立交叉丝线</text>
+  </g>
+  <g id="strike">
+    <g transform="rotate(-9 1077 196)">
+      <rect class="area" x="816" y="160" width="522" height="72" rx="36"/>
+      <path class="link" d="M852 196H1302"/>
+      <path d="M882 196Q1077 174 1272 196Q1077 218 882 196" fill="#fffaf0" opacity=".48"/>
+      <use href="#player-a" x="852" y="196"/>
+      <use href="#player-b" x="1302" y="196"/>
+      <path d="M1151 196V160M1144 160H1158M1144 196H1158" stroke="#fff4d2" stroke-width="2" fill="none"/>
+    </g>
+    <path d="M1144 149 1166 110H1190" stroke="#bfcedc" fill="none" stroke-width="2"/>
+    <text x="1202" y="118" class="key">半径 0.55</text>
+  </g>
+  <g id="legend">
+    <rect x="45" y="389" width="45" height="23" rx="11.5" class="area"/>
+    <text x="109" y="409" class="key">浅色虚线范围为伤害判定</text>
+    <text x="720" y="409" class="key" text-anchor="middle">成招后 0.08 秒 · 一次判定</text>
+    <text x="1390" y="409" class="note" text-anchor="end">断弦斩 · 示意图，未按比例绘制</text>
+  </g>
+</svg>

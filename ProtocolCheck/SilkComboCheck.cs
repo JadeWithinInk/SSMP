@@ -20,6 +20,7 @@ internal static class SilkComboCheck {
         Pairing();
         LinkedWeb();
         StormOverlap();
+        BindOverlap();
         StormTiming();
         Darts();
         Stormpiercer();
@@ -353,6 +354,53 @@ internal static class SilkComboCheck {
         Require(guest.CanEnterStorm(1, false), "A guest could not enter the next storm.");
     }
 
+    private static void BindOverlap() {
+        var book = new SilkCombo();
+        bool Send(ushort id, ComboAction action, float time, float x = 0, float? arrived = null) =>
+            book.Accept(id, Cast(action, x, time), time, arrived ?? time);
+        ComboPair? Match(float time) => book.Match(time, true, (_, _) => ComboLink.Free);
+        Send(1, ComboAction.Bind, 10);
+        Send(2, ComboAction.Bind, 10.8f, 6);
+        Require(Match(10.8f) is { Form: ComboForm.Cocoon, A.At: 10f, B.At: 10.8f },
+            "A live bind lost its partner after half a second.");
+        book.Clear(9);
+        Send(1, ComboAction.Bind, 10);
+        Send(1, ComboAction.Heal, 10.3f);
+        Send(2, ComboAction.Bind, 10.3f);
+        Require(Match(10.3f) == null, "A completed bind was reused by a new one.");
+        book.Clear(9);
+        Send(1, ComboAction.Bind, 10);
+        Send(1, ComboAction.HealFull, 10.9f);
+        Send(2, ComboAction.Bind, 10.7f, 2, 11);
+        Require(Match(11) is { Form: ComboForm.Cocoon, A.Healed: true },
+            "A late start packet lost a real overlap.");
+        book.Clear(9);
+        Send(1, ComboAction.Bind, 10);
+        Send(2, ComboAction.Bind, 10.7f);
+        var late = Match(10.7f);
+        Send(1, ComboAction.Heal, 10.6f, arrived: 10.8f);
+        Require(late is { Cancelled: true }, "An earlier end arriving late granted a false pair.");
+        book.Clear(9);
+        Send(1, ComboAction.Bind, 10);
+        Send(2, ComboAction.Bind, 10.7f, 6.01f);
+        Require(Match(10.7f) == null, "A distant bind created a cocoon.");
+        book.Clear(9);
+        Send(1, ComboAction.Bind, 10);
+        Send(1, ComboAction.Cancel, 10.6f);
+        Send(2, ComboAction.Bind, 10.7f);
+        Require(Match(10.7f) == null, "A cancelled bind granted protection.");
+        book.Clear(9);
+        Send(1, ComboAction.Bind, 10);
+        Send(2, ComboAction.Bind, 12);
+        Require(book.Match(12, true, (_, _) => ComboLink.Free, stillBinding: _ => true)
+            is { Form: ComboForm.Cocoon }, "A slow bind expired while still active.");
+        book.Clear(9);
+        Send(1, ComboAction.Bind, 10);
+        Send(2, ComboAction.Bind, 12);
+        Require(book.Match(12, true, (_, _) => ComboLink.Free, stillBinding: _ => false) == null,
+            "A missing end signal left a stale bind.");
+    }
+
     private static void Finish() {
         var book = new SilkCombo();
         ComboPair Match(ComboAction action) {
@@ -364,12 +412,29 @@ internal static class SilkComboCheck {
         }
         var pair = Match(ComboAction.Bind);
         Require(pair.Form == ComboForm.Cocoon && !pair.Healed, "Unauthorised cocoon bonus.");
-        Require(book.Accept(1, Cast(ComboAction.Block, 1, 10.5f), 10.5f, 10.5f) && pair.A.Blocked &&
-            !book.Accept(1, Cast(ComboAction.Block, 1, 10.5f), 10.5f, 10.6f),
-            "A single cocoon blocked twice.");
+        var live = new ComboShow(Guid.NewGuid(), ComboForm.Cocoon, ComboPhase.Live, 0, 1, 2, 1, 1,
+            pair.A.Start.Position, pair.B.Start.Position, default, default, 1.45f, 3f);
+        var request = Cast(ComboAction.Block, 1, 10.5f) with { CocoonToken = live.Token };
+        var packet = request.Packet(42, "Hall", 3);
+        Require(ComboInput.Read(packet, 42, "Hall", 3, out var read) && read == request, "Lost shield token.");
+        packet.PartnerKey = "";
+        Require(!ComboInput.Read(packet, 42, "Hall", 3, out _) &&
+            !book.Accept(1, request, 10.5f, 10.5f) &&
+            pair.TryBlock(live, 1, request with { CocoonToken = Guid.NewGuid() }) == null &&
+            pair.TryBlock(live, 1, request with { Serial = 7 }) == null &&
+            pair.TryBlock(live, 3, request) == null, "A stale or foreign block spent the shield.");
+        foreach (var first in new ushort[] { 1, 2 }) {
+            var other = (ushort) (3 - first);
+            Require(pair.TryBlock(live, first, request) is { } spent && spent.Mask == first &&
+                pair.TryBlock(spent, first, request) == null && pair.TryBlock(spent, other, request) == null,
+                "A single cocoon blocked twice.");
+        }
         book.Accept(1, Cast(ComboAction.HealFull, 1, 11), 11, 11);
+        Require(pair.TryBlock(live, 1, request with { Time = 11.01f }) is { Mask: 1 },
+            "The cocoon lost its shield while the other binder was finishing.");
         Require(!pair.Healed && book.Accept(2, Cast(ComboAction.Heal, 2, 11), 11, 11) && pair.Healed &&
-            pair.BlueMask == 2, "Overflow did not go to the other player on joint success.");
+            pair.BlueMask == 2 && pair.TryBlock(live, 1, request with { Time = 11.01f }) == null,
+            "Joint success lost the overflow or kept an active shield.");
         pair = Match(ComboAction.Bind);
         book.Accept(1, Cast(ComboAction.Cancel, 1, 10.2f), 10.2f, 10.2f);
         Require(pair.Cancelled && !book.Accept(1, Cast(ComboAction.Heal, 1, 11), 11, 11), "Cancelled bind revived.");

@@ -32,8 +32,9 @@ internal static class CoopSettingsCheck {
             ModVersion.HandshakeVersion != $"{ModVersion.Short}-17mr" &&
             ModVersion.HandshakeVersion != $"{ModVersion.Short}-19mr" &&
             ModVersion.HandshakeVersion != $"{ModVersion.Short}-20mr" &&
-            ModVersion.HandshakeVersion != $"{ModVersion.Short}-29mr",
-            "Peers with incompatible room settings or silk reach must be rejected at the handshake.");
+            ModVersion.HandshakeVersion != $"{ModVersion.Short}-29mr" &&
+            ModVersion.HandshakeVersion != $"{ModVersion.Short}-30mr",
+            "Peers with incompatible room settings, silk reach or cocoon shields must be rejected at the handshake.");
 
         for (var flags = 0; flags <= all; flags++) {
             var host = new ServerSettings {
