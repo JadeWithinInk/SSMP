@@ -10,6 +10,7 @@ namespace ProtocolCheck;
 
 internal static class TetherSessionCheck {
     internal static void Run() {
+        CheckAnchorClock();
         var boost = new BounceWindow();
         Require(boost.TryUse(0f, false) && !boost.TryUse(.1f, false), "A downstrike cannot boost twice.");
         boost.EndStrike();
@@ -79,6 +80,39 @@ internal static class TetherSessionCheck {
         target.Consider(5, 3, 1, true, TetherSession.Reach);
         Require(target.Id == 5, "The nearer player in front should win over one behind the thrower.");
         Console.WriteLine("Tether session passed: directed throws, automatic reply, cancellation, expiry and stale visits.");
+    }
+
+    private static void CheckAnchorClock() {
+        var top = new TetherSession();
+        var pulled = new TetherSession();
+        var sample = new VitalsSample();
+        top.Offer(2, 9.5f);
+        Require(pulled.Accept(1, top.For(2), 9.5f) && top.Grant(2, pulled.For(1), 9.6f) &&
+            pulled.BeginPull(1, top.For(2), 9.9f), "Clock test needs a confirmed pull.");
+
+        bool Receive(ulong sequence, TetherSignal signal, int hp = 5) =>
+            sample.Receive(1, "A", 3, 1, "A", sequence, [hp, 5, 0, 9, 9], 10f, tether: signal);
+        TetherSignal AtStep(float now, long room = 3) => sample.TetherAtStep(room, now, .02f);
+
+        Require(Receive(1, top.For(2)), "Missing anchor heartbeat.");
+        foreach (var skew in new[] { .006359f, .000309f, .019f }) {
+            var now = 10f - skew;
+            var signal = AtStep(now);
+            Require(pulled.Matches(1, signal, now), $"Fresh anchor lost at a physics skew of {skew} s.");
+            Require(sample.Tether(3, now) == default && AtStep(now, 4) == default &&
+                !pulled.Matches(3, signal, now) &&
+                !pulled.Matches(1, signal with { Request = Guid.NewGuid().ToString("N") }, now),
+                "The physics tolerance crossed a render frame, room, peer or pair.");
+        }
+        Require(sample.TetherAtStep(3, 9.99f, 0f) == default && sample.TetherAtStep(3, 9.95f, 1f) == default &&
+            AtStep(9.97f) == default && AtStep(10.69f) == top.Signal && AtStep(10.71f) == default,
+            "The physics allowance must not extend a stale lease.");
+        Require(Receive(2, default) && !Receive(1, top.Signal) && AtStep(9.99f) == default &&
+            Receive(3, top.Signal with { Mode = TetherMode.Offer, Request = null }) && AtStep(9.99f) == default &&
+            Receive(4, top.Signal, 0) && AtStep(9.99f) == default, "An invalid or cancelled anchor survived.");
+        Require(Receive(5, top.Signal), "Anchor renewal failed.");
+        sample.Invalidate();
+        Require(AtStep(9.99f) == default, "An invalidated anchor survived.");
     }
 
     private static TetherSignal Wire(TetherSignal signal, ushort from, ushort to) {

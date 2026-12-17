@@ -92,6 +92,15 @@ internal sealed class CoopPose : MonoBehaviour {
         }
     }
 
+    internal void Lean(float angle, float scale, Vector2 shift = default) {
+        if (!_hidden) return;
+        var waist = Vector3.down * .6f;
+        transform.localScale *= scale;
+        transform.localRotation = Quaternion.Euler(0f, 0f, angle * Mathf.Sign(_body.transform.lossyScale.x));
+        transform.position = _body.transform.position + waist + (Vector3) shift -
+            Quaternion.Euler(0f, 0f, angle) * (waist * scale);
+    }
+
     internal void End() {
         Restore();
         gameObject.SetActive(false);

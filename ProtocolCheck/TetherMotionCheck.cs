@@ -12,11 +12,25 @@ internal static class TetherMotionCheck {
         Require(Motion.CastFrame(0f, false) == 0f && Motion.CastFrame(8f, false) < Motion.Hit &&
             Motion.CastFrame(.1f, false) == Motion.CastFrame(.1f, true) &&
             Motion.CastFrame(8f, true) >= Motion.Hit && Motion.CastFrame(8f, true) < Motion.Launch &&
-            Motion.PullFrame(0f) == Motion.Launch && Motion.Windup == .25f,
+            Motion.PullFrame(0f) == Motion.Launch && Motion.Windup == .35f,
             "Latency restarted the throw, showed a false hit or moved a teammate too soon.");
         Require(Motion.Flight(Motion.Throw) == 0f && Motion.Flight(8f) is > 0f and < 1f &&
             Motion.Flight(Motion.Hit) == 1f && Motion.Flight(Motion.PullFrame(0f)) == 1f,
             "The needle failed to reach its target before the pull.");
+
+        Require(Motion.Hit == 13f && Motion.Launch - Motion.Hit == 8f &&
+            Motion.Flight((Motion.Hit + Motion.Throw) * .5f) is > .5f and < 1f,
+            "The cast lost the needle flight or the time to tighten the silk.");
+        var cruise = Motion.PullSpeed(.2f, 5f);
+        Require(Motion.PullSpeed(0f, 5f) < Motion.PullSpeed(.1f, 5f) &&
+            Motion.PullSpeed(.1f, 5f) < cruise && cruise < 23f &&
+            Motion.PullSpeed(.4f, .2f) is > 0f and < 9f && Motion.PullSpeed(.4f, 1f) < cruise,
+            "The pull must accelerate, then ease without stalling at the destination.");
+        Require(Motion.Arrival(0f, false) == 1f && Motion.Arrival(5f, true) == 0f &&
+            Motion.Arrival(2.5f, true) > Motion.Arrival(2.5f, false) &&
+            Motion.Upper(41f, -1f, .6f)?.Clip == "Harpoon Catch" &&
+            Motion.Lower(41f, -1f, .6f)?.Clip == "Fall" && Motion.Lower(44f, 0f, 1f) == null,
+            "The catch must start before landing and release the lower pose immediately.");
 
         static void Frame(float frame, string upper, string? lower, float release = -1) {
             Require(Motion.Upper(frame, release)?.Clip == upper && Motion.Lower(frame, release)?.Clip == lower,

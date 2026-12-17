@@ -92,6 +92,12 @@ internal sealed class VitalsSample {
         now - _received is >= 0f and < TetherSession.Lease && Read(roomOrder, now) is { Health: > 0 }
             ? _tether : default;
 
+    internal TetherSignal TetherAtStep(long roomOrder, float now, float physicsStep) {
+        if (_tether.Mode == TetherMode.Anchor && now < _received && physicsStep > 0f &&
+            _received - now <= System.Math.Min(physicsStep, .04f)) now = _received;
+        return Tether(roomOrder, now);
+    }
+
     internal bool TakeNeedle(long roomOrder, float now) {
         if (_tether.Mode != TetherMode.Offer || _lastNeedle == _tether.Offer) return false;
         _lastNeedle = _tether.Offer;
