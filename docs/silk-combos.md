@@ -10,12 +10,13 @@
 | 快速位移中，如何区分入圈、命中与收招？ | [穿云破阵](#穿云破阵) | [关键帧](assets/silk-combos/stormpiercer.jpg) · [原速 9 秒](assets/silk-combos/stormpiercer.mp4) |
 | 如何让人看清巨矛穿过了谁，又在哪个目标上停下钻击？ | [贯天螺旋矛](#贯天螺旋矛) | [飞行与钻击时序](../SSMP/Game/Client/Save/SpiralLance.cs) |
 | 两人都能触发反击，如何看清由谁出刀、打向谁？ | [风暴共御](#风暴共御) | [弹反与追击时序](../SSMP/Game/Client/Save/StormGuard.cs) |
+| 原生风暴先结束，散落的符文印记往哪里收？ | [万象归墟](#万象归墟) | [印记回收与冲击波时序](../SSMP/Game/Client/Save/RuneSurge.cs) |
 | 常驻连线如何临时强化，结束后又能自然恢复？ | [天罗地网](#天罗地网) | [关键帧](assets/silk-combos/web.jpg) · [原速 15 秒](assets/silk-combos/web.mp4) |
 | 如何让人看懂护盾还在不在、额外治疗给了谁？ | [双生蚕茧](#双生蚕茧) | [关键帧](assets/silk-combos/twin-cocoon.jpg) · [原速 12 秒](assets/silk-combos/twin-cocoon.mp4) |
 | 两道轨迹相交或重合时，原设计在哪里追加伤害？ | [十字绝杀](#十字绝杀)（暂时停用） | [可编辑判定图](assets/silk-combos/crosscut.svg) |
 | 两人向外冲刺时，斩击落在哪一帧、哪条线上？ | [断弦斩](#断弦斩) | [可编辑判定图](assets/silk-combos/snap-slash.svg) |
 
-**版本范围**　[0.7.5](https://github.com/JadeWithinInk/SSMP/releases/tag/v0.7.5) 发布时有六招。当前开发版新增贯天螺旋矛和风暴共御，调整了双生蚕茧，暂时停用十字绝杀。下文保留十字绝杀的设计和实现供后续评审。
+**版本范围**　[0.7.5](https://github.com/JadeWithinInk/SSMP/releases/tag/v0.7.5) 发布时有六招。当前开发版新增贯天螺旋矛、风暴共御和万象归墟，调整了双生蚕茧，暂时停用十字绝杀。下文保留十字绝杀的设计和实现供后续评审。
 
 **如何读图**　四段视频均来自 Unity 图书馆场景 `Library_04`，使用脚本队友，静音、原速、960 × 540、60 fps。每张图从左到右、先上后下，`F000` 是对应视频的第一帧，时间为该帧在整条视频中的位置。跨镜头的图用来比较状态，不能把两张图的时间差当作技能时长。下文距离使用游戏单位，伤害为组合技的基础值。
 
@@ -72,6 +73,18 @@
 - **待双端实测**　轮流让 A、B 受击，再试同帧受击，确认每次配对只反击一次。靠墙和临崖时核对 B 的落点，分开记录原生反击和三刀追加伤害。
 
 共御窗口和追击时序见 [StormGuard.Counter / NextDamage](../SSMP/Game/Client/Save/StormGuard.cs)。对照 [CoopSave.StormGuard](../SSMP/Game/Client/Save/CoopSave.StormGuard.cs) 的 `DriveStitch`、`FinishStitch` 和 `StrikeStorm` 核对原生动作、落点与伤害。
+
+## 万象归墟
+
+**风眼留在原地。** A 的灵丝风暴还在时，B 施放符文之怒。爆点留下的印记绕着风眼转一周，向内收紧，稍停后冲击波从中心向外扫开。只有印记被拉回，敌人仍能自由移动。
+
+- **接入**　按 B 起手时刻配对。两人相距不超过 6 单位，或已连通交叉丝线，两种情况都要求彼此无遮挡。配对后 A 无需续放，风暴自然收招后保留风眼的最后位置。
+- **回收**　从风眼 17 单位内符文之怒的实际爆点中选取最多 6 枚印记，尽量让它们分散。没有有效印记时不放出冲击波。
+- **节奏**　以 60 fps 示意，回收用 29 帧，沿外圈旋转一周用 40 帧，再用 17 帧收拢。停顿 0.1 秒后，冲击波在 14 帧内扩至半径 11.85。正式版按经过时间推进。
+- **结算**　冲击波不穿墙，每条主血条只结算一次，即使命中多个部位也不叠加。基础伤害为 `12 + 2 × 印记数`，最多 24 点。
+- **待双端实测**　让 A 在 B 起手后自然收招，比较两端的风眼、爆点和冲击波位置。再试无有效印记、隔墙和多部位首领。按场景主机的 `SilkStrike` 核对追加伤害，原生风暴和符文之怒的伤害另计。
+
+时序与伤害见 [RuneSurge](../SSMP/Game/Client/Save/RuneSurge.cs)，爆点采集和场景主机判定见 [CoopSave.RuneSurge](../SSMP/Game/Client/Save/CoopSave.RuneSurge.cs)，印记轨迹与冲击波见 [RuneSurgeView](../SSMP/Game/Client/Save/RuneSurgeView.cs)。
 
 ## 天罗地网
 

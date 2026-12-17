@@ -1,4 +1,6 @@
 using System;
+using System.Collections.Generic;
+using SSMP.Animation.Effects.SilkSkills;
 using UnityEngine;
 using Clip = SSMP.Animation.AnimationClip;
 
@@ -11,6 +13,17 @@ internal partial class CoopSave {
         internal readonly Collider2D Blade = blade;
         internal int Peak;
     }
+
+    private sealed class RuneCast(ulong serial) {
+        internal readonly ulong Serial = serial;
+        internal readonly float Started = Time.time;
+        internal readonly RuneRolls.Watch Watch = RuneRolls.WatchNext();
+        internal readonly List<Vector2> Positions = new(RuneSurge.MaxPoints);
+        internal readonly List<RunePoint> Points = new(RuneSurge.MaxPoints);
+        internal int Sent;
+    }
+
+    private readonly List<RuneCast> _runeCasts = [];
 
     private ComboAction? _comboCasting;
     private ulong _comboCastingSerial;
@@ -59,13 +72,17 @@ internal partial class CoopSave {
             }
             if (next is not { } action || !ComboReady) return;
             var hero = HeroController.instance;
-            if (clip is Clip.ParryStance or Clip.ParryStanceGround) {
+            if (clip is Clip.ParryStance or Clip.ParryStanceGround or Clip.SilkBombAntic or Clip.SilkBombAnticQ) {
                 _comboCasting = action;
                 _comboCastingSerial = ++_comboCastId;
-                StartStitch(_comboCastingSerial);
+                var rage = clip is Clip.SilkBombAntic or Clip.SilkBombAnticQ;
+                if (rage) _runeCasts.Add(new(_comboCastingSerial));
+                else StartStitch(_comboCastingSerial);
                 var link = ActionSettings().CoopCrossSilk ? WebPartner(ComboWire.Self) : null;
                 var input = new ComboInput(action, GuardClock.RunId, _comboCastingSerial, Time.unscaledTime,
-                    ComboPoint(SilkHand(hero.gameObject)), hero.cState.facingRight) { LinkPair = link?.Pair, Stitch = true };
+                    ComboPoint(SilkHand(hero.gameObject)), hero.cState.facingRight) {
+                    LinkPair = link?.Pair, Stitch = !rage, Rage = rage
+                };
                 PublishCombo(input, link);
                 return;
             }
@@ -89,6 +106,35 @@ internal partial class CoopSave {
         } catch (Exception error) {
             ClearComboCasts();
             ComboFailure(error);
+        }
+    }
+
+    private void CollectRuneCasts() {
+        for (var i = _runeCasts.Count - 1; i >= 0; i--) {
+            var cast = _runeCasts[i];
+            var elapsed = Time.time - cast.Started;
+            ComboEffect? combo = null;
+            foreach (var fx in _comboEffects) {
+                if (fx.Rune == null || fx.Show.Second != ComboWire.Self || fx.Show.SecondCast != cast.Serial) continue;
+                combo = fx;
+                break;
+            }
+            if (!ComboReady || elapsed >= RuneSurge.Wait || combo?.Show.Phase == ComboPhase.Burst ||
+                combo == null && elapsed > 2f || !cast.Watch.Started && elapsed > .1f &&
+                HeroController.instance.silkSpecialFSM?.ActiveStateName is "Idle" or "Cancel All" or "Cancel Frame") {
+                cast.Watch.Dispose();
+                _runeCasts.RemoveAt(i);
+                if (RuneSurge.CancelWatch(cast.Watch.Started, combo?.Show.Phase)) UpdateCombo(cast.Serial, ComboAction.Cancel);
+                continue;
+            }
+            cast.Watch.Collect(cast.Positions);
+            while (cast.Points.Count < cast.Positions.Count)
+                cast.Points.Add(new(ComboPoint(cast.Positions[cast.Points.Count]), elapsed));
+            if (combo == null || cast.Sent >= cast.Points.Count) continue;
+            var report = new RuneReport(combo.Show.Token, cast.Serial, cast.Points.ToArray());
+            if (_comboHost) AcceptRunes(ComboWire.Self, report);
+            else SendToRoomMembers(report.Packet(_checkKey, _visitRoom, _visit, GuardClock.RunId, Time.unscaledTime));
+            cast.Sent = cast.Points.Count;
         }
     }
 

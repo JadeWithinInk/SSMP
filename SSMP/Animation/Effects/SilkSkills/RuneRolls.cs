@@ -82,6 +82,65 @@ internal static class RuneRolls {
     /// </summary>
     private static bool _planFailed;
 
+    private static Watch? _nextWatch;
+    private static Watch? _castWatch;
+
+    internal static Watch WatchNext() => _nextWatch = new Watch();
+
+    internal sealed class Watch : IDisposable {
+        private const int Limit = 9;
+        private readonly List<(GameObject, string, DamageEnemies, Collider2D)> _pending = new(Limit);
+        private int _collected;
+
+        internal bool Started { get; private set; }
+
+        internal void Begin() => Started = true;
+
+        internal void Track(GameObject blast, string name) {
+            var damager = blast.transform.Find("Blast/damager");
+            if (damager != null && damager.TryGetComponent<DamageEnemies>(out var damage) &&
+                damager.TryGetComponent<Collider2D>(out var shape)) {
+                _pending.Add((blast, name, damage, shape));
+            }
+        }
+
+        internal void Collect(List<Vector2> points) {
+            for (var i = 0; i < _pending.Count && _collected < Limit && points.Count < Limit;) {
+                var (blast, name, damage, shape) = _pending[i];
+                if (blast != null && blast.activeInHierarchy && SharedDice.NameOf(blast) == name &&
+                    damage != null && shape != null) {
+                    if (!damage.isActiveAndEnabled || !shape.isActiveAndEnabled) {
+                        i++;
+                        continue;
+                    }
+
+                    points.Add(shape.bounds.center);
+                    _collected++;
+                }
+
+                _pending.RemoveAt(i);
+            }
+        }
+
+        public void Dispose() {
+            if (_nextWatch == this) {
+                _nextWatch = null;
+            }
+
+            if (_castWatch == this) {
+                _castWatch = null;
+            }
+
+            foreach (var cluster in Clusters.Values) {
+                if (cluster.Watch == this) {
+                    cluster.Watch = null;
+                }
+            }
+
+            _pending.Clear();
+        }
+    }
+
     /// <summary>
     /// The number of the local player's cast.
     /// </summary>
@@ -121,6 +180,9 @@ internal static class RuneRolls {
         _cast++;
         CastClusters.Clear();
         _castSeeds = new NamedSeeds();
+        _castWatch = _nextWatch;
+        _nextWatch = null;
+        _castWatch?.Begin();
 
         // The pool keeps its clusters, but a room may take its own along when it goes
         if (Clusters.Count > 0) {
@@ -209,14 +271,16 @@ internal static class RuneRolls {
         _expected = null;
         if (expected.Cluster is { } cluster) {
             // Its seeds were rolled with the cluster's, and wait for its name (see RollBlastSeeds)
-            SharedDice.RollByName(gameObject, BlastName(cluster.Name, cluster.Blasts++));
+            var blastName = BlastName(cluster.Name, cluster.Blasts++);
+            SharedDice.RollByName(gameObject, blastName);
+            cluster.Watch?.Track(gameObject, blastName);
             return;
         }
 
         var name = ClusterName(_cast, CastClusters.Count);
         SharedDice.RollByName(gameObject, name, _castSeeds);
         RollBlastSeeds(expected.Prefab, name);
-        Clusters[gameObject] = new Cluster(name);
+        Clusters[gameObject] = new Cluster(name, _castWatch);
         CastClusters.Add(gameObject);
     }
 
@@ -262,8 +326,9 @@ internal static class RuneRolls {
     /// <summary>
     /// A cluster of the local player: its name and how many blasts it put down.
     /// </summary>
-    private sealed class Cluster(string name) {
+    private sealed class Cluster(string name, Watch? watch) {
         public string Name { get; } = name;
+        public Watch? Watch { get; set; } = watch;
         public int Blasts { get; set; }
     }
 

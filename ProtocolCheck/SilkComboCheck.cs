@@ -27,6 +27,8 @@ internal static class SilkComboCheck {
         LanceDrill();
         GuardPairing();
         GuardSettlement();
+        RunePairing();
+        RuneFlight();
         Finish();
         Console.WriteLine("Silk combos passed: authority, event order, timing, geometry, cooldowns and settlement.");
     }
@@ -611,6 +613,123 @@ internal static class SilkComboCheck {
         book.Clear(0);
         Require(Send(2, stance) && Send(1, wind with { Time = 10.1f }) && Match(10.11f) is { Form: ComboForm.Web },
             "A later storm retroactively granted a counter.");
+    }
+
+    private static void RunePairing() {
+        var wind = Cast(ComboAction.Storm, 1, 8);
+        var rage = Cast(ComboAction.Silk, 7, 10, 12) with { Rage = true };
+        var bytes = new Packet();
+        rage.Packet(42, "Hall", 3).Copy().WriteData(bytes);
+        var packet = new CoopSaveUpdate(new Packet(bytes.ToArray()));
+        Require(ComboInput.Read(packet, 42, "Hall", 3, out var read) && read == rage,
+            "Rune Rage did not survive the cast packet.");
+        packet.PartCount = (ushort) ComboAction.Storm;
+        Require(!ComboInput.Read(packet, 42, "Hall", 3, out _), "A storm sent a forged Rune Rage marker.");
+        var book = new SilkCombo();
+        bool Send(ushort id, ComboInput input, SeenSilk? linked = null) => book.Accept(id, input, input.Time, input.Time, linked);
+        ComboPair? Match(ComboLink link = ComboLink.Free) => book.Match(10.2f, true, (_, _) => link);
+        Require(Send(1, wind) && Send(2, rage) && Match() is { Form: ComboForm.RuneSurge } &&
+            !book.CanEnterStorm(1) && !Send(2, rage) && Match() == null,
+            "A late Rune Rage missed a sustained storm or used either spell twice.");
+        var closed = wind with { Time = 10.1f, Action = ComboAction.StormEnd, Position = new(3, 2) };
+        book.Clear(0);
+        Require(Send(1, wind) && Send(1, closed) && book.Accept(2, rage, rage.Time, 10.2f) &&
+            Match() is { Form: ComboForm.RuneSurge } after && !after.Cancelled && after.A.End == closed.Position,
+            "An out-of-order natural end lost an in-storm cast or the final eye.");
+        book.Clear(0);
+        Require(Send(1, wind) && Send(1, closed with { Time = 9.99f }) && Send(2, rage) && Match() == null,
+            "A cast after the storm ended used its eye.");
+        book.Clear(0);
+        Require(Send(1, wind) && Send(2, rage) && Match() is { } stale &&
+            book.Accept(1, closed with { Time = 9.99f }, 9.99f, 10.3f) && stale.Cancelled,
+            "A late storm-end packet showed that the cast had no active wind, but the surge survived.");
+        book.Clear(0);
+        Require(Send(1, wind) && Send(2, rage) && Match() is { } active &&
+            Send(1, closed with { Action = ComboAction.Cancel }) && active.Cancelled, "An interruption counted as a natural end.");
+        var distant = rage with { Position = new(9, 2) };
+        book.Clear(0);
+        Require(Send(1, wind with { Time = 9.9f }) && Send(2, distant) && Match() is { Form: ComboForm.Web },
+            "An unlinked distant pair bypassed the web fallback.");
+        book.Clear(0);
+        var link = new SeenSilk(1, 34);
+        Require(Send(2, distant with { LinkPair = link.Pair }, link) && book.TakeLinkedWeb(_ => link) is { } web &&
+            Send(1, wind with { Time = 10f }) && Match(ComboLink.Blocked) == null &&
+            book.Match(10.2f, true, (_, _) => ComboLink.Linked, runeOpen: (_, _) => false) == null &&
+            Match(ComboLink.Linked) is { Form: ComboForm.RuneSurge } &&
+            (web with { Form = ComboForm.RuneSurge }).SupersedesWeb(web),
+            "A wall or replaced link granted a surge, or a current link swallowed the pair.");
+    }
+
+    private static void RuneFlight() {
+        static bool Transfer(ComboShow show, out ComboShow value) {
+            var bytes = new Packet();
+            show.Packet(42, "Hall", 3, 81, 7, 10).Copy().WriteData(bytes);
+            return ComboShow.Read(new(new Packet(bytes.ToArray())), 42, "Hall", 3, out value);
+        }
+        var opening = new ComboShow(Guid.NewGuid(), ComboForm.RuneSurge, ComboPhase.Live, 0, 1, 2, 7, 12,
+            Vector2.Zero, new(5, 0), default, default, RuneSurge.Range, RuneSurge.Wait);
+        RunePoint[] marks = [
+            new(new(1, 0), 2), new(new(1.1f, 0), 2), new(new(-5, 3), 2.1f),
+            new(new(8, 1), 2.2f), new(new(5, 7), 2.3f), new(new(17, 0), 2.4f),
+            new(new(4, -8), 2.44f), new(new(3, -1), 2.5f), new(new(17.01f, 0), 2.64f)
+        ];
+        var report = new RuneReport(opening.Token, 12, marks);
+        var bytes = new Packet();
+        report.Packet(42, "Hall", 3, 81, 10).Copy().WriteData(bytes);
+        var packet = new CoopSaveUpdate(new Packet(bytes.ToArray()));
+        Require(RuneReport.Read(packet, out var restored) && restored.Points.SequenceEqual(marks) &&
+            restored.Matches(opening, 2, 2.7f) && !restored.Matches(opening, 1, 2.7f) &&
+            !restored.Matches(opening, 2, .2f) && !restored.Matches(opening, 2, 6f) &&
+            !restored.Matches(opening with { Token = Guid.NewGuid() }, 2, 2.7f),
+            "Early, late, unrelated or malformed rune reports were accepted.");
+        packet.Values[1] = float.NaN;
+        Require(!RuneReport.Read(packet, out _) && !RuneReport.Read((report with { Points = [.. marks, marks[0]] })
+            .Packet(42, "Hall", 3, 81, 10), out _), "Bad positions or excess marks were accepted.");
+        var live = opening with { Runes = marks, C = new(2.65f, 0) };
+        var fixedEye = live with { Mask = 1 };
+        var observer = new SilkCombo();
+        observer.ObserveStormUse(opening, _ => true);
+        Require(!observer.CanEnterStorm(1, false) && observer.CanEnterStorm(2, false), "The wrong storm was consumed.");
+        observer.ReleaseStorms(_ => false);
+        observer.ObserveStormUse(live, _ => true);
+        observer.ObserveStormUse(fixedEye, _ => true);
+        Require(observer.CanEnterStorm(1, false), "A prior cast's rune update consumed a new storm.");
+        Require(Transfer(live, out var joined) && joined.Runes!.SequenceEqual(marks) &&
+            RuneSurge.Follows(opening, live) && RuneSurge.Follows(live, fixedEye) &&
+            !RuneSurge.Follows(fixedEye, live) && !restored.Matches(live, 2, 2.7f) &&
+            !RuneSurge.Extends(marks[..2], [marks[1], marks[0], marks[2]]), "A late report rewound the gathering.");
+        var chosen = RuneSurge.Select(marks, opening.A);
+        Require(chosen.Length == 6 && chosen.Contains(marks[0]) && chosen.Contains(marks[5]) &&
+            !chosen.Contains(marks[1]) && !chosen.Contains(marks[^1]) &&
+            RuneSurge.Select([marks[0], marks[0]], opening.A).Length == 1 &&
+            !RuneSurge.CanRecall([], 4) && !RuneSurge.CanRecall(marks, 2.71f) && RuneSurge.CanRecall(marks, 2.75f),
+            "Selection did not respect the radius, spacing, count or native blast delay.");
+        var burst = fixedEye with {
+            Phase = ComboPhase.Burst,
+            C = new(2.75f, 0),
+            Runes = chosen,
+            Duration = RuneSurge.Duration
+        };
+        var moving = burst with { Mask = 0 };
+        var correction = burst with { A = new(1, 0), C = new(2.75f, .17f) };
+        Require(RuneSurge.Follows(moving, correction) && !RuneSurge.Follows(correction, moving) &&
+            !RuneSurge.Follows(correction, correction), "A late natural end could not settle the eye exactly once.");
+        Require(RuneSurge.CancelWatch(false, null) && !RuneSurge.CancelWatch(true, ComboPhase.Burst),
+            "An aborted cast was not withdrawn before its pairing arrived.");
+        Require(Transfer(burst, out var synced) && synced.Runes!.SequenceEqual(chosen) &&
+            RuneSurge.Follows(fixedEye, synced) && !RuneSurge.Follows(synced, burst) &&
+            !RuneSurge.Follows(synced, live) && !Transfer(burst with { Runes = [] }, out _) &&
+            !Transfer(burst with { Runes = marks }, out _) && !Transfer(burst with { Runes = [marks[^1]] }, out _),
+            "The host replayed or lost the single rune release.");
+        var wheel = RuneSurge.Motion(29);
+        var turn = RuneSurge.Motion(69);
+        var wave = new RuneWave();
+        Require(wheel.Radius == RuneSurge.Rim && MathF.Abs(turn.Angle - wheel.Angle - MathF.PI * 2f) < .0001f &&
+            RuneSurge.Motion(86) == RuneSurge.Motion(91) && !wave.Advance(91, .16f) &&
+            wave.Advance(95, RuneSurge.Motion(95).Radius) && wave.Enter(5) && !wave.Enter(5) &&
+            wave.Advance(110, RuneSurge.Motion(110).Radius) && !wave.Enter(5) && wave.Enter(6) &&
+            !wave.Advance(113, RuneSurge.Range) && RuneSurge.Damage(0) == 0 &&
+            RuneSurge.Damage(1) == 14 && RuneSurge.Damage(9) == 24, "Incorrect timing or repeated shockwave damage.");
     }
 
     private static void GuardSettlement() {
