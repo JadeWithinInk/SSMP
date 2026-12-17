@@ -473,6 +473,18 @@ internal partial class CoopHits {
     /// </summary>
     public event Action? CreatureHitEvent;
     internal event Action<HealthManager, CoopHitUpdate, bool>? SilkDownstrike;
+    internal Func<DamageEnemies, HealthManager, NailContact?>? SampleNail { private get; set; }
+    internal Action<HealthManager, CoopHitUpdate, NailContact?>? NailWound { private get; set; }
+
+    private static HealthManager NailHealth(HealthManager part) {
+        var owner = OwnCreatures.OwningHealth(part);
+        return owner != null && owner.TryGetComponent<HealthManager>(out var main)
+            ? main : part.sendDamageTo != null ? part.sendDamageTo : part;
+    }
+
+    private static bool NailWounded(HealthManager? enemy, int before, CoopHitUpdate update) =>
+        enemy != null && !enemy.isDead && enemy.hp > 0 && enemy.hp < before &&
+        !update.Blocked && !update.Immune && !update.Uncounted;
 
     public CoopHits(
         NetClient netClient,
@@ -933,6 +945,10 @@ internal partial class CoopHits {
         var snared = update.Tag.Length == 32 && !update.ExtraDamage && !update.Blocked && !update.Immune &&
             hit.IsHeroDamage && _entityManager.IsSceneHost ? component as HealthManager : null;
         var beforeSnareHit = snared != null ? snared.hp : 0;
+        var nailed = update.Tag == NailContact.Name && !update.ExtraDamage &&
+            !update.FromSceneHost && hit.IsHeroDamage && _entityManager.IsSceneHost && component is HealthManager part
+            ? NailHealth(part) : null;
+        var beforeNail = nailed != null ? nailed.hp : 0;
         _isReplaying = true;
         _replayingCriticalHit = hit.CriticalHit;
         ReplayedStriker = update.PlayerId;
@@ -976,6 +992,9 @@ internal partial class CoopHits {
 
         if (snared != null && !snared.isDead && snared.hp > 0 && snared.hp < beforeSnareHit) {
             SilkDownstrike?.Invoke(snared, update, true);
+        }
+        if (NailWounded(nailed, beforeNail, update)) {
+            NailWound?.Invoke((HealthManager) component, update, null);
         }
         NoteReplayed(
             update, "hit", response.response != IHitResponder.Response.None || answered, DescribeMoves(component),
@@ -1842,6 +1861,10 @@ internal partial class CoopHits {
                 hit.IsHeroDamage && responder is HealthManager && damager is DamageEnemies blade &&
                 Downstrike(hero, blade) ? (HealthManager) responder : null;
             var beforeDownstrike = downward != null ? downward.hp : 0;
+            var nail = update != null && hit.IsHeroDamage && !_isReplaying && !_isMakingRemoteHit &&
+                responder is HealthManager part && damager is DamageEnemies attack ? SampleNail?.Invoke(attack, part) : null;
+            var nailed = nail.HasValue ? NailHealth((HealthManager) responder) : null;
+            var beforeNail = nailed != null ? nailed.hp : 0;
             var answered = AnswersAttack(
                 () => dice = SharedDice.Record(
                     () => response = HitRoomObject(() => responder.Hit(hit), component, striker)
@@ -1859,6 +1882,9 @@ internal partial class CoopHits {
                 loss.WriteTo(update);
                 update.Hit = AppendRolls(update.Hit, dice, hitName ?? "", seeds);
                 update.Strike = LocalStrikeNumber;
+                if (NailWounded(nailed, beforeNail, update)) {
+                    NailWound?.Invoke((HealthManager) responder, update, nail);
+                }
                 if (downward != null && !downward.isDead && downward.hp > 0 && downward.hp < beforeDownstrike &&
                     !update.Blocked && !update.Immune) {
                     SilkDownstrike?.Invoke(downward, update, false);

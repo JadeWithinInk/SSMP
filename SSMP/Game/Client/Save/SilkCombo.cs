@@ -10,7 +10,7 @@ internal enum ComboAction : ushort {
 }
 
 internal enum ComboForm : ushort {
-    Web, Storm, Corridor, Cross, Pierce, Sever, Cocoon, Lance, StormGuard, RuneSurge
+    Web, Storm, Corridor, Cross, Pierce, Sever, Cocoon, Lance, StormGuard, RuneSurge, DoubleStitch
 }
 
 internal enum ComboLink { Blocked, Free, Linked }
@@ -42,13 +42,15 @@ internal readonly record struct ComboInput(ComboAction Action, uint Run, ulong S
     internal int[]? Spear { get; init; }
     internal bool Stitch { get; init; }
     internal bool Rage { get; init; }
+    internal bool Nails { get; init; }
     internal bool CanWeave => Action is ComboAction.Silk or ComboAction.Storm or ComboAction.Dart;
 
     internal CoopSaveUpdate Packet(ulong key, string scene, int visit) => new() {
         Kind = CoopSaveUpdateKind.SilkCombo, Key = key, Scene = scene, Part = ComboWire.Input, PartCount = (ushort) Action,
         Sequence = Serial, PlayTime = Time, Amounts = [visit, unchecked((int) Run), Right ? 1 : 0],
         Values = [Position.X, Position.Y], FlagValues = LinkPair is { } pair ? [pair] : [],
-        StateName = Rage ? RuneSurge.Clip : Stitch ? "Parry Stance" : Spear == null ? "" : SpearFlight.Clip,
+        StateName = Rage ? RuneSurge.Clip : Nails ? DoubleStitch.Clip :
+            Stitch ? "Parry Stance" : Spear == null ? "" : SpearFlight.Clip,
         WishValues = Spear == null ? [] : [.. Spear],
         PartnerKey = Action == ComboAction.Block ? CocoonToken.ToString("N") : ""
     };
@@ -66,13 +68,14 @@ internal readonly record struct ComboInput(ComboAction Action, uint Run, ulong S
         }
         var stitch = data.StateName == "Parry Stance";
         var rage = data.StateName == RuneSurge.Clip;
-        if ((stitch || rage) && (action != ComboAction.Silk || data.WishValues.Count != 0)) return false;
+        var nails = data.StateName == DoubleStitch.Clip;
+        if ((stitch || rage || nails) && (action != ComboAction.Silk || data.WishValues.Count != 0)) return false;
         var token = Guid.Empty;
         if (action == ComboAction.Block && (!Guid.TryParseExact(data.PartnerKey, "N", out token) ||
             token == Guid.Empty || data.FlagValues.Count != 0)) return false;
         input = new(action, unchecked((uint) run), data.Sequence, data.PlayTime, new(x, y), data.Amounts[2] == 1) {
             LinkPair = data.FlagValues is [var pair] ? pair : null, CocoonToken = token, Spear = spear,
-            Stitch = stitch, Rage = rage
+            Stitch = stitch, Rage = rage, Nails = nails
         };
         return true;
     }
@@ -84,9 +87,12 @@ internal readonly record struct ComboShow(Guid Token, ComboForm Form, ComboPhase
     internal LanceState Lance { get; init; }
     internal int GuardBeat { get; init; }
     internal RunePoint[]? Runes { get; init; }
+    internal int StitchIndex { get; init; }
+    internal int StitchTarget { get; init; }
     internal bool LiveStorm => Phase == ComboPhase.Live && Form is ComboForm.Storm or ComboForm.Corridor;
     internal int CocoonBlock => Phase == ComboPhase.Burst ? (int) C.X : Mask;
     internal bool LinkedWeb => Form == ComboForm.Web && Mask == 1;
+    internal bool NailWeb => Form == ComboForm.Web && Mask == 2;
     internal bool WebImpact => Form == ComboForm.Web && Phase == ComboPhase.Live && D.X == 1f;
     internal ComboShow WithWebHit(Vector2 point, float age) => this with { C = point, D = new(1f, age) };
 
@@ -99,11 +105,19 @@ internal readonly record struct ComboShow(Guid Token, ComboForm Form, ComboPhase
     internal bool MatchesLink(SeenSilk? current) => LinkedWeb && current is { } link &&
         link.Peer == Second && LinkStamp(link) == SecondCast;
 
-    internal bool SupersedesWeb(ComboShow web) => web.LinkedWeb && Phase == ComboPhase.Live &&
-        Form is ComboForm.Storm or ComboForm.Corridor or ComboForm.Cross or ComboForm.Pierce or ComboForm.Sever or
-            ComboForm.Lance or ComboForm.StormGuard or ComboForm.RuneSurge &&
-        (First == web.First && (Second == web.Second || FirstCast == web.FirstCast) ||
-         Second == web.First && (First == web.Second || SecondCast == web.FirstCast));
+    internal bool SupersedesWeb(ComboShow web) {
+        if (Phase != ComboPhase.Live || Form is not (ComboForm.Storm or ComboForm.Corridor or ComboForm.Cross or
+            ComboForm.Pierce or ComboForm.Sever or ComboForm.Lance or ComboForm.StormGuard or
+            ComboForm.RuneSurge or ComboForm.DoubleStitch))
+            return false;
+        if (web.NailWeb) return IncludesCast(web.First, web.FirstCast) || IncludesCast(web.Second, web.SecondCast);
+        if (!web.LinkedWeb) return false;
+        return IncludesCast(web.First, web.FirstCast) || Form != ComboForm.DoubleStitch &&
+            (First == web.First && Second == web.Second || Second == web.First && First == web.Second);
+    }
+
+    private bool IncludesCast(ushort peer, ulong serial) =>
+        First == peer && FirstCast == serial || Second == peer && SecondCast == serial;
 
     internal bool ReplacesPierceTrail(ComboShow prior) =>
         Form == ComboForm.Pierce && Phase == ComboPhase.Burst &&
@@ -116,7 +130,11 @@ internal readonly record struct ComboShow(Guid Token, ComboForm Form, ComboPhase
         Amounts = [visit, unchecked((int) run), (int) Phase, Mask, First, Second,
             unchecked((int) FirstCast), unchecked((int) (FirstCast >> 32)),
             unchecked((int) SecondCast), unchecked((int) (SecondCast >> 32))],
-        Values = Trajectory(), WishValues = Form == ComboForm.StormGuard ? [GuardBeat] : []
+        Values = Trajectory(), WishValues = Form switch {
+            ComboForm.StormGuard => [GuardBeat],
+            ComboForm.DoubleStitch => [StitchIndex, StitchTarget],
+            _ => []
+        }
     };
 
     private List<float> Trajectory() {
@@ -129,7 +147,7 @@ internal readonly record struct ComboShow(Guid Token, ComboForm Form, ComboPhase
     internal static bool Read(CoopSaveUpdate data, ulong key, string scene, int visit, out ComboShow show) {
         show = default;
         if (!SilkCombo.CrosscutEnabled && data.PartCount == (ushort) ComboForm.Cross) return false;
-        if (data.Part != ComboWire.Result || data.PartCount > (ushort) ComboForm.RuneSurge ||
+        if (data.Part != ComboWire.Result || data.PartCount > (ushort) ComboForm.DoubleStitch ||
             !Guid.TryParseExact(data.PartnerKey, "N", out var token) || token == Guid.Empty ||
             data.Amounts is not [_, _, >= 0 and <= (int) ComboPhase.Stop, >= 0 and <= 3,
                 var first, var second, var lowA, var highA, var lowB, var highB] ||
@@ -158,6 +176,14 @@ internal readonly record struct ComboShow(Guid Token, ComboForm Form, ComboPhase
             if (data.WishValues is not [var beat]) return false;
             show = show with { GuardBeat = beat };
             return StormGuard.Valid(show);
+        }
+        if (show.Form == ComboForm.DoubleStitch) {
+            if (data.WishValues is not [>= 1 and <= 3, not 0] || show.Mask != 0 || show.Radius != DoubleStitch.Radius ||
+                show.C.LengthSquared() is < .99f or > 1.01f ||
+                show.Phase != ComboPhase.Stop &&
+                show.Duration != (show.Phase == ComboPhase.Burst ? DoubleStitch.Fade : DoubleStitch.Delay)) return false;
+            show = show with { StitchIndex = data.WishValues[0], StitchTarget = data.WishValues[1] };
+            return true;
         }
         if (show.Form == ComboForm.Cocoon) {
             return show.Phase == ComboPhase.Burst ? cx is 0f or 1f or 2f : show.Mask != 3;
@@ -222,6 +248,8 @@ internal sealed class ComboCast(ushort peer, ComboInput input, float at) {
     internal bool Used;
     internal SeenSilk? PendingWeb;
     internal bool WoveWeb;
+    internal ComboCast? NailStorm;
+    internal int UsedNails;
     internal ComboAction State = input.Action;
     internal float Changed = at;
     internal float Extended = float.NegativeInfinity;
@@ -343,11 +371,15 @@ internal sealed class SilkCombo {
     }
 
     internal void ObserveStormUse(ComboShow show, Func<ushort, bool> stillCasting) {
-        if (show.LinkedWeb || show.WebImpact || show.Phase != ComboPhase.Live || show.Form is not
+        if (show.LinkedWeb || show.NailWeb || show.WebImpact || show.Phase != ComboPhase.Live || show.Form is not
             (ComboForm.Storm or ComboForm.Corridor or ComboForm.Pierce or ComboForm.Lance or ComboForm.StormGuard or
-                ComboForm.RuneSurge or ComboForm.Web)) return;
+                ComboForm.RuneSurge or ComboForm.DoubleStitch or ComboForm.Web)) return;
         if (show.Form == ComboForm.RuneSurge) {
             if (show.Mask == 0 && show.Runes is not { Length: > 0 }) Mark(show.First);
+            return;
+        }
+        if (show.Form == ComboForm.DoubleStitch) {
+            Mark(show.Second);
             return;
         }
         Mark(show.First);
@@ -382,6 +414,7 @@ internal sealed class SilkCombo {
     private void Expire(float now, Func<ushort, bool>? stillCasting = null, Func<ushort, bool>? stillBinding = null) {
         for (var i = _casts.Count - 1; i >= 0; --i) {
             var cast = _casts[i];
+            if (cast.Start.Nails && now - cast.At <= DoubleStitch.Lifetime + 1f) continue;
             if (now - cast.Changed <= (cast.Used ? 6f : Window + 1f)) continue;
             if (!cast.Used && cast.Storming && (stillCasting == null || stillCasting(cast.Peer))) continue;
             if (!cast.Used && cast.Binding && (stillBinding == null || stillBinding(cast.Peer))) continue;
@@ -393,8 +426,9 @@ internal sealed class SilkCombo {
     }
 
     internal bool Accept(ushort peer, ComboInput input, float at, float now, SeenSilk? link = null) {
-        if (input.Stitch && (input.Action != ComboAction.Silk || input.Spear != null)) return false;
-        if (input.Rage && (input.Action != ComboAction.Silk || input.Spear != null || input.Stitch)) return false;
+        if ((input.Stitch || input.Rage || input.Nails) &&
+            (input.Action != ComboAction.Silk || input.Spear != null || input.Stitch && input.Rage ||
+             input.Nails && (input.Stitch || input.Rage))) return false;
         if (input.Action == ComboAction.Block || !float.IsFinite(at) || at < _since || now - at is < -.1f or > 1f ||
             _left.TryGetValue(peer, out var left) && at <= left) return false;
         if (input.Spear is { } flight && (input.Action != ComboAction.Silk || !SpearFlight.Valid(flight) ||
@@ -433,10 +467,48 @@ internal sealed class SilkCombo {
             cast.PendingWeb = null;
             if (cast.Used || cast.State == ComboAction.Cancel || current(cast.Peer) != link) continue;
             cast.WoveWeb = true;
-            if (cast.Start.Action == ComboAction.Silk && cast.Spear == null && !cast.Start.Stitch && !cast.Start.Rage)
+            if (cast.Start.Action == ComboAction.Silk && cast.Spear == null && !cast.Start.Stitch &&
+                !cast.Start.Rage && !cast.Start.Nails)
                 cast.Used = true;
             return ComboShow.Empower(cast, link);
         }
+        return null;
+    }
+
+    internal ComboPair? PairNail(ushort peer, NailContact hit, float at, Vector2 centre,
+        Func<ushort, ushort, ComboLink> link, Func<ComboCast, Vector2?> windEye, out bool waiting) {
+        waiting = false;
+        if (hit.Index is < 1 or > 3 || !float.IsFinite(at)) return null;
+        foreach (var nails in _casts) {
+            if (nails.Peer != peer || !nails.Start.Nails || nails.Start.Run != hit.Run || nails.Start.Serial != hit.Serial)
+                continue;
+            if (nails.State == ComboAction.Cancel || at < nails.At || at - nails.At > DoubleStitch.Lifetime ||
+                (nails.UsedNails & (1 << hit.Index)) != 0) return null;
+            ComboCast? best = null;
+            var eye = default(Vector2);
+            var linked = false;
+            waiting = nails.NailStorm == null;
+            foreach (var storm in _casts) {
+                if (storm.Peer == peer || !storm.Storming || at < storm.At ||
+                    (nails.NailStorm != null ? storm != nails.NailStorm : storm.Used)) continue;
+                waiting = false;
+                var relation = link(peer, storm.Peer);
+                if (relation == ComboLink.Blocked || windEye(storm) is not { } point ||
+                    !DoubleStitch.Flanks(hit, centre, point)) continue;
+                var paired = relation == ComboLink.Linked;
+                if (best != null && (paired != linked ? linked :
+                    Vector2.DistanceSquared(hit.Point, point) >= Vector2.DistanceSquared(hit.Point, eye))) continue;
+                best = storm;
+                eye = point;
+                linked = paired;
+            }
+            if (best == null) return null;
+            nails.Used = best.Used = true;
+            nails.NailStorm = best;
+            nails.UsedNails |= 1 << hit.Index;
+            return new(nails, best, ComboForm.DoubleStitch, eye);
+        }
+        waiting = true;
         return null;
     }
 
@@ -487,7 +559,13 @@ internal sealed class SilkCombo {
             }
         }
         if (best is { } pair) {
-            pair.A.Used = pair.B.Used = true;
+            if (pair.Form == ComboForm.Web && (pair.A.Start.Nails || pair.B.Start.Nails)) {
+                pair.A.WoveWeb = pair.B.WoveWeb = true;
+                pair.A.Used = !pair.A.Start.Nails && !pair.A.Storming;
+                pair.B.Used = !pair.B.Start.Nails && !pair.B.Storming;
+            } else {
+                pair.A.Used = pair.B.Used = true;
+            }
             if (pair.Form == ComboForm.Sever)
                 _sever[Key(pair.A, pair.B)] = MathF.Max(pair.A.At, pair.B.At) + 4f;
         }

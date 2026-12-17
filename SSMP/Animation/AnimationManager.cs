@@ -842,6 +842,7 @@ internal class AnimationManager {
     public Func<bool>? IsArriving { get; set; }
 
     internal Action<AnimationClip>? LocalComboClip { private get; set; }
+    internal Action<SpawnObjectFromGlobalPool[]>? LocalPaleNails { private get; set; }
 
     /// <summary>
     /// How often the local player says again what their character plays (see <see cref="SendClipState"/>), in
@@ -1705,7 +1706,12 @@ internal class AnimationManager {
         FsmStateActionInjector.Inject(blastFinished, OnRuneBlastFinished);
 
         // Pale Nails
-        var nailObject = silkSkillFsm.GetAction<SpawnObjectFromGlobalPool>("BossNeedle Cast", 5)?.gameObject.Value;
+        var cast = silkSkillFsm.GetStateOrNull("BossNeedle Cast");
+        var spawns = cast?.Actions.OfType<SpawnObjectFromGlobalPool>().ToArray();
+        if (cast != null && spawns is { Length: 3 }) {
+            FsmStateActionInjector.Inject(cast, _ => LocalPaleNails?.Invoke(spawns), cast.Actions.Length, "Pale Nails");
+        }
+        var nailObject = spawns?.FirstOrDefault()?.gameObject?.Value;
         var nailFsm = nailObject?.LocateMyFSM("Control");
         if (nailObject == null || nailFsm == null) {
             Logger.Warn("Unable to find Pale Nail FSM to hook.");

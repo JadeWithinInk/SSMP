@@ -95,7 +95,8 @@ internal partial class CoopSave {
                 _comboSpear = new(input, link, blade);
                 return;
             }
-            if (clip == Clip.SilkBossNeedleCast && hero.silkSpecialFSM?.ActiveStateName == "BossNeedle Antic") {
+            if (clip == Clip.SilkBossNeedleCast && hero.silkSpecialFSM?.ActiveStateName is
+                "BossNeedle Antic" or "BossNeedle Cast") {
                 _comboCasting = action;
                 _comboNailsPending = true;
                 return;
