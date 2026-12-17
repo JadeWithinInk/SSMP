@@ -10,10 +10,10 @@
 | 快速位移中，如何区分入圈、命中与收招？ | [穿云破阵](#穿云破阵) | [关键帧](assets/silk-combos/stormpiercer.jpg) · [原速 9 秒](assets/silk-combos/stormpiercer.mp4) |
 | 常驻连线如何临时强化，结束后又能自然恢复？ | [天罗地网](#天罗地网) | [关键帧](assets/silk-combos/web.jpg) · [原速 15 秒](assets/silk-combos/web.mp4) |
 | 如何让人看懂护盾还在不在、额外治疗给了谁？ | [双生蚕茧](#双生蚕茧) | [关键帧](assets/silk-combos/twin-cocoon.jpg) · [原速 12 秒](assets/silk-combos/twin-cocoon.mp4) |
-| 两道轨迹相交或重合时，哪里真正会受伤？ | [十字绝杀](#十字绝杀) | [可编辑判定图](assets/silk-combos/crosscut.svg) |
+| 两道轨迹相交或重合时，原设计在哪里追加伤害？ | [十字绝杀](#十字绝杀)（暂时停用） | [可编辑判定图](assets/silk-combos/crosscut.svg) |
 | 两人向外冲刺时，斩击落在哪一帧、哪条线上？ | [断弦斩](#断弦斩) | [可编辑判定图](assets/silk-combos/snap-slash.svg) |
 
-**版本范围**　[0.7.5](https://github.com/JadeWithinInk/SSMP/releases/tag/v0.7.5) 已有六招。前三招的新版效果已随该版本发布。本文双生蚕茧记录的是 `codex/twin-cocoon-overlap` 分支的改版。十字绝杀和断弦斩沿用现有金白效果，下文的打磨方向供下次设计评审。
+**版本范围**　[0.7.5](https://github.com/JadeWithinInk/SSMP/releases/tag/v0.7.5) 发布时有六招。当前开发版暂时停用十字绝杀，保留设计和实现供后续评审，其余五招仍可使用。双生蚕茧一节记录的是 0.7.5 之后的改版。
 
 **如何读图**　四段视频均来自 Unity 图书馆场景 `Library_04`，使用脚本队友，静音、原速、960 × 540、60 fps。每张图从左到右、先上后下，`F000` 是对应视频的第一帧，时间为该帧在整条视频中的位置。跨镜头的图用来比较状态，不能把两张图的时间差当作技能时长。下文距离使用游戏单位，伤害为组合技的基础值。
 
@@ -85,11 +85,13 @@
 
 ## 十字绝杀
 
-**已有判定，视觉待打磨。** 两人在 0.5 秒内使出丝刃冲刺，取两条已经走完的有限轨迹。轨迹交叉时只斩交点，迎面近似平行时要求方向相反、垂距 ≤ 0.65 且投影重叠。成招后 0.20 秒判定一次，半径 1.45，基础伤害 20。整段表现持续 0.55 秒。
+**暂时停用。** [SilkCombo.CrosscutEnabled](../SSMP/Game/Client/Save/SilkCombo.cs) 关闭时，场景主机跳过配对，客机忽略十字绝杀消息。相交的丝刃冲刺仍按天罗地网的条件判断是否结网。穿云破阵也不再为可能相交的另一道冲刺等待 0.05 秒。
+
+**保留的原设计。** 两人在 0.5 秒内使出丝刃冲刺，取两条已经走完的有限轨迹。轨迹交叉时只斩交点，迎面近似平行时要求方向相反、垂距 ≤ 0.65 且投影重叠。成招后 0.20 秒判定一次，半径 1.45，基础伤害 20。整段表现持续 0.55 秒。
 
 ![十字绝杀的交点圆与迎面冲刺时重合段的胶囊判定](assets/silk-combos/crosscut.svg)
 
-当前 [Trace](../SSMP/Game/Client/Save/SilkComboView.cs) 用银丝回溯两条路径，金白斩线在交汇处出现。**下次试做**时，让两道细丝回收至交点，再让短白刃从交点绽开。迎面重合时沿重合段同时提亮。把整条 X 画得一样亮会误示伤害范围。验收时各试一次相交、擦过、同向平行和迎面部分重合。
+保留的 [Trace](../SSMP/Game/Client/Save/SilkComboView.cs) 用银丝回溯两条路径，金白斩线在交汇处出现。**下次试做**时，让两道细丝回收至交点，再让短白刃从交点绽开。迎面重合时沿重合段同时提亮。把整条 X 画得一样亮会误示伤害范围。验收时各试一次相交、擦过、同向平行和迎面部分重合。
 
 ## 断弦斩
 
@@ -105,7 +107,7 @@
 
 | 问题 | 实现入口 | 复用时注意 |
 | --- | --- | --- |
-| 谁和谁配对 | [SilkCombo.Match / Select](../SSMP/Game/Client/Save/SilkCombo.cs) | 多人时先比较是否已连线，同一优先级内十字绝杀优先于其他专属合击，普通网随后，再按距离选。连线单人强化在配对之后处理。 |
+| 谁和谁配对 | [SilkCombo.Match / Select](../SSMP/Game/Client/Save/SilkCombo.cs) | 多人时先比较是否已连线，同等条件下专属合击优先于普通网，再按距离选。十字绝杀停用期间不参与配对。连线单人强化在配对之后处理。 |
 | 何时伤敌或发奖励 | [BeginCombo / TickComboHit](../SSMP/Game/Client/Save/CoopSave.SilkCombo.cs) · [StrikeCombo](../SSMP/Game/Client/Save/CoopSave.ComboStrikes.cs) | 由场景主机判定。区分起手、首次合体、实际命中和结束。把收到消息的时间当作起手时间会导致晚接入、续放或重发时跳帧。 |
 | 画面跟随什么 | [SilkComboView.Draw](../SSMP/Game/Client/Save/SilkComboView.cs) | 持续连线跟随两手。冲刺斩击保留实际走过的路径。破茧冲击留在原处，蓝血光点追随接收者。 |
 | 何时归还原生表现 | [StormVisibility](../SSMP/Game/Client/Save/StormVisibility.cs) · [SilkMesh](../SSMP/Game/Client/Save/SilkMesh.cs) | 合体只压低被替代的部分。完成、取消、换房和绘制失败都要清理网格并恢复原有效果。 |

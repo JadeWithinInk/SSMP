@@ -66,6 +66,9 @@ internal static class SilkComboCheck {
         Require(!ComboShow.Read(Copy(both.Packet(42, "Hall", 3, 21, 16, 10)), 42, "Hall", 3, out _),
             "A single cocoon gave two shields.");
         var trail = show with { Form = ComboForm.Pierce, Phase = ComboPhase.Live, Mask = 0 };
+        var cross = trail with { Form = ComboForm.Cross, C = new(1, 4), D = new(3, 2) };
+        Require(!ComboShow.Read(Copy(cross.Packet(42, "Hall", 3, 21, 17, 10)), 42, "Hall", 3, out _),
+            "A disabled Crosscut was accepted from the host.");
         var impact = trail with { Phase = ComboPhase.Burst, D = new(6, 2) };
         Require(ComboShow.Read(Copy(impact.Packet(42, "Hall", 3, 21, 17, 10)), 42, "Hall", 3, out var burst) &&
             burst.D == impact.D && burst.ReplacesPierceTrail(trail) &&
@@ -237,8 +240,18 @@ internal static class SilkComboCheck {
         var end = Cast(ComboAction.DartEnd, 3, 10.2f);
         book.Accept(1, end, 10.2f, 10.2f);
         book.Accept(2, end with { Position = new(-3, 2) }, 10.2f, 10.2f);
-        Require(book.Match(10.2f, true, (_, _) => ComboLink.Free) is { Form: ComboForm.Cross },
-            "Opposing dashes failed to meet.");
+        Require(book.Match(10.2f, false, (_, _) => ComboLink.Free) == null,
+            "Opposing darts still triggered a combo with both Crosscut and webs disabled.");
+        Require(book.Match(10.2f, true, (_, _) => ComboLink.Free) is { Form: ComboForm.Web } &&
+            book.Match(10.2f, true, (_, _) => ComboLink.Free) == null,
+            "Opposing darts should fall back to a single web.");
+        book.Clear(9);
+        book.Accept(1, a with { Position = new(-1, -1) }, 10, 10);
+        book.Accept(2, b with { Position = new(1, -1) }, 10, 10);
+        book.Accept(1, end with { Position = new(1, 1) }, 10.2f, 10.2f);
+        book.Accept(2, end with { Position = new(-1, 1) }, 10.2f, 10.2f);
+        Require(book.Match(10.2f, true, (_, _) => ComboLink.Free) is { Form: ComboForm.Web },
+            "Intersecting darts bypassed the web fallback.");
         Require(SilkCombo.Intersection(new(-4, 2), new(3, 2), new(4, 2), new(-3, 2), out var l, out var r)
             && l.X == -3 && r.X == 3, "The horizontal overlap was lost.");
         Require(SilkCombo.Intersection(new(-1, -1), new(1, 1), new(1, -1), new(-1, 1), out l, out r) &&
@@ -332,11 +345,11 @@ internal static class SilkComboCheck {
             book.Accept(3, Cast(ComboAction.Dart, 4, 10.61f) with { Right = false }, 10.61f, 10.61f),
             "An approaching teammate's dash was lost.");
         Signal(2, ComboAction.DartEnd, 3, 10.77f);
-        Require(book.Match(10.77f, true, (_, _) => ComboLink.Free) == null,
-            "A background storm consumed the first half of an opposing dash pair.");
+        Require(book.Match(10.77f, true, (_, _) => ComboLink.Free) is { Form: ComboForm.Pierce } &&
+            !book.CanEnterStorm(1), "Stormpiercer waited for a disabled Crosscut.");
         Signal(3, ComboAction.DartEnd, -3, 10.78f);
-        Require(book.Match(10.78f, true, (_, _) => ComboLink.Free) is { Form: ComboForm.Cross } &&
-            book.CanEnterStorm(1), "A confirmed cross lost its partner to a background storm.");
+        Require(book.Match(10.78f, true, (_, _) => ComboLink.Free) == null,
+            "The second dart reused a completed Stormpiercer.");
         book.Clear(9);
         Signal(1, ComboAction.Storm, 0, 10);
         Signal(2, ComboAction.Dart, -4, 10.6f);
