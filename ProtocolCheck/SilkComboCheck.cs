@@ -17,6 +17,7 @@ internal static class SilkComboCheck {
 
     internal static void Run() {
         Wire();
+        DoubleStitchChecks();
         Pairing();
         LinkedWeb();
         StormOverlap();
@@ -31,6 +32,116 @@ internal static class SilkComboCheck {
         RuneFlight();
         Finish();
         Console.WriteLine("Silk combos passed: authority, event order, timing, geometry, cooldowns and settlement.");
+    }
+
+    private static void DoubleStitchChecks() {
+        var cast = Cast(ComboAction.Silk, -3);
+        var packet = cast.Packet(42, "Hall", 3);
+        packet.StateName = "Pale Nails";
+        Require(ComboInput.Read(packet, 42, "Hall", 3, out var nails) &&
+            nails.Packet(42, "Hall", 3).StateName == packet.StateName,
+            "Pale Nails became an ordinary silk cast before the first hit.");
+        Require(nails.Nails && !nails.Stitch && nails.CanWeave, "Pale Nails lost its cast type.");
+        packet.WishValues = [1];
+        Require(!ComboInput.Read(packet, 42, "Hall", 3, out _), "Nails carried a spear path.");
+        var hit = new NailContact(81, 1, 18, 2, new(-.25f, 2), Vector2.UnitX);
+        var wire = hit.Packet(42, "Hall", 3, 11.8f);
+        var bytes = new Packet();
+        wire.Copy().WriteData(bytes);
+        Require(NailContact.Read(new(new Packet(bytes.ToArray())), out var decoded) && decoded == hit,
+            "A hit lost the nail or original strike number.");
+        wire.Values[2] = 0;
+        Require(!NailContact.Read(wire, out _), "A stationary nail supplied a direction.");
+        var centre = new Vector2(0, 2);
+        var eye = new Vector2(2, 2);
+        Require(DoubleStitch.Flanks(hit, centre, eye) &&
+            DoubleStitch.Flanks(hit, centre, new(.5f, 2 + MathF.Sqrt(.75f))) &&
+            !DoubleStitch.Flanks(hit, centre, new(.49f, 2.87f)) &&
+            !DoubleStitch.Flanks(hit, centre, centre) &&
+            !DoubleStitch.Flanks(hit, centre, new(-1, 2)) &&
+            !DoubleStitch.Flanks(hit, centre, new(2.26f, 2)) &&
+            DoubleStitch.Flanks(hit with { Direction = -Vector2.UnitX }, centre, new(-2, 2)),
+            "The two sides, inclusive 120 degree angle or 2.5 radius changed.");
+        var inbox = new NailInbox<string>();
+        inbox.Report(1, hit, 11.8f);
+        inbox.Confirm(2, 18, "other player", 11.8f);
+        inbox.Confirm(1, 19, "other enemy", 11.8f);
+        var matched = 0;
+        bool Match(ushort peer, NailContact contact, float at, string target) {
+            Require(peer == 1 && (contact.Strike == 18 ? target == "boss" : target == "other enemy"),
+                "An unrelated hit was used for a stitch.");
+            matched++;
+            return true;
+        }
+        inbox.Tick(11.8f, Match);
+        Require(matched == 0, "A report did damage without a matching wound.");
+        inbox.Confirm(1, 18, "boss", 11.84f);
+        inbox.Report(1, hit with { Strike = 19, Index = 3 }, 11.8f);
+        inbox.Tick(11.85f, Match);
+        inbox.Report(1, hit, 11.8f);
+        inbox.Confirm(1, 18, "boss", 11.9f);
+        inbox.Tick(11.9f, Match);
+        Require(matched == 2, "Out-of-order or duplicate hits changed the stitch count.");
+
+        var book = new SilkCombo();
+        var storm = Cast(ComboAction.Storm, 2, 10.1f);
+        static ComboLink Free(ushort a, ushort b) => ComboLink.Free;
+        ComboPair? Try(NailContact contact, float at = 11.8f) =>
+            book.PairNail(1, contact, at, centre, Free, _ => eye, out _);
+        Require(book.Accept(1, nails, 10, 10) && book.Accept(2, storm, 10.1f, 10.1f) &&
+            book.Match(10.1f, true, Free) is { Form: ComboForm.Web } &&
+            book.Match(10.2f, true, Free) == null && book.CanEnterStorm(2),
+            "A provisional web consumed the storm before a nail hit.");
+        book.Match(11.8f, true, Free);
+        Require(book.PairNail(1, hit with { Index = 1, Direction = -Vector2.UnitX }, 11.8f, centre, Free,
+                _ => eye, out var retry) == null && !retry && book.CanEnterStorm(2) &&
+            Try(hit) is { Form: ComboForm.DoubleStitch, A.Peer: 1, B.Peer: 2 } && !book.CanEnterStorm(2) &&
+            Try(hit) == null && book.Accept(2, storm with { Action = ComboAction.Extend, Time = 11.9f }, 11.9f, 11.9f) &&
+            Try(hit, 11.9f) == null && Try(hit with { Index = 3 }, 11.9f) != null,
+            "An early miss, late join, duplicate or refresh broke the three-nail limit.");
+        var show = new ComboShow(Guid.NewGuid(), ComboForm.DoubleStitch, ComboPhase.Live, 0, 1, 2, 1, 1,
+            eye, hit.Point, hit.Direction, centre, .35f, .05f) { StitchIndex = 2, StitchTarget = -37 };
+        Require(ComboShow.Read(show.Packet(42, "Hall", 3, 81, 1, 11.8f), 42, "Hall", 3, out var copy) &&
+            copy == show && !ComboShow.Read((show with { StitchIndex = 4 }).Packet(42, "Hall", 3, 81, 2, 11.8f),
+                42, "Hall", 3, out _) && DoubleStitch.Damage(1) == 4 && DoubleStitch.Damage(2) == 4 &&
+            DoubleStitch.Damage(3) == 6 && DoubleStitch.Damage(4) == 0,
+            "Invalid stitch payload or damage schedule.");
+        book.Clear(0);
+        var link = new SeenSilk(2, 55);
+        Require(book.Accept(1, nails with { LinkPair = 55 }, 10, 10, link) &&
+            book.TakeLinkedWeb(_ => link) is { } web && show.SupersedesWeb(web) &&
+            book.Accept(2, storm, 11, 11) && Try(hit, 10.99f) == null && Try(hit) != null &&
+            book.Accept(2, storm with { Action = ComboAction.StormEnd, Time = 11f }, 11.9f, 11.9f) &&
+            book.Accept(3, storm, 11.9f, 11.9f) && Try(hit with { Index = 3 }, 12) == null,
+            "Nails paired before a storm, lost a linked web slot or switched partners after a storm ended.");
+        book.Clear(0);
+        Require(book.Accept(1, nails, 10, 10) &&
+            book.PairNail(1, hit, 10.2f, centre, Free, _ => eye, out retry) == null && retry &&
+            book.Accept(2, storm, 10.1f, 10.23f) &&
+            book.PairNail(1, hit, 10.2f, centre, (_, _) => ComboLink.Blocked, _ => eye, out retry) == null &&
+            !retry && Try(hit with { Serial = 2 }) == null && Try(hit with { Run = 12 }) == null,
+            "A late cast, obstructed player or mismatched nail set was handled incorrectly.");
+        var pair = Try(hit, 10.2f)!.Value;
+        Require(!DoubleStitch.CanHit(pair, .049f, 0) && DoubleStitch.CanHit(pair, .05f, .35f * .35f) &&
+            !DoubleStitch.CanHit(pair, .06f, .351f * .351f) &&
+            book.Accept(2, storm with { Action = ComboAction.StormEnd, Time = 10.24f }, 10.24f, 10.24f) &&
+            !DoubleStitch.CanHit(pair, .05f, 0), "A stitch hit too soon, out of reach or after the storm.");
+        book.Forget(1, 10.3f);
+        Require(!book.Accept(1, nails, 10, 10.4f) && Try(hit with { Index = 3 }) == null,
+            "A departed nail caster left a live cast.");
+        inbox.Report(1, hit with { Strike = 20 }, 12);
+        inbox.Forget(1);
+        inbox.Confirm(1, 20, "stale", 12.1f);
+        inbox.Tick(12.1f, Match);
+        inbox.Clear();
+        Require(matched == 2 && !inbox.HasEntries, "Room cleanup retained a nail hit.");
+        book.Clear(0);
+        var rage = Cast(ComboAction.Silk, 1, 10.8f) with { Rage = true };
+        Require(!book.Accept(1, nails with { Rage = true }, 10, 10) &&
+            book.Accept(1, nails, 10, 10) && book.Accept(2, storm, 10.1f, 10.1f) &&
+            book.Match(10.1f, true, Free) is { Form: ComboForm.Web } &&
+            book.Accept(3, rage, 10.8f, 10.8f) && book.Match(10.8f, true, Free) is { Form: ComboForm.RuneSurge } &&
+            Try(hit) == null, "An unlaunched nail blocked Rune Vortex or reused its storm.");
     }
 
     private static void Wire() {

@@ -24,6 +24,10 @@ internal sealed partial class SilkComboView() : SilkMesh("SSMP silk resonance", 
             return;
         }
         try {
+            if (form == ComboForm.DoubleStitch) {
+                DrawDoubleStitch(show, a, b, c, d, age);
+                return;
+            }
             if (form == ComboForm.Pierce) {
                 _rift ??= new VoidRiftView(this);
                 _rift.Draw(a, b, c, burst ? d : b, age + VoidRiftView.TravelTime, age, burst);
@@ -148,7 +152,7 @@ internal sealed partial class SilkComboView() : SilkMesh("SSMP silk resonance", 
         Stroke(3, .11f, White, pull * flash, .62f);
     }
 
-    private static void Chime(ComboForm form, Vector3 centre, bool burst) {
+    private static void Chime(ComboForm form, Vector3 centre, bool burst, int stitchIndex = 0) {
         if (form == ComboForm.Cocoon) {
             if (burst) RebirthView.PlaySound(centre);
             return;
@@ -156,12 +160,17 @@ internal sealed partial class SilkComboView() : SilkMesh("SSMP silk resonance", 
         try {
             var sound = GlobalSettings.Effects.NailClashParrySound;
             if (sound.Clip == null) return;
-            sound.PitchMin = sound.PitchMax = burst ? 1.34f : form switch {
-                ComboForm.Web => 1.49f,
-                ComboForm.Storm or ComboForm.Corridor => .79f,
-                _ => .97f
-            };
-            sound.Volume *= form == ComboForm.Web ? .24f : .54f;
+            if (form == ComboForm.DoubleStitch) {
+                sound.PitchMin = sound.PitchMax = stitchIndex switch { 1 => 1.28f, 2 => 1.43f, _ => 1.02f };
+                sound.Volume *= stitchIndex == 3 ? .47f : .29f;
+            } else {
+                sound.PitchMin = sound.PitchMax = burst ? 1.34f : form switch {
+                    ComboForm.Web => 1.49f,
+                    ComboForm.Storm or ComboForm.Corridor => .79f,
+                    _ => .97f
+                };
+                sound.Volume *= form == ComboForm.Web ? .24f : .54f;
+            }
             sound.SpawnAndPlayOneShot(centre);
         } catch (System.Exception error) {
             SSMP.Logging.Logger.Warn($"Silk resonance sound unavailable: {error.Message}");
@@ -177,6 +186,7 @@ internal sealed partial class SilkComboView() : SilkMesh("SSMP silk resonance", 
         _guard = null;
         _rune = null;
         _cocoon = null;
+        _stitchCutAt = float.PositiveInfinity;
         _failed = false;
         _sounded = null;
         DisposeMesh();
