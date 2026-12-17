@@ -24,6 +24,7 @@ internal static class SilkComboCheck {
         StormTiming();
         Darts();
         Stormpiercer();
+        LanceDrill();
         Finish();
         Console.WriteLine("Silk combos passed: authority, event order, timing, geometry, cooldowns and settlement.");
     }
@@ -77,6 +78,62 @@ internal static class SilkComboCheck {
             !burst.ReplacesPierceTrail(trail with { Second = 7 }) &&
             !burst.ReplacesPierceTrail(burst) && !burst.ReplacesPierceTrail(both),
             "A rift impact failed to replace only its own trail.");
+        LancePairing();
+    }
+
+    private static void LancePairing() {
+        var book = new SilkCombo();
+        var first = SpearFlight.Sample(0, 7000);
+        var next = SpearFlight.Sample(40, 9000);
+        var spear = Cast(ComboAction.Silk, 0) with { Right = true, Spear = [first] };
+        var flight = spear with { Spear = [first, next, 0] };
+        var storm = Cast(ComboAction.Storm, 10);
+        var packet = new Packet();
+        flight.Packet(42, "Hall", 3).Copy().WriteData(packet);
+        var input = new CoopSaveUpdate(new Packet(packet.ToArray()));
+        Require(ComboInput.Read(input, 42, "Hall", 3, out var sampled) && sampled.Spear is { } points &&
+            points.SequenceEqual(flight.Spear!) && sampled with { Spear = null } == flight with { Spear = null },
+            "The measured spear flight did not round-trip.");
+        input.WishValues = [next, first];
+        Require(!ComboInput.Read(input, 42, "Hall", 3, out _) &&
+            !SpearFlight.Valid([0]) && !SpearFlight.Valid([first, 0, next]) &&
+            !SpearFlight.Valid([first, SpearFlight.Sample(50, 30000)]), "Invalid spear flight accepted.");
+
+        bool Send(ushort id, ComboInput cast, SeenSilk? link = null) =>
+            book.Accept(id, cast, cast.Time, MathF.Min(10.1f, cast.Time + .1f), link);
+        ComboPair? Match(bool web = true, bool open = true) =>
+            book.Match(10.1f, web, (_, _) => ComboLink.Free, lanceOpen: (_, _, _) => open);
+        Require(Send(2, storm with { Time = 8f }) && Send(1, spear) && Match() == null &&
+            !Send(1, flight with { Right = false }) && Send(1, flight) &&
+            Match(false) is { Form: ComboForm.Lance, Entry.X: 7.5f } &&
+            !Send(1, spear) && !book.CanEnterStorm(2) && Match() == null,
+            "An extended storm missed a real entry, reused a cast or trusted a changed bearing.");
+        book.Clear(0);
+        Require(Send(1, spear) && Send(2, storm) && Match() == null && Send(1, flight) &&
+            Match() is { Form: ComboForm.Lance }, "A pending spear triggered a web before entering the storm.");
+        book.Clear(0);
+        Require(Send(1, flight) && !Send(1, spear) && Send(2, storm) &&
+            Match(open: false) is { Form: ComboForm.Web }, "A spear through a wall suppressed the web fallback.");
+        foreach (var miss in new[] {
+            storm with { Position = new(10, 4.5f) }, storm with { Position = new(-10, 2) },
+            storm with { Position = new(1, 2) }, storm with { Position = new(14, 2) },
+            storm with { Time = 10.02f }
+        }) {
+            book.Clear(0);
+            Require(Send(1, flight) && Send(2, miss) && Match() is { Form: ComboForm.Web },
+                "A graze, backward throw, inside start, short flight or late storm launched a lance.");
+        }
+        book.Clear(0);
+        Require(Send(2, storm with { Action = ComboAction.StormEnd, Time = 10.005f }) && Send(2, storm) &&
+            Send(1, flight) && Match(false) == null, "A storm ending before entry still launched a lance.");
+        book.Clear(0);
+        var link = new SeenSilk(2, 87);
+        Require(Send(1, spear with { LinkPair = 87 }, link), "A linked throw was rejected.");
+        var web = book.TakeLinkedWeb(_ => link);
+        Require(web.HasValue && Send(1, flight with { LinkPair = 87 }, link) && Send(2, storm) &&
+            Send(2, storm with { Action = ComboAction.StormEnd, Time = 10.02f }) &&
+            Match() is { Form: ComboForm.Lance } && (web.Value with { Form = ComboForm.Lance }).SupersedesWeb(web.Value),
+            "A linked web stole the spear or a late report lost its in-storm crossing.");
     }
 
     private static void Pairing() {
@@ -460,5 +517,56 @@ internal static class SilkComboCheck {
         Require(pair.EndedStorm == 1 && !pair.FinalWave &&
             book.Accept(2, Cast(ComboAction.StormEnd, 2, 11.2f), 11.2f, 11.2f) &&
             pair.FinalWave, "A paired finish did not emit exactly one wave.");
+    }
+
+    private static void LanceDrill() {
+        static bool Transfer(ComboShow source, out ComboShow result) {
+            var bytes = new Packet();
+            source.Packet(42, "Hall", 3, 21, 16, 10).Copy().WriteData(bytes);
+            return ComboShow.Read(new(new Packet(bytes.ToArray())), 42, "Hall", 3, out result);
+        }
+        var state = new LanceState(19.74f, true, false);
+        var cast = new ComboShow(Guid.NewGuid(), ComboForm.Lance, ComboPhase.Live, 0,
+            1, 2, 15, 18, new(0, 2), new(10, 2), new(7.5f, 2), new(30, 2),
+            SpiralLance.Radius, SpiralLance.Lifetime) { Lance = state };
+        Require(Transfer(cast, out var launch) && launch == cast &&
+            launch.Localize(1, 3).First == ComboWire.Self, "The lance lost its initial trajectory.");
+        var pass = cast with { Lance = state with { Age = .17f, Pass = new(17, 2) } };
+        Require(Transfer(pass, out var pierced) && pierced == pass && !pierced.Lance.Drilling,
+            "An ordinary pierce stopped the lance.");
+        var first = state.Strike(.20f, 11.5f);
+        var second = first.Strike(.25f, 12f);
+        var third = second.Strike(.30f, 12f);
+        var fourth = third.Strike(.35f, 12f);
+        Require(first.Steps == 1 && !first.Due(.249f) && first.Due(.25f) && first.Strike(.21f, 11) == first &&
+            fourth.Steps == 4 && !fourth.Drilling && fourth.Strike(.5f, 11) == fourth &&
+            !third.Follows(fourth) && fourth.Follows(first) && !first.Follows(second),
+            "A duplicate, skipped or reordered drill stage replayed a hit.");
+        var pinned = SpiralLance.Sample(.32f, 20f, third);
+        var through = SpiralLance.Sample(.36f, 20f, fourth);
+        Require(pinned.Tip == first.Pin && MathF.Abs(pinned.Pause - .12f) < .0001f &&
+            MathF.Abs(through.Pause - .15f) < .0001f && MathF.Abs(through.Tip - 13f) < .001f &&
+            SpiralLance.Sample(.6f, 20f, fourth).Tip == 20f, "The lance drifted or lost its remaining reach.");
+        var early = second.Release(.25f);
+        Require(!early.Due(.30f) && early.Strike(.35f, 11) == early && !fourth.Follows(early) &&
+            SpiralLance.Sample(.26f, 20f, early).Tip > early.Pin && early.Steps == 2,
+            "An escaped or defeated target held the tip or took a finishing blow.");
+        var amounts = Enumerable.Range(0, 4).Select(step => SpiralLance.Damage(33, step));
+        Require(amounts.SequenceEqual(new[] { 8, 5, 5, 15 }) && SpiralLance.Damage(33, 4) == 0 &&
+            Enumerable.Range(5, 100).All(power =>
+                Enumerable.Range(0, 4).Sum(step => SpiralLance.Damage(power, step)) == power),
+            "The four lance stages changed the total damage.");
+        foreach (var sample in new[] { first, second, early, third, fourth }) {
+            var update = cast with { Lance = sample };
+            Require(Transfer(update, out var copy) && copy == update, "A drill update lost its timing or location.");
+        }
+        Require(!Transfer(cast with { D = new(30.5f, 2) }, out _) &&
+            !Transfer(cast with { D = new(11, 8) }, out _) &&
+            !Transfer(cast with { Lance = first with { Pin = float.NaN } }, out _) &&
+            !Transfer(cast with { Lance = second with { Pin = 20.5f } }, out _) &&
+            !Transfer(cast with { Lance = fourth with { Released = 0f } }, out _) &&
+            !Transfer(cast with { Lance = third with { Pulse = .21f } }, out _) &&
+            !Transfer(cast with { Lance = fourth with { Steps = 5 } }, out _),
+            "An invalid trajectory or fabricated drill stage reached the renderer.");
     }
 }

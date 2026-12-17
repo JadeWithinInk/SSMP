@@ -15,6 +15,32 @@ internal partial class CoopSave {
 
     private void EndComboStrikes(Guid token) => _webContacts.Remove(token);
 
+    private void FindComboShapes(Vector2 a, Vector2 b, float radius) {
+        var delta = b - a;
+        var length = delta.magnitude;
+        var filter = new ContactFilter2D { useTriggers = true };
+        filter.SetLayerMask(1 << (int) PhysLayers.ENEMIES);
+        if (length > 0f) {
+            Physics2D.OverlapCapsule((a + b) * .5f, new Vector2(length + 2f * radius, 2f * radius),
+                CapsuleDirection2D.Horizontal, Mathf.Atan2(delta.y, delta.x) * Mathf.Rad2Deg, filter, _comboShapes);
+        } else {
+            Physics2D.OverlapCircle(a, radius, filter, _comboShapes);
+        }
+    }
+
+    private bool ComboEnemy(Collider2D shape, out HealthManager part, out HealthManager enemy) {
+        part = enemy = null!;
+        if (shape == null) return false;
+        part = shape.GetComponentInParent<HealthManager>();
+        if (part == null || !part.isActiveAndEnabled || part.isDead || part.IsInvincible) return false;
+        var owner = OwnCreatures.OwningHealth(part);
+        enemy = owner != null && owner.TryGetComponent<HealthManager>(out var main)
+            ? main : part.sendDamageTo != null ? part.sendDamageTo : part;
+        var obj = enemy.gameObject;
+        return (obj.scene.name == _visitRoom || OwnCreatures.PathOf(obj)?.Scene == _visitRoom) &&
+            !PersonalPlaces.Contains(obj) && !OwnCreatures.FightsCreatures(obj);
+    }
+
     private Vector2? StrikeCombo(ComboForm form, Vector2 a, Vector2 b, float radius, int damage, Guid token,
         bool burst = false) {
         var hero = HeroController.SilentInstance;
@@ -22,26 +48,10 @@ internal partial class CoopSave {
         var length = delta.magnitude;
         if (hero == null || IsSceneHost?.Invoke() != true || !float.IsFinite(length) ||
             !float.IsFinite(radius) || radius <= 0f || token == Guid.Empty) return null;
-        var centre = (a + b) * .5f;
-        var filter = new ContactFilter2D { useTriggers = true };
-        filter.SetLayerMask(1 << (int) PhysLayers.ENEMIES);
-        if (length > 0f) {
-            Physics2D.OverlapCapsule(centre, new Vector2(length + 2f * radius, 2f * radius),
-                CapsuleDirection2D.Horizontal, Mathf.Atan2(delta.y, delta.x) * Mathf.Rad2Deg, filter, _comboShapes);
-        } else {
-            Physics2D.OverlapCircle(a, radius, filter, _comboShapes);
-        }
+        FindComboShapes(a, b, radius);
         _comboTargets.Clear();
         foreach (var shape in _comboShapes) {
-            if (shape == null) continue;
-            var part = shape.GetComponentInParent<HealthManager>();
-            if (part == null || !part.isActiveAndEnabled || part.isDead || part.IsInvincible) continue;
-            var owner = OwnCreatures.OwningHealth(part);
-            var enemy = owner != null && owner.TryGetComponent<HealthManager>(out var main)
-                ? main : part.sendDamageTo != null ? part.sendDamageTo : part;
-            var obj = enemy.gameObject;
-            if (obj.scene.name != _visitRoom && OwnCreatures.PathOf(obj)?.Scene != _visitRoom ||
-                PersonalPlaces.Contains(obj) || OwnCreatures.FightsCreatures(obj)) continue;
+            if (!ComboEnemy(shape, out var part, out var enemy)) continue;
             var origin = a;
             if (form == ComboForm.Web && length > 0f) {
                 var along = Vector2.Dot((Vector2) shape.bounds.center - a, delta) / delta.sqrMagnitude;
@@ -91,6 +101,167 @@ internal partial class CoopSave {
             if (hit.collider != null && BlocksSilk(hit.collider)) return false;
         }
         return true;
+    }
+
+    private readonly record struct LanceContact(HealthManager Enemy, HealthManager Part, Vector2 Point,
+        float Distance, Collider2D Shape);
+
+    private readonly record struct LanceShape(Collider2D Shape, HealthManager Enemy, Vector2 Offset, Vector2 Extent,
+        float Angle);
+
+    private readonly record struct LanceScore(HealthManager? Main, bool Boss, int Count, float Error, float Angle) {
+        internal bool Beats(LanceScore other) {
+            if (Boss != other.Boss) return Boss;
+            if (Count != other.Count) return Count > other.Count;
+            if (Mathf.Abs(Error - other.Error) > .00001f) return Error < other.Error;
+            return Mathf.Abs(Angle) < Mathf.Abs(other.Angle);
+        }
+    }
+
+    private readonly List<Collider2D> _lanceInside = [];
+    private readonly List<LanceShape> _lanceShapes = [];
+    private readonly Dictionary<HealthManager, bool> _lanceBosses = [];
+    private readonly Dictionary<HealthManager, (float Error, float Along)> _lanceScores = [];
+    private readonly Dictionary<HealthManager, LanceContact> _lanceNearest = [];
+
+    private static bool StopsLance(Collider2D shape) =>
+        shape != null && !shape.CompareTag("Piercable Terrain") && BlocksSilk(shape);
+
+    private float LanceClear(Vector2 origin, Vector2 axis, float range) {
+        if (range <= 0f) return 0f;
+        var filter = new ContactFilter2D().NoFilter();
+        filter.SetLayerMask(~((1 << (int) PhysLayers.ENEMIES) | (1 << (int) PhysLayers.PLAYER) |
+            (1 << (int) PhysLayers.HERO_BOX)));
+        Physics2D.OverlapPoint(origin, filter, _lanceInside);
+        foreach (var shape in _lanceInside) {
+            if (StopsLance(shape)) return 0f;
+        }
+        Physics2D.Linecast(origin, origin + axis * range, filter, _silkHits);
+        foreach (var hit in _silkHits) {
+            if (StopsLance(hit.collider)) range = Mathf.Min(range, hit.distance);
+        }
+        return range;
+    }
+
+    private bool LanceTouch(Collider2D shape, Vector2 origin, Vector2 axis, float from, float to,
+        float limit, out Vector2 point) {
+        point = default;
+        const float radius = SpiralLance.Radius;
+        for (var x = from; x <= to;) {
+            var centre = origin + axis * x;
+            var closest = shape.ClosestPoint(centre);
+            var gap = (closest - centre).magnitude - radius;
+            if (gap <= 0f) {
+                var path = closest - origin;
+                var distance = Vector2.Dot(path, axis);
+                if (distance >= 0f && distance <= limit + .001f &&
+                    LanceClear(origin, path.normalized, path.magnitude) + .001f >= path.magnitude) {
+                    point = closest;
+                    return true;
+                }
+            }
+            if (x >= to) break;
+            x = Mathf.Min(to, x + Mathf.Max(.08f, gap));
+        }
+        return false;
+    }
+
+    private LanceScore ScoreLance(Vector2 origin, Vector2 axis, float angle, float range, bool exact) {
+        _lanceScores.Clear();
+        var x = Mathf.Abs(axis.x);
+        var y = Mathf.Abs(axis.y);
+        foreach (var candidate in _lanceShapes) {
+            var delta = candidate.Offset;
+            var ext = candidate.Extent;
+            var along = Vector2.Dot(delta, axis);
+            var reach = x * ext.x + y * ext.y + SpiralLance.Radius;
+            var lateral = Mathf.Abs(delta.x * axis.y - delta.y * axis.x);
+            var width = y * ext.x + x * ext.y;
+            if (along <= 0 || along - reach > range || lateral > width + SpiralLance.Radius) continue;
+            if (exact && !LanceTouch(candidate.Shape, origin, axis, Mathf.Max(0, along - reach),
+                Mathf.Min(range, along + reach), range, out _)) continue;
+            var miss = lateral / Mathf.Max(.45f, width);
+            if (!_lanceScores.TryGetValue(candidate.Enemy, out var best) || miss < best.Error)
+                _lanceScores[candidate.Enemy] = (miss, along);
+        }
+        HealthManager? main = null;
+        var boss = false;
+        var farthest = 0f;
+        var error = .000015f * angle * angle;
+        foreach (var (enemy, hit) in _lanceScores) {
+            var priority = _lanceBosses[enemy];
+            error += (priority ? 8f : 1f) * hit.Error * hit.Error;
+            if (boss && !priority || boss == priority && hit.Along <= farthest) continue;
+            main = enemy;
+            boss = priority;
+            farthest = hit.Along;
+        }
+        return new(main, boss, _lanceScores.Count, error, angle);
+    }
+
+    private (Vector2 Axis, float Range, HealthManager? Main) AimLance(Vector2 origin, float side, float range) {
+        var direction = Vector2.right * side;
+        var limit = LanceClear(origin, direction, range);
+        var best = default(LanceScore);
+        FindComboShapes(origin, origin, range + SpiralLance.Radius);
+        _lanceShapes.Clear();
+        _lanceBosses.Clear();
+        foreach (var shape in _comboShapes) {
+            if (shape == null) continue;
+            var bounds = shape.bounds;
+            var offset = (Vector2) bounds.center - origin;
+            var angle = Mathf.Atan2(offset.y, side * offset.x) * Mathf.Rad2Deg;
+            if (side * offset.x <= 0f || Mathf.Abs(angle) > SpiralLance.AngleLimit ||
+                !ComboEnemy(shape, out _, out var enemy) || !enemy.isActiveAndEnabled || enemy.isDead || enemy.hp <= 0)
+                continue;
+            if (!_lanceBosses.ContainsKey(enemy)) _lanceBosses[enemy] = EnemyHealthBars.IsBoss(enemy);
+            _lanceShapes.Add(new(shape, enemy, offset, bounds.extents, angle));
+        }
+        _comboShapes.Clear();
+        foreach (var shape in _lanceShapes) Consider(shape.Angle);
+        if (_lanceShapes.Count != 0) {
+            for (var angle = -SpiralLance.AngleLimit; angle <= SpiralLance.AngleLimit; angle += .25f)
+                Consider(angle);
+        }
+        _lanceShapes.Clear();
+        _lanceBosses.Clear();
+        _lanceScores.Clear();
+        return (direction, limit, best.Main);
+
+        void Consider(float angle) {
+            var rad = angle * Mathf.Deg2Rad;
+            var axis = new Vector2(side * Mathf.Cos(rad), Mathf.Sin(rad));
+            if (!ScoreLance(origin, axis, angle, range, false).Beats(best)) return;
+            var stop = LanceClear(origin, axis, range);
+            if (stop < .01f) return;
+            var score = ScoreLance(origin, axis, angle, stop, true);
+            if (!score.Beats(best)) return;
+            direction = axis;
+            limit = stop;
+            best = score;
+        }
+    }
+
+    private void CollectLanceHits(Vector2 origin, Vector2 axis, float from, float to, float limit,
+        List<LanceContact> output) {
+        output.Clear();
+        limit = LanceClear(origin, axis, limit);
+        to = Mathf.Min(to, limit);
+        if (from >= to) return;
+        FindComboShapes(origin + axis * from, origin + axis * to, SpiralLance.Radius);
+        _lanceNearest.Clear();
+        foreach (var shape in _comboShapes) {
+            if (!ComboEnemy(shape, out var part, out var enemy) ||
+                Vector2.Dot((Vector2) shape.bounds.center - origin, axis) <= 0f ||
+                !LanceTouch(shape, origin, axis, from, to, limit, out var point)) continue;
+            var distance = Vector2.Dot(point - origin, axis);
+            if (!_lanceNearest.TryGetValue(enemy, out var prior) || distance < prior.Distance)
+                _lanceNearest[enemy] = new(enemy, part, point, distance, shape);
+        }
+        _comboShapes.Clear();
+        foreach (var hit in _lanceNearest.Values) output.Add(hit);
+        _lanceNearest.Clear();
+        output.Sort(static (a, b) => a.Distance.CompareTo(b.Distance));
     }
 
     private void MoveComboTarget(HealthManager enemy, ComboForm form, Vector2 start, Vector2 delta) {

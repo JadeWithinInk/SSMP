@@ -10,6 +10,8 @@ internal sealed class StormVisibility {
     private readonly List<(SpriteRenderer Sprite, Color Color)> _rings = new(4);
     private readonly List<Renderer> _hidden = new(4);
     private Transform? _dart;
+    private Transform? _needle;
+    private List<Renderer>? _needleParts;
     private Renderer? _caster;
     private int _casterOrder;
     private bool _raised;
@@ -52,6 +54,25 @@ internal sealed class StormVisibility {
         Register();
     }
 
+    internal void ApplyLance(GameObject spear, GameObject caster, float age, float pause) {
+        if (_failed || _closing) return;
+        Restore();
+        var windAge = age - pause;
+        var storm = windAge < .70f &&
+            caster.GetComponent<tk2dSpriteAnimator>()?.CurrentClip?.name == "AirSphere Attack";
+        _first = storm ? caster.transform.Find(BallPath) : null;
+        _caster = storm ? caster.GetComponent<Renderer>() : null;
+        _opacity = 1f - .83f * Mathf.SmoothStep(0f, 1f, age / .097f) *
+            (1f - Mathf.SmoothStep(0f, 1f, (windAge - .38f) / .32f));
+        _needle = age < .52f ? spear.transform.Find("Special Attacks/Needle Throw") : null;
+        if (_first == null && _needle == null) {
+            Clear();
+            _closing = true;
+            return;
+        }
+        Register();
+    }
+
     private void Register() {
         if (_registered) return;
         Camera.onPreCull += Prepare;
@@ -65,6 +86,17 @@ internal sealed class StormVisibility {
         try {
             Tint(_first, camera.cullingMask);
             Tint(_second, camera.cullingMask);
+            if (_needle != null && _needle.gameObject.activeInHierarchy) {
+                _needleParts ??= new(12);
+                _needle.GetComponentsInChildren(false, _needleParts);
+                foreach (var part in _needleParts) {
+                    if (part == null || part.forceRenderingOff ||
+                        (camera.cullingMask & (1 << part.gameObject.layer)) == 0) continue;
+                    _hidden.Add(part);
+                    part.forceRenderingOff = true;
+                }
+                _needleParts.Clear();
+            }
             if (_caster != null && _caster.sortingOrder <= 10) {
                 _casterOrder = _caster.sortingOrder;
                 _caster.sortingOrder = 11;
@@ -144,7 +176,8 @@ internal sealed class StormVisibility {
             _registered = false;
         }
         Restore();
-        _first = _second = _dart = null;
+        _first = _second = _dart = _needle = null;
+        _needleParts?.Clear();
         _caster = null;
         _closing = false;
     }
