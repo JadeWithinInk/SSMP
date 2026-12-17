@@ -99,6 +99,10 @@ public static class EventHooks {
     /// </summary>
     private static Hook? _gameMapPositionCompassAndCorpseHook;
     private static Hook? _inventoryWideMapUpdatePositionsHook;
+    internal static MethodInfo? MapCompassMethod =>
+        typeof(GameMap).GetMethod("PositionCompassAndCorpseNoUpdate", BindingFlags, null, Type.EmptyTypes, null) ??
+        typeof(GameMap).GetMethod(nameof(GameMap.PositionCompassAndCorpse), BindingFlags, null, Type.EmptyTypes, null);
+
     /// <summary>
     /// Hook for GameMap.CloseQuickMap.
     /// </summary>
@@ -394,10 +398,11 @@ public static class EventHooks {
             OnUseLavaBell
         );
 
-        _gameMapPositionCompassAndCorpseHook = new Hook(
-            typeof(GameMap).GetMethod(nameof(GameMap.PositionCompassAndCorpse)),
-            OnGameMapPositionCompassAndCorpse
-        );
+        if (MapCompassMethod is { } compass) {
+            _gameMapPositionCompassAndCorpseHook = new Hook(compass, OnGameMapPositionCompassAndCorpse);
+        } else {
+            Logger.Warn("Could not find the GameMap compass method");
+        }
         _inventoryWideMapUpdatePositionsHook = new Hook(
             typeof(InventoryWideMap).GetMethod(nameof(InventoryWideMap.UpdatePositions)),
             OnInventoryWideMapUpdatePositions
