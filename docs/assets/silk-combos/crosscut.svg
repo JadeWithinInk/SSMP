@@ -1,0 +1,62 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1440 440" width="1440" height="440" role="img" aria-labelledby="title desc">
+  <title id="title">十字绝杀的交点和重合段</title>
+  <desc id="desc">相交时在交点判定。近似平行且反向时，取投影重合的一段，判定沿该段延伸。</desc>
+  <defs>
+    <marker id="arrow-a" markerWidth="13" markerHeight="13" refX="11" refY="6" orient="auto" markerUnits="userSpaceOnUse">
+      <path d="M0 0 13 6 0 12 3 6Z" fill="#ff9b96"/>
+    </marker>
+    <marker id="arrow-b" markerWidth="13" markerHeight="13" refX="11" refY="6" orient="auto" markerUnits="userSpaceOnUse">
+      <path d="M0 0 13 6 0 12 3 6Z" fill="#83d8ff"/>
+    </marker>
+    <style>
+      text { font-family: "Microsoft YaHei", "PingFang SC", "Noto Sans CJK SC", sans-serif; fill: #f5f4eb }
+      .head { font-weight: bold; font-size: 30px }
+      .note { fill: #bfcedc; font-size: 23px }
+      .key { fill: #e2e8ea; font-size: 22px }
+      .code { font-family: Consolas, monospace; font-weight: bold; fill: #93cede; font-size: 24px }
+      .a, .b { fill: none; stroke-width: 5; stroke-linecap: round }
+      .a { stroke: #ff9b96; marker-end: url(#arrow-a) }
+      .b { stroke: #83d8ff; marker-end: url(#arrow-b) }
+      .area { fill: #fff4d2; fill-opacity: .14; stroke: #fff4d2; stroke-width: 2; stroke-dasharray: 7 6 }
+      .link { stroke: #fffaf0; stroke-width: 4; fill: none }
+      .tag { font-family: Consolas, monospace; font-size: 26px; fill: #0b111a; font-weight: bold; text-anchor: middle }
+    </style>
+    <g id="player-a"><circle r="20" fill="#ff9b96"/><text class="tag" y="9">A</text></g>
+    <g id="player-b"><circle r="20" fill="#83d8ff"/><text class="tag" y="9">B</text></g>
+  </defs>
+  <rect width="1440" height="440" fill="#0a1018"/>
+  <rect x="12" y="12" width="702" height="348" fill="#151d26"/>
+  <rect x="726" y="12" width="702" height="348" fill="#151d26"/>
+  <g id="labels">
+    <text x="44" y="64" class="code">01</text>
+    <text x="97" y="65" class="head">轨迹相交</text>
+    <text x="758" y="64" class="code">02</text>
+    <text x="811" y="65" class="head">迎面冲刺</text>
+    <text x="363" y="328" class="note" text-anchor="middle">判定中心在交点，半径 1.45</text>
+    <text x="1077" y="328" class="note" text-anchor="middle">反向且垂距 ≤ 0.65，判定半径 1.45</text>
+  </g>
+  <g id="intersection">
+    <circle class="area" cx="362" cy="194" r="66"/>
+    <path class="a" d="M128 263 602 123.23"/>
+    <path class="b" d="M596 263 122 123.23"/>
+    <use href="#player-a" x="101" y="271"/>
+    <use href="#player-b" x="623" y="271"/>
+    <path fill="#fffaed" d="M362 160 368 188 391 194 368 200 362 228 356 200 333 194 356 188Z"/>
+    <text x="362" y="111" class="key" text-anchor="middle">交点</text>
+  </g>
+  <g id="overlap">
+    <rect class="area" x="887" y="131" width="380" height="126" rx="63"/>
+    <path class="a" d="M829 194H1204"/>
+    <path class="b" d="M1325 216H950"/>
+    <use href="#player-a" x="802" y="194"/>
+    <use href="#player-b" x="1352" y="216"/>
+    <path d="M950 231V250H1204V231M950 184V137M1204 184V137" stroke="#d0d4d9" fill="none" stroke-width="2"/>
+    <text x="1077" y="113" class="key" text-anchor="middle">投影重合段</text>
+  </g>
+  <g id="legend">
+    <rect x="45" y="389" width="45" height="23" rx="11.5" class="area"/>
+    <text x="109" y="409" class="key">浅色虚线范围为伤害判定</text>
+    <text x="720" y="409" class="key" text-anchor="middle">成招后 0.20 秒 · 一次判定</text>
+    <text x="1390" y="409" class="note" text-anchor="end">十字绝杀 · 示意图，未按比例绘制</text>
+  </g>
+</svg>

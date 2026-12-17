@@ -9,9 +9,10 @@ internal sealed partial class SilkComboView() : SilkMesh("SSMP silk resonance", 
     private bool? _sounded;
     private bool _failed;
     private TwinStormView? _storm;
+    private TwinCocoonView? _cocoon;
 
     internal void Draw(ComboShow show, Vector3 a, Vector3 b, Vector3 c, Vector3 d, float age,
-        StormMotion? motion = null) {
+        StormMotion? motion = null, Vector2 firstDrift = default, Vector2 secondDrift = default) {
         if (_failed) return;
         var form = show.Form;
         var duration = show.Duration;
@@ -50,8 +51,9 @@ internal sealed partial class SilkComboView() : SilkMesh("SSMP silk resonance", 
                 _storm ??= new TwinStormView(this);
                 age = motion?.Age(Time.time) ?? age;
                 _storm.Draw(show, age, motion, fold, fade);
-            } else if (burst && form == ComboForm.Cocoon) {
-                CocoonWave(radius, t);
+            } else if (form == ComboForm.Cocoon) {
+                _cocoon ??= new TwinCocoonView(this);
+                _cocoon.Draw(show, age, fade, firstDrift, secondDrift);
             } else {
                 switch (form) {
                     case ComboForm.Web:
@@ -63,14 +65,6 @@ internal sealed partial class SilkComboView() : SilkMesh("SSMP silk resonance", 
                         break;
                     case ComboForm.Sever:
                         Sever(age / delay, t);
-                        break;
-                    case ComboForm.Cocoon:
-                        Cocoon(radius, age, fade);
-                        if (show.Mask != 0) {
-                            var side = show.Mask == 1 ? -1f : 1f;
-                            Glint(_axis * (side * _half) + Vector3.up * .9f, Vector3.right, Vector3.up,
-                                .26f + .05f * Sin(age * 12f), Gold, fade);
-                        }
                         break;
                 }
             }
@@ -151,64 +145,20 @@ internal sealed partial class SilkComboView() : SilkMesh("SSMP silk resonance", 
         Stroke(3, .11f, White, pull * flash, .62f);
     }
 
-    private void Cocoon(float radius, float age, float fade) {
-        var reach = _half + radius;
-        var height = radius * 1.14f + .18f * _half;
-        var light = .82f + .18f * Cos(age * 10f);
-        for (var strand = 0; strand < 9; strand++) {
-            var woven = SmoothStep(0f, 1f, (age - strand * .011f) / .18f);
-            if (woven <= 0f) continue;
-            var rim = strand < 2;
-            var slope = rim ? 0f : (strand - 5) * .22f;
-            var width = rim ? 1f - .06f * strand : .33f;
-            for (var i = 0; i <= 56; i++) {
-                var angle = PI * (2f * woven * i / 56f + strand % 2);
-                var x = Cos(angle);
-                var y = width * Sin(angle) + slope * x;
-                Path[i] = _axis * (x * reach * (rim ? 1f : .79f)) + _normal * (y * height);
-            }
-            var colour = strand % 3 == 0 ? Gold : White;
-            Thread(57, rim ? .068f : .029f, colour, fade * light * (rim ? 1f : .78f), 1f - woven);
-        }
-        for (var side = -1; side <= 1; side += 2) {
-            var tip = _normal * (side * height);
-            Glint(tip, _axis, _normal, .24f * light, Gold, fade);
-        }
-    }
-
-    private void CocoonWave(float radius, float t) {
-        var fade = 1f - t;
-        var reach = radius * (1f - .57f * fade * fade * fade);
-        for (var side = -1; side <= 1; side += 2) {
-            for (var i = 0; i <= 34; i++) {
-                var angle = PI * (i / 34f - .5f);
-                Path[i + 1] = side * (_axis * (_half + reach * Cos(angle)) + _normal * (reach * Sin(angle)));
-            }
-            Path[0] = -_normal * (side * reach);
-            Path[36] = -Path[0];
-            Thread(37, .14f * fade, White, fade, 0f);
-        }
-        for (var i = 0; i < 24; i++) {
-            var angle = i * 2.4f;
-            var dir = _axis * Cos(angle) + _normal * Sin(angle);
-            var offset = _axis * (_half * Cos(angle)) + dir * (reach * (.78f + .085f * (i % 5)));
-            Path[0] = offset;
-            Path[1] = offset + dir * (.32f * fade) + Vector3.up * (.22f * t);
-            Stroke(2, .045f, i % 2 == 0 ? White : Gold, fade);
-        }
-    }
-
     private static void Chime(ComboForm form, Vector3 centre, bool burst) {
+        if (form == ComboForm.Cocoon) {
+            if (burst) RebirthView.PlaySound(centre);
+            return;
+        }
         try {
             var sound = GlobalSettings.Effects.NailClashParrySound;
             if (sound.Clip == null) return;
             sound.PitchMin = sound.PitchMax = burst ? 1.34f : form switch {
                 ComboForm.Web => 1.49f,
-                ComboForm.Cocoon => 1.17f,
                 ComboForm.Storm or ComboForm.Corridor => .79f,
                 _ => .97f
             };
-            sound.Volume *= form is ComboForm.Web or ComboForm.Cocoon ? .24f : .54f;
+            sound.Volume *= form == ComboForm.Web ? .24f : .54f;
             sound.SpawnAndPlayOneShot(centre);
         } catch (System.Exception error) {
             SSMP.Logging.Logger.Warn($"Silk resonance sound unavailable: {error.Message}");
@@ -217,6 +167,7 @@ internal sealed partial class SilkComboView() : SilkMesh("SSMP silk resonance", 
 
     internal void Clear() {
         _rift?.Visibility.Clear();
+        _cocoon = null;
         _failed = false;
         _sounded = null;
         DisposeMesh();

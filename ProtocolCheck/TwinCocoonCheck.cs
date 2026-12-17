@@ -6,6 +6,7 @@ namespace ProtocolCheck;
 
 internal static class TwinCocoonCheck {
     internal static void Run() {
+        SharedShield();
         var cast = new TwinCocoon();
         var contact = new object();
         bool Block() => cast.Block(contact, 1f, true, out _);
@@ -69,6 +70,41 @@ internal static class TwinCocoonCheck {
         Require(!Block() && cast.End(15, true, true, 7, 8, 12.5f) == (false, false),
             "A room reset kept a shield or pending award.");
         Console.WriteLine("Twin cocoon passed: one shield, real healing, late pairing, overflow and cancellation.");
+    }
+
+    private static void SharedShield() {
+        var a = new TwinCocoon();
+        var b = new TwinCocoon();
+        a.Start(11);
+        b.Start(12);
+        a.Arm(11, true);
+        b.Arm(12, true);
+        Require(b.Block(new object(), 1, false, out var spent) && spent, "Second player could not block.");
+        a.Arm(11, false);
+        a.Arm(11, true);
+        Require(!a.Block(new object(), 1, false, out _), "A stale update rearmed the partner.");
+        a.Start(13);
+        a.Arm(13, true);
+        a.Finish(false, 2, 5, 8, 1.1f);
+        Require(a.Block(new object(), 1.2f, false, out var used) && used,
+            "The faster binder lost protection before the shared cocoon opened.");
+        a.Start(14);
+        a.Arm(14, true);
+        a.Finish(false, 2, 5, 8, 1.3f);
+        Require(a.End(14, true, false, 5, 8, 1.4f).Heal && !a.HasProtection,
+            "A shield outlived the joint reward.");
+        var key = Guid.NewGuid();
+        var claim = new CocoonClaim(key, 12, 2, 5f);
+        var live = new ComboShow(key, ComboForm.Cocoon, ComboPhase.Live, 0, 3, ComboWire.Self,
+            11, 12, default, default, default, default, 1.45f, 3f);
+        Require(claim.Result(live) == null && claim.Result(live with { Mask = 2 }) == true &&
+            claim.Result(live with { Mask = 1 }) == false && claim.Result(live with { Phase = ComboPhase.Stop }) == false &&
+            claim.Result(live with { Token = Guid.NewGuid(), Mask = 2 }) == null &&
+            claim.Result(live with { SecondCast = 13, Mask = 2 }) == null && !claim.Expired(5.9f) && claim.Expired(6f),
+            "Pending hit matched the wrong cocoon, result or deadline.");
+        var burst = live with { Phase = ComboPhase.Burst, Mask = 1, C = new(2, 0) };
+        Require(claim.Result(burst) == true && claim.Result(burst with { Mask = 2, C = new(1, 0) }) == false,
+            "Blue health and shield ownership were confused during a reordered burst.");
     }
 
     private static void Require(bool ok, string reason) {

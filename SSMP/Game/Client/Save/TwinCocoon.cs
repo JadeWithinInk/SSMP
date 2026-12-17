@@ -1,6 +1,19 @@
+using System;
 using System.Collections.Generic;
 
 namespace SSMP.Game.Client.Save;
+
+internal readonly record struct CocoonClaim(Guid Token, ulong Serial, int Side, float At) {
+    internal bool? Result(ComboShow show) {
+        if (show.Form != ComboForm.Cocoon || show.Token != Token ||
+            (Side == 1 ? show.First : show.Second) != ComboWire.Self ||
+            (Side == 1 ? show.FirstCast : show.SecondCast) != Serial) return null;
+        if (show.Phase == ComboPhase.Live && show.Mask == 0) return null;
+        return show.CocoonBlock == Side;
+    }
+
+    internal bool Expired(float now) => now - At >= 1f;
+}
 
 internal sealed class TwinCocoon {
     private readonly record struct Receipt(ulong Number, bool Paired, bool Full, float Until);
@@ -8,14 +21,15 @@ internal sealed class TwinCocoon {
     internal ulong Serial { get; private set; }
     internal bool Binding => Serial != 0;
     private bool _paired;
-    private bool _shield;
+    internal ulong ShieldSerial { get; private set; }
+    internal bool HasProtection => ShieldSerial != 0 || _contact != null;
     private object? _contact;
     private float _contactUntil;
 
     internal void Start(ulong serial) {
         Serial = serial;
         _paired = false;
-        _shield = false;
+        ShieldSerial = 0;
         _contact = null;
     }
 
@@ -26,14 +40,18 @@ internal sealed class TwinCocoon {
 
     internal void Expire(float now) {
         if (now >= _contactUntil) _contact = null;
-        while (_finished.Count > 0 && _finished[0].Until <= now) _finished.RemoveAt(0);
+        while (_finished.Count > 0 && _finished[0].Until <= now) {
+            if (ShieldSerial == _finished[0].Number) ShieldSerial = 0;
+            _finished.RemoveAt(0);
+        }
     }
 
     internal void Arm(ulong number, bool protectedHere) {
+        if (!protectedHere && ShieldSerial == number) ShieldSerial = 0;
         if (number == Serial) {
-            if (Binding && !_paired) {
+            if (Binding) {
+                if (protectedHere && !_paired) ShieldSerial = number;
                 _paired = true;
-                _shield = protectedHere;
             }
             return;
         }
@@ -46,11 +64,13 @@ internal sealed class TwinCocoon {
         if (ReferenceEquals(_contact, hit)) _contact = null;
     }
 
+    internal bool SameContact(object hit) => ReferenceEquals(_contact, hit);
+
     internal bool Block(object hit, float now, bool track, out bool spent) {
         spent = false;
-        if (ReferenceEquals(_contact, hit) && now < _contactUntil) return true;
-        if (!_shield) return false;
-        _shield = false;
+        if (SameContact(hit) && now < _contactUntil) return true;
+        if (ShieldSerial == 0) return false;
+        ShieldSerial = 0;
         spent = true;
         if (track) {
             _contact = hit;
@@ -63,13 +83,18 @@ internal sealed class TwinCocoon {
         if (!Binding) return null;
         var valid = !skipped && before > 0 && maximum > 0 && (after > before || after == before && before >= maximum);
         var full = after >= maximum;
-        if (valid) _finished.Add(new(Serial, _paired, full, now + 6f));
-        Start(0);
-        if (!valid) return ComboAction.Cancel;
+        if (!valid) {
+            Start(0);
+            return ComboAction.Cancel;
+        }
+        _finished.Add(new(Serial, _paired, full, now + 6f));
+        Serial = 0;
+        _paired = false;
         return full ? ComboAction.HealFull : ComboAction.Heal;
     }
 
     internal (bool Heal, bool Blue) End(ulong number, bool success, bool blue, int health, int maximum, float now) {
+        if (number == ShieldSerial) ShieldSerial = 0;
         if (number == Serial) Start(0);
         for (var i = 0; i < _finished.Count; i++) {
             var receipt = _finished[i];

@@ -224,8 +224,8 @@ internal sealed class RoomSettingsView {
                     "No range, time or silk cost. Either player can tap co-op to cut.\n" +
                     "Join an active Thread Storm with Thread Storm or Sharpdart.\n" +
                     "While linked, either player's Silk Skill weaves a web for 3s.\n" +
-                    "Other combos, including unlinked webs, require both casts within 0.5s.\n" +
-                    "Dash apart while linked to slash, or bind together nearby for a cocoon.",
+                    "Dash apart while linked to slash. Unlinked webs and both slashes need 0.5s timing.\n" +
+                    "Start binding before a nearby ally heals to share a one-hit shield.",
                     "空中长按合作键架针，地面加按下。队友可连续下劈借力。合作键＋回血援助。\n" +
                     "站稳后按合作键＋上掷出织针，命中后自动把队友拉到身边。\n" +
                     "开启抓取且安全时自动抓起队友，再按合作键扔出。途中可按跳跃取消。\n" +
@@ -244,8 +244,8 @@ internal sealed class RoomSettingsView {
                     "连线不耗丝，可穿墙，不限距离和时长。任一方再按合作键断开。\n" +
                     "队友的灵丝风暴持续时，可同招合体或用丝刃冲刺穿入。\n" +
                     "连线时，任一方施放丝技即可将丝线强化为天罗地网，持续 3 秒。\n" +
-                    "未连线结网和其他组合技能需要两人在 0.5 秒内出招。\n" +
-                    "连线后同时向两侧冲刺使出断弦斩。靠近队友同时敷丝结成双生蚕茧。")) +
+                    "十字绝杀、未连线结网和连线后向外冲刺的断弦斩需在 0.5 秒内配合。\n" +
+                    "趁附近队友敷丝尚未回血时开始敷丝，结成双生蚕茧，共挡一次敌人攻击。")) +
                 "\n" + Pick("Rebind in Pause → Co-op save → Co-op key.", "改键请前往「暂停 → 联机存档 → 合作键」。");
         });
         page.Height += helpHeight;
