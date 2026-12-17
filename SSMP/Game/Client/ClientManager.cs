@@ -349,7 +349,7 @@ internal class ClientManager {
         _playerManager = new PlayerManager(serverSettings, modSettings, netClient, _playerData);
         _animationManager = new AnimationManager(netClient, _playerManager);
         TeammateEffects.Start(modSettings);
-        _mapManager = new MapManager(netClient, serverSettings, modSettings);
+        _mapManager = new MapManager(netClient, serverSettings, modSettings, _playerData);
         _uiManager.NeedleSelection.SetRoster(_playerData, _mapManager.CanTrackPlayer);
 
         _entityManager = new EntityManager(netClient);
@@ -1496,6 +1496,7 @@ internal class ClientManager {
         if (_playerData.TryGetValue(data.Id, out var playerData) && data.OriginalOrder >= playerData.LastRoomOrder) {
             playerData.LastRoomOrder = data.OriginalOrder;
             playerData.Room = data.SceneName;
+            _mapManager.RefreshWideIcon(data.Id);
         }
     }
 

@@ -59,7 +59,58 @@ try {
             if (!(Test-ArrayMethod $member)) { throw "Invalid array method $($member.FullName)" }
         } elseif (!$member.Resolve()) { throw "Missing game member $($member.FullName)" }
     }
+    $map = $game.GetType('GameMap')
+    $quick = $map.Methods.Where({$_.Name -ceq 'TryOpenQuickMap'})[0]
+    $compass = $quick.Body.Instructions.Where({
+        $_.Operand.DeclaringType.Name -ceq 'GameMap' -and $_.Operand.Name -clike 'PositionCompassAndCorpse*'
+    })
+    if ($compass.Count -ne 1) { throw 'Quick map compass call changed' }
+    $target = $compass[0].Operand.Resolve()
+    $wide = $game.GetType('InventoryWideMap').Methods.Where({$_.Name -ceq 'UpdatePositions'})[0]
+    $mapErrors = @(
+        $world = $map.Methods.Where({$_.Name -ceq 'WorldMap'})[0]
+        $place = $map.Methods.Where({$_.Name -ceq 'PositionCompassAndCorpse'})[0]
+        if ($world.Body.Instructions.Operand -notcontains $target -and
+            !($world.Body.Instructions.Operand -contains $place -and $place.Body.Instructions.Operand -contains $target)) {
+            'Zoomed map bypasses the quick map compass hook'
+        }
+        foreach ($method in $target, $wide) {
+            $il = $method.Body.Instructions
+            if (!$il.Where({$_.Operand.FullName -ceq 'ToolItem GlobalSettings.Gameplay::get_CompassTool()' -and
+                             $_.Next.OpCode.Code -like 'Stloc*'}) -or
+                !$il.Where({$_.Operand.FullName -ceq 'System.Boolean ToolBase::get_IsEquipped()' -and
+                             $_.Previous.OpCode.Code -like 'Ldloc*'})) {
+                "Missing compass equipment check in $($method.FullName)"
+            }
+        }
+        $events = $plugin.GetType('SSMP.Hooks.EventHooks')
+        $patcher = $plugin.GetType('SSMP.Game.Client.GamePatcher')
+        foreach ($registration in $events.Methods.Where({$_.Name -ceq 'Initialize'})[0],
+                                   $patcher.Methods.Where({$_.Name -ceq 'RegisterMapCompassHooks'})[0]) {
+            $il = $registration.Body.Instructions
+            if ($il.Operand.Name -ccontains 'get_MapCompassMethod') {
+                $il = $events.Methods.Where({$_.Name -ceq 'get_MapCompassMethod'})[0].Body.Instructions
+            }
+            $names = $il.Where({$_.OpCode.Code -eq 'Ldstr' -and $_.Operand -clike 'PositionCompassAndCorpse*'}).Operand
+            $available = $map.Methods.Where({$_.HasThis -and !$_.HasParameters}).Name
+            $selected = @($names | Where-Object { $available -ccontains $_ })[0]
+            if ($selected -cne $target.Name) {
+                "$($registration.Name) targets '$selected' but TryOpenQuickMap calls '$($target.Name)'"
+            }
+        }
+        $manager = $plugin.GetType('SSMP.Game.Client.MapManager')
+        $overview = $manager.Methods.Where({$_.Name -ceq 'OnWideMapPositions'})[0]
+        $projection = $overview.Body.Instructions.Where({$_.Operand.Name -ceq 'PositionWideIcon'}).Operand
+        if ($overview.Body.Instructions.Operand.Name -cnotcontains '_mapEntries' -or
+            $projection.Body.Instructions.Operand.Name -cnotcontains 'GetPositionLocalBounds' -or
+            $projection.Body.Instructions.Operand.Name -cnotcontains 'GetClosestNodePosLocalBounds') {
+            'World overview does not project teammate map entries'
+        }
+    )
+    if ($mapErrors.Count) { throw ($mapErrors -join [Environment]::NewLine) }
     $hooks = @(
+        "GameMap $($target.Name) OnGameMapPositionCompassAndCorpse"
+        'InventoryWideMap UpdatePositions OnInventoryWideMapUpdatePositions'
         'HeroController Die OnHeroControllerDie'
         'HeroController UseDeepPearl OnDeepPearl'
         'HeroController TakeDamage OnTakeDamage'
@@ -94,7 +145,7 @@ try {
         $_.Next.OpCode.Code -eq 'Call' -and $_.Next.Operand.FullName -ceq 'System.Void GameManager::IncreaseGameTimer(System.Single&)'
     })
     if ($timer.Count -ne 1) { throw 'Room pause session timer hook target changed' }
-    Write-Output "Silksong $version, $($refs.Count) member references, $($hooks.Count) hook signatures and session timer matched."
+    Write-Output "Silksong $version, $($refs.Count) member references, $($hooks.Count) hook signatures, map compass and session timer matched."
 } finally {
     $plugin.Dispose()
     $game.Dispose()

@@ -1,5 +1,6 @@
 ﻿using System.Collections.Generic;
 using System.Diagnostics;
+using System.Linq;
 using GlobalEnums;
 using GlobalSettings;
 using SSMP.Game.Client.Skin;
@@ -37,6 +38,8 @@ internal partial class MapManager {
     /// Dictionary containing map icon objects per player ID.
     /// </summary>
     private readonly Dictionary<ushort, PlayerMapEntry> _mapEntries;
+    private readonly IReadOnlyDictionary<ushort, ClientPlayerData> _players;
+    private InventoryWideMap? _wideMap;
 
     /// <summary>
     /// The last sent map position.
@@ -71,10 +74,16 @@ internal partial class MapManager {
     private readonly List<MapIconOutline> _ownOutlines = [];
     private Color _ownCloakColour = CloakColours.ToColor(CloakPalette.Original);
 
-    public MapManager(NetClient netClient, ServerSettings serverSettings, ModSettings modSettings) {
+    public MapManager(
+        NetClient netClient,
+        ServerSettings serverSettings,
+        ModSettings modSettings,
+        IReadOnlyDictionary<ushort, ClientPlayerData> players
+    ) {
         _netClient = netClient;
         _serverSettings = serverSettings;
         _modSettings = modSettings;
+        _players = players;
 
         _mapEntries = new Dictionary<ushort, PlayerMapEntry>();
     }
@@ -279,23 +288,16 @@ internal partial class MapManager {
             return;
         }
 
-        if (mapEntry.HasMapIcon) {
-            if (!hasMapIcon) {
-                // If the player had an active map icon, but we receive that they do not anymore
-                // we destroy the map icon object if it exists
-                if (mapEntry.GameObject != null) {
-                    Object.Destroy(mapEntry.GameObject);
-                }
-            }
-        } else {
-            if (hasMapIcon) {
-                // If the player did not have an active map icon, but we receive that they do we
-                // create an icon
-                CreatePlayerIcon(id, mapEntry.Position);
-            }
+        mapEntry.HasMapIcon = hasMapIcon;
+        if (!CanTrackPlayer(id)) {
+            mapEntry.DestroyIcons();
+            return;
         }
 
-        mapEntry.HasMapIcon = hasMapIcon;
+        if (mapEntry.GameObject == null) {
+            CreatePlayerIcon(id, mapEntry.Position);
+        }
+        RefreshWideIcon(id);
     }
 
     /// <summary>
@@ -313,11 +315,14 @@ internal partial class MapManager {
 
         // Always store the position in case we later get an active map icon without position
         mapEntry.Position = position;
+        mapEntry.PositionOrder = order;
 
         // If the player does not have an active map icon
-        if (!mapEntry.HasMapIcon) {
+        if (!CanTrackPlayer(id)) {
             return;
         }
+
+        RefreshWideIcon(id);
 
         // Check whether the object still exists
         var mapObject = mapEntry.GameObject;
@@ -382,7 +387,7 @@ internal partial class MapManager {
         // A head that was said to be shown while this game had no map yet, in the menu as the player joined, is made
         // now: it is otherwise only made when its player moves, and one standing still was not on the map
         foreach (var (id, mapEntry) in _mapEntries) {
-            if (mapEntry.HasMapIcon && mapEntry.GameObject == null) {
+            if (CanTrackPlayer(id) && mapEntry.GameObject == null) {
                 CreatePlayerIcon(id, mapEntry.Position);
             }
         }
@@ -393,9 +398,102 @@ internal partial class MapManager {
     }
 
     private void OnWideMapPositions(InventoryWideMap map) {
-        if (map.compassIcon != null) {
-            OutlineOwnIcon(map.compassIcon.gameObject);
+        if (!map.compassIcon) {
+            return;
         }
+
+        _wideMap = map;
+        foreach (var (id, entry) in _mapEntries) {
+            entry.WideRoom = null;
+            PositionWideIcon(map, id, entry);
+        }
+        OutlineOwnIcon(map.compassIcon.gameObject);
+    }
+
+    internal void RefreshWideIcon(ushort id) {
+        if (_wideMap != null && _wideMap.isActiveAndEnabled && PlayerData.instance is { isInventoryOpen: true } &&
+            _mapEntries.TryGetValue(id, out var entry)) {
+            PositionWideIcon(_wideMap, id, entry);
+        }
+    }
+
+    private void PositionWideIcon(InventoryWideMap map, ushort id, PlayerMapEntry entry) {
+        var gameMap = GetGameMap();
+        var own = map.compassIcon;
+        if (gameMap == null || !own || !CanTrackPlayer(id) || !_players.TryGetValue(id, out var player) ||
+            string.IsNullOrEmpty(player.Room) || entry.PositionOrder == long.MinValue ||
+            entry.PositionOrder < player.LastRoomOrder ||
+            !NeedleMapSample.IsMapPosition(entry.Position.X, entry.Position.Y)) {
+            entry.HideWideIcon();
+            return;
+        }
+
+        if (entry.WideRoom != player.Room) {
+            entry.WideRoom = player.Room;
+            entry.WideZone = GetWideZone(gameMap, player.Room);
+            entry.WideArea = FindWideArea(map, entry.WideZone);
+        }
+
+        var area = entry.WideArea;
+        if (area == null) {
+            entry.HideWideIcon();
+            return;
+        }
+
+        var point = gameMap.GetPositionLocalBounds((Vector2) entry.Position, entry.WideZone);
+        if (!float.IsFinite(point.x) || !float.IsFinite(point.y)) {
+            entry.HideWideIcon();
+            return;
+        }
+
+        if (entry.WideIcon == null || entry.WideIcon.transform.parent != own.parent) {
+            Object.Destroy(entry.WideIcon);
+            entry.WideIcon = CloneHead(own.gameObject, own.parent);
+            entry.WideOutline = MapIconOutline.Attach(entry.WideIcon, entry.CloakColour);
+        }
+
+        var node = area.GetClosestNodePosLocalBounds(point);
+        Vector2 position = area.transform.TransformPoint(node);
+        entry.WideIcon.SetActive(true);
+        if (own.TryGetComponent<Renderer>(out var renderer) && renderer.bounds.size.x > 0f) {
+            var spacing = renderer.bounds.size.x;
+            for (var i = 0; i < _mapEntries.Count && WidePositionTaken(entry, own, position, spacing); i++) {
+                position.x += spacing;
+            }
+        }
+        entry.WideIcon.transform.SetPosition2D(position);
+    }
+
+    private static MapZone GetWideZone(GameMap map, string room) {
+        if (room != global::GameManager.instance.sceneName || map.currentSceneMapZone == MapZone.NONE) {
+            return map.GetMapZoneFromSceneName(room);
+        }
+        return string.IsNullOrEmpty(map.overriddenSceneName) ? map.currentSceneMapZone : map.overriddenSceneRegion;
+    }
+
+    private static InventoryItemWideMapZone? FindWideArea(InventoryWideMap map, MapZone zone) {
+        if (zone != MapZone.NONE) {
+            foreach (var area in map.DefaultSelectables) {
+                if (area && area.EnumerateMapZones().Contains(zone) && area.IsUnlocked) {
+                    return area;
+                }
+            }
+        }
+        return null;
+    }
+
+    private bool WidePositionTaken(PlayerMapEntry current, Transform own, Vector2 position, float spacing) {
+        var threshold = spacing * spacing * 0.25f;
+        if (own.gameObject.activeSelf && ((Vector2) own.position - position).sqrMagnitude < threshold) {
+            return true;
+        }
+        foreach (var entry in _mapEntries.Values) {
+            if (entry != current && entry.WideIcon != null && entry.WideIcon.activeSelf &&
+                ((Vector2) entry.WideIcon.transform.position - position).sqrMagnitude < threshold) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private void OutlineOwnIcon(GameObject head) {
@@ -443,6 +541,9 @@ internal partial class MapManager {
         if (entry.Outline != null) {
             entry.Outline.SetColour(colour);
         }
+        if (entry.WideOutline != null) {
+            entry.WideOutline.SetColour(colour);
+        }
     }
 
     private void RemoveOwnOutlines() {
@@ -486,17 +587,8 @@ internal partial class MapManager {
             return;
         }
 
-        // Create a new player icon relative to the game map
-        var mapIcon = Object.Instantiate(
-            compassIconPrefab,
-            gameMap.gameObject.transform
-        );
+        var mapIcon = CloneHead(compassIconPrefab, gameMap.transform);
         mapIcon.SetActive(_displayingIcons);
-
-        if (mapIcon.TryGetComponent<tk2dSprite>(out var sprite) &&
-            compassIconPrefab.TryGetComponent<Renderer>(out var ownRenderer)) {
-            sprite.SortingOrder = ownRenderer.sortingOrder - MapIconOutline.OtherHeadsBelow;
-        }
 
         var unityPosition = new Vector3(
             position.X,
@@ -511,11 +603,17 @@ internal partial class MapManager {
         MapHeadPointer.Attach(mapIcon, gameMap, new Vector2(position.X, position.Y));
         mapEntry.Outline = MapIconOutline.Attach(mapIcon, mapEntry.CloakColour);
 
-        // Remove the bob effect when walking with the map
-        Object.Destroy(mapIcon.LocateMyFSM("Mapwalk Bob"));
-
         // Put it in the list
         mapEntry.GameObject = mapIcon;
+    }
+
+    private static GameObject CloneHead(GameObject original, Transform parent) {
+        var icon = Object.Instantiate(original, parent);
+        if (icon.TryGetComponent<tk2dSprite>(out var sprite) && original.TryGetComponent<Renderer>(out var renderer)) {
+            sprite.SortingOrder = renderer.sortingOrder - MapIconOutline.OtherHeadsBelow;
+        }
+        Object.Destroy(icon.LocateMyFSM("Mapwalk Bob"));
+        return icon;
     }
 
     /// <summary>
@@ -523,12 +621,8 @@ internal partial class MapManager {
     /// </summary>
     /// <param name="id">The ID of the player.</param>
     public void RemoveEntryForPlayer(ushort id) {
-        if (_mapEntries.TryGetValue(id, out var mapEntry)) {
-            if (mapEntry.GameObject != null) {
-                Object.Destroy(mapEntry.GameObject);
-            }
-
-            _mapEntries.Remove(id);
+        if (_mapEntries.Remove(id, out var mapEntry)) {
+            mapEntry.DestroyIcons();
         }
     }
 
@@ -538,9 +632,7 @@ internal partial class MapManager {
     public void RemoveAllIcons() {
         // Destroy all existing map icons
         foreach (var mapEntry in _mapEntries.Values) {
-            if (mapEntry.GameObject != null) {
-                Object.Destroy(mapEntry.GameObject);
-            }
+            mapEntry.DestroyIcons();
         }
     }
 
@@ -553,6 +645,7 @@ internal partial class MapManager {
         _ownCloakColour = CloakColours.ToColor(CloakPalette.Original);
 
         _mapEntries.Clear();
+        _wideMap = null;
 
         // Reset variables to their initial values
         _lastPosition = Vector3.zero;
@@ -588,6 +681,25 @@ internal partial class MapManager {
         public bool HasMapIcon { get; set; }
 
         public Math_Vector2 Position { get; set; } = Math_Vector2.Zero;
+        public long PositionOrder { get; set; } = long.MinValue;
+        public string? WideRoom { get; set; }
+        public MapZone WideZone { get; set; }
+        public InventoryItemWideMapZone? WideArea { get; set; }
+        public GameObject? WideIcon { get; set; }
+        public MapIconOutline? WideOutline { get; set; }
+
+        public void HideWideIcon() {
+            if (WideIcon != null) {
+                WideIcon.SetActive(false);
+            }
+        }
+
+        public void DestroyIcons() {
+            Object.Destroy(GameObject);
+            Object.Destroy(WideIcon);
+            GameObject = WideIcon = null;
+            Outline = WideOutline = null;
+        }
 
         public NeedleMapSample Sample { get; } = new();
 

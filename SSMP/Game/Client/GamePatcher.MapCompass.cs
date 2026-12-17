@@ -3,6 +3,7 @@ using GlobalSettings;
 using Mono.Cecil.Cil;
 using MonoMod.Cil;
 using MonoMod.RuntimeDetour;
+using SSMP.Hooks;
 using UnityEngine;
 using Object = UnityEngine.Object;
 
@@ -13,9 +14,9 @@ internal partial class GamePatcher {
     private ILHook? _wideMapCompassHook;
 
     private void RegisterMapCompassHooks() {
-        _quickMapCompassHook = TryCreateILHook(
-            typeof(GameMap), nameof(GameMap.PositionCompassAndCorpse), EnableMapCompass
-        );
+        if (EventHooks.MapCompassMethod is { } compass) {
+            _quickMapCompassHook = TryCreateILHook(typeof(GameMap), compass.Name, EnableMapCompass);
+        }
         _wideMapCompassHook = TryCreateILHook(
             typeof(InventoryWideMap), nameof(InventoryWideMap.UpdatePositions), EnableMapCompass
         );
