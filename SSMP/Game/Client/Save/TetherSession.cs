@@ -40,75 +40,86 @@ internal readonly record struct ObservedTether(TetherMode Mode, ushort Partner, 
         Partner != id && other.Partner == id && other.PairId == PairId;
 }
 
+internal struct TetherTarget {
+    internal ushort? Id { get; private set; }
+    private float _distance;
+    private bool _ahead;
+
+    internal void Consider(ushort id, float x, float y, bool right) {
+        var distance = x * x + y * y;
+        if (!float.IsFinite(distance)) return;
+        var ahead = MathF.Abs(x) < .15f || (x > 0f) == right;
+        if (Id is { } current) {
+            if (!ahead && _ahead) return;
+            if (ahead == _ahead && (distance > _distance || distance == _distance && id >= current)) return;
+        }
+        Id = id;
+        _distance = distance;
+        _ahead = ahead;
+    }
+}
+
 internal sealed class TetherSession {
-    internal const float Reach = 10f;
     internal const float Pulse = .15f;
     internal const float Lease = .7f;
-    internal const float MaxWait = 1.4f;
-    internal const float MaxPull = 1.6f;
     internal TetherSignal Signal { get; private set; }
     internal TetherMode Mode => Signal.Mode;
     internal ushort? Peer { get; private set; }
     internal int PairId { get; private set; }
-    private float _until;
+    private bool _pullConfirmed;
 
     internal TetherSignal For(ushort peer) => peer == Peer ? Signal : default;
 
-    internal void Offer(ushort id, float now) {
+    internal void Offer(ushort id, float _) {
         if (Mode != TetherMode.Idle) return;
         Peer = id;
         Signal = new(TetherMode.Offer, Guid.NewGuid().ToString("N"), null);
-        _until = now + MaxWait;
     }
 
-    internal bool Waiting(float now) => Mode == TetherMode.Offer && now < _until;
-
-    internal bool Accept(ushort id, TetherSignal invitation, float now) {
+    internal bool Accept(ushort id, TetherSignal invitation, float _) {
         if (Mode != TetherMode.Idle || invitation.Mode != TetherMode.Offer) return false;
         Peer = id;
         var request = Guid.NewGuid().ToString("N");
         PairId = int.Parse(request.AsSpan(0, 8), NumberStyles.HexNumber, CultureInfo.InvariantCulture);
         Signal = new(TetherMode.Request, invitation.Offer, request);
-        _until = now + MaxWait;
         return true;
     }
 
-    internal bool Grant(ushort id, TetherSignal request, float now) {
-        if (!Waiting(now) || id != Peer || request.Mode != TetherMode.Request || request.Offer != Signal.Offer) return false;
+    internal bool Grant(ushort id, TetherSignal request, float _) {
+        if (Mode != TetherMode.Offer || id != Peer || request.Mode != TetherMode.Request || request.Offer != Signal.Offer) return false;
         if (request.Request is not { Length: 32 } token || !int.TryParse(token.AsSpan(0, 8), NumberStyles.HexNumber,
                 CultureInfo.InvariantCulture, out var pair)) return false;
         PairId = pair;
         Signal = request with { Mode = TetherMode.Anchor };
-        _until = now + MaxWait + MaxPull;
         return true;
     }
 
-    internal bool Matches(ushort id, TetherSignal other, float now) {
-        if (Peer != id || now >= _until || other.Offer != Signal.Offer) return false;
+    internal bool Matches(ushort id, TetherSignal other, float _) {
+        if (Peer != id || other.Offer != Signal.Offer) return false;
         if (Mode == TetherMode.Request && other.Mode == TetherMode.Offer) return true;
         if (Signal.Request != other.Request) return false;
-        return Mode switch {
-            TetherMode.Anchor => other.Mode is TetherMode.Request or TetherMode.Pull,
-            TetherMode.Request or TetherMode.Pull => other.Mode == TetherMode.Anchor,
-            _ => false
-        };
+        if (Mode == TetherMode.Anchor) {
+            if (other.Mode == TetherMode.Pull) _pullConfirmed = true;
+            return other.Mode == TetherMode.Pull || !_pullConfirmed && other.Mode == TetherMode.Request;
+        }
+        return Mode is TetherMode.Request or TetherMode.Pull && other.Mode == TetherMode.Anchor;
     }
 
     internal bool BeginPull(ushort id, TetherSignal grant, float now) {
         if (Mode != TetherMode.Request || grant.Mode != TetherMode.Anchor || !Matches(id, grant, now)) return false;
         Signal = Signal with { Mode = TetherMode.Pull };
-        _until = now + MaxPull;
         return true;
     }
 
-    internal bool CanCatch(ushort id, CarrySignal rider, float now) =>
-        Mode == TetherMode.Anchor && Peer == id && now < _until && rider.Mode == CarryMode.Riding &&
+    internal bool CanCatch(ushort id, CarrySignal rider, float _) =>
+        Mode == TetherMode.Anchor && Peer == id &&
+        rider.Mode == CarryMode.Riding &&
         rider.Offer == Signal.Offer && rider.Reply == Signal.Request;
 
     internal void Clear() {
         Peer = null;
         PairId = 0;
         Signal = default;
-        _until = 0f;
+        _pullConfirmed = false;
     }
 }
