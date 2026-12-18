@@ -1,5 +1,4 @@
 using SSMP.Game.Client;
-using SSMP.Ui.Util;
 using SSMP.Util;
 using TMProOld;
 using UnityEngine;
@@ -8,7 +7,8 @@ namespace SSMP.Ui;
 
 internal sealed class EncounterSummaryHud(GameObject canvas) {
     private const float Width = 450f;
-    private RectTransform _panel = null!, _remaining = null!;
+    private RectTransform _panel = null!;
+    private CanvasGroup _group = null!;
     private TextMeshProUGUI _title = null!, _numbers = null!, _damage = null!;
     private EncounterReport? _report;
 
@@ -27,7 +27,7 @@ internal sealed class EncounterSummaryHud(GameObject canvas) {
         }
         _panel.anchoredPosition = position;
         _panel.localScale = Vector3.one * Mathf.Clamp01(space / _panel.sizeDelta.y);
-        _remaining.localScale = new Vector3(remaining, 1f, 1f);
+        _group.alpha = Mathf.SmoothStep(0, 1, remaining * 16f);
     }
 
     private void Create() {
@@ -35,15 +35,13 @@ internal sealed class EncounterSummaryHud(GameObject canvas) {
         _panel.SetParent(canvas.transform, false);
         _panel.SetAsFirstSibling();
         _panel.anchorMin = _panel.anchorMax = _panel.pivot = Vector2.one;
-        _panel.sizeDelta = new Vector2(Width, 120);
-        _title = Line("Outcome", Lang.Pick("Boss", "首领战"), 0, 32);
-        _numbers = Line("Team", Lang.Pick("Team", "团队"), 39, 26);
-        _damage = Line("Damage", Lang.Pick("Damage", "总伤害"), 73, 26);
-        _damage.color = CenteredMenuStyle.Ivory;
-        _remaining = CenteredMenuStyle.AddImage(_panel, "Time", Vector2.zero, new Vector2(264, 2),
-            CenteredMenuStyle.Ivory).rectTransform;
-        _remaining.anchorMin = _remaining.anchorMax = _remaining.pivot = Vector2.right;
-        _remaining.anchoredPosition = Vector2.zero;
+        _panel.sizeDelta = new Vector2(Width, 110);
+        _group = _panel.gameObject.AddComponent<CanvasGroup>();
+        _group.interactable = _group.blocksRaycasts = false;
+        _title = Line("Outcome", Lang.Pick("Boss", "首领战"), 0, 30);
+        _numbers = Line("Team", Lang.Pick("Team", "团队"), 38, 24);
+        _damage = Line("Damage", Lang.Pick("Damage", "总伤害"), 70, 24);
+        _numbers.color = _damage.color = new Color(1, 1, 1, .88f);
     }
 
     private TextMeshProUGUI Line(string name, string text, int top, int size) {

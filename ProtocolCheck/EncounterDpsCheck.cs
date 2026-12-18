@@ -4,6 +4,7 @@ using production::SSMP.Game.Client;
 using production::SSMP.Game.Client.Save;
 using production::SSMP.Networking.Packet;
 using production::SSMP.Networking.Packet.Data;
+using production::SSMP.Ui;
 using production::SSMP.Util;
 
 namespace ProtocolCheck;
@@ -35,11 +36,22 @@ internal static class EncounterDpsCheck {
         CheckRetry();
         CheckDelayedEntry();
         CheckQuickWin();
+        CheckReportEntry();
         CheckReport();
         CheckIncomplete();
         CheckWipe();
         CheckSummaryTimer();
         Console.WriteLine("Encounter DPS passed: shared clock, waves, retry, team totals, incomplete reports and summary timing.");
+    }
+
+    private static void CheckReportEntry() {
+        var empty = new BattleReportView(true, null);
+        Require(empty.Visible && empty.Report == null, "Online pause menu hides Last battle before the first result.");
+        var report = new EncounterReport("Room", "Boss", false, true, 10, [("You", new EncounterStats(), true)]);
+        var ready = new BattleReportView(true, report);
+        Require(ready.Visible && ready.Report == report, "Last battle did not show the current result.");
+        var offline = new BattleReportView(false, report);
+        Require(!offline.Visible && offline.Report == null, "Offline menu retained a previous session's result.");
     }
 
     private static void CheckSummaryTimer() {
