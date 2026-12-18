@@ -56,6 +56,7 @@
 
 - F9 和钢魂回档要先清掉上一局的离场记录，再按读入的剧情标记登记已离场 NPC。用 `--quick-save-session` 和 `--steel-soul-decision` 检查，回到更早的存档时，新离场仍须等全员满足条件。
 - `Bay_Cave_11` 最后一波团灭时，用 `--bay-encounters` 核对重型海盗从 `Hornet Dead` 返回 `Attack Choice` 的条件。实测时交换场景主机，分开验证团灭、单人放弃救援和重试，检查 `Loop count exceeded` 与 Steam 发送队列。
+- 用 `--player-relay` 核对航海者两阶段的冲刺斩映射。游戏 1.1.33404 中航海者的 `DashStab` 为空，`Dash Attack Slash` 的刀光来自纹章下的 `Dash Stab`，撕裂另用 `Dash Attack Tear`。实测时分开核对刀光和命中回传。
 - 普通死亡先写入零血进度，再在长椅复活。用 `--slot-continuation` 核对 F9 的零血校验，用 `--quick-save-session` 核对起身回传。快存编号取位置记录的 `SavedUtc.Ticks`，后台保存会更新文件时间，不能据此判断位置是否过期。
 - 同一房间分屏时，把 `snap to host` 与同帧的状态机和追击误差对照，分开统计进场定位、飞行动画和攻击。用 `--creature-motion` 检查。船长交任务后的离场在 `Bay_Fort_12` 的 `Leave Antic`，实测时错开两端读完第二段对话的时间，核对跳走和第一波出怪的先后。
 - 联机时序、协议、存档和结算逻辑的改动可以补 ProtocolCheck 用例。文案、界面布局、资源替换和数值微调不补。
