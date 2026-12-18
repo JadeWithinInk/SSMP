@@ -1155,6 +1155,7 @@ internal partial class CoopSave {
         var steelTeam = !nonLethal && CanApplyTeamSteelRescue();
         if (!steelTeam && !CanWaitForRescue()) {
             TellNobodyIsComing(!nonLethal);
+            if (!nonLethal) PlanBenchReturn();
 
             return death;
         }
@@ -1164,6 +1165,12 @@ internal partial class CoopSave {
         NoteWhatIsOnAroundThePlayer();
 
         return LieDown(death, deathType, knockedOut, !nonLethal, steelTeam);
+    }
+
+    private void PlanBenchReturn() {
+        if (PlayerData.instance is not { permadeathMode: GlobalEnums.PermadeathModes.Off, respawnType: BenchRespawnType } data ||
+            data.IsAct3IntroQueued || GetCurrentMarker() == null || _quickRuntime != null) return;
+        BeginDeathReturn(UnityEngine.SceneManagement.SceneManager.GetActiveScene().handle, data.respawnScene);
     }
 
     /// <summary>
@@ -1563,6 +1570,7 @@ internal partial class CoopSave {
         // so what it writes down of the cocoon and the money in it is written about that place, and it tells the room
         // of the death itself. Its sounds were heard once already, while the player went down (OnDeathSound).
         _deathHeardFrame = Time.frameCount;
+        if (lying.Lethal) PlanBenchReturn();
         var more = death.MoveNext();
 
         // That first step has marked the player dead, which is where lying down ends

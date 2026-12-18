@@ -16,11 +16,12 @@ using Fsm = HutongGames.PlayMaker.Fsm;
 /// own (USER 11-17 "我觉得和主持人对话可以像祈愿一样等人，然后领苍白油后换地方可以改成每个人都拿了再换"). Whoever gets
 /// there first can move about meanwhile, and is told that the others are waited for.
 /// </summary>
-internal partial class BossRoomCoop {
+internal sealed record SharedStep(string SceneName, string Path, string FsmName, string StateName) {
     /// <summary>
     /// The steps that wait, each by the state that it goes into: every way into the state waits.
     /// </summary>
-    private static readonly SharedStep[] SharedSteps = [
+    internal static readonly SharedStep[] All = [
+        new("bay_fort_12", "Bay Smeebug Scene/Alive/Bay Smeebug", "Dialogue", "Leave Antic"),
         new("bay_treasure_island", BayEncounters.PirateIntro, "Control", "Battle Start"),
         new("bay_treasure_island", BayEncounters.Pirate + "/Final Defeat NPC", "Control", "Activate Crest Shrine"),
         new("bay_01_boss", "Battle Scene/Wave 4/Bay Pirate Boss/Bay Defeat NPC", "Control", "Roar"),
@@ -30,14 +31,16 @@ internal partial class BossRoomCoop {
         ),
         new("aqueduct_05_festival", "Caravan_States", "Conditions", "Festival Outro Finish")
     ];
+}
 
+internal partial class BossRoomCoop {
     /// <summary>
-    /// The names of the FSMs of <see cref="SharedSteps"/>, which most FSMs are told apart by before anything else.
+    /// The names of the FSMs of <see cref="SharedStep.All"/>, which most FSMs are told apart by before anything else.
     /// </summary>
-    private static readonly HashSet<string> SharedStepFsmNames = SharedSteps.Select(step => step.FsmName).ToHashSet();
+    private static readonly HashSet<string> SharedStepFsmNames = SharedStep.All.Select(step => step.FsmName).ToHashSet();
 
     /// <summary>
-    /// The step of the story that an FSM takes that waits for every player (see <see cref="SharedSteps"/>), or null.
+    /// The step of the story that an FSM takes that waits for every player (see <see cref="SharedStep.All"/>), or null.
     /// </summary>
     private static SharedStep? SharedStepOf(Fsm fsm) {
         if (!SharedStepFsmNames.Contains(fsm.Name) || fsm.GameObject is not { } gameObject || gameObject == null) {
@@ -45,7 +48,7 @@ internal partial class BossRoomCoop {
         }
 
         var sceneName = gameObject.scene.name;
-        foreach (var step in SharedSteps) {
+        foreach (var step in SharedStep.All) {
             if (step.FsmName == fsm.Name && step.SceneName.Equals(sceneName, System.StringComparison.OrdinalIgnoreCase) &&
                 step.Path == GetPath(fsm)) {
                 return step;
@@ -54,13 +57,4 @@ internal partial class BossRoomCoop {
 
         return null;
     }
-
-    /// <summary>
-    /// A step of the story that waits for every player (see <see cref="SharedSteps"/>).
-    /// </summary>
-    /// <param name="SceneName">The scene that it is in.</param>
-    /// <param name="Path">The path in the scene of the object of its FSM.</param>
-    /// <param name="FsmName">The name of its FSM.</param>
-    /// <param name="StateName">The state that the step goes into.</param>
-    private record SharedStep(string SceneName, string Path, string FsmName, string StateName);
 }

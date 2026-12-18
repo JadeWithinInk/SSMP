@@ -9,6 +9,7 @@ using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 using SSMP.Util;
 using UnityEngine;
+using UnityEngine.SceneManagement;
 using Logger = SSMP.Logging.Logger;
 
 namespace SSMP.Game.Client.Save;
@@ -27,6 +28,12 @@ internal partial class CoopSave {
         public string[] SettledGifts { get; set; } = [];
         public CoopSaveMarker? Marker { get; set; }
         public JObject? Game { get; set; }
+        internal long Generation;
+
+        internal QuickMember PositionOnly(long generation) => new() {
+            Generation = generation, Player = Player, Slot = Slot, Scene = Scene,
+            X = X, Y = Y, FacingRight = FacingRight, Layout = Layout
+        };
     }
 
     private sealed record QuickLayout(string Decider, Dictionary<string, List<int>> Rolls,
@@ -153,7 +160,7 @@ internal partial class CoopSave {
         GetCurrentMarker() != null && GetHostSaveWait() == HostSaveWait.None &&
         !_waitingMembers.Keys.Any(_checkedMembers.Contains);
 
-    private string CaptureQuickMember(string scene) {
+    private string CaptureQuickMember(string scene, out QuickMember captured) {
         var gm = global::GameManager.UnsafeInstance;
         var hero = HeroController.UnsafeInstance;
         if (_quickFrozenScene != scene || gm == null || hero == null || GetCurrentMarker() is not { } marker ||
@@ -172,12 +179,13 @@ internal partial class CoopSave {
                 var value = field.GetValue(gm.playerData);
                 transient[field.Name] = value == null ? JValue.CreateNull() : JToken.FromObject(value);
             }
-            return JsonConvert.SerializeObject(new QuickMember {
+            captured = new QuickMember {
                 Version = 1, Player = LocalKey, Slot = _sessionSlot, Scene = scene,
                 X = position.x, Y = position.y, FacingRight = hero.cState.facingRight,
                 Transient = transient, Layout = layout, Marker = marker, SettledGifts = _settledTalkGifts.ToArray(),
                 Game = CaptureUnifiedGame(gm, _sessionSlot)
-            });
+            };
+            return JsonConvert.SerializeObject(captured);
         } catch {
             UnholdQuickRuntime();
             throw;
@@ -395,6 +403,7 @@ internal partial class CoopSave {
             CurrencyCounter.RefreshStartCount(CurrencyType.Money);
             CurrencyCounter.RefreshStartCount(CurrencyType.Shard);
             SaveMarkers();
+            _savedPosition = member.Generation > 0 ? member.PositionOnly(member.Generation) : null;
             if (restore.RespawnGate == null) _quickSavedScene = member.Scene;
             if (restore.ReturnsToAnchor) {
                 _quickReturn = member;
@@ -410,6 +419,7 @@ internal partial class CoopSave {
     }
 
     private void ForgetQuickReturn() {
+        _deathReturn = null;
         _quickReturn = null;
         _quickReturnBench = null;
         _quickReturnNoticed = false;
@@ -420,12 +430,21 @@ internal partial class CoopSave {
 
     private void UpdateQuickReturn(HeroController hero) {
         var gm = global::GameManager.instance;
-        if (_quickReturn == null && _quickArrivalScene == null) return;
+        if (_quickReturn == null && _quickArrivalScene == null && _deathReturn == null) return;
         if (_quickRuntime != null || gm.GameState != GameState.PLAYING || gm.IsInSceneTransition) return;
         var scene = SceneUtil.GetCurrentSceneName();
         if (_quickArrivalScene != null) {
             FinishQuickArrival(hero, scene);
             return;
+        }
+        if (_quick != null || hero.cState.dead || hero.cState.transitioning || hero.cState.hazardRespawning ||
+            PlayerTargetRegistry.IsPlayerDown(hero.gameObject)) return;
+        if (_deathReturn != null) {
+            var ready = gm.HasFinishedEnteringScene && !PlayerData.instance.atBench && !hero.controlReqlinquished && !_held;
+            if (TakeDeathReturn(SceneManager.GetActiveScene().handle, scene, ready) is not { } position) return;
+            _quickReturn = position;
+            _quickReturnBench = scene;
+            Logger.Info($"Returning from a normal death in '{scene}' to the saved position in '{position.Scene}'.");
         }
 
         var member = _quickReturn!;
@@ -434,8 +453,6 @@ internal partial class CoopSave {
             ForgetQuickReturn();
             return;
         }
-        if (_quick != null || hero.cState.dead || hero.cState.transitioning || hero.cState.hazardRespawning ||
-            PlayerTargetRegistry.IsPlayerDown(hero.gameObject)) return;
         if (PlayerData.instance.atBench || hero.controlReqlinquished) {
             if (PlayerData.instance.atBench && !_quickReturnNoticed) {
                 _quickReturnNoticed = true;

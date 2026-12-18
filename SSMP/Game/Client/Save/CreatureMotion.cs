@@ -14,7 +14,16 @@ internal static class CreatureMotion {
     internal static bool RepeatsStand(CoopSaveUpdate step) =>
         step.PartCount == 0 && step.PartnerKey == step.StateName && IsStand(step.StateName);
 
-    internal static bool IsEffect(string machine) => machine == "Multicircle";
+    internal static bool IsEffect(string machine) => machine is "Multicircle" or "Fly Anim";
+
+    internal static bool ContinuesFlight(string creature, CoopSaveUpdate step) =>
+        step.PartCount == 0 && step.FsmName == "Control" && (step.PartnerKey, step.StateName) switch {
+            ("Point A", "Point B") or ("Point B", "Point A") =>
+                creature.StartsWith("Bay Gull Small", StringComparison.Ordinal),
+            ("Fly To Shoot", "Shoot Antic") => creature.StartsWith("Bay Pirate Cannon", StringComparison.Ordinal),
+            ("Fly Aggro", "Attack Type") => creature.StartsWith("Bay Pirate Hook Fly", StringComparison.Ordinal),
+            _ => false
+        };
 
     internal static bool IsAuxiliary(string machine, CoopSaveUpdate step, bool isStateStep) =>
         RepeatsStand(step) || isStateStep && IsEffect(machine);

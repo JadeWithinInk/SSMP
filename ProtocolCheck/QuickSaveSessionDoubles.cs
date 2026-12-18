@@ -156,8 +156,11 @@ namespace SSMP.Game.Client.Save {
         private (long, long) GetUnifiedStamp(int slot) => (_slotRecord?.SavedUtc.Ticks ?? 0, 0);
         private QuickSaveRecord? PrepareUnifiedLoad(int slot, IReadOnlyCollection<string> keys) =>
             _slotRecord != null && keys.ToHashSet().SetEquals(_slotRecord.Players.Keys) ? _slotRecord : null;
-        private QuickSaveLocation? DescribeUnifiedLoad(int slot, IEnumerable<string> keys) =>
-            PrepareUnifiedLoad(slot, keys.ToArray()) is { } r ? new QuickSaveLocation(r.Scene, r.SavedUtc) : null;
+        private QuickSaveLocation? DescribeUnifiedLoad(int slot, IEnumerable<string> keys, out ulong generation) {
+            var record = PrepareUnifiedLoad(slot, keys.ToArray());
+            generation = (ulong) (record?.SavedUtc.Ticks ?? 0);
+            return record == null ? null : new QuickSaveLocation(record.Scene, record.SavedUtc);
+        }
         private void RememberUnifiedGeneration(int slot, long ticks) => Generation = ticks;
         private void CommitUnifiedSave(int slot, QuickSaveRecord record, Action<bool> done) {
             void Write() {
@@ -173,8 +176,19 @@ namespace SSMP.Game.Client.Save {
             done(!RejectSlotWrite);
         }
         private void FreezeQuickMember(string scene) => Frozen = true;
-        private string CaptureQuickMember(string scene) {
+        private sealed record QuickMember(int Slot, string Player, string Scene, string Place, long Generation = 0) {
+            internal QuickMember PositionOnly(long generation) => this with { Generation = generation };
+        }
+        internal void DieAt(int room) => BeginDeathReturn(room, "Bench");
+        internal string? GetUp(int room, bool ready = true, string scene = "Bench") =>
+            TakeDeathReturn(room, scene, ready)?.Place;
+        internal void SitOnBench() {
+            _slotRecord = null;
+            _quickSendCatalog = true;
+        }
+        private string CaptureQuickMember(string scene, out QuickMember captured) {
             if (!Frozen) throw new InvalidOperationException("captured before freezing");
+            captured = new QuickMember(QuickSlot, LocalKey, scene, State);
             Captures++;
             return State;
         }
