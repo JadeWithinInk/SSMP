@@ -20,7 +20,7 @@ internal static class HostSyncCheck {
         var rules = JsonConvert.DeserializeObject<CoopHostSyncData>(reader.ReadToEnd())!;
         var host = JObject.Parse("""
             {"playerData":{
-              "version":"1.1.33339","RevisionBreak":32850,"defeatedBayGull":true,"defeatedBlueAngel":false,
+              "version":"1.1.33404","RevisionBreak":32850,"defeatedBayGull":true,"defeatedBlueAngel":false,
               "Bay_Fort_06_shortcut_progress":0.75,"BaySubmersibleLocation":3,"UnlockedBaySubmersible":true,
               "HasBayTownMap":true,"HasBaySeaMap":false,"PurchasedBaySimpleKey":true,"TavernDiceGameBank":8,
               "QuestCompletionData":{"savedData":[{"Name":"Bay Linecaster","Data":{"IsCompleted":true}},
@@ -42,7 +42,15 @@ internal static class HostSyncCheck {
         var original = guest.DeepClone();
         var result = CoopHostSync.Merge(host, guest, rules, out var report)!;
         var data = result["playerData"]!;
-        if ((string?) data["version"] != "1.1.33339" || (int?) data["RevisionBreak"] != 32850 ||
+        var running = CoopHostSync.Merge(host, guest, rules, out _, "1.0.30000", 28104)!["playerData"]!;
+        if ((string?) running["version"] != "1.0.30000" || (int?) running["RevisionBreak"] != 28104) {
+            throw new Exception("The build target replaced the running game's save version.");
+        }
+        if ((string?) data["version"] != GameVersion.BuiltFor || (string?) host["playerData"]!["version"] != GameVersion.BuiltFor) {
+            throw new Exception("The fallback save version and reference must match the current game build.");
+        }
+
+        if ((int?) data["RevisionBreak"] != 32850 ||
             (bool?) data["defeatedBayGull"] != true || (bool?) data["defeatedBlueAngel"] != false ||
             !report.AheadBosses.Contains("defeatedBlueAngel") || (double?) data["Bay_Fort_06_shortcut_progress"] != 0.75 ||
             (int?) data["BaySubmersibleLocation"] != 3 || (bool?) data["UnlockedBaySubmersible"] != true ||

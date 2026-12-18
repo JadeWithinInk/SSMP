@@ -98,3 +98,4 @@
 - 整理发版日志时，对照上一个正式标签到 `origin/main` 的合并记录检查遗漏。游戏内更新摘要会取前三个分组的标题，优先写玩家最关心的变化。
 - 发版只发 GitHub Release，并由工作流同步 Nexus。不发 npm，不运行 `release-npm.ps1`、`sync-mirror.ps1` 或 `upload-nexus.ps1`。
 - 发布前在中英文 README 和离线 INSTALL.txt 中核对组合技的触发条件与命中方式。设计文档保留的旧版录像可能与发版效果不同。
+- 游戏编译参考版本在 SSMP/DlcReference.targets 中维护。存档优先写入运行中游戏的版本和修订号，读不到版本时才回退到 GameVersion.BuiltFor。用 --host-sync 和 --version-mismatch 分别核对存档与模组握手。

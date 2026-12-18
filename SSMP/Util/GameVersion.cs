@@ -3,10 +3,6 @@ using System.Reflection;
 
 namespace SSMP.Util;
 
-/// <summary>
-/// The version of the game that runs, and whether it is older than the version the mod is built against: an older game
-/// can lack what the mod uses.
-/// </summary>
 internal static class GameVersion {
     /// <summary>
     /// The version of the game the mod is built against. A constant of the game, which the compiler copies into the mod
@@ -19,23 +15,7 @@ internal static class GameVersion {
     /// </summary>
     public static string? Running { get; } = ReadRunning();
 
-    /// <summary>
-    /// Whether the game that runs is older than the version the mod is built against; false when either can't be read.
-    /// </summary>
-    public static bool IsOlder => Running != null &&
-                                  System.Version.TryParse(Running, out var running) &&
-                                  System.Version.TryParse(BuiltFor, out var builtFor) &&
-                                  running < builtFor;
-
-    /// <summary>
-    /// Whether a failure comes from the game lacking what the mod uses, because the game is older than the version the
-    /// mod is built against.
-    /// </summary>
-    public static bool IsTooOldFor(Exception? e) {
-        if (!IsOlder) {
-            return false;
-        }
-
+    public static bool IsMissingApi(Exception? e) {
         for (; e != null; e = e.InnerException) {
             if (e is MissingMemberException or TypeLoadException) {
                 return true;
@@ -51,8 +31,7 @@ internal static class GameVersion {
     /// </summary>
     public static string Describe() {
         var build = typeof(global::Constants).Assembly.ManifestModule.ModuleVersionId.ToString();
-        return $"Game version {Running ?? "unknown"} (build {build}), the mod is built for {BuiltFor}" +
-               (IsOlder ? ": the game is older than the mod needs" : "");
+        return $"Game version {Running ?? "unknown"} (build {build}), mod reference {BuiltFor}";
     }
 
     private static string? ReadRunning() {

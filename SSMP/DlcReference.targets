@@ -17,7 +17,7 @@
             var version = module.GetType("Constants").Fields.Single(f => f.Name == "GAME_VERSION");
             if ((string)version.Constant != "1.0.30000")
                 throw new InvalidOperationException("Remove the temporary DLC reference patch when upgrading GameLibs.");
-            version.Constant = "1.1.33339";
+            version.Constant = "1.1.33404";
             var types = module.TypeSystem;
             var hero = module.GetType("HeroController");
             var vignette = module.GetType("StatusVignette");

@@ -66,11 +66,8 @@ internal partial class CoopSave {
     /// </summary>
     private const string HostSaveGzip = "gzip";
 
-    /// <summary>
-    /// What <see cref="CoopSaveUpdate.StateName"/> says on the host's answer that their save won't come when the
-    /// host's game is older than the mod needs and lacks what the mod takes the save with.
-    /// </summary>
-    private const string HostGameTooOld = "GameTooOld";
+    // Keep the existing wire value for peers that recognise this save failure.
+    private const string HostMissingApi = "GameTooOld";
 
     /// <summary>
     /// The game mode of a save in which a death ends it (PlayerData.permadeathMode).
@@ -351,21 +348,16 @@ internal partial class CoopSave {
         });
     }
 
-    /// <summary>
-    /// Why the host's save couldn't be taken, for the players who wait for it: <see cref="HostGameTooOld"/> when the
-    /// host's game is older than the mod needs and lacks what the mod uses, which the host hears too, or nothing.
-    /// </summary>
     private static string TellWhyHostSaveFailed(Exception e) {
-        if (!GameVersion.IsTooOldFor(e)) {
+        if (!GameVersion.IsMissingApi(e)) {
             return "";
         }
 
         Notify(Lang.Pick(
-            "Your game is older than this mod needs, so your save can't be sent and your partner can't join. Update " +
-            "the game to the latest version, then try again.",
-            "你的游戏版本太旧，存档发不出去，队友进不来。请把游戏更新到最新版再试。"
+            "A required game API is unavailable. Your save could not be sent. Check the SSMP log.",
+            "缺少发送存档所需的接口，无法将存档发给队友。请查看 SSMP 日志。"
         ));
-        return HostGameTooOld;
+        return HostMissingApi;
     }
 
     /// <summary>
@@ -914,17 +906,16 @@ internal partial class CoopSave {
         if (wait == HostSaveWait.Failed) {
             Logger.Info(
                 $"The game of the host {player.Username} could not take their save to send" +
-                (reason == HostGameTooOld ? ": the host's game is older than the mod needs" : "")
+                (reason == HostMissingApi ? ": a required API is unavailable on the host" : "")
             );
             var waiting = _joinButton != null;
             ClearJoin();
             if (waiting) {
                 CloseMessage();
-                ShowLater(reason == HostGameTooOld
+                ShowLater(reason == HostMissingApi
                     ? Lang.Pick(
-                        "The host's game is older than this mod needs, so their save can't be sent. Once the host " +
-                        "has updated the game to the latest version, choose your save again.",
-                        "房主的游戏版本太旧，存档发不过来。请房主把游戏更新到最新版，再重新选一次存档。"
+                        "The host could not send their save because a required API is unavailable. Ask them to check the SSMP log.",
+                        "房主缺少发送存档所需的接口。请房主查看 SSMP 日志。"
                     )
                     : Lang.Pick(
                         "The host's game couldn't get their save ready. Choose your save again to try again.",
@@ -962,22 +953,17 @@ internal partial class CoopSave {
         } catch (Exception e) {
             _pendingJoin = null;
             Logger.Error($"Could not align save slot {button.SaveSlotIndex} with the host's save:\n{e}");
-            ShowMessage(GetGameTooOldText(e) ?? Lang.Pick(
+            ShowMessage(GetMissingApiText(e) ?? Lang.Pick(
                 "Your save couldn't be aligned with the host's, so it wasn't loaded. Choose it again to try again.",
                 "没能把你的存档按房主的存档对齐，所以没有进入。再选一次这个存档重试。"
             ));
         }
     }
 
-    /// <summary>
-    /// What the joining player hears when their own game is older than the mod needs and lacks what the mod uses to
-    /// join with their save, or null when that isn't why it failed.
-    /// </summary>
-    private static string? GetGameTooOldText(Exception e) => GameVersion.IsTooOldFor(e)
+    private static string? GetMissingApiText(Exception e) => GameVersion.IsMissingApi(e)
         ? Lang.Pick(
-            "Your game is older than this mod needs, so it can't join the host's game. Update the game to the latest " +
-            "version, then try again.",
-            "你的游戏版本太旧，没法加入房主的游戏。请把游戏更新到最新版再试。"
+            "A required game API is unavailable. Your save could not be aligned. Check the SSMP log.",
+            "缺少对齐存档所需的接口，无法加入房间。请查看 SSMP 日志。"
         )
         : null;
 
@@ -1042,7 +1028,7 @@ internal partial class CoopSave {
             hostSave = UpgradeSlot(hostSave);
         } catch (Exception e) {
             Logger.Error($"Could not read save slot {slot} to align it with the host's save:\n{e}");
-            ShowMessage(GetGameTooOldText(e) ?? Lang.Pick("This save can't be read.", "这个存档读不出来。"));
+            ShowMessage(GetMissingApiText(e) ?? Lang.Pick("This save can't be read.", "这个存档读不出来。"));
             return;
         }
 

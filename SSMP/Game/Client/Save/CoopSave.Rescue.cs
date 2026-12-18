@@ -3171,7 +3171,7 @@ internal partial class CoopSave {
     /// Puts something that stands in for the cocoon of a member in the room, keeping the part of it that decides
     /// how it looks and dropping the parts that pay out, clear the save, or make it fade away again.
     ///
-    /// Keep the initialization in "Next Frame". In 1.1.33339, "Still Active?" disables the cocoon when the local
+    /// Keep the initialization in "Next Frame". "Still Active?" disables the cocoon when the local
     /// player's HeroCorpseScene is empty. A rescue has no such record of its own, so go straight to "Appearance?".
     ///
     /// What "Appearance?" picks from is whether the player lying in it went down under the curse. The game reads it
