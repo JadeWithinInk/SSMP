@@ -279,7 +279,7 @@ internal static class CoopHostSync {
     /// The version of the game that the merged save is marked with when the caller doesn't give the version of the game
     /// that runs: the version of the game this was written against (GameManager.PreparePlayerDataForSave).
     /// </summary>
-    public const string GameVersion = "1.1.33339";
+    public const string GameVersion = Util.GameVersion.BuiltFor;
 
     public const int RevisionBreak = 32850;
 

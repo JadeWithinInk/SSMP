@@ -46,9 +46,13 @@ internal static class VersionMismatchChecks {
             VersionMismatch.FromRejection(same, "0.7.2") != null || VersionMismatch.FromRejection("", local) != null ||
             VersionMismatch.FromRejection("Room is full", local) != null ||
             VersionMismatch.FromRejection("Please update to the latest version in order to use matchmaking!", local) != null ||
-            VersionMismatch.FromRejection("Game version mismatch: 1.1.33339", local) != null ||
+            VersionMismatch.FromRejection($"Game version mismatch: {GameVersion.BuiltFor}", local) != null ||
             VersionMismatch.FromRejection(same + "\nThe lobby is full", local) != null) {
             throw new InvalidOperationException("An unrelated failure became a mod version prompt.");
+        }
+        if (!GameVersion.IsMissingApi(new Exception("wrapped", new MissingMethodException())) ||
+            !GameVersion.IsMissingApi(new TypeLoadException()) || GameVersion.IsMissingApi(new IOException())) {
+            throw new InvalidOperationException("Missing API diagnostics must depend on the exception, not the game version.");
         }
         CheckHandshake();
         Console.WriteLine("Mod handshake passed: both directions, older peers, mismatched builds and malformed headers.");
