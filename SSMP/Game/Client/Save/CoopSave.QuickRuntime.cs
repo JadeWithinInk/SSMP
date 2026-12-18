@@ -20,6 +20,7 @@ internal partial class CoopSave {
         public int Slot { get; set; }
         public string Player { get; set; } = "";
         public string Scene { get; set; } = "";
+        public string? EntryGate { get; set; }
         public float X { get; set; }
         public float Y { get; set; }
         public bool FacingRight { get; set; }
@@ -31,7 +32,7 @@ internal partial class CoopSave {
         internal long Generation;
 
         internal QuickMember PositionOnly(long generation) => new() {
-            Generation = generation, Player = Player, Slot = Slot, Scene = Scene,
+            Generation = generation, Player = Player, Slot = Slot, Scene = Scene, EntryGate = EntryGate,
             X = X, Y = Y, FacingRight = FacingRight, Layout = Layout
         };
     }
@@ -181,6 +182,7 @@ internal partial class CoopSave {
             }
             captured = new QuickMember {
                 Version = 1, Player = LocalKey, Slot = _sessionSlot, Scene = scene,
+                EntryGate = CheckpointGate(scene, gm.GetEntryGateName()),
                 X = position.x, Y = position.y, FacingRight = hero.cState.facingRight,
                 Transient = transient, Layout = layout, Marker = marker, SettledGifts = _settledTalkGifts.ToArray(),
                 Game = CaptureUnifiedGame(gm, _sessionSlot)

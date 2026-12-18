@@ -254,7 +254,8 @@ internal partial class CoopHits {
             return;
         }
 
-        if (Entity.OwnCreatures.Owning(self.gameObject) is { } creature) {
+        var creature = Entity.OwnCreatures.Owning(self.gameObject);
+        if (creature != null) {
             SharedDice.RollForBounce(creature, () => orig(self, collision));
             return;
         }

@@ -7,6 +7,19 @@ using Newtonsoft.Json.Linq;
 namespace SSMP.Game.Client.Save;
 
 internal static class SlotContinuation {
+    internal readonly record struct AnchorEntry(int Slot, string Player, string Scene, int Room, string? Gate) {
+        internal bool ContainsDoor(string doorScene, IEnumerable<string> suffixes) {
+            var scene = Scene;
+            return doorScene == scene || suffixes.Any(suffix => doorScene == scene + suffix);
+        }
+    }
+
+    internal static string? EntryGate(string? actual, AnchorEntry? arrival, int slot, string player, string scene, int room) {
+        if (actual != "dreamGate") return actual;
+        return arrival is { } entry && entry.Slot == slot && entry.Player == player && entry.Scene == scene &&
+               entry.Room == room && !string.IsNullOrEmpty(entry.Gate) && entry.Gate != "dreamGate" ? entry.Gate : null;
+    }
+
     internal static QuickSaveRecord? ForTeam(QuickSaveRecord? anchor, IEnumerable<string> members, bool steelDecision) {
         if (anchor == null) return null;
         var keys = new HashSet<string>(StringComparer.Ordinal);
