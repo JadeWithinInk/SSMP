@@ -325,6 +325,7 @@ internal partial class UiManager {
     private PauseSettingsMenu? _pauseSettings;
     private QuickSaveInterface? _quickSave;
     private MenuButton? _quickEntry, _reportEntry;
+    private Selectable? _pauseResume, _pauseOptions;
     private EncounterReportMenu? _battleReport;
     private LastRoom? _returnAfterSave;
     private bool _pauseEntryReturns;
@@ -1233,6 +1234,12 @@ internal partial class UiManager {
     /// </summary>
     private void ConfigureButtonLocalization(GameObject button, string key = MultiplayerButtonKey) {
         var autoLocalize = button.GetComponent<AutoLocalizeTextUI>();
+        if (autoLocalize == null && key is QuickSaveButtonKey or ReturnRoomButtonKey or ReportButtonKey) {
+            autoLocalize = button.GetComponentInChildren<AutoLocalizeTextUI>(true);
+            if (autoLocalize == null && button.GetComponentInChildren<Text>(true) is { } label) {
+                label.text = OnLanguageGet(key, MainMenuSheet);
+            }
+        }
         if (autoLocalize == null) return;
 
         autoLocalize.textKey = key;
@@ -1400,79 +1407,110 @@ internal partial class UiManager {
         }
     }
 
-    private void UpdateQuickSaveEntry() {
+    private BattleReportView CurrentBattle => new(_netClient.IsConnected, EncounterDps.LastReport);
+
+    private void UpdatePauseEntries() {
         var manager = UM;
-        if (manager == null || manager.uiState != UIState.PAUSED || manager.menuState != MainMenuState.PAUSE_MENU) return;
-        if (manager.pauseMenuScreen?.defaultHighlight is not Selectable resume ||
-            resume.transform.parent.Find("OptionsButton")?.GetComponent<Selectable>() is not { } options) return;
-        var online = _netClient.IsConnected;
+        if (manager == null || manager.uiState != UIState.PAUSED || manager.menuState != MainMenuState.PAUSE_MENU ||
+            manager.pauseMenuScreen == null) return;
+        var battle = CurrentBattle;
         var canReturn = CanReturnFromPause;
-        var visible = online || canReturn;
-        if (_quickEntry == null) {
-            if (!visible || manager.optionsMenuScreen.transform.Find("Content/GameOptions/GameOptionsButton")
-                    ?.GetComponent<MenuButton>() is not { } template) return;
-            var entry = Object.Instantiate(template, options.transform.parent);
-            entry.gameObject.name = QuickSaveButtonKey;
-            entry.transform.SetSiblingIndex(options.transform.GetSiblingIndex());
-            ((RectTransform) entry.transform).sizeDelta = ((RectTransform) options.transform).sizeDelta;
+        var showSave = _netClient.IsConnected || canReturn;
+        if (!showSave && _quickEntry == null && _reportEntry == null) return;
+
+        var pause = manager.pauseMenuScreen;
+        if (_pauseResume == null || !_pauseResume.transform.IsChildOf(pause.transform)) {
+            _pauseResume = Array.Find(pause.GetComponentsInChildren<Selectable>(true),
+                item => item.name == "ContinueButton") ?? pause.defaultHighlight;
+        }
+        var resume = _pauseResume;
+        if (resume == null) return;
+        var parent = resume.transform.parent;
+        if (_pauseOptions == null || _pauseOptions.transform.parent != parent) {
+            var target = parent.Find("OptionsButton")?.GetComponent<Selectable>() ?? resume.navigation.selectOnDown;
+            if (target == null || target == resume || target == _quickEntry || target == _reportEntry ||
+                target.transform.parent != parent) return;
+            _pauseOptions = target;
+        }
+        var options = _pauseOptions;
+
+        if ((showSave && _quickEntry == null) || (battle.Visible && _reportEntry == null)) {
+            var template = manager.optionsMenuScreen?.transform.Find("Content/GameOptions/GameOptionsButton")
+                ?.GetComponent<MenuButton>() ?? options as MenuButton ?? resume as MenuButton ??
+                manager.optionsMenuScreen?.GetComponentInChildren<MenuButton>(true);
+            if (template == null) return;
+            if (_quickEntry == null) {
+                _pauseEntryReturns = canReturn;
+                _quickEntry = AddPauseEntry(template, options, canReturn ? ReturnRoomButtonKey : QuickSaveButtonKey,
+                    OpenPauseSave);
+            }
+            if (battle.Visible && _reportEntry == null) {
+                _reportEntry = AddPauseEntry(template, options, ReportButtonKey, OpenBattleReport);
+            }
+        }
+
+        if (showSave && _pauseEntryReturns != canReturn) {
             _pauseEntryReturns = canReturn;
-            _quickEntry = ConfigureOptionsEntry(entry, canReturn ? ReturnRoomButtonKey : QuickSaveButtonKey, () => {
-                if (_netClient.IsConnected) {
-                    _quickSave?.Open(entry);
-                } else if (CanReturnFromPause) {
-                    _returnAfterSave = _modSettings.LastRoom;
-                    GM.StartCoroutine(SaveBeforeRejoin());
-                }
-            });
-            var nav = entry.navigation;
-            nav.mode = Navigation.Mode.Explicit;
-            nav.selectOnUp = resume;
-            nav.selectOnDown = options;
-            entry.navigation = nav;
+            ConfigureButtonLocalization(_quickEntry!.gameObject, canReturn ? ReturnRoomButtonKey : QuickSaveButtonKey);
         }
-        if (visible && _pauseEntryReturns != canReturn) {
-            _pauseEntryReturns = canReturn;
-            ConfigureButtonLocalization(_quickEntry.gameObject, canReturn ? ReturnRoomButtonKey : QuickSaveButtonKey);
+        var selected = EventSystem.current?.currentSelectedGameObject;
+        if (selected != null && ((!showSave && _quickEntry != null && selected == _quickEntry.gameObject) ||
+            (!battle.Visible && _reportEntry != null && selected == _reportEntry.gameObject))) {
+            (showSave ? _quickEntry! : options).Select();
         }
-        if (_quickEntry.gameObject.activeSelf != visible) _quickEntry.gameObject.SetActive(visible);
-        var resumeNav = resume.navigation;
-        var optionsNav = options.navigation;
-        Selectable next = visible ? _quickEntry : options;
-        Selectable previous = visible ? _quickEntry : resume;
-        var showReport = online && EncounterDps.LastReport != null;
-        if (showReport && _reportEntry == null) {
-            var button = Object.Instantiate(_quickEntry, options.transform.parent);
-            button.gameObject.name = ReportButtonKey;
-            button.transform.SetSiblingIndex(options.transform.GetSiblingIndex());
-            _reportEntry = ConfigureOptionsEntry(button, ReportButtonKey, () => {
-                if (_quickSave is { IsOpen: true } || _giftInterface is { IsOpen: true } || !_netClient.IsConnected) return;
-                _battleReport ??= new EncounterReportMenu(UiGameObject!.transform);
-                _battleReport.Open(button);
-            });
-            var reportNav = button.navigation;
-            reportNav.selectOnUp = _quickEntry;
-            reportNav.selectOnDown = options;
-            button.navigation = reportNav;
+
+        Selectable previous = resume;
+        AddToNavigation(_quickEntry, showSave);
+        AddToNavigation(_reportEntry, battle.Visible);
+        Connect(previous, options);
+
+        void AddToNavigation(MenuButton? entry, bool visible) {
+            if (entry == null) return;
+            if (entry.gameObject.activeSelf != visible) entry.gameObject.SetActive(visible);
+            if (!visible) return;
+            Connect(previous, entry);
+            previous = entry;
         }
-        if (_reportEntry != null && _reportEntry.gameObject.activeSelf != showReport) {
-            if (!showReport && EventSystem.current?.currentSelectedGameObject == _reportEntry.gameObject) next.Select();
-            _reportEntry.gameObject.SetActive(showReport);
+
+        static void Connect(Selectable above, Selectable below) {
+            var down = above.navigation;
+            if (down.selectOnDown != below) {
+                down.selectOnDown = below;
+                above.navigation = down;
+            }
+            var up = below.navigation;
+            if (up.selectOnUp != above) {
+                up.selectOnUp = above;
+                below.navigation = up;
+            }
         }
-        var quickNav = _quickEntry.navigation;
-        var afterSave = showReport ? _reportEntry! : options;
-        if (quickNav.selectOnDown != afterSave) {
-            quickNav.selectOnDown = afterSave;
-            _quickEntry.navigation = quickNav;
+    }
+
+    private MenuButton AddPauseEntry(MenuButton template, Selectable options, string key, UnityAction open) {
+        var button = Object.Instantiate(template, options.transform.parent);
+        button.gameObject.name = key;
+        button.transform.SetSiblingIndex(options.transform.GetSiblingIndex());
+        ((RectTransform) button.transform).sizeDelta = ((RectTransform) options.transform).sizeDelta;
+        button.navigation = new Navigation { mode = Navigation.Mode.Explicit };
+        button.interactable = true;
+        return ConfigureOptionsEntry(button, key, open);
+    }
+
+    private void OpenPauseSave() {
+        if (_netClient.IsConnected && _quickEntry != null) {
+            _quickSave?.Open(_quickEntry);
+        } else if (CanReturnFromPause) {
+            _returnAfterSave = _modSettings.LastRoom;
+            GM.StartCoroutine(SaveBeforeRejoin());
         }
-        if (showReport) previous = _reportEntry!;
-        if (resumeNav.selectOnDown != next) {
-            resumeNav.selectOnDown = next;
-            resume.navigation = resumeNav;
-        }
-        if (optionsNav.selectOnUp != previous) {
-            optionsNav.selectOnUp = previous;
-            options.navigation = optionsNav;
-        }
+    }
+
+    private void OpenBattleReport() {
+        var battle = CurrentBattle;
+        if (!battle.Visible || _reportEntry == null || _quickSave is { IsOpen: true } ||
+            _giftInterface is { IsOpen: true }) return;
+        _battleReport ??= new EncounterReportMenu(UiGameObject!.transform);
+        _battleReport.Open(_reportEntry, battle.Report);
     }
 
     private void OnMultiplayerMenuRequested() {
@@ -1805,12 +1843,13 @@ internal partial class UiManager {
             return;
         }
         if (_battleReport is { IsOpen: true }) {
-            if (_netClient.IsConnected && !CoopMessageBox.IsOpen) _battleReport.Tick();
+            var battle = CurrentBattle;
+            if (battle.Visible && !CoopMessageBox.IsOpen) _battleReport.Tick(battle.Report);
             else _battleReport.Close();
             return;
         }
         if (_quickSave is not { IsOpen: true }) _giftInterface?.Tick();
-        UpdateQuickSaveEntry();
+        UpdatePauseEntries();
         _quickSave?.Tick(_netClient.IsConnected, _giftInterface is { IsOpen: true } || _pauseSettings is { IsOpen: true } ||
             EnteringCommand || _connectInterface.PersonalTextInputActive || CoopMessageBox.IsOpen, _quickEntry);
         if (_pauseSettings is { IsOpen: true } && _giftInterface is not { IsOpen: true }) {

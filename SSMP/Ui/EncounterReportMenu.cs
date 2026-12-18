@@ -9,22 +9,23 @@ using static SSMP.Util.Lang;
 
 namespace SSMP.Ui;
 
+internal readonly struct BattleReportView(bool online, EncounterReport? report) {
+    internal bool Visible { get; } = online;
+    internal EncounterReport? Report { get; } = online ? report : null;
+}
+
 internal sealed class EncounterReportMenu {
-    private const int PageSize = 4;
-    private static readonly int[] Columns = [-442, -273, -154, -42, 70, 178, 285, 392, 499];
-    private static readonly int[] Widths = [200, 118, 108, 102, 108, 98, 98, 98, 98];
+    private const int PageSize = 2;
     private readonly RectTransform _root, _panel;
-    private readonly Text _title, _summary, _note;
-    private readonly Text[] _headers = new Text[Columns.Length];
-    private readonly Text[,] _cells = new Text[PageSize, Columns.Length];
-    private readonly RectTransform[] _markers = new RectTransform[PageSize];
-    private readonly RectTransform[] _shares = new RectTransform[PageSize];
+    private readonly Animator? _fleur;
+    private readonly Text _title, _summary, _note, _pageNumber;
+    private readonly PlayerStats[] _players = new PlayerStats[PageSize];
     private readonly NativeMenuAction _previous, _back, _next;
     private EncounterReport? _report;
     private CanvasGroup? _pause;
     private MenuButton? _entry;
     private int _page, _opened;
-    private bool _closing, _enabled, _styled;
+    private bool _closing, _enabled;
 
     internal bool IsOpen => _root.gameObject.activeSelf;
     private static bool InPause => UIManager.instance is { uiState: UIState.PAUSED, menuState: MainMenuState.PAUSE_MENU };
@@ -40,46 +41,29 @@ internal sealed class EncounterReportMenu {
         layer.overrideSorting = true;
         layer.sortingOrder = 30400;
         _root.gameObject.AddComponent<GraphicRaycaster>();
-        _root.gameObject.AddComponent<Image>().color = new Color(0, 0, 0, .92f);
+        _root.gameObject.AddComponent<Image>().color = new Color(.016f, .025f, .052f);
         _panel = new GameObject("Results", typeof(RectTransform)).GetComponent<RectTransform>();
         _panel.SetParent(_root, false);
-        _panel.sizeDelta = new Vector2(1260, 660);
-        _panel.gameObject.AddComponent<Image>().color = new Color(.06f, .06f, .06f);
-        _title = Label("Outcome", 0, 253, 1040, 48);
-        _summary = Label("Encounter", 0, 196, 1100, 27);
-        _note = Label("Notice", 0, 152, 1070, 22);
-        for (var c = 0; c < Columns.Length; c++) {
-            _headers[c] = Label("Heading", Columns[c], 110, Widths[c], 23);
-            _headers[c].color = CenteredMenuStyle.Muted;
-        }
-        foreach (var y in new[] { 79, -185 }) {
-            foreach (var x in new[] { -278, 278 })
-                CenteredMenuStyle.AddImage(_panel, "Thread", new Vector2(x, y), new Vector2(534, 1), CenteredMenuStyle.Trim);
-            CenteredMenuStyle.AddDiamond(_panel, "Knot", new Vector2(0, y), 9, CenteredMenuStyle.Ivory);
-        }
-        for (var i = 0; i < PageSize; i++) {
-            var y = 48 - i * 66;
-            var bar = CenteredMenuStyle.AddImage(_panel, "Share", new Vector2(Columns[2] - 46, y - 21),
-                new Vector2(92, 2), CenteredMenuStyle.Trim).rectTransform;
-            bar.pivot = new Vector2(0, .5f);
-            _shares[i] = bar;
-            _markers[i] = CenteredMenuStyle.AddDiamond(_panel, "You", new Vector2(-563, y), 9, Color.white);
-            for (var c = 0; c < Columns.Length; c++) {
-                _cells[i, c] = Label("Stat", Columns[c], y, Widths[c], 27);
-            }
-            _cells[i, 0].alignment = TextAnchor.MiddleLeft;
-        }
-        _previous = Action("Previous", -460, () => ChangePage(-1));
+        _panel.sizeDelta = new Vector2(1200, 960);
+        _title = Label(_panel, "Outcome", 0, 338, 980, 54);
+        _fleur = ConnectInterfaceHelpers.AddNativeFleur(_title.rectTransform, 35);
+        _summary = Label(_panel, "Encounter", 0, 248, 1140, 30);
+        _note = Label(_panel, "Notice", 0, -270, 1120, 25);
+        _pageNumber = Label(_panel, "Page", 0, -315, 240, 23);
+        for (var i = 0; i < PageSize; i++) _players[i] = new PlayerStats(_panel);
+        _previous = Action("Previous", -360, () => ChangePage(-1));
         _back = Action("Back", 0, () => _closing = true);
-        _next = Action("Next", 460, () => ChangePage(1));
+        _next = Action("Next", 360, () => ChangePage(1));
     }
 
-    private Text Label(string name, int x, int y, int width, int size) {
-        var text = NativeMenuAction.CreateLabel(_panel, name, "", size);
+    private static Text Label(RectTransform parent, string name, int x, int y, int width, int size,
+        TextAnchor alignment = TextAnchor.MiddleCenter) {
+        var text = NativeMenuAction.CreateLabel(parent, name, "", size);
         var rect = text.rectTransform;
         rect.anchorMin = rect.anchorMax = rect.pivot = Vector2.one * .5f;
         rect.anchoredPosition = new Vector2(x, y);
         rect.sizeDelta = new Vector2(width, size * 1.45f);
+        text.alignment = alignment;
         text.horizontalOverflow = HorizontalWrapMode.Wrap;
         text.verticalOverflow = VerticalWrapMode.Truncate;
         text.resizeTextForBestFit = true;
@@ -88,19 +72,60 @@ internal sealed class EncounterReportMenu {
         return text;
     }
 
+    private sealed class PlayerStats {
+        private readonly RectTransform _group;
+        private readonly Text _name;
+        private readonly (Text Label, Text Value)[] _stats = new (Text, Text)[8];
+
+        internal PlayerStats(RectTransform panel) {
+            _group = new GameObject("Player", typeof(RectTransform)).GetComponent<RectTransform>();
+            _group.SetParent(panel, false);
+            _group.sizeDelta = new Vector2(468, 436);
+            _name = Label(_group, "Name", 0, 158, 464, 38);
+            for (var i = 0; i < _stats.Length; i++) {
+                var y = 93 - 42 * i;
+                var label = Label(_group, "Stat", -103, y, 207, 28, TextAnchor.MiddleLeft);
+                label.color = new Color(1, 1, 1, .76f);
+                var value = Label(_group, "Value", 109, y, 195, 29, TextAnchor.MiddleRight);
+                _stats[i] = (label, value);
+            }
+        }
+
+        internal void Show(EncounterReportRow? row, bool complete, float x) {
+            _group.gameObject.SetActive(row != null);
+            if (row == null) return;
+            _group.anchoredPosition = new Vector2(x, 0);
+            var name = EncounterText.Name(row);
+            _name.text = row.Local ? Pick($"{name} (you)", $"{name}（你）") : name;
+            Set(0, "DPS", row.Dps.ToString("F1"));
+            Set(1, Pick("Damage", "伤害"), row.Damage.ToString("N0"));
+            Set(2, Pick("Share", "伤害占比"), complete ? $"{row.Share * 100:F1}%" : "—");
+            Set(3, Pick("Hits taken", "受伤"), row.Hits.ToString());
+            Set(4, Pick("Downs", "倒地"), row.Downs.ToString());
+            Set(5, Pick("Assists", "救援"), row.Rescues.ToString());
+            Set(6, Pick("Parries", "格挡"), row.Parries.ToString());
+            Set(7, Pick("Guards", "守护"), row.Guards.ToString());
+
+            void Set(int index, string label, string value) {
+                _stats[index].Label.text = label;
+                _stats[index].Value.text = row.Complete ? value : "—";
+            }
+        }
+    }
+
     private NativeMenuAction Action(string name, int x, Action run) {
         var button = NativeMenuAction.Create(_panel, name, "", () => {
             if (!_closing && Time.frameCount != _opened) run();
-        }, 31);
+        }, 34);
         var rect = (RectTransform) button.Root.transform;
-        rect.anchoredPosition = new Vector2(x, -248);
-        rect.sizeDelta = new Vector2(244, 52);
+        rect.anchoredPosition = new Vector2(x, -378);
+        rect.sizeDelta = new Vector2(260, 62);
         return button;
     }
 
-    internal void Open(MenuButton entry) {
-        if (IsOpen || !InPause || EncounterDps.LastReport is not { } report) return;
-        EncounterDps.LastRound!.SummaryTimer.Close();
+    internal void Open(MenuButton entry, EncounterReport? report) {
+        if (IsOpen || !InPause) return;
+        EncounterDps.LastRound?.SummaryTimer.Close();
         _entry = entry;
         var source = UIManager.instance.pauseMenuScreen.gameObject;
         _pause = source.GetComponent<CanvasGroup>() ?? source.AddComponent<CanvasGroup>();
@@ -110,15 +135,12 @@ internal sealed class EncounterReportMenu {
         _opened = Time.frameCount;
         _closing = false;
         _root.gameObject.SetActive(true);
-        if (!_styled) _styled = DialoguePanel.TryStyle(_panel);
+        Fit();
+        if (_fleur != null && _fleur.isActiveAndEnabled) _fleur.SetTrigger("show");
         PadNavigation.KeyboardMenu = _panel;
         _previous.SetText(Pick("Previous", "上一页"));
         _next.SetText(Pick("Next", "下一页"));
         _back.SetText(Pick("Back", "返回"));
-        string[] headings = [Pick("Player", "队员"), Pick("Damage", "伤害"), Pick("Share", "占比"), "DPS",
-            Pick("Hits taken", "受伤"), Pick("Downs", "倒地"), Pick("Assists", "救援"), Pick("Parries", "格挡"),
-            Pick("Guards", "守护")];
-        for (var c = 0; c < headings.Length; c++) _headers[c].text = headings[c];
         Render(report);
         _back.Selectable.Select();
     }
@@ -129,23 +151,34 @@ internal sealed class EncounterReportMenu {
         Render(_report);
     }
 
-    private void Render(EncounterReport report) {
+    private void Render(EncounterReport? report) {
         _report = report;
-        var pages = System.Math.Max(1, (report.Rows.Count + PageSize - 1) / PageSize);
+        var count = report?.Rows.Count ?? 0;
+        var pages = System.Math.Max(1, (count + PageSize - 1) / PageSize);
         _page = (_page + pages) % pages;
-        var area = QuickSaveLocation.Area(report.Scene);
-        _title.text = EncounterText.Outcome(report);
-        _summary.text = $"{area}   ·   {EncounterText.Kind(report)}   ·   {EncounterText.Summary(report, false)}";
-        _note.text = report.Complete ? "" : Pick("Incomplete records. Team totals and shares are hidden.",
-            "部分队员的战斗记录不完整，已隐藏团队合计和伤害占比。");
-        if (report.MutualRescue) {
-            var friend = EncounterText.Name(report.Rows[1]);
-            var you = report.Rows[0].Rescues;
-            var them = report.Rows[1].Rescues;
-            _note.text = Pick($"You helped {friend} ×{you} and they helped you ×{them}",
-                $"你帮 {friend} 破茧 {you} 次，{friend} 也救了你 {them} 次");
+        _summary.rectTransform.anchoredPosition = new Vector2(0, report == null ? 40 : 248);
+        _note.rectTransform.anchoredPosition = new Vector2(0, report == null ? -26 : -270);
+        if (report == null) {
+            _title.text = Pick("Last battle", "最近战报");
+            _summary.text = Pick("No battles recorded yet", "本次联机暂无战报");
+            _note.text = Pick("Results appear here after a victory or a wipe in a boss fight or arena.",
+                "挑战首领或竞技场时，胜利或全员倒地后会在这里留下战报。");
+        } else {
+            var area = QuickSaveLocation.Area(report.Scene);
+            _title.text = EncounterText.Outcome(report);
+            _summary.text = $"{area}   ·   {EncounterText.Kind(report)}   ·   {EncounterText.Summary(report, false)}";
+            _note.text = report.Complete ? "" : Pick("Incomplete records. Team totals and shares are hidden.",
+                "部分队员的战斗记录不完整，已隐藏团队合计和伤害占比。");
+            if (report.MutualRescue) {
+                var friend = EncounterText.Name(report.Rows[1]);
+                var you = report.Rows[0].Rescues;
+                var them = report.Rows[1].Rescues;
+                _note.text = Pick($"You helped {friend} ×{you} and they helped you ×{them}",
+                    $"你帮 {friend} 破茧 {you} 次，{friend} 也救了你 {them} 次");
+            }
         }
-        if (pages > 1) _note.text = $"{_page + 1} / {pages}    " + _note.text;
+
+        _pageNumber.text = pages > 1 ? $"{_page + 1} / {pages}" : "";
         _next.Root.SetActive(pages > 1);
         _previous.Root.SetActive(pages > 1);
         var previous = pages > 1 ? _previous.Selectable : null;
@@ -153,14 +186,10 @@ internal sealed class EncounterReportMenu {
         Link(previous, next, _back.Selectable);
         Link(_back.Selectable, previous, next);
         Link(next, _back.Selectable, previous);
+        var first = _page * PageSize;
         for (var i = 0; i < PageSize; i++) {
-            var index = _page * PageSize + i;
-            var row = index < report.Rows.Count ? report.Rows[index] : null;
-            _shares[i].localScale = new Vector3((float) (row?.Share ?? 0), 1, 1);
-            _markers[i].gameObject.SetActive(row?.Local == true);
-            for (var c = 0; c < Columns.Length; c++) {
-                _cells[i, c].text = row == null ? "" : c == 2 && !report.Complete ? "—" : Value(row, c);
-            }
+            var row = first + i < count ? report!.Rows[first + i] : null;
+            _players[i].Show(row, report?.Complete == true, count - first == 1 ? 0 : i == 0 ? -280 : 280);
         }
     }
 
@@ -171,23 +200,13 @@ internal sealed class EncounterReportMenu {
         };
     }
 
-    private static string Value(EncounterReportRow row, int column) {
-        if (column == 0) return EncounterText.Name(row);
-        if (!row.Complete) return "—";
-        return column switch {
-            1 => row.Damage.ToString(),
-            2 => (row.Share * 100).ToString("F1") + "%",
-            3 => row.Dps.ToString("F1"),
-            4 => row.Hits.ToString(),
-            5 => row.Downs.ToString(),
-            6 => row.Rescues.ToString(),
-            7 => row.Parries.ToString(),
-            _ => row.Guards.ToString()
-        };
+    private void Fit() {
+        _panel.localScale = Vector3.one * Mathf.Min(1f, _root.rect.width / _panel.sizeDelta.x,
+            _root.rect.height / _panel.sizeDelta.y);
     }
 
-    internal void Tick() {
-        if (!InPause || EncounterDps.LastReport is not { } report) {
+    internal void Tick(EncounterReport? report) {
+        if (!InPause) {
             Close();
             return;
         }
@@ -201,8 +220,11 @@ internal sealed class EncounterReportMenu {
             }
             return;
         }
-        if (_report != report) Render(report);
-        _panel.localScale = Vector3.one * Mathf.Min(1f, _root.rect.width / 1310f, _root.rect.height / 726f);
+        if (_report != report) {
+            if (_report?.Scene != report?.Scene || _report?.Id != report?.Id) _page = 0;
+            Render(report);
+        }
+        Fit();
         PadNavigation.KeepSelection(_panel);
     }
 
