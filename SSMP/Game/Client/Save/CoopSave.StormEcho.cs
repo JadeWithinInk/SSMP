@@ -8,12 +8,13 @@ namespace SSMP.Game.Client.Save;
 
 internal readonly record struct StormEchoNotice(ushort Owner, ulong Serial, Point Centre) {
     internal const string Name = "Storm Echo";
+    internal bool Opening { get; init; }
 
     internal CoopSaveUpdate Packet(ulong key, string scene, int visit, uint run, ulong revision, float ended) => new() {
         Kind = CoopSaveUpdateKind.SilkCombo, Key = key, Scene = scene, Part = ComboWire.Result,
         PartCount = ushort.MaxValue, StateName = Name, Sequence = revision, PlayTime = ended,
         Amounts = [visit, unchecked((int) run), Owner, unchecked((int) Serial), unchecked((int) (Serial >> 32))],
-        Values = [Centre.X, Centre.Y]
+        Values = Opening ? [] : [Centre.X, Centre.Y]
     };
 
     internal static bool Read(CoopSaveUpdate data, ulong key, string scene, int visit, out StormEchoNotice notice) {
@@ -21,10 +22,12 @@ internal readonly record struct StormEchoNotice(ushort Owner, ulong Serial, Poin
         if (data.Part != ComboWire.Result || data.StateName != Name || data.PartCount != ushort.MaxValue ||
             data.TargetId == ComboWire.Self || data.TargetId == data.PlayerId || data.PlayerId == ComboWire.Self ||
             data.Amounts is not [_, _, var owner, var low, var high] || owner is < 0 or > ushort.MaxValue ||
-            owner == data.PlayerId || (low | high) == 0 || data.Values is not [var x, var y] ||
+            owner == data.PlayerId || (low | high) == 0 || data.Values.Count is not (0 or 2) ||
             !ComboWire.Valid(data, key, scene, visit)) return false;
         var local = owner == data.TargetId ? ComboWire.Self : owner == ComboWire.Self ? data.PlayerId : (ushort) owner;
-        notice = new(local, unchecked((uint) low | ((ulong) high << 32)), new(x, y));
+        var opened = data.Values.Count == 0;
+        var centre = opened ? default : new Point(data.Values[0], data.Values[1]);
+        notice = new(local, unchecked((uint) low | ((ulong) high << 32)), centre) { Opening = opened };
         return true;
     }
 }
@@ -47,15 +50,15 @@ internal sealed class StormEchoClock {
     private Guid _last;
 
     internal bool Grant(ComboShow show, float now) {
-        if (show.Form is not (ComboForm.Pierce or ComboForm.Lance) || show.Phase != ComboPhase.Live ||
-            show.Token == Guid.Empty || show.Token == _last || now < _next) return false;
+        if (!show.CanResonate || show.Phase != ComboPhase.Live || show.Token == Guid.Empty ||
+            show.Token == _last || now < _next) return false;
         _next = now + 4f;
         _last = show.Token;
         return true;
     }
 
     internal static float Remaining(ComboShow show, float age) =>
-        show.Form is ComboForm.Pierce or ComboForm.Lance && show.Phase == ComboPhase.Live &&
+        show.CanResonate && show.Phase == ComboPhase.Live &&
         age is >= 0f and < Duration ? Duration - age : 0f;
 }
 
@@ -95,6 +98,7 @@ internal partial class CoopSave {
     private void ClearStormEchoes() {
         ReleaseEchoSlow();
         _echoClock = new();
+        _stormWindup = null;
         _echoAntic = null;
         foreach (var cue in _echoCues.Values) cue.View.Clear();
         foreach (var mark in _echoes.Values) mark.View?.Clear();
@@ -120,9 +124,31 @@ internal partial class CoopSave {
         _oldEchoes.Clear();
     }
 
+    private bool DiscardPriorEchoes(ushort owner) {
+        var changed = false;
+        foreach (var (key, mark) in _echoes) {
+            if (key.Peer != owner || mark.Use.Spent || !_combos.Superseded(owner, key.Serial)) continue;
+            mark.Use.Discard();
+            mark.View?.Hide();
+            changed = true;
+        }
+        return changed;
+    }
+
+    private void AcceptCombo(ushort peer, ComboInput input, float at, float now, SeenSilk? link) {
+        if (!_combos.Accept(peer, input, at, now, link) ||
+            input.Action is not (ComboAction.Storm or ComboAction.StormEnd or ComboAction.Extend) ||
+            !DiscardPriorEchoes(peer)) return;
+        var notice = new StormEchoNotice(peer, input.Serial, default) { Opening = true };
+        SendToRoomMembers(notice.Packet(_checkKey, _visitRoom, _visit, GuardClock.RunId, ++_comboRevision, now));
+    }
+
     private bool RememberEcho(StormEchoNotice notice, float ended) {
         var key = (notice.Owner, notice.Serial);
-        if (_echoes.ContainsKey(key) || !ComboActor(notice.Owner, out _)) return false;
+        if (_combos.Superseded(notice.Owner, notice.Serial) || _echoes.ContainsKey(key) ||
+            !ComboActor(notice.Owner, out _)) return false;
+        if (_combos.NoteStorm(notice.Owner, notice.Serial)) DiscardPriorEchoes(notice.Owner);
+        if (notice.Opening) return false;
         _echoes.Add(key, new(notice.Centre, ended));
         return true;
     }
@@ -138,14 +164,15 @@ internal partial class CoopSave {
     }
 
     private void TakeEcho(ComboShow show) {
-        if (show.Form is ComboForm.Pierce or ComboForm.Lance) {
+        if (show.FromEcho) {
             var key = (show.Second, show.SecondCast);
             if (!_echoes.TryGetValue(key, out var mark)) {
                 mark = new(default, Time.unscaledTime);
                 mark.Use.Discard();
                 _echoes.Add(key, mark);
             }
-            mark.Use.Consume(Time.time);
+            if (show.Phase == ComboPhase.Stop) mark.Use.Discard();
+            else mark.Use.Consume(Time.time);
         } else if (show.Phase == ComboPhase.Live && !show.LinkedWeb && !show.WebImpact) {
             if (_echoes.TryGetValue((show.First, show.FirstCast), out var first)) first.Use.Discard();
             if (_echoes.TryGetValue((show.Second, show.SecondCast), out var second)) second.Use.Discard();
@@ -184,6 +211,8 @@ internal partial class CoopSave {
                 continue;
             }
             float? start = key.Peer == ComboWire.Self ? null : EchoWindup(_echoThrow);
+            if (key.Peer != ComboWire.Self && _stormWindup is { } stormStart &&
+                now - stormStart is >= 0f and < SilkCombo.EchoGrace) start = stormStart;
             foreach (var (id, cue) in _echoCues) {
                 if (id == key.Peer || cue.Ready is not { } ready || ready >= mark.Ended + SilkCombo.EchoDuration ||
                     now - ready >= SilkCombo.EchoGrace) continue;
@@ -202,14 +231,14 @@ internal partial class CoopSave {
         var anim = caster.GetComponent<tk2dSpriteAnimator>();
         var clip = anim?.CurrentClip?.name;
         var storm = clip == "AirSphere Antic";
-        var windup = peer != ComboWire.Self && clip is "Silk Charge Antic" or "Silk Charge Antic Zap" or
+        var windup = peer != ComboWire.Self && clip is "AirSphere Antic" or "Silk Charge Antic" or "Silk Charge Antic Zap" or
             "NeedleThrow AnticG" or "NeedleThrow AnticA";
         if (!_echoCues.TryGetValue(peer, out var cue)) {
             if (!storm && !windup) return;
             _echoCues[peer] = cue = new();
         }
         if (windup) cue.Ready ??= now - anim!.ClipTimeSeconds;
-        else if (clip is not ("Silk Charge" or "Silk Charge Zap" or "NeedleThrow Throwing" or
+        else if (clip is not ("AirSphere Attack" or "Silk Charge" or "Silk Charge Zap" or "NeedleThrow Throwing" or
             "NeedleThrow Out" or "NeedleThrow Thread" or "NeedleThrow Burst")) cue.Ready = null;
         if (storm) cue.Antic ??= now - anim!.ClipTimeSeconds;
         if (cue.Antic is not { } began) return;

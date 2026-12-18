@@ -23,16 +23,16 @@ internal sealed class StormVisibility {
     private bool _registered;
     private bool _failed;
 
-    internal void Apply(GameObject first, GameObject second, float opacity) {
+    internal void Apply(GameObject first, GameObject second, float opacity, bool corridor = false, bool echo = false) {
         if (_failed) return;
-        _opacity = Mathf.Clamp01(opacity);
+        _opacity = corridor ? Mathf.Lerp(.135f, 1f, Mathf.Clamp01(opacity)) : Mathf.Clamp01(opacity);
         if (_opacity >= 1f) {
             Clear();
             return;
         }
         Restore();
         _first = first.transform.Find(BallPath);
-        _second = second.transform.Find(BallPath);
+        _second = echo ? null : second.transform.Find(BallPath);
         Register();
     }
 

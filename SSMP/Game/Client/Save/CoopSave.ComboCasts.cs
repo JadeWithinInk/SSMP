@@ -39,6 +39,7 @@ internal partial class CoopSave {
     private Rigidbody2D? _comboDartBody;
     private float _comboDartSpeed, _comboDartBoost;
 
+    private float? _stormWindup;
     private float? _echoAntic;
     private bool _echoThrow;
 
@@ -47,6 +48,9 @@ internal partial class CoopSave {
             ? start : null;
 
     private void TrackEchoWindup(Clip clip) {
+        if (clip == Clip.AirSphereAntic) {
+            if (ComboReady) _stormWindup ??= Time.unscaledTime;
+        } else if (clip is not (Clip.AirSphereAttack or Clip.AirSphereRefresh)) _stormWindup = null;
         if (clip is Clip.SilkChargeAntic or Clip.SilkChargeAnticZap or Clip.NeedleThrowAnticG or Clip.NeedleThrowAnticA) {
             var throwing = clip is Clip.NeedleThrowAnticG or Clip.NeedleThrowAnticA;
             if (EchoWindup(throwing) == null) _echoAntic = ComboReady ? Time.unscaledTime : null;
