@@ -1,37 +1,12 @@
 using System.Collections.Generic;
 using GlobalEnums;
 using UnityEngine;
-using Point = System.Numerics.Vector2;
 
 namespace SSMP.Game.Client.Save;
 
 internal partial class CoopSave {
     private readonly List<Collider2D> _tetherOverlaps = [];
     private readonly List<RaycastHit2D> _tetherHits = [];
-    private readonly List<Point> _tetherRoute = [];
-
-    private bool NeedlePath(HeroController hero, Vector2 target) {
-        var anchor = hero.rb2d.position;
-        TetherClearance Sweep(Point a, Point b) => SweepTether(hero, new Vector2(a.X, a.Y),
-            new Vector2(b.X, b.Y), Vector2.one * .1f);
-        return TetherRoute.TryPlan(new Point(target.x, target.y), new Point(anchor.x, anchor.y), Sweep, _tetherRoute);
-    }
-
-    private bool TryTetherPath(HeroController hero, Vector2 anchor, List<Vector2> points) {
-        points.Clear();
-        if (!TryTetherBody(hero, out var origin, out var offset, out var size)) return false;
-        var start = new Point(origin.x, origin.y);
-        var end = new Point(anchor.x, anchor.y);
-        if (!TetherRoute.InReach(start, end) || GetGroundRightBelow(hero, anchor) is not { } ground ||
-            IsTheRoomsHarm(ground)) return false;
-
-        bool Safe(Point point) => SafeTetherLanding(hero, new Vector2(point.X, point.Y));
-        TetherClearance Sweep(Point a, Point b) => SweepTether(hero, new Vector2(a.X, a.Y) + offset,
-            new Vector2(b.X, b.Y) + offset, size);
-        if (!TetherRoute.TryPull(start, end, Sweep, Safe, _tetherRoute, ActionSettings().CoopHandhold)) return false;
-        foreach (var point in _tetherRoute) points.Add(new Vector2(point.X, point.Y));
-        return true;
-    }
 
     private bool SafeTetherLanding(HeroController hero, Vector2 landing) {
         if (hero == null || hero.rb2d == null || !hero.TryGetComponent<Collider2D>(out var body) ||
@@ -55,11 +30,6 @@ internal partial class CoopSave {
             return false;
         }
     }
-
-    private bool ClearTetherStep(HeroController hero, Vector2 destination) =>
-        TryTetherBody(hero, out var origin, out var offset, out var size) &&
-        (destination - origin).sqrMagnitude <= TetherSession.Reach * TetherSession.Reach &&
-        SweepTether(hero, origin + offset, destination + offset, size) == TetherClearance.Clear;
 
     private static bool TryTetherBody(HeroController hero, out Vector2 origin, out Vector2 offset, out Vector2 size) {
         origin = offset = size = default;
