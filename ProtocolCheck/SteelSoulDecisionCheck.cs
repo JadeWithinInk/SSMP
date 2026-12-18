@@ -109,7 +109,10 @@ internal static class SteelSoulDecisionCheck {
         host.QuickSaveNow();
         Pump(team);
         var stale = host.SteelCheckpoint();
-        foreach (var player in team) player.State = "second-" + player.Self.Id;
+        foreach (var player in team) {
+            player.State = "second-" + player.Self.Id;
+            player.SavedDepartures = true;
+        }
         host.QuickSaveNow();
         Pump(team);
         host.ReceiveFatalHit();
@@ -127,6 +130,10 @@ internal static class SteelSoulDecisionCheck {
         Pump(team);
         Expect(team.All(p => !p.SteelPending && !p.SteelHeld && p.VanillaDeaths == 0 &&
             p.State == "second-" + p.Self.Id), "Retry did not restore each player and discard the suspended death.");
+        foreach (var player in team) {
+            player.CheckDepartures();
+            Expect(player.DepartureCount == 4, "Steel Soul recovery undid an existing departure.");
+        }
     }
 
     private static void CheckDisconnect(string directory) {
