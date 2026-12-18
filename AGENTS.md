@@ -97,3 +97,4 @@
 - 只有用户要求时才发版。步骤见 `installer/README.md`：更新版本号和更新日志，合并后向 `origin` 推送 `vX.Y.Z` tag，再确认 Release 和 Sync Nexus Mods 两个工作流成功。
 - 整理发版日志时，对照上一个正式标签到 `origin/main` 的合并记录检查遗漏。游戏内更新摘要会取前三个分组的标题，优先写玩家最关心的变化。
 - 发版只发 GitHub Release，并由工作流同步 Nexus。不发 npm，不运行 `release-npm.ps1`、`sync-mirror.ps1` 或 `upload-nexus.ps1`。
+- 发布前在中英文 README 和离线 INSTALL.txt 中核对组合技的触发条件与命中方式。设计文档保留的旧版录像可能与发版效果不同。
