@@ -307,32 +307,19 @@ internal abstract class SlashBase : RemoteAttackEffect {
             case SlashType.DownSpike:
                 return GetPropertyFromConfigGroup(configGroup, overrideGroup, group => group.Downspike);
             case SlashType.Dash:
-                if (crestType == CrestType.Reaper) {
-                    return GetNailSlashInCrestObjectFromName(
+                var name = DashSlashName(crestType, isInBeastRageMode);
+                if (name == null || crestType.IsSeafarer()) {
+                    var configured = GetPropertyFromConfigGroup<NailAttackBase>(
                         configGroup,
-                        "DashUpper Slash"
+                        overrideGroup,
+                        group => GetNailAttackBaseComponentFromObject(group.DashStab)
                     );
+                    if (name == null || (configured is NailSlash && configured != null)) {
+                        return configured;
+                    }
                 }
 
-                if (crestType == CrestType.Beast) {
-                    return GetNailSlashInCrestObjectFromName(
-                        configGroup,
-                        isInBeastRageMode ? "DashSlash Rage" : "DashSlash"
-                    );
-                }
-
-                if (crestType == CrestType.Shaman) {
-                    return GetNailSlashInCrestObjectFromName(
-                        configGroup,
-                        "DashSlash"
-                    );
-                }
-
-                return GetPropertyFromConfigGroup<NailAttackBase>(
-                    configGroup, 
-                    overrideGroup, 
-                    group => GetNailAttackBaseComponentFromObject(group.DashStab)
-                );
+                return GetNailSlashInCrestObjectFromName(configGroup, name);
             case SlashType.DashAlt:
                 return GetPropertyFromConfigGroup<NailAttackBase>(
                     configGroup, 
@@ -346,6 +333,14 @@ internal abstract class SlashBase : RemoteAttackEffect {
 
         return null;
     }
+
+    internal static string? DashSlashName(CrestType crestType, bool isInBeastRageMode) => crestType switch {
+        CrestType.Seafarer or CrestType.SeafarerV2 => "Dash Stab",
+        CrestType.Reaper => "DashUpper Slash",
+        CrestType.Beast when isInBeastRageMode => "DashSlash Rage",
+        CrestType.Beast or CrestType.Shaman => "DashSlash",
+        _ => null
+    };
 
     /// <summary>
     /// Separate method that handles only the sprite animation of the nail slash, which is overridden in

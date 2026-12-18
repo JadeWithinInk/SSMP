@@ -1,6 +1,7 @@
 extern alias production;
 
 using production::SSMP.Animation;
+using production::SSMP.Animation.Effects;
 using production::SSMP.Game.Server;
 using production::SSMP.Math;
 using production::SSMP.Internals;
@@ -22,6 +23,7 @@ internal static class PlayerRelayCheck {
             }
         }
         CheckBayActions();
+        CheckDashSlashes();
         CheckSceneAndEpoch();
         CheckConnectionAndIcon();
         Console.WriteLine("Player relay passed: reordered and wrapped frames, independent fields, mixed events, " +
@@ -121,6 +123,20 @@ internal static class PlayerRelayCheck {
                 info.EffectInfo != null && info.EffectInfo.SequenceEqual(line)) &&
                 update.StateClipId == (ushort) AnimationClip.DownstabTear,
             "The linecaster frame replaced the character pose or lost the lure.");
+    }
+
+    private static void CheckDashSlashes() {
+        foreach (var crest in new[] { CrestType.Seafarer, CrestType.SeafarerV2 }) {
+            Require(SlashBase.DashSlashName(crest, false) == "Dash Stab",
+                $"{crest} has no configured DashStab. Dash Attack Slash needs the Dash Stab child.");
+        }
+
+        Require(SlashBase.DashSlashName(CrestType.Beast, true) == "DashSlash Rage" &&
+                SlashBase.DashSlashName(CrestType.Beast, false) == "DashSlash" &&
+                SlashBase.DashSlashName(CrestType.Shaman, false) == "DashSlash" &&
+                SlashBase.DashSlashName(CrestType.Reaper, false) == "DashUpper Slash" &&
+                SlashBase.DashSlashName(CrestType.Wanderer, false) == null,
+            "Dash slash lookup changed for another crest.");
     }
 
     private static void CheckSceneAndEpoch() {
