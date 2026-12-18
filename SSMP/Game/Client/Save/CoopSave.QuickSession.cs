@@ -31,6 +31,7 @@ internal partial class CoopSave {
         internal readonly Queue<QuickStream> Streams = new();
         internal long Allocated;
         internal DateTime SavedUtc;
+        internal QuickMember? Position;
         internal bool LocalReady;
         internal bool Writing;
         internal float Deadline = Time.realtimeSinceStartup + 90f;
@@ -54,6 +55,9 @@ internal partial class CoopSave {
     private int _quickCatalogSlot = -1;
     private bool _quickSendCatalog = true;
     private QuickSaveLocation? _quickCurrent;
+    private ulong _catalogGeneration;
+    private QuickMember? _savedPosition;
+    private (QuickMember Position, int Origin, string Bench)? _deathReturn;
     private (ushort Id, float Expires)? _quickRequest;
     private float _quickAskAgain;
     private float _quickNextCatalogRequest;
@@ -68,20 +72,45 @@ internal partial class CoopSave {
     internal string QuickSlotLabel() => _quickCurrent?.Label ?? "";
 
     private static int QuickSlot => global::GameManager.instance != null ? global::GameManager.instance.profileID : -1;
+
+    private void BeginDeathReturn(int origin, string bench) {
+        _deathReturn = null;
+        if (_savedPosition is not { Generation: > 0 } position || string.IsNullOrEmpty(bench) ||
+            position.Slot != QuickSlot || position.Player != LocalKey || SteelPending || QuickBusy ||
+            _playerData.Count == 0 || !_netClient.IsConnected) return;
+        _deathReturn = (position, origin, bench);
+    }
+
+    private QuickMember? TakeDeathReturn(int room, string scene, bool ready) {
+        if (_deathReturn is not { } pending || pending.Origin == room) return null;
+        var position = pending.Position;
+        if (pending.Bench != scene || !ReferenceEquals(position, _savedPosition) ||
+            (ulong) position.Generation != _catalogGeneration || position.Scene != _quickCurrent?.Scene ||
+            position.Slot != QuickSlot || position.Player != LocalKey || SteelPending || !_netClient.IsConnected) {
+            _deathReturn = null;
+            return null;
+        }
+        if (!ready || QuickBusy) return null;
+        _deathReturn = null;
+        return position;
+    }
+
     private void RefreshQuickCatalog(int slot) {
         _quickSendCatalog = false;
         _quickCatalogSlot = slot;
         _quickCurrent = null;
+        _catalogGeneration = 0;
         if (slot > 0) {
             try {
                 var players = SteelPending ? SteelMembers() : _playerData.Values.AsEnumerable();
-                _quickCurrent = DescribeUnifiedLoad(slot, players.Select(p => p.SaveKey).Append(LocalKey));
+                _quickCurrent = DescribeUnifiedLoad(slot, players.Select(p => p.SaveKey).Append(LocalKey), out _catalogGeneration);
             } catch (Exception e) {
                 Logger.Warn("Cannot read co-op save: " + e.Message);
             }
         }
         var packet = QuickPacket(QuickAction.Catalog, CoopTargets.Everyone, NextQuickId(_quickLastCatalog));
         _quickLastCatalog = packet.Key;
+        packet.Sequence = _catalogGeneration;
         packet.Names = [_quickCurrent?.Scene ?? "", _quickCurrent?.UtcTicks ?? ""];
         Send(packet);
     }
@@ -211,6 +240,7 @@ internal partial class CoopSave {
             _quickHostKey = sender.SaveKey;
             _quickLastCatalog = packet.Key;
             _quickCurrent = QuickSaveLocation.FromWire(packet.Names[0], packet.Names[1]);
+            _catalogGeneration = packet.Sequence;
             RoomHostAnnounced?.Invoke(sender.SaveKey, sender.Username);
             return;
         }
@@ -286,14 +316,14 @@ internal partial class CoopSave {
             case QuickAction.Frozen when QuickIsHost && round.Phase == QuickPhase.Freezing:
                 if (round.Acknowledged.Add(sender.Id) && round.Acknowledged.Count == round.Members.Count) {
                     round.Phase = QuickPhase.Capturing;
-                    round.Snapshots.Add(LocalKey, QuickSaveTransfer.Pack(CaptureQuickMember(round.Scene)));
+                    round.Snapshots.Add(LocalKey, QuickSaveTransfer.Pack(CaptureQuickMember(round.Scene, out round.Position)));
                     round.Allocated = round.Snapshots[LocalKey].Length;
                     Send(QuickPacket(QuickAction.Capture, CoopTargets.Everyone, round.Id));
                 }
                 break;
             case QuickAction.Capture when !QuickIsHost && round.Phase == QuickPhase.Freezing:
                 round.Phase = QuickPhase.Capturing;
-                var data = QuickSaveTransfer.Pack(CaptureQuickMember(round.Scene));
+                var data = QuickSaveTransfer.Pack(CaptureQuickMember(round.Scene, out round.Position));
                 round.Streams.Enqueue(new QuickStream(sender.Id, QuickAction.CapturedPart, data));
                 break;
             case QuickAction.CapturedPart when QuickIsHost && round.Phase == QuickPhase.Capturing:
@@ -420,6 +450,7 @@ internal partial class CoopSave {
         _quick = null;
         if (round.Phase == QuickPhase.Capturing && round.Scene == SceneUtil.GetCurrentSceneName()) {
             _quickSavedScene = round.Scene;
+            _savedPosition = round.Position?.PositionOnly(round.SavedUtc.Ticks);
         }
         ReleaseQuickRuntime();
         if (SteelPending) HoldSteelRuntime();
@@ -535,6 +566,8 @@ internal partial class CoopSave {
     }
 
     private void QuickPlayerLeft(ushort id) {
+        _deathReturn = null;
+        _catalogGeneration = 0;
         _quickSendCatalog = true;
         _quickSavedScene = null;
         if (_steel is { } s && QuickIsHost &&
@@ -554,6 +587,9 @@ internal partial class CoopSave {
     }
 
     private void ResetQuickConnection() {
+        _deathReturn = null;
+        _savedPosition = null;
+        _catalogGeneration = 0;
         if (_steel is { } active) {
             active.LostPeer = true;
             active.Frozen.Clear();

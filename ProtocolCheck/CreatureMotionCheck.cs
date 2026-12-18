@@ -70,7 +70,40 @@ internal static class CreatureMotionCheck {
         Require(CreatureMotion.SupersededTravel([(1, charge), (2, end)], 1, charge, 3f, _ => true).Count == 0,
             "Movement cannot be confirmed by another sender.");
         CheckCatchReplay();
-        Console.WriteLine("Creature motion passed: auxiliary attacks, crossup, catch replay and timed-out travel.");
+        CheckFlight();
+        Console.WriteLine("Creature motion passed: flight, auxiliary attacks, crossup, catch replay and travel.");
+    }
+
+    private static void CheckFlight() {
+        var animation = Step("Flying Back", "Flying Forward", 152.2f);
+        animation.FsmName = "Fly Anim";
+        Require(CreatureMotion.IsAuxiliary("Fly Anim", animation, true),
+            "A flight animation must not pull the body 12.73 units out of a local attack.");
+        Require(!CreatureMotion.IsAuxiliary("Fly Anim", animation, false) &&
+                !CreatureMotion.IsAuxiliary("Control", animation, true),
+            "Keep placement for joining players and real movement steps.");
+
+        var turn = Step("Point A", "Point B", 355.1f);
+        var reverse = Step("Point B", "Point A", 381.9f);
+        var chase = Step("Fly To Shoot", "Shoot Antic", 42f);
+        var choice = Step("Fly Aggro", "Attack Type", 156.9f);
+        var landing = Step("Leap Attack", "Leap Slash 1", 157f);
+        Require(CreatureMotion.ContinuesFlight("Bay Gull Small (4)", turn) &&
+                CreatureMotion.ContinuesFlight("Bay Gull Small (4)", reverse) &&
+                CreatureMotion.ContinuesFlight("Bay Pirate Cannon (1)", chase) &&
+                CreatureMotion.ContinuesFlight("Bay Pirate Hook Fly Kelp Variant", choice),
+            "A late gull turn or chase change must not pull a visible flyer to the host.");
+        Require(!CreatureMotion.ContinuesFlight("Bay Pirate Cannon (1)", Step("Shoot Antic", "Shoot", 42f)) &&
+                !CreatureMotion.ContinuesFlight("Bay Pirate Hook Fly Variant", landing) &&
+                !CreatureMotion.ContinuesFlight("Walker", turn),
+            "Preserve actual attacks and non-flying patrols.");
+        turn.PartCount = 9;
+        chase.PartCount = 10;
+        choice.FsmName = "Other";
+        Require(!CreatureMotion.ContinuesFlight("Bay Gull Small (4)", turn) &&
+                !CreatureMotion.ContinuesFlight("Bay Pirate Cannon (1)", chase) &&
+                !CreatureMotion.ContinuesFlight("Bay Pirate Hook Fly Variant", choice),
+            "Flight exceptions only apply to ordinary control steps, not entry snapshots, hits or sibling machines.");
     }
 
     private static void CheckCatchReplay() {

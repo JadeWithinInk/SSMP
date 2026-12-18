@@ -3157,8 +3157,18 @@ internal partial class CoopSave {
                 var rotation = Quaternion.Euler(0f, 0f, update.Values[3]);
                 var scale = transform.localScale;
                 scale.x = FacingBeforeMove(fsm, update);
-                var blocked = !stays && checkLanding && update.PartCount != OwnToldPart && !IsOfACatch(fsm, update) &&
-                              Catches.WouldTouchTheLocalPlayer(creature, position, rotation, scale);
+                var snap = Vector2.Distance(transform.position, position);
+                var guardLanding = !stays && checkLanding && update.PartCount != OwnToldPart &&
+                                   !IsOfACatch(fsm, update);
+                if (guardLanding && snap > OwnCreatureNear &&
+                    CreatureMotion.ContinuesFlight(creature.name, update) &&
+                    Array.Exists(creature.GetComponentsInChildren<Renderer>(), look =>
+                        look is not ParticleSystemRenderer && look.enabled && look.isVisible && !IsSeeThrough(look))) {
+                    stays = true;
+                    position = transform.position;
+                    rotation = transform.rotation;
+                }
+                var blocked = guardLanding && Catches.WouldTouchTheLocalPlayer(creature, position, rotation, scale);
                 if (blocked) {
                     stays = true;
                     if (update.StateName is LastJudgeBackHop.CoopAntic or LastJudgeBackHop.CoopHop &&
@@ -3172,7 +3182,6 @@ internal partial class CoopSave {
                     );
                 } else {
                     if (!stays) {
-                        var snap = Vector2.Distance(transform.position, position);
                         if (snap >= DiagSnapDistance) {
                             Diag.Log(
                                 $"snap to host: '{creature.name}'/'{fsm.Name}' '{update.StateName}' moved {snap:F2}"

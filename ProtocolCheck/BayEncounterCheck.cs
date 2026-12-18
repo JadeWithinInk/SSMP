@@ -8,6 +8,14 @@ namespace ProtocolCheck;
 
 internal static class BayEncounterCheck {
     public static void Run() {
+        const string Smeebug = "Bay Smeebug Scene/Alive/Bay Smeebug";
+        var departure = SharedStep.All.SingleOrDefault(step =>
+            step.SceneName.Equals("Bay_Fort_12", StringComparison.OrdinalIgnoreCase) &&
+            step.Path == Smeebug && step.FsmName == "Dialogue");
+        if (departure?.StateName != "Leave Antic") {
+            throw new Exception("The captain must wait for everyone before jumping away and starting the pirate waves.");
+        }
+
         using var stream = typeof(EntityType).Assembly.GetManifestResourceStream("SSMP.Resource.entity-registry.json")!;
         using var reader = new StreamReader(stream);
         var entries = JsonConvert.DeserializeObject<List<EntityRegistryEntry>>(reader.ReadToEnd())!;

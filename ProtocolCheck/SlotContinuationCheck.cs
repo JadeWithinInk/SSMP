@@ -42,6 +42,34 @@ internal static class SlotContinuationCheck {
         if (Pick(3, "guest", true, null, latest) != null) {
             throw new Exception("An unreadable existing slot was replaced by cached progress.");
         }
+        var death = Game(7);
+        var fallen = (JObject) death["playerData"]!;
+        fallen["health"] = 0;
+        fallen["maxHealth"] = 10;
+        fallen["respawnScene"] = "Bay_Cave_Sub";
+        fallen["respawnMarkerName"] = "RestBench";
+        var waking = Pick(3, "guest", true, death, death);
+        if (waking == null || !SlotContinuation.CanRespawn(waking, JToken.DeepEquals(waking, captured), false) ||
+            (int?) waking["playerData"]?["geo"] != 7 || (int?) fallen["health"] != 0) {
+            throw new Exception("A native death save must allow respawn and keep the latest personal progress.");
+        }
+        if (Pick(3, "guest", true, death) != captured || SlotContinuation.CanRespawn(death, true, false) ||
+            SlotContinuation.CanRespawn(death, false, true)) {
+            throw new Exception("A captured snapshot or a Steel Soul decision allowed native respawn.");
+        }
+        foreach (var (field, value) in new (string, JToken?)[] {
+            ("permadeathMode", 1), ("permadeathMode", 2), ("permadeathMode", null),
+            ("health", -1), ("health", 3), ("health", null), ("health", "0"),
+            ("maxHealth", 0), ("maxHealth", null), ("respawnScene", ""), ("respawnMarkerName", null)
+        }) {
+            var invalid = (JObject) death.DeepClone();
+            var player = (JObject) invalid["playerData"]!;
+            if (value == null) player.Remove(field);
+            else player[field] = value;
+            if (SlotContinuation.CanRespawn(invalid, false, false)) {
+                throw new Exception($"Unexpected native respawn with {field}={value}.");
+            }
+        }
         var ended = Game(50);
         ended["playerData"]!["permadeathMode"] = 2;
         if (Pick(3, "guest", true, ended) != null || SlotContinuation.ForTeam(anchor, ["host", "other"], false) != null) {

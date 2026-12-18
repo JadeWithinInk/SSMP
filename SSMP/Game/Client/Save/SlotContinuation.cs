@@ -26,6 +26,14 @@ internal static class SlotContinuation {
         return mode is 0 or 1 && mode == ((int?) previous["permadeathMode"] ?? 0) ? stamped ?? captured : null;
     }
 
+    internal static bool CanRespawn(JObject progress, bool captured, bool steelPending) =>
+        !captured && !steelPending && progress["sceneData"] is JObject && progress["playerData"] is JObject data &&
+        data["permadeathMode"]?.Type == JTokenType.Integer && (int?) data["permadeathMode"] == 0 &&
+        data["health"]?.Type == JTokenType.Integer && (int?) data["health"] == 0 &&
+        data["maxHealth"]?.Type == JTokenType.Integer && (int?) data["maxHealth"] > 0 &&
+        data["respawnScene"] is JValue { Value: string { Length: > 0 } } &&
+        data["respawnMarkerName"] is JValue { Value: string { Length: > 0 } };
+
     internal static JObject? RecoverEmptySlot(int slot, int savedSlot, string player, string savedPlayer,
         long generation, bool authoritativeHost, string host, IEnumerable<string> savedMembers, JObject captured) {
         if (slot <= 0 || slot != savedSlot || player.Length == 0 || player != savedPlayer ||

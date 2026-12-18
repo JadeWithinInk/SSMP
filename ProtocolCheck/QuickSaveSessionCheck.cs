@@ -13,10 +13,55 @@ internal static class QuickSaveSessionCheck {
             CheckAuthority();
             CheckSession();
             CheckBossSave();
+            CheckDeathReturn();
         } finally {
             Directory.Delete(Application.persistentDataPath, true);
         }
         Console.WriteLine("Team quick save passed: chunk integrity, role checks, three-player capture and repeated rollback, request approval, prepare refusal, transfer timeout and commit failure.");
+    }
+
+    private static void CheckDeathReturn() {
+        var host = new CoopSave(0) { State = "host position" };
+        var guest = new CoopSave(1) { State = "guest position" };
+        var team = new[] { host, guest };
+        host.Connect(guest);
+        guest.Connect(host);
+        host.QuickSaveNow();
+        ulong anchor = 0;
+        Pump(team, (sender, packet) => {
+            if (sender == host && (QuickAction) packet.Part == QuickAction.Catalog) anchor = packet.Sequence;
+            return true;
+        });
+        Expect(guest.Generation > 0 && anchor == (ulong) guest.Generation,
+            "After a death the guest cannot distinguish an active team position from a bench save.");
+        host.State = guest.State = "uncommitted";
+        host.RejectSlotWrite = true;
+        host.QuickSaveNow();
+        Pump(team);
+        host.RejectSlotWrite = false;
+        foreach (var player in team) {
+            var place = player == host ? "host position" : "guest position";
+            player.State = "after death";
+            Expect(player.GetUp(1) == null, "An ordinary bench visit started a return.");
+            player.DieAt(1);
+            Expect(player.GetUp(1) == null && player.GetUp(2, ready: false) == null,
+                "The return moved a dead or seated player.");
+            Expect(player.GetUp(2) == place && player.GetUp(2) == null && player.State == "after death",
+                "Getting up must return each player once to their own position without rolling back progress.");
+            player.DieAt(3);
+            Expect(player.GetUp(4, scene: "Elsewhere") == null && player.GetUp(5) == null,
+                "A special respawn kept a stale return.");
+            player.DieAt(6);
+        }
+        host.SitOnBench();
+        Pump(team);
+        Expect(team.All(player => player.GetUp(7) == null), "The host's new bench must supersede the old team position.");
+        guest.Receive(host, new CoopSaveUpdate {
+            Kind = CoopSaveUpdateKind.QuickSession, Part = (ushort) QuickAction.Catalog,
+            Key = ulong.MaxValue, Sequence = anchor + 1, Names = ["BossGate", guest.Generation.ToString()]
+        });
+        guest.DieAt(8);
+        Expect(guest.GetUp(9) == null, "Another save in the same room must not reuse stale coordinates.");
     }
 
     private static void CheckBossSave() {

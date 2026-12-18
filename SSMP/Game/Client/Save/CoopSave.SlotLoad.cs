@@ -36,6 +36,8 @@ internal partial class CoopSave {
     }
 
     private void ClearSlotEntry() {
+        _savedPosition = null;
+        _deathReturn = null;
         if (_startingHero != null) _startingHero.preHeroInPosition -= PlaceStartingHero;
         _startingHero = null;
         _startingAnchor = null;
@@ -48,6 +50,7 @@ internal partial class CoopSave {
         if (_startingAnchor is not { } member || member.Slot != gm.profileID || !_netClient.IsConnected ||
             gm.hero_ctrl == null) return false;
         _startingHero = gm.hero_ctrl;
+        _savedPosition = member.PositionOnly(_startingGeneration);
         _startingHero.preHeroInPosition += PlaceStartingHero;
         RestoreAnchorLayout(member);
         gm.needFirstFadeIn = false;
@@ -115,11 +118,14 @@ internal partial class CoopSave {
     private static string ResumeScene(SaveGameData data, QuickSaveRecord? anchor) =>
         data.playerData.IsAct3IntroQueued ? ActOpening : anchor?.Scene ?? ResolveSlotWake(data).Scene;
 
-    private QuickSaveLocation? DescribeUnifiedLoad(int slot, IEnumerable<string> keys) {
+    private QuickSaveLocation? DescribeUnifiedLoad(int slot, IEnumerable<string> keys, out ulong generation) {
+        generation = 0;
         var host = ReadUnifiedGame(slot);
         if (host == null) return null;
-        var scene = ResumeScene(ReadGameData(host), ReadMatchingAnchor(slot, keys));
+        var anchor = ReadMatchingAnchor(slot, keys);
+        var scene = ResumeScene(ReadGameData(host), anchor);
         var ticks = GetUnifiedStamp(slot).Written;
+        if (anchor != null && scene != ActOpening && ticks > 0) generation = (ulong) anchor.SavedUtc.Ticks;
         return ticks > 0 ? new QuickSaveLocation(scene, new DateTime(ticks, DateTimeKind.Utc)) : null;
     }
 
@@ -182,7 +188,15 @@ internal partial class CoopSave {
         if (local == null) throw new InvalidDataException(Lang.Pick("The local save is missing.", "缺少队员的本地存档。"));
         var game = QuickIsHost ? UpgradeSlot(local) : MergeSlotProgress(load.HostGame, local);
         var data = ReadGameData(game);
+        var captured = anchor != null && (QuickIsHost ? load.CapturedHostFields : JToken.DeepEquals(local, anchor.Game));
+        if (data?.playerData is { health: 0, permadeathMode: GlobalEnums.PermadeathModes.Off } player &&
+            data.sceneData != null && SlotContinuation.CanRespawn(local, captured, SteelPending)) {
+            player.MaxHealth();
+            Logger.Info($"Quick load of slot {_sessionSlot} restored {player.health} health after a native death save.");
+        }
         if (data?.playerData == null || data.sceneData == null || data.playerData.health <= 0) {
+            Logger.Warn($"Incomplete quick load in slot {_sessionSlot}: player={data?.playerData != null}, " +
+                $"scene={data?.sceneData != null}, health={data?.playerData?.health}, captured={captured}.");
             throw new InvalidDataException(Lang.Pick("The save is incomplete.", "存档不完整。"));
         }
 
@@ -192,15 +206,17 @@ internal partial class CoopSave {
                 data, wake.Gate);
         }
 
-        if (QuickIsHost ? load.CapturedHostFields : JToken.DeepEquals(local, anchor.Game)) RestoreAnchorFields(data.playerData, anchor);
+        if (captured) RestoreAnchorFields(data.playerData, anchor);
         else anchor.Marker = GetCurrentMarker();
         data.playerData.atBench = false;
+        anchor.Generation = load.Generation;
         return (anchor, data, null);
     }
 
     private static void RestoreAnchorFields(PlayerData data, QuickMember member) {
         foreach (var field in QuickTransientFields) {
             if (member.Transient == null || !member.Transient.TryGetValue(field.Name, out var token)) {
+                Logger.Warn($"Missing transient field '{field.Name}' in slot {member.Slot}.");
                 throw new InvalidDataException(Lang.Pick("The save is incomplete.", "存档不完整。"));
             }
             field.SetValue(data, token.ToObject(field.FieldType));
