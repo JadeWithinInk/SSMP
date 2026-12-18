@@ -7,10 +7,12 @@ namespace SSMP.Logging;
 
 internal sealed class BugReport {
     internal const int MaxUrlLength = 1900;
+    internal const int MaxSummaryLength = 40;
     private const string IssueUrl = "https://github.com/JadeWithinInk/SSMP/issues/new";
     private static readonly Regex SceneName = new(@"\A[A-Za-z][A-Za-z0-9_]{0,63}\z", RegexOptions.CultureInvariant);
 
     private readonly string[] _context, _events;
+    private readonly string _scene;
 
     internal BugReport(string mod, string? game, string connection, string? scene, string? previousScene, string[] events) {
         var context = new List<string> {
@@ -19,36 +21,42 @@ internal sealed class BugReport {
             $"Scene: {SafeScene(scene)}"
         };
         if (previousScene != null && previousScene != scene) context.Add($"Last gameplay scene: {SafeScene(previousScene)}");
+        _scene = SafeScene(previousScene ?? scene);
         _context = context.ToArray();
         _events = events.Length == 0 ? ["No recent SSMP diagnostic events."] : events;
     }
 
-    internal IEnumerable<string> Lines => _context.Concat(_events);
+    internal string Text => string.Join("\n", _context.Concat(_events));
 
-    internal string Text => string.Join("\n", Lines);
-
-    internal string CreateIssueUrl(bool chinese, bool includeDiagnostics) {
-        const string title = "[Bug] ";
+    internal (string Url, string[] Lines, int Omitted) CreateDraft(bool chinese, bool includeDiagnostics, string summary) {
+        summary = summary.Trim();
+        if (summary.Length > MaxSummaryLength) summary = summary[..MaxSummaryLength];
+        if (summary.Length > 0 && char.IsHighSurrogate(summary[^1])) summary = summary[..^1];
+        var fallback = includeDiagnostics && _scene != "Unknown" ? $"SSMP · {_scene}" : "SSMP";
+        var title = "[Bug] " + (summary.Length > 0 ? summary : fallback);
         var form = chinese
-            ? "### 发生了什么\n\n\n### 如何复现\n\n\n### 预期结果\n\n"
-            : "### What happened?\n\n\n### Steps to reproduce\n\n\n### Expected result\n\n";
-        var prefix = $"{IssueUrl}?title={Uri.EscapeDataString(title)}&body=";
-        var url = prefix + Uri.EscapeDataString(form);
-        if (!includeDiagnostics) return url;
+            ? $"### 发生了什么\n\n{summary}\n\n### 如何复现\n\n\n### 预期结果\n\n"
+            : $"### What happened?\n\n{summary}\n\n### Steps to reproduce\n\n\n### Expected result\n\n";
+        var url = $"{IssueUrl}?title={Uri.EscapeDataString(title)}&body={Uri.EscapeDataString(form)}";
+        if (!includeDiagnostics) return (url, [], 0);
 
         var heading = chinese ? "SSMP 诊断" : "SSMP diagnostics";
-        var details = $"<details>\n<summary>{heading}</summary>\n\n";
-        for (var count = _events.Length; count >= 0; count--) {
-            var lines = _context.Concat(_events.Skip(_events.Length - count)).Select(line => $"    {line}");
-            var omitted = count == _events.Length ? "" : chinese
-                ? "\n\n更早的记录可从游戏中复制或导出。"
-                : "\n\nOlder entries can be copied or exported from the game.";
-            var body = $"{form}\n{details}{string.Join("\n", lines)}{omitted}\n\n</details>";
-            var candidate = prefix + Uri.EscapeDataString(body);
-            if (candidate.Length <= MaxUrlLength) return candidate;
+        var prefix = url + Uri.EscapeDataString($"\n<details>\n<summary>{heading}</summary>\n\n    " +
+            string.Join("\n    ", _context));
+        var end = Uri.EscapeDataString("\n\n</details>");
+        var note = Uri.EscapeDataString(chinese
+            ? "\n\n更早的记录可从游戏中复制或导出。"
+            : "\n\nOlder entries can be copied or exported from the game.");
+        var entries = _events.Select(line => Uri.EscapeDataString("\n    " + line)).ToArray();
+        var length = prefix.Length + entries.Sum(entry => entry.Length) + end.Length;
+        var omitted = 0;
+        while (length > MaxUrlLength && omitted < entries.Length) {
+            if (omitted == 0) length += note.Length;
+            length -= entries[omitted++].Length;
         }
-
-        return url;
+        if (length > MaxUrlLength) return (url, [], omitted);
+        var draft = prefix + string.Concat(entries.Skip(omitted)) + (omitted > 0 ? note : "") + end;
+        return (draft, _context.Concat(_events.Skip(omitted)).ToArray(), omitted);
     }
 
     private static string VersionText(string? value) => Version.TryParse(value, out var version) ? version.ToString() : "Unknown";
