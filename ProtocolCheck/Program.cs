@@ -25,6 +25,7 @@ internal static class Program {
         ("--mod-updates", ModUpdatesCheck.Run),
         ("--room-rejoin", RoomRejoinCheck.Run),
         ("--bay-encounters", BayEncounterCheck.Run),
+        ("--fishing", FishingCatchCheck.Run),
         ("--steel-soul-decision", SteelSoulDecisionCheck.Run),
         ("--steel-rescue-team", SteelRescueTeamCheck.Run),
         ("--rescue-view", RescueViewCheck.Run),

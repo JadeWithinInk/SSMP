@@ -304,6 +304,7 @@ internal partial class CoopSave {
         RegisterLavaDeathHooks();
         RegisterMaggotHooks();
         RegisterDeliveryLookHooks();
+        RegisterFishing();
         RegisterOwnCreatureHooks();
         RegisterQuestShopHooks();
         RegisterArrivalHooks();
@@ -821,6 +822,7 @@ internal partial class CoopSave {
     /// </summary>
     /// <param name="notifyPartner">Whether to tell the partner that the local player left the save.</param>
     private void ResetSession(bool notifyPartner) {
+        ResetFishing();
         ResetCoopActions(endSession: true);
         ResetTeammateVitals();
         EncounterDps.ClearHistory();
@@ -890,6 +892,7 @@ internal partial class CoopSave {
     /// when the local player leaves the scene of its fight.
     /// </summary>
     private void OnActiveSceneChanged(Scene oldScene, Scene newScene) {
+        ResetFishing();
         if (Logging.CombatSurvey.Enabled) ResetSurveyWaits("scene_exit");
         ResetCreatureScene();
         _heldOwnSteps.Clear();
@@ -1154,6 +1157,7 @@ internal partial class CoopSave {
     /// Called when the local player disconnects from the server.
     /// </summary>
     public void OnLocalDisconnect() {
+        ResetFishing();
         ResetCoopActions(endSession: true);
         ResetTeammateVitals();
         EncounterDps.ClearHistory();
@@ -1222,6 +1226,11 @@ internal partial class CoopSave {
     /// ……不用敲环就在，但是我朋友那边需要敲").
     /// </summary>
     public void OnCoopSaveUpdate(CoopSaveUpdate update) {
+        if (update.Kind == CoopSaveUpdateKind.Fishing) {
+            ReceiveFishing(update);
+            return;
+        }
+
         if (update.Kind == CoopSaveUpdateKind.SilkCombo) {
             ReceiveSilkCombo(update);
             return;

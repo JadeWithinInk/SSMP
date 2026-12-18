@@ -1029,6 +1029,17 @@ internal abstract partial class ServerManager {
             return;
         }
 
+        if (update.Kind == CoopSaveUpdateKind.Fishing) {
+            if (string.IsNullOrEmpty(playerData.CurrentScene) || update.Scene != SceneOf(playerData.CurrentScene) ||
+                !Client.Save.FishingFrame.ValidRoute(update)) return;
+            update.PlayerId = id;
+            foreach (var target in GetCoopTargets(id, update.TargetId, update.RoomTargets)) {
+                if (_playerData.TryGetValue(target, out var recipient) && recipient.CurrentScene == playerData.CurrentScene)
+                    _netServer.GetUpdateManagerForClient(target)?.AddCoopSaveUpdateData(update, target);
+            }
+            return;
+        }
+
         if (update.Kind == CoopSaveUpdateKind.PerfectParry) {
             if (!ServerSettings.CoopActions || !ServerSettings.CoopGuard ||
                 string.IsNullOrEmpty(playerData.CurrentScene) || update.Scene != SceneOf(playerData.CurrentScene) ||
