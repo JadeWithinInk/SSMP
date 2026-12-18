@@ -388,6 +388,28 @@ internal readonly record struct StormContact(Guid Token, Vector2 Position) {
     }
 }
 
+internal sealed class PierceSpin {
+    internal const float Window = .54f;
+    internal const float Radius = 1.9f;
+    internal const float Margin = .38f;
+    private const float Interval = .135f;
+    private readonly Dictionary<int, (int Hits, float Next)> _contacts = [];
+
+    internal static float Angle(float age) => 4f * MathF.PI * System.Math.Clamp(age / Window, 0f, 1f);
+
+    internal int Damage(int id, float age) {
+        if (!(age >= 0f && age < Window)) return 0;
+        _contacts.TryGetValue(id, out var target);
+        if (age < target.Next || target.Hits >= 3) return 0;
+        return target.Hits == 2 ? 3 : 2;
+    }
+
+    internal void Confirm(int id, float age) {
+        _contacts.TryGetValue(id, out var target);
+        _contacts[id] = (target.Hits + 1, age + Interval);
+    }
+}
+
 internal sealed class StormMotion(float started, float radius) {
     private ulong _lastContact;
 

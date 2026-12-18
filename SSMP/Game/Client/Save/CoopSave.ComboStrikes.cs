@@ -41,8 +41,22 @@ internal partial class CoopSave {
             !PersonalPlaces.Contains(obj) && !OwnCreatures.FightsCreatures(obj);
     }
 
+    private bool TouchesSpin(Collider2D shape, Vector2 centre, float age, bool right, out Vector2 point) {
+        var angle = PierceSpin.Angle(age);
+        // Limit the narrow phase to the visible half-turn. Check terrain from the carrier.
+        for (var i = 0; i <= 16; i++) {
+            var t = angle + Mathf.PI * (i / 16f - .5f);
+            var edge = centre + new Vector2((right ? 1f : -1f) * Mathf.Cos(t), Mathf.Sin(t)) * PierceSpin.Radius;
+            point = shape.ClosestPoint(edge);
+            if ((point - edge).sqrMagnitude <= PierceSpin.Margin * PierceSpin.Margin &&
+                PierceReachable(centre, Vector2.zero, point)) return true;
+        }
+        point = default;
+        return false;
+    }
+
     private Vector2? StrikeCombo(ComboForm form, Vector2 a, Vector2 b, float radius, int damage, Guid token,
-        bool burst = false) {
+        bool burst = false, PierceSpin? spin = null, float spinAge = 0f, bool right = true) {
         var hero = HeroController.SilentInstance;
         var delta = b - a;
         var length = delta.magnitude;
@@ -57,8 +71,14 @@ internal partial class CoopSave {
                 var along = Vector2.Dot((Vector2) shape.bounds.center - a, delta) / delta.sqrMagnitude;
                 origin += delta * Mathf.Clamp01(along);
             }
-            var point = shape.ClosestPoint(origin);
-            if (form == ComboForm.Pierce && !PierceReachable(a, delta, point)) continue;
+            Vector2 point;
+            if (spin != null) {
+                if (spin.Damage(enemy.GetInstanceID(), spinAge) == 0 ||
+                    !TouchesSpin(shape, a, spinAge, right, out point)) continue;
+            } else {
+                point = shape.ClosestPoint(origin);
+                if (form == ComboForm.Pierce && !PierceReachable(a, delta, point)) continue;
+            }
             if (!_comboTargets.TryGetValue(enemy, out var previous) ||
                 (point - a).sqrMagnitude < (previous.Point - a).sqrMagnitude) {
                 _comboTargets[enemy] = (part, point);
@@ -77,8 +97,11 @@ internal partial class CoopSave {
             if (enemy == null || hit.Part == null || !enemy.isActiveAndEnabled || enemy.isDead || enemy.hp <= 0 ||
                 web != null && !web.Enter(enemy.GetInstanceID(), Time.time)) continue;
             var before = enemy.hp;
-            if (form != ComboForm.Cocoon && (damage <= 0 || !SilkStrike(hero, hit.Part, damage, a.x) ||
+            var id = spin == null ? 0 : enemy.GetInstanceID();
+            var amount = spin?.Damage(id, spinAge) ?? damage;
+            if (form != ComboForm.Cocoon && (amount <= 0 || !SilkStrike(hero, hit.Part, amount, a.x) ||
                     enemy != null && !enemy.isDead && enemy.hp >= before)) continue;
+            spin?.Confirm(id, spinAge);
             if (web != null && _webHits.Count < 4) _webHits.Add(hit.Point);
             if (!nearest.HasValue || (hit.Point - a).sqrMagnitude < (nearest.Value - a).sqrMagnitude) {
                 nearest = hit.Point;

@@ -27,6 +27,7 @@ internal static class SilkComboCheck {
         StormTiming();
         Darts();
         Stormpiercer();
+        CarriedStorm();
         LanceDrill();
         GuardPairing();
         GuardSettlement();
@@ -624,6 +625,23 @@ internal static class SilkComboCheck {
         book.Forget(ComboWire.Self, 10.3f);
         Require(book.Match(10.3f, true, (_, _) => ComboLink.Free) is { Form: ComboForm.Pierce },
             "Two guests lost their pending combo when the scene host stopped playing.");
+    }
+
+    private static void CarriedStorm() {
+        var spin = new PierceSpin();
+        int Hit(int target, float time) {
+            var amount = spin.Damage(target, time);
+            if (amount > 0) spin.Confirm(target, time);
+            return amount;
+        }
+        Require(Hit(1, -.01f) == 0 && Hit(1, 0) == 2 && Hit(1, 0) == 0 && Hit(1, .1f) == 0,
+            "The first carried strike repeated on another collider or before cooldown.");
+        Require(Hit(2, .11f) == 2 && Hit(1, .15f) == 2 && Hit(1, .31f) == 3 && Hit(1, .49f) == 0,
+            "The spin did not cap each target independently at 2 + 2 + 3.");
+        Require(Hit(2, .49f) == 2 && Hit(2, .54f) == 0 && Hit(3, .54f) == 0,
+            "A late contact caught up for missed hits or dealt damage after the window.");
+        Require(new PierceSpin().Damage(1, 0f) == 2 && MathF.Abs(PierceSpin.Angle(.54f) - 4f * MathF.PI) < .001f,
+            "The next crossing inherited hit state or the silk failed to complete two rotations.");
     }
 
     private static void Stormpiercer() {
