@@ -20,7 +20,7 @@ internal sealed partial class SilkComboView() : SilkMesh("SSMP silk resonance", 
     }
 
     internal void Draw(ComboShow show, Vector3 a, Vector3 b, Vector3 c, Vector3 d, float age,
-        StormMotion? motion = null, Vector2 firstDrift = default, Vector2 secondDrift = default) {
+        StormMotion? motion = null, Vector2 firstDrift = default, Vector2 secondDrift = default, Vector2 carrier = default) {
         if (_failed) return;
         var form = show.Form;
         var duration = show.Duration;
@@ -38,7 +38,7 @@ internal sealed partial class SilkComboView() : SilkMesh("SSMP silk resonance", 
             }
             if (form == ComboForm.Pierce) {
                 _rift ??= new VoidRiftView(this);
-                _rift.Draw(a, b, c, burst ? d : b, age + VoidRiftView.TravelTime, age, burst);
+                _rift.Draw(a, b, c, burst ? d : b, age + VoidRiftView.TravelTime, age, burst, carrier);
                 if (_sounded != burst && age < .18f) Chime(form, burst ? d : b, burst);
                 _sounded = burst;
                 return;

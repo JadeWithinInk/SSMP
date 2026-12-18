@@ -81,13 +81,12 @@ internal sealed class StormVisibility {
             _closing = true;
             return;
         }
-        _first = caster.transform.Find(BallPath);
+        _first = null;
         _caster = caster.GetComponent<Renderer>();
         _dart = age < .20f &&
             dart.GetComponent<tk2dSpriteAnimator>()?.CurrentClip?.name is ("Silk Charge" or "Silk Charge Zap")
             ? dart.transform : null;
-        _opacity = 1f - .96f * Mathf.SmoothStep(0f, 1f, age / .04f) *
-            (1f - Mathf.SmoothStep(0f, 1f, (age - .51f) / .16f));
+        _opacity = 1f;
         Register();
     }
 
@@ -140,7 +139,6 @@ internal sealed class StormVisibility {
                 _raised = true;
             }
             if (_dart != null && (camera.cullingMask & (1 << _dart.gameObject.layer)) != 0) {
-                TintSprite(_dart, .43f);
                 HideDash("Effects/Silk Charge Particles");
                 HideDash("Effects/Silk Charge Particles Zap");
                 HideDash("Special Attacks/Silk Charge DashBurst/ball_effects");

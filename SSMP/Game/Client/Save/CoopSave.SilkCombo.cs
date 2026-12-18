@@ -14,6 +14,7 @@ internal partial class CoopSave {
         internal readonly SilkComboView View = new();
         internal readonly StormMotion? Storm = show.LiveStorm ? new(started, show.Radius) : null;
         internal readonly StormVisibility? Visibility = show.LiveStorm ? new() : null;
+        internal readonly PierceSpin? Spin = pair != null && show.Form == ComboForm.Pierce ? new() : null;
         internal LanceAttack? Lance;
         internal LanceContact NailTarget;
         internal readonly GuardBattle? Guard = show.Form == ComboForm.StormGuard ? new() : null;
@@ -124,6 +125,9 @@ internal partial class CoopSave {
         return _rescue == null && hero.isActiveAndEnabled && !hero.cState.dead && !hero.cState.hazardDeath &&
             !hero.cState.hazardRespawning && !hero.cState.transitioning && PlayerData.instance.health > 0;
     }
+
+    private bool PierceAlive(ushort id, float now) => id == ComboWire.Self ||
+        _vitals.TryGetValue(id, out var sample) && sample.Read(_playerData[id].LastRoomOrder, now) is { Health: > 0 };
 
     private bool StillCastingStorm(ushort id) => id == ComboWire.Self
         ? _comboCasting == ComboAction.Storm
@@ -289,6 +293,12 @@ internal partial class CoopSave {
         }
         for (var i = _comboEffects.Count - 1; i >= 0; i--) {
             var prior = _comboEffects[i];
+            if (prior.Show.Token == show.Token && show.Form == ComboForm.Pierce &&
+                prior.Show.Form == ComboForm.Pierce && show.Phase != ComboPhase.Stop) {
+                // Live and Burst share one clock and one set of per-enemy contacts.
+                if (show.ReplacesPierceTrail(prior.Show)) prior.Show = show;
+                return;
+            }
             if (prior.Show.Token == show.Token && (prior.Rune != null || show.Form == ComboForm.RuneSurge)) {
                 if (!RuneSurge.Follows(prior.Show, show)) return;
                 if (show.Phase == ComboPhase.Stop) RemoveCombo(i);
@@ -361,10 +371,10 @@ internal partial class CoopSave {
         if (show.LiveStorm && show.Mask != 0) effect.Storm!.Refresh(started, show.Radius, true);
         if (show.Phase == ComboPhase.Burst &&
             show.Form is ComboForm.Storm or ComboForm.Corridor or ComboForm.Pierce or ComboForm.Cocoon or ComboForm.DoubleStitch) {
+            var carrier = show.Form == ComboForm.Pierce && ComboActor(show.First, out var dart)
+                ? (Vector2) SilkHand(dart) : default;
             effect.View.Draw(show, ComboVector(show.A), ComboVector(show.B), ComboVector(show.C), ComboVector(show.D),
-                Time.time - started);
-            if (show.Form == ComboForm.Pierce && ComboActor(show.First, out var dart) &&
-                ComboActor(show.Second, out var caster)) effect.View.SetRiftVisibility(dart, caster, Time.time - started);
+                Time.time - started, carrier: carrier);
         }
     }
 
@@ -527,6 +537,8 @@ internal partial class CoopSave {
                 if (!ComboActor(show.First, out var first) || !ComboActor(show.Second, out var second) ||
                     show.LiveStorm && (_combos.Superseded(show.First, show.FirstCast) ||
                         !show.FromEcho && _combos.Superseded(show.Second, show.SecondCast)) ||
+                    show.Form == ComboForm.Pierce && (fx.Pair is { Cancelled: true } ||
+                        !PierceAlive(show.First, now) || !PierceAlive(show.Second, now)) ||
                     !playing && fx.Includes(ComboWire.Self) && show.Form is not ComboForm.Web ||
                     !silk && show.Form is ComboForm.Web or ComboForm.Sever ||
                     show.LinkedWeb && (host || fx.Includes(ComboWire.Self)) && !show.MatchesLink(WebPartner(show.First)) ||
@@ -582,9 +594,14 @@ internal partial class CoopSave {
                 if (fx.Storm is { } motion)
                     fx.Visibility!.Apply(first, second, motion.Opacity(Time.time), show.Form == ComboForm.Corridor, show.FromEcho);
                 var transfer = show.Form == ComboForm.Cocoon && show.Phase == ComboPhase.Burst && show.Mask != 0;
-                fx.View.Draw(fx.Show, a, b, ComboVector(show.C), ComboVector(show.D), Time.time - fx.Started, fx.Storm,
+                var carrier = show.Form == ComboForm.Pierce ? (Vector2) SilkHand(first) : default;
+                if (host && fx.Spin is { } spin && age < PierceSpin.Window) {
+                    StrikeCombo(ComboForm.Pierce, carrier, carrier, PierceSpin.Radius + PierceSpin.Margin, 0,
+                        show.Token, spin: spin, spinAge: age, right: b.x >= a.x);
+                }
+                fx.View.Draw(fx.Show, a, b, ComboVector(show.C), ComboVector(fx.Show.D), Time.time - fx.Started, fx.Storm,
                     transfer ? (Vector2) SilkHand(first) - a : default,
-                    transfer ? (Vector2) SilkHand(second) - b : default);
+                    transfer ? (Vector2) SilkHand(second) - b : default, carrier);
                 if (show.Form == ComboForm.Pierce) fx.View.SetRiftVisibility(first, second, age);
             }
         } catch (Exception error) {
@@ -623,11 +640,10 @@ internal partial class CoopSave {
                 var bloom = show with {
                     Phase = ComboPhase.Burst,
                     D = ComboPoint(centre),
-                    Radius = 1.9f
+                    Radius = PierceSpin.Radius
                 };
-                StrikeCombo(form, centre, centre, bloom.Radius, 7, bloom.Token, true);
                 SendCombo(bloom, pair);
-                return false;
+                break;
             case ComboForm.Storm:
             case ComboForm.Corridor:
                 return TickStorm(fx, pair, a, b, now);
