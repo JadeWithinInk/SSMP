@@ -132,6 +132,21 @@ internal partial class CoopSave {
     private ComboLink ComboRelation(ushort a, ushort b) {
         if (!ComboActor(a, out var first) || !ComboActor(b, out var second) ||
             !OpenNeedlePath(first.transform, second.transform)) return ComboLink.Blocked;
+        return ComboLinkFor(a, b);
+    }
+
+    private ComboLink EchoRelation(ComboCast wind, ComboCast echo) {
+        if (!ComboActor(wind.Peer, out var first) || !ComboActor(echo.Peer, out var second)) return ComboLink.Blocked;
+        Physics2D.Linecast(ComboVector(wind.Start.Position), ComboVector(echo.End),
+            new ContactFilter2D().NoFilter(), _needleBarriers);
+        foreach (var hit in _needleBarriers) {
+            if (!hit.transform.IsChildOf(first.transform) && !hit.transform.IsChildOf(second.transform) &&
+                BlocksSilk(hit.collider)) return ComboLink.Blocked;
+        }
+        return ComboLinkFor(wind.Peer, echo.Peer);
+    }
+
+    private ComboLink ComboLinkFor(ushort a, ushort b) {
         var now = Time.unscaledTime;
         var linked = a == ComboWire.Self || b == ComboWire.Self
             ? _cross.Joined && !_cross.Suspended && _cross.Peer == (a == ComboWire.Self ? b : a)
@@ -156,13 +171,14 @@ internal partial class CoopSave {
         var link = input.CanWeave && ActionSettings().CoopCrossSilk ? WebPartner(ComboWire.Self) : null;
         PublishCombo(input with {
             LinkPair = link?.Pair,
-            EchoStart = action == ComboAction.Dart ? EchoWindup(false) : null
+            EchoStart = action == ComboAction.Dart ? EchoWindup(false) :
+                action == ComboAction.Storm && _stormWindup is { } t && now - t is >= 0f and <= SilkCombo.EchoGrace ? t : null
         }, link);
     }
 
     private void PublishCombo(ComboInput input, SeenSilk? link) {
         if (IsSceneHost?.Invoke() == true) {
-            _combos.Accept(ComboWire.Self, input, input.Time, Time.unscaledTime, link);
+            AcceptCombo(ComboWire.Self, input, input.Time, Time.unscaledTime, link);
         } else if (IsSceneClient?.Invoke() == true) {
             SendToRoomMembers(input.Packet(_checkKey, _visitRoom, _visit));
         }
@@ -183,6 +199,17 @@ internal partial class CoopSave {
             if (offset == null) return;
             var at = data.PlayTime + offset.Value;
             if (!float.IsFinite(at) || at < _comboSince || now - at is < -.1f or > 1f) return;
+            if (data.StateName == StormContact.Name) {
+                if (host || !StormContact.Read(data, out var contact)) return;
+                var elapsed = Mathf.Max(0f, now - at);
+                foreach (var fx in _comboEffects) {
+                    if (fx.Show.Token != contact.Token || fx.Storm == null ||
+                        !fx.Storm.AcceptContact(data.Sequence, elapsed)) continue;
+                    fx.View.StormBeat(ComboVector(contact.Position), elapsed);
+                    break;
+                }
+                return;
+            }
             if (data.StateName == StormEchoNotice.Name) {
                 if (!host && StormEchoNotice.Read(data, _checkKey, _visitRoom, _visit, out var notice))
                     RememberEcho(notice, at);
@@ -211,7 +238,7 @@ internal partial class CoopSave {
                     return;
                 }
                 var link = input.LinkPair.HasValue && ActionSettings().CoopCrossSilk ? WebPartner(peer) : null;
-                _combos.Accept(peer, input, at, now, link);
+                AcceptCombo(peer, input, at, now, link);
                 return;
             }
             if (!ComboShow.Read(data, _checkKey, _visitRoom, _visit, out var wire) ||
@@ -222,7 +249,13 @@ internal partial class CoopSave {
                 !ActionSettings().CoopCrossSilk) return;
             _comboVersions[show.Token] = data.Sequence;
             _comboReceipts.Enqueue((show.Token, data.Sequence, now + 2f));
+            if (show.LiveStorm && (_combos.Superseded(show.First, show.FirstCast) ||
+                !show.FromEcho && _combos.Superseded(show.Second, show.SecondCast))) return;
             _combos.ObserveStormUse(show, StillCastingStorm);
+            if (show.LiveStorm) {
+                DiscardPriorEchoes(show.First);
+                if (!show.FromEcho) DiscardPriorEchoes(show.Second);
+            }
             ApplyCombo(show, Time.time - Mathf.Max(0f, now - at), null);
             if (_pendingTwinHit?.Granted != null) SettleTwinHit();
         } catch (Exception error) {
@@ -238,6 +271,7 @@ internal partial class CoopSave {
 
     private void ApplyCombo(ComboShow show, float started, ComboPair? pair, LanceAttack? lance = null,
         LanceContact nail = default) {
+        if (show.FromEcho) TakeEcho(show);
         if (_pendingTwinHit is { } pending) pending.Granted ??= pending.Claim.Result(show);
         var impact = show.WebImpact;
         var latency = Time.time - started;
@@ -318,7 +352,7 @@ internal partial class CoopSave {
         }
         var effect = new ComboEffect(show, started, pair) { Lance = lance, NailTarget = nail };
         _comboEffects.Add(effect);
-        TakeEcho(show);
+        if (!show.FromEcho) TakeEcho(show);
         if (show.EchoBeat) ShowEchoBeat(show, latency + show.Lance.Age);
         if (effect.Rune != null) ApplyRunes(effect, show, started);
         if (effect.Guard != null) ApplyStormGuard(effect, show, started);
@@ -415,9 +449,10 @@ internal partial class CoopSave {
         } else if (pair.Form == ComboForm.Pierce) {
             show = show with { A = pair.Entry, B = a.End, C = pair.Eye };
         }
-        if (pair.Form is ComboForm.Pierce or ComboForm.Lance) {
+        if (pair.EchoTwin) show = show with { B = b.End };
+        if (show.CanResonate) {
             show = show with {
-                FromEcho = b.State == ComboAction.StormEnd,
+                FromEcho = pair.EchoTwin || !show.TwinStorm && b.State == ComboAction.StormEnd,
                 EchoBeat = _echoClock.Grant(show, Time.unscaledTime)
             };
         }
@@ -463,6 +498,7 @@ internal partial class CoopSave {
             SettleStormHit();
             TickTwinCocoon();
             if (_comboPlaying && !playing) {
+                _stormWindup = null;
                 _echoAntic = null;
                 ForgetEchoes(ComboWire.Self);
                 _combos.Forget(ComboWire.Self, now);
@@ -477,7 +513,7 @@ internal partial class CoopSave {
             }
             if (host) {
                 while (_combos.Match(now, silk, ComboRelation, StillCastingStorm, StillBinding,
-                    LanceOpen, GuardOpen, RuneOpen) is { } pair)
+                    LanceOpen, GuardOpen, RuneOpen, EchoRelation) is { } pair)
                     BeginCombo(pair);
                 while (_combos.TakeLinkedWeb(WebPartner) is { } web) {
                     if (silk) BeginLinkedWeb(web);
@@ -489,6 +525,8 @@ internal partial class CoopSave {
                 var fx = _comboEffects[i];
                 var show = fx.Show;
                 if (!ComboActor(show.First, out var first) || !ComboActor(show.Second, out var second) ||
+                    show.LiveStorm && (_combos.Superseded(show.First, show.FirstCast) ||
+                        !show.FromEcho && _combos.Superseded(show.Second, show.SecondCast)) ||
                     !playing && fx.Includes(ComboWire.Self) && show.Form is not ComboForm.Web ||
                     !silk && show.Form is ComboForm.Web or ComboForm.Sever ||
                     show.LinkedWeb && (host || fx.Includes(ComboWire.Self)) && !show.MatchesLink(WebPartner(show.First)) ||
@@ -529,7 +567,7 @@ internal partial class CoopSave {
                 if (show.Phase == ComboPhase.Live && show.Form is not (ComboForm.Cross or ComboForm.Pierce or ComboForm.DoubleStitch) &&
                     !(show.LiveStorm && show.Mask != 0)) {
                     a = SilkHand(first);
-                    b = SilkHand(second);
+                    if (!show.FromEcho || !show.LiveStorm) b = SilkHand(second);
                 }
                 if (host && show.Form == ComboForm.Web) {
                     if (fx.Pair is { Cancelled: true }) {
@@ -541,7 +579,8 @@ internal partial class CoopSave {
                     foreach (var hit in _webHits) SendCombo(show.WithWebHit(ComboPoint(hit), age), fx.Pair);
                 } else if (fx.Pair is { } active && show.Phase == ComboPhase.Live &&
                     !TickComboHit(fx, active, a, b, age, now)) continue;
-                if (fx.Storm is { } motion) fx.Visibility!.Apply(first, second, motion.Opacity(Time.time));
+                if (fx.Storm is { } motion)
+                    fx.Visibility!.Apply(first, second, motion.Opacity(Time.time), show.Form == ComboForm.Corridor, show.FromEcho);
                 var transfer = show.Form == ComboForm.Cocoon && show.Phase == ComboPhase.Burst && show.Mask != 0;
                 fx.View.Draw(fx.Show, a, b, ComboVector(show.C), ComboVector(show.D), Time.time - fx.Started, fx.Storm,
                     transfer ? (Vector2) SilkHand(first) - a : default,
@@ -613,11 +652,21 @@ internal partial class CoopSave {
     }
 
     private bool TickStorm(ComboEffect fx, ComboPair pair, Vector2 a, Vector2 b, float now) {
-        var show = fx.Show;
+        var show = fx.Show with { EchoBeat = false };
         var left = a;
         var right = b;
         if (show.Form == ComboForm.Storm) left = right = (a + b) * .5f;
-        if (pair.FinalWave) {
+        if (pair.EchoTwin) {
+            var age = fx.Storm!.Age(Time.time);
+            if (pair.FoldEcho(age)) {
+                if (show.Mask == 0) SendCombo(show with { Mask = 2, A = ComboPoint(a), B = ComboPoint(b) }, pair);
+                if (fx.Storm.Fold(Time.time) >= 1f) {
+                    SendCombo(show with { Phase = ComboPhase.Stop }, pair);
+                    return false;
+                }
+                return true;
+            }
+        } else if (pair.FinalWave) {
             var wave = show with {
                 Phase = ComboPhase.Burst,
                 A = ComboPoint(a),
@@ -629,7 +678,7 @@ internal partial class CoopSave {
             SendCombo(wave, pair);
             return false;
         }
-        if (pair.EndedStorm != 0) {
+        if (!pair.EchoTwin && pair.EndedStorm != 0) {
             if (pair.A.State == ComboAction.StormEnd && now - pair.A.Changed > .45f ||
                 pair.B.State == ComboAction.StormEnd && now - pair.B.Changed > .45f) {
                 SendCombo(show with { Phase = ComboPhase.Stop }, pair);
@@ -650,8 +699,13 @@ internal partial class CoopSave {
             SendCombo(show, pair);
         }
         if (Time.time >= fx.NextHit) {
-            fx.NextHit = Time.time + .28f;
-            StrikeCombo(show.Form, left, right, show.Radius, 4, show.Token);
+            fx.NextHit = Time.time + SilkCombo.StormInterval;
+            var impact = StrikeCombo(show.Form, left, right, show.Radius, 4, show.Token);
+            fx.View.StormBeat(impact);
+            if (impact is { } point) {
+                var contact = new StormContact(show.Token, ComboPoint(point));
+                SendToRoomMembers(contact.Packet(_checkKey, _visitRoom, _visit, GuardClock.RunId, ++_comboRevision, now));
+            }
         }
         return true;
     }

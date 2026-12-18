@@ -20,7 +20,13 @@ internal sealed partial class SilkComboView {
         private Vector2 _centre, _axis, _normal;
         private float _angle, _half, _radius, _age, _fold, _pulse, _extension, _opacity;
 
-        internal void Draw(ComboShow show, float age, StormMotion? motion, float fold, float fade) {
+        private float _strike;
+        private readonly Vector2[] _spine = new Vector2[Steps + 1];
+        private readonly float[] _weights = new float[Steps + 1];
+        private readonly float[] _light = new float[Steps + 1];
+
+        internal void Draw(ComboShow show, float age, StormMotion? motion, float fold, float fade,
+            float beatAge, Vector2? contact) {
             _axis = mesh._axis;
             _normal = mesh._normal;
             _half = mesh._half;
@@ -41,11 +47,25 @@ internal sealed partial class SilkComboView {
             _opacity = fade * (1f - fold * fold);
             _pulse = motion?.GrowthAge(now) ?? float.PositiveInfinity;
             _extension = 1f - Ease(_pulse / .18f);
+            _strike = 1f - Ease(beatAge / .10f);
             var remaining = show.Mask switch { 1 => _half, 2 => -_half, _ => 0f };
             if (corridor) {
                 Corridor(remaining);
             } else {
                 Vortex(remaining);
+            }
+            if (contact is { } spot && beatAge < .10f) {
+                if (corridor) {
+                    var k = 1f - Ease(beatAge / .089f);
+                    for (var sign = -1; sign <= 1; sign += 2) {
+                        var dir = Dir(_angle + sign * .48f);
+                        var v = dir * (_radius * (.52f + .34f * Flow(beatAge / .09f)));
+                        var bow = Perp(dir) * .19f;
+                        Lash(spot - v, spot - bow, spot + bow, spot + v, .235f * k, k * .88f, true);
+                        Lash(spot - v, spot - bow, spot + bow, spot + v, .105f * k, k);
+                    }
+                }
+                Contact(spot, beatAge);
             }
         }
 
@@ -144,148 +164,265 @@ internal sealed partial class SilkComboView {
             }
         }
 
-        private void Meeting(bool corridor) {
-            var t = Clamp01(_age / .178f);
-            var intensity = (1 - Ease((_age - .074f) / .11f)) * (1 - _fold);
-            if (intensity <= .004f) return;
-            var end = .52f + .48f * Flow(t);
-            for (var side = -1; side <= 1; side += 2) {
-                var from = Local(side * _half, 0);
-                var back = Local(side * (_half + 1.65f), -side * 1.81f);
-                var over = Local(side * .42f, -side * (corridor ? 2.6f : 2.1f));
-                var to = Local(-side * _half, side * .27f);
-                for (var i = 0; i <= Steps; i++) {
-                    var u = i / (float) Steps;
-                    var q = Lerp(.36f * t, end, u);
-                    _path[i] = Bezier(from, back, over, to, q);
-                    _weight[i] = Pow(Max(0, Sin(PI * u)), .73f);
-                    _depth[i] = .81f + .19f * u;
-                }
-                Curve(.108f, White, intensity);
-                var p = _path[Steps - 2];
-                Flick(p, (p - _path[Steps - 4]).normalized, .8f, .058f, intensity);
+        private void Contact(Vector2 where, float elapsed) {
+            var flash = 1f - Ease(elapsed / .10f);
+            var t = Flow(elapsed / .10f);
+            var dir = Dir(_angle + .49f);
+            Flick(where, dir, 1.55f * (.63f + .55f * t), .102f * flash, flash);
+            Flick(where, Dir(_angle - .87f), .94f, .081f * flash, flash);
+            for (var i = 0; i < 7; ++i) {
+                var ray = Dir(i * 2.39f);
+                var u = .3f + Seed(5 + i);
+                var p = where + ray * (t * u);
+                Line(p, p + ray * (.87f * u), .067f * flash, 0f, Alpha(White, flash), Alpha(Moon, 0));
             }
-            Knot(_centre, 1 - Ease((_age - .012f) / .09f), .68f);
+        }
+
+        private void Blade(float width, float strength, float split, int threads) {
+            if (strength < .012f) return;
+            for (var i = 0; i <= Steps; ++i) {
+                _spine[i] = _path[i];
+                _weights[i] = _weight[i];
+                _light[i] = _depth[i];
+            }
+            for (var part = 0; part < threads; ++part) {
+                var side = (part == 0 ? 1f : -1f);
+                for (var i = 0; i <= Steps; ++i) {
+                    var u = i / (float) Steps;
+                    var tangent = (_spine[Min(i + 1, Steps)] - _spine[Max(i - 1, 0)]).normalized;
+                    var spread = (.07f + Square(1f - u)) * (1f - Ease((u - .81f) / .19f));
+                    var lace = .76f + .52f * Sin(7.84f * u + .45f * part + 7f * _age);
+                    _path[i] = _spine[i] + Perp(tangent) * (side * split * spread * lace);
+                    _depth[i] = _light[i] * (.72f + .28f * u);
+                    _weight[i] = Pow(Max(0, Sin(u * PI)), .56f);
+                }
+                Curve(part == 0 ? .053f : .032f, Moon, strength * (part == 0 ? .88f : .62f));
+            }
+            for (var i = 0; i <= Steps; ++i) {
+                _path[i] = _spine[i];
+                _weight[i] = _weights[i];
+                _depth[i] = _light[i];
+            }
+            Curve(width * 1.29f + .021f, Ink, .77f * strength, 0f);
+            Curve(width, White, strength, .56f);
+            const int head = Steps - 10;
+            var axis = (_path[head + 2] - _path[head - 2]).normalized;
+            Flick(_path[head], axis, width * 2.54f, width * .24f, strength * .87f);
+        }
+
+        private static float Edge(float u) =>
+            Pow(Max(0f, Sin(PI * u)), .64f) *
+            (.13f + .59f * u + 1.78f * Exp(-Square((u - .79f) * 5.4f)));
+
+        private void Spiral(Vector2 origin, float r, float turn, float tilt, float inclination,
+            float arc, float width, float opacity, int threads, float sweep, float hook) {
+            var x = Dir(_angle + inclination);
+            var y = Perp(x);
+            for (var i = 0; i <= Steps; ++i) {
+                var u = i / (float) Steps;
+                var a = turn - sweep * arc * (1f - u);
+                var edge = .985f - hook * Square(1f - u) - .15f * Ease((u - .80f) / .20f);
+                var flutter = .044f * Sin(3f * a + 5.5f * _age);
+                var lift = tilt * Sin(a) + flutter;
+                _path[i] = origin + (x * Cos(a) + y * lift) * (r * edge);
+                _weight[i] = Edge(u);
+                _depth[i] = (.51f + .49f * Ease(u)) * (.86f + .14f * Sin(a));
+            }
+            Blade(width, opacity, r * .18f, threads);
+        }
+
+        private void Meeting(float span, float r) {
+            var t = Clamp01(_age / .155f);
+            if (t >= 1f || _fold > 0f) return;
+            var strength = 1f - Ease((t - .32f) / .68f);
+            for (var i = -1; i <= 1; i += 2) {
+                var a = Local(i * span, 0f);
+                var b = Local(i * (span + r * .34f), -i * r * .67f);
+                var c = Local(-i * .35f * span, -i * r * .29f);
+                var tip = Local(-i * span * Flow(t), i * r * .14f);
+                Lash(a, b, c, tip, .13f, strength);
+                Lash(a, b + _normal * (.24f * i), c, tip, .043f, strength * .76f);
+            }
+            Knot(_centre, strength, .68f + .39f * Sin(t * PI));
         }
 
         private void Vortex(float remaining) {
-            var joining = Ease(_age / .122f);
-            var fade = 1f - _fold;
-            var intensity = .36f + .64f * joining;
-            var r = _radius * (.72f + .28f * joining) * (1 - .87f * _fold);
-            _centre += _axis * (remaining * Ease((_fold - .62f) / .38f));
-            Glow(_centre, r * .94f, r * .85f, Alpha(Smoke, .16f * intensity * fade));
-            Meeting(false);
-            for (var strand = 0; strand < 3; strand++) {
-                Orbit(strand, r, fade, intensity);
-            }
-
-            for (var i = 0; i < 2; i++) {
-                var s = i == 0 ? 1f : -1f;
-                var phase = _age * 9.35f + s * 2.62f;
-                var reach = 1.90f + .26f * Sin(_age * 5.32f + i);
-                for (var j = 0; j <= Steps; j++) {
-                    var u = j / (float) Steps;
-                    var a = phase + reach * (u - .5f);
-                    var bend = (1 - .25f * Square(1 - u)) * (.987f - .075f * Sin(4.26f * u + _age * 2f));
-                    _path[j] = Polar(a, r * bend);
-                    _weight[j] = Pow(Max(0, Sin(PI * u)), .92f) * (.49f + u);
-                    _depth[j] = 1f;
+            var pull = Ease(_fold);
+            _centre += _axis * (remaining * pull);
+            var grow = Flow(_age / .105f);
+            var r = _radius * (.49f + .51f * grow) * (1f - .86f * pull);
+            var power = .50f + .50f * grow;
+            var beat = Repeat(_age / .28f, 1f);
+            var whip = Sin(Tau * beat) * .31f;
+            var flare = .85f + .15f * _strike;
+            var cut = (1f + .46f * _strike + .21f * _extension) * power;
+            Glow(_centre, r * .97f, r * .82f, Alpha(Smoke, .12f * power));
+            Meeting(_half, r);
+            var spin = Tau * _age;
+            Spiral(_centre, r * .95f, 4.68f * spin + 1.22f + whip, .79f + .10f * Sin(8f * _age),
+                .64f + .45f * Sin(4.2f * _age), 3.36f, .245f * cut, power, 2, 1f, .58f);
+            Spiral(_centre, r * (.98f - .052f * Sin(9f * _age)), 4.13f - spin * 4.21f - whip,
+                .72f + .17f * Cos(5.66f * _age), -.62f + .38f * Sin(6.9f * _age), 3.53f,
+                .214f * cut, power, 2, -1f, .63f);
+            Spiral(_centre, r * (.87f + .08f * _strike), 4.08f * spin + 3.86f + whip, .48f + .14f * Sin(8f * _age),
+                1.22f + .7f * Sin(4.7f * _age), 2.88f, .153f * cut, power * .92f, 2, 1f, .48f);
+            for (var blade = 0; blade < 3; ++blade) {
+                var angle = 2.62f * spin + Tau * blade / 3f - .33f;
+                var extent = 1.27f + .65f * _strike;
+                for (var i = 0; i <= Steps; ++i) {
+                    var u = i / (float) Steps;
+                    _path[i] = Polar(angle + extent * u, r * (.80f + .208f * Sin(PI * u) + .031f * _strike));
+                    _depth[i] = 1;
+                    _weight[i] = Edge(u);
                 }
-                Curve(.255f, Ink, intensity * .87f, 0);
-                for (var j = 0; j <= Steps; j++) _path[j] = Vector2.Lerp(_path[j], _centre, .018f);
-                Curve(.079f, White, intensity * .95f);
+                Curve(.119f, Ink, .64f * power, 0f);
+                Curve(.067f + .078f * _strike + .07f * _extension, White, power * flare, .72f);
             }
-            if (_pulse < .18f) {
-                var t = _pulse / .18f;
-                for (var side = -1; side <= 1; side += 2) {
-                    var a = Local(side * _half * fade, 0);
-                    var end = Polar((side == 1 ? 0 : PI) + _age * 3.65f, r * .98f);
-                    var tangent = Perp((end - _centre).normalized);
-                    var bow = (end + _centre) * .5f + tangent * (side * .62f * r);
-                    var start = Vector2.Lerp(a, end, Ease(t));
-                    var bend = Vector2.Lerp(bow, end, Ease(t));
-                    var w = .076f * (1 - t);
-                    Lash(start, bend - tangent * .62f, bend + tangent * .32f, end, w, .92f * intensity);
-                }
+            for (var sign = -1; sign <= 1; sign += 2) {
+                var a = Local(_half * sign * (1f - pull), 0);
+                var theta = -_age * 14.75f + (sign == 1 ? 0f : PI);
+                var d = Polar(theta, r * .81f);
+                var b = Local(sign * .85f * r, sign * .42f * r);
+                var c = Polar(theta + 1.09f, r);
+                Lash(a, b, c, d, .054f + .056f * _extension, power * .91f);
             }
-            Dust(r, intensity * fade);
+            Dust(r, power * (1f - pull));
         }
 
         private void Corridor(float remaining) {
-            var merge = Ease(_age / .138f);
-            var retract = Ease(_fold);
-            var width = _radius * (.43f + .57f * merge) * (1f - .78f * retract);
-            var intensity = (.68f + .32f * merge) * (1 - retract * retract);
-            var span = _half * (1 - retract);
-            Meeting(true);
-            _centre += _axis * (remaining * Ease((_fold - .56f) / .44f));
-            Glow(_centre, span + width, width, Alpha(Smoke, .19f * intensity), _angle);
-            var lead = Flow(_age / .156f);
-            for (var s = -1; s <= 1; s += 2) {
-                var speed = s == 1 ? 12.78f : 11.54f;
-                var beat = _age * speed + (s == 1 ? .35f : 1.83f);
-                var sweep = Repeat(beat / Tau, 1f);
-                var snap = Ease((sweep - .32f) / .125f) * (1 - Ease((sweep - .48f) / .25f));
-                var from = Local(-s * span, 0);
-                var to = Local(s * span, 0);
-                for (var i = 0; i <= Steps; i++) {
+            var shrink = Ease(_fold);
+            _centre += _axis * (remaining * shrink);
+            var span = _half * (1f - shrink);
+            var rise = Flow(_age / .097f);
+            var scale = (.66f + .34f * rise) * (1f - .82f * shrink);
+            var strength = (.72f + .28f * rise) * (1f - .55f * shrink);
+            var beat = Repeat(_age, .28f);
+            var spin = _age * Tau;
+            var height = Lerp(2.8f, 4f, InverseLerp(1.65f, 2.7f, _radius)) * scale;
+            var snap = _strike * _strike;
+            var recoil = Exp(-Square((beat - .090f) / .045f));
+            var outer = height * (1f - .38f * snap + .07f * recoil);
+            var core = height * (.78f - .62f * snap + .11f * recoil);
+            var phase = Tau * (_age * 2.31f + .051f * Sin(Tau * beat / .28f));
+            Meeting(span, height * .77f);
+            Glow(_centre, span, outer * .84f, Alpha(Smoke, .105f * strength), _angle);
+            for (var sign = -1; sign <= 1; sign += 2) {
+                var anchor = Local(-sign * span, 0f);
+                var angle = spin * 3.91f * sign + .84f * sign;
+                var size = 1.40f * Min(2.62f, _radius * scale * (.95f + .089f * Sin(spin * 4.52f) + .12f * _strike));
+                Spiral(anchor, size, angle, .88f, .38f * sign, 3.66f, .221f * strength,
+                    strength, 1, sign, .48f);
+                Spiral(anchor, size * 1.14f, angle + PI, .60f, -.77f * sign, 3.14f, .139f * strength,
+                    strength * .84f, 1, sign, .63f);
+
+                for (var i = 0; i <= Steps; ++i) {
                     var u = i / (float) Steps;
-                    var x = Lerp(-s * span, s * span, u * lead);
-                    var taper = Max(0f, Sin(PI * u));
-                    var envelope = Pow(taper, .58f);
-                    var curve = Sin(PI * (u * 1.39f - .18f) + beat) * .94f +
-                        .22f * Sin(PI * (u * 2.43f + .06f) - beat * .93f);
-                    var y = s * curve * width * envelope * (1f - .84f * snap);
-                    _path[i] = Local(x, y);
-                    var head = Exp(-Square((sweep * 1.24f - .13f - u) * 6.7f));
-                    _depth[i] = .52f + .48f * envelope;
-                    _weight[i] = Pow(taper, .41f) * (.62f + 1.46f * head + .74f * snap);
+                    var envelope = Max(0f, Sin(PI * u));
+                    var wave = Sin(Tau * u - phase + .57f * sign);
+                    var front = Exp(-Square((u - Repeat(_age * 3.57f + (sign > 0 ? 0f : .33f), 1f)) * 5f));
+                    var x = span * (2f * u - 1f) + .22f * size * Sin(Tau * u);
+                    var y = outer * (.18f + .79f * Pow(envelope, .65f)) * (.96f + .09f * wave);
+                    _path[i] = Local(sign * x, sign * y);
+                    _depth[i] = (.72f + .22f * wave) * strength;
+                    _weight[i] = Pow(envelope, .46f) * (.56f + .86f * front + .41f * _extension);
                 }
-                Curve(.23f, Ink, .5f * intensity, 0f);
-                Curve(.107f, White, intensity);
-                var index = Clamp((int) (Steps * (sweep * 1.24f - .13f)), 3, Steps - 3);
-                var direction = (_path[index + 2] - _path[index - 2]).normalized;
-                Flick(_path[index], direction, 1.82f, .072f, intensity * Sin(sweep * PI));
-                if (snap > .24f) Glow(_centre, span * .9f, .43f, Alpha(White, .42f * snap * intensity), _angle);
-                var w = width * (.92f + .079f * Sin(beat * 1.61f));
-                var twist = beat * .64f + s * .41f;
-                var drift = Sin(twist) * width * .22f;
-                for (var i = 0; i <= Steps; i++) {
+                Curve(.195f, Ink, .71f, 0f);
+                Curve(.110f, Moon, .99f, .89f);
+                for (var i = 0; i <= Steps; ++i) {
                     var u = i / (float) Steps;
-                    var edge = Sin(PI * u);
-                    var x = Lerp(-span * s, span * s, u) + s * w * .29f * Sin(PI * 2f * u);
-                    var y = s * w * (.23f + .70f * edge + .19f * Sin(u * PI * 2.2f + twist) * edge) + drift;
-                    _path[i] = Local(x, y);
-                    _depth[i] = .74f + .24f * Sin(beat * 1.24f + u * 6.28f);
-                    _weight[i] = Pow(Max(0f, edge), .46f) * (.54f + .63f * edge + .61f * _extension);
+                    _path[i] += _normal * (sign * outer * (.065f * Sin(u * 8.4f - phase) - .046f));
                 }
-                Curve(.086f, Moon, intensity);
-                var baseY = _normal * (s * w);
-                var along = _axis * s * w;
-                for (var k = 0; k < 2; k++) {
-                    var sign = k == 0 ? 1f : -1f;
-                    var launch = to - along * (.32f + .66f * Sin(twist));
-                    var thread = Vector2.Lerp(to, from, .32f + .16f * Sin(twist * 1.2f + k));
-                    var neck = to + along * (1.31f + .16f * Cos(twist + k)) + baseY * (.93f * sign);
-                    var elbow = to + along * .84f - baseY * (1.56f * sign);
-                    Lash(launch, neck, elbow, thread, k == 0 ? .10f : .046f, intensity * (k == 0 ? .96f : .70f));
+                Curve(.038f, White, .73f, .63f);
+
+                for (var i = 0; i <= Steps; ++i) {
+                    var u = i / (float) Steps;
+                    var theta = Tau * (1.05f * u - .02f) - phase;
+                    var depth = Cos(theta) * sign;
+                    var x = span * (2f * u - 1f);
+                    var envelope = Max(0f, Sin(PI * u));
+                    var y = core * (.69f + .31f * envelope) * Sin(theta);
+                    _path[i] = Local(x, sign * y);
+                    _depth[i] = strength * (.68f + .31f * depth);
+                    _weight[i] = Pow(envelope, .42f) * (.95f + .46f * depth);
                 }
-                if (_pulse < .19f) {
-                    var u = Flow(_pulse / .19f);
-                    var spot = Vector2.Lerp(from, to, u) + baseY * (.48f * Sin(PI * u));
-                    Flick(spot, _axis * s, 1.66f, .097f, intensity * (1 - u * u));
+                Curve(.182f, Ink, .70f, 0f);
+                Curve(.098f, White, .93f, .75f);
+                for (var k = 0; k < 2; ++k) {
+                    var cycle = Repeat(beat + k * .14f + .058f - (sign > 0 ? 0f : .009f), .28f);
+                    var tip = cycle / .108f;
+                    var tail = Max(0f, tip - .78f);
+                    if (tail >= 1f) continue;
+                    var end = Min(1f, tip);
+                    var fade = Ease((end - tail) / .19f);
+                    for (var i = 0; i <= Steps; ++i) {
+                        var u = i / (float) Steps;
+                        var x = Lerp(tail, end, u);
+                        var envelope = .64f + .36f * Sin(PI * x);
+                        var curve = Sin(Tau * (x - .016f) + .21f * sign + .25f * Sin(phase));
+                        var y = core * (k == 0 ? 1f : -1f) * envelope *
+                            (1.08f * curve + .074f * Sin(u * 4.2f + .42f * sign));
+                        _path[i] = Local(sign * span * (2 * x - 1f), y);
+                        _depth[i] = .68f + .32f * u;
+                        _weight[i] = Edge(u);
+                    }
+                    Blade((.296f + .101f * _strike) * fade, strength * fade, core * .39f, 2);
+                }
+                var cross = Ease((beat - .061f) / .049f) * (1f - Ease((beat - .156f) / .091f));
+                if (cross > .01f) {
+                    var left = Local(-span * .87f, -outer * .61f * sign);
+                    var right = Local(span * .87f, outer * .61f * sign);
+                    var bend = _normal * outer * (.71f + .22f * Sin(beat * 34f)) * sign;
+                    Lash(left, left - bend, right + bend, right, .246f, .70f * cross, true);
+                    Lash(left, left - bend, right + bend, right, .117f, .94f * cross);
+                }
+                if (_strike > 0f) {
+                    var z = sign * height * (.11f + .64f * (1f - _strike));
+                    var a = Local(-sign * (span + .33f * size), z);
+                    var d = Local(sign * (span + .33f * size), -z);
+                    Lash(a, Local(-sign * span * .35f, .12f * z), Local(sign * span * .35f, -.12f * z), d,
+                        .184f * _strike, _strike);
                 }
             }
-            Dust(width, intensity, span);
+            if (_strike > 0f) Flick(_centre, _axis, span * .93f, _radius * .092f, _strike);
+            Dust(outer * .95f, strength, span);
+        }
+
+        private void Shear(float age, float fade) {
+            var close = Ease(age / .088f);
+            var burst = Flow((age - .054f) / .076f);
+            var retract = Ease((age - .115f) / .24f);
+            var pulse = Exp(-Square((age - .077f) / .047f));
+            var height = 4.15f * (1f - close);
+            var span = _half + _radius * (.51f + .37f * burst);
+            for (var s = -1; s <= 1; s += 2) {
+                var bend = height - .67f * burst;
+                for (var i = 0; i <= Steps; i++) {
+                    var u = i / (float) Steps;
+                    var v = Lerp(-1f + 1.87f * retract, 1f, u);
+                    var envelope = Max(0f, 1f - v * v);
+                    var y = bend * Pow(envelope, .73f) + v * (.45f + .50f * retract);
+                    _path[i] = Local(s * span * v, s * y);
+                    _weight[i] = Pow(Max(0f, Sin(PI * u)), .56f) * (.58f + .94f * u);
+                    _depth[i] = 1f;
+                }
+                Blade(.31f + .145f * pulse, fade, .96f * (1f - .76f * close), 2);
+                var tip = Local(s * span, 0f);
+                var foot = Local(s * span * retract, 0f);
+                Line(foot, tip, .12f + .72f * pulse, 0, Alpha(Ink, .91f * fade), Alpha(Ink, fade));
+                Line(foot, tip, .06f + .39f * pulse, 0, Alpha(White, fade), Alpha(White, fade));
+                Flick(foot, _axis, 1.35f * (1f - retract), .126f, fade);
+                var width = _normal * s * (height * 1.13f + .88f * burst);
+                Lash(foot, foot + width, tip + width * .76f, tip, .091f, fade);
+            }
+            if (pulse > .01f) Flick(_centre, _axis, span, .26f, pulse);
         }
 
         private void Dust(float radius, float alpha, float span = 0f) {
-            var count = span > 0f ? 27 : 23;
+            var count = span > 0f ? 32 : 35;
             for (var i = 0; i < count; i++) {
                 var spin = i % 3 == 0 ? -1f : 1f;
                 var z = Seed(i);
-                var k = Repeat(_age * (1.3f + .94f * z) + i * .39f, 1);
+                var k = Repeat(_age * (3.8f + 2.42f * z) + i * .39f, 1);
                 var bright = Sin(PI * k) * alpha;
                 var edge = .69f + .36f * z + .10f * Sin(_age * 10 + i);
                 Vector2 p, v;
@@ -293,12 +430,12 @@ internal sealed partial class SilkComboView {
                     p = Local((2 * k - 1) * span * spin, radius * edge * Sin(i * 1.47f + _age * 6.2f));
                     v = _axis * spin;
                 } else {
-                    var along = i * 2.39996f + _age * (3f + 3.6f * z) * spin;
+                    var along = i * 2.39996f + _age * (9f + 8.2f * z) * spin;
                     p = Polar(along, radius * edge);
                     v = Dir(along + PI * .50f * spin + _angle);
                 }
                 var w = .028f + .048f * Seed(i + 22);
-                var length = (.16f + .38f * Seed(i * 7)) * (1 + .54f * _extension);
+                var length = (.26f + .63f * Seed(i * 7)) * (1 + .54f * _extension);
                 var black = i % 4 == 0;
                 var tint = black ? Ink : White;
                 Drop(p, v, w, w * 1.42f, tint, bright);
@@ -313,136 +450,27 @@ internal sealed partial class SilkComboView {
         }
 
         private void Release(bool corridor, float age, float progress) {
-            var light = 1 - Ease((age - .021f) / .113f);
-            var fade = 1 - Ease((age - .088f) / .317f);
-            var flare = Flow(age / .133f);
-            var wind = _axis * Max(.3f, _half * .33f);
+            _age = age;
+            var open = Flow(age / .108f);
+            var cut = 1f - Ease((age - .030f) / .104f);
+            var fade = 1f - Ease((age - .088f) / .293f);
+            var r = _radius * (.46f + .54f * open);
             if (corridor) {
-                CorridorCut(progress, light, fade, flare);
+                Shear(age, fade);
             } else {
-                SpiralCut(progress, light, fade, flare);
+                for (var j = 0; j < 3; ++j) {
+                    var start = 1.09f + j * Tau / 3f + open * 1.4f + 4.23f * progress;
+                    Spiral(_centre, r, start, .97f, 0f, (2.33f - .93f * progress) * fade,
+                        .115f + .30f * cut, fade, 2, 1f, .27f);
+                }
+                for (var s = -1; s <= 1; s += 2) {
+                    var a = Polar(.29f + s * .92f, r);
+                    var z = Perp(a) * (.83f * (1f - open) + .10f);
+                    Lash(-a, -z, z, a, .32f * cut, cut);
+                }
             }
-            var dark = 1f - Ease(age / .12f);
-            var shadow = wind * (corridor ? 1.2f : .97f) + _axis * .36f;
-            var height = _normal * .27f * dark;
-            var shade = Alpha(Ink, .94f * dark);
-            mesh.Quad(_centre - shadow, _centre + height, _centre + shadow, _centre - height, shade, shade);
-            Knot(_centre, light, corridor ? 1.15f : 1.54f);
-            if (dark > .01f) {
-                var slash = _axis * Min(1.34f, _half * .67f) + _normal * .19f;
-                var thickness = _normal * (.14f * dark);
-                var lc = _centre - slash;
-                var rc = _centre + slash;
-                var ink = Alpha(Ink, dark);
-                mesh.Quad(lc, _centre + thickness, rc, _centre - thickness, ink, ink);
-                Lash(lc, _centre + thickness * 1.7f, _centre + thickness * .8f, rc, .064f, dark);
-                Lash(lc, _centre - thickness * 1.44f, _centre - thickness * 1.28f, rc, .036f, dark);
-            }
+            Knot(_centre, cut, corridor ? 1.02f : 1.54f);
             Scatter(corridor, progress);
-        }
-
-        private void Orbit(int strand, float radius, float fade, float intensity) {
-            var (turn, theta, tilt, scale, reach, width) = strand switch {
-                0 => (1.34f + _age * 8.75f, .53f + .52f * Sin(_age * 3f), .87f, 1f, 4.78f, .128f),
-                1 => (4.22f - _age * 7.71f, -.81f + .4f * Sin(_age * 3.61f), .63f, .96f, 4.21f, .094f),
-                _ => (3.67f + _age * 10.12f, 1.29f - .7f * Sin(_age * 4.2f),
-                    .39f + .11f * Sin(_age * 5.37f), .89f, 4.05f, .077f)
-            };
-            var spin = strand == 1 ? -1f : 1f;
-            var x = Dir(_angle + theta);
-            var y = Perp(x);
-            var rad = radius * scale;
-            var anchor = Local(-spin * _half * fade, .16f * Sin(_age * 7f));
-            var push = Ease((_age - .011f * strand) / .111f);
-            var sweep = turn - spin * reach;
-            var pulsePosition = .16f + 4.95f * _pulse;
-            for (var i = 0; i <= Steps; i++) {
-                var u = i / (float) Steps;
-                var a = sweep + spin * reach * u;
-                var g = Ease(u / .37f);
-                var sway = Sin(2 * a + .87f * strand + _age * 3.55f);
-                var arc = _centre + rad * (x * Cos(a) + y * (tilt * Sin(a) + .064f * sway));
-                var release = arc + (anchor - arc) * Square(1f - g) * .86f;
-                var eye = _centre + (release - _centre) * (.95f + .04f * Cos(a * 3f + _age * 2.6f));
-                _path[i] = Vector2.Lerp(anchor, eye, push);
-                var front = .5f + .5f * Sin(a);
-                var glint = Exp(-Square((u - .82f) * 8f));
-                var pulseEdge = _pulse < .25f ? Exp(-Square((u - pulsePosition) * 7.5f)) : 0f;
-                _weight[i] = Pow(Max(0, Sin(PI * u)), .54f) * (.38f + .75f * u + glint * .86f + 1.01f * pulseEdge);
-                _depth[i] = (.54f + .46f * front) * (.47f + .53f * g);
-            }
-            if (strand == 1) {
-                Curve(.209f, Ink, .49f * intensity, 0f);
-            }
-            Curve(width, strand == 2 ? Moon : White, intensity * (strand == 2 ? .95f : 1f), 1.08f);
-            const int lead = (int) (Steps * .86f);
-            var dir = (_path[lead + 1] - _path[lead - 1]).normalized;
-            Glow(_path[lead], .86f, .25f, Alpha(White, .62f * intensity), Atan2(dir.y, dir.x));
-            if (_pulse < .172f) {
-                var index = Clamp((int) (pulsePosition * Steps), 2, Steps - 2);
-                var v = (_path[index + 1] - _path[index - 1]).normalized;
-                Flick(_path[index], v, 1.32f, .084f, _extension * .96f);
-            }
-        }
-
-        private void CorridorCut(float progress, float light, float fade, float flare) {
-            var reach = _radius + _half;
-            var up = _normal * _radius;
-            var left = _centre - _axis * reach;
-            var end = _centre + _axis * reach;
-            Glow(_centre, reach * 1.22f, .96f, Alpha(White, .76f * light), _angle);
-            if (light > .001f) {
-                var mid = _normal * (.25f + .13f * light);
-                var flash = Alpha(White, light);
-                mesh.Triangle(left, _centre + mid, _centre - mid, Alpha(Moon, 0), flash, flash);
-                mesh.Triangle(end, _centre + mid, _centre - mid, Alpha(Moon, 0), flash, flash);
-            }
-            for (var s = -1; s <= 1; s += 2) {
-                var opening = up * (s * (1.06f + .21f * flare));
-                var offset = _axis * (.12f * _half * s);
-                var from = Vector2.Lerp(left, end, s < 0 ? .96f : .04f);
-                var to = Vector2.Lerp(end, left, s < 0 ? .96f : .04f);
-                for (var i = 0; i <= Steps; i++) {
-                    var u = i / (float) Steps;
-                    var v = Lerp(Ease(progress) * .72f, 1f, u);
-                    _path[i] = Bezier(from + opening * .16f, from + offset + opening * .42f,
-                        to - offset + opening * 1.67f, to + opening * .06f, v);
-                    _weight[i] = Pow(Max(0, Sin(PI * u)), .62f) * (.48f + .73f * u);
-                    _depth[i] = 1;
-                }
-                Curve(.41f, Ink, .88f * light, 0f);
-                Curve(.083f + .16f * light, White, fade);
-                Lash(from, from + opening * (.20f + .85f * flare), to - opening * (.10f + .95f * flare),
-                    to, .102f, fade * (1 - progress));
-                Flick(s == 1 ? end : left, _axis, 1.25f, .10f, fade);
-            }
-        }
-
-        private void SpiralCut(float progress, float light, float fade, float flare) {
-            for (var sign = -1; sign <= 1; sign += 2) {
-                var phi = _angle + (.56f + progress * 1.79f) + (sign == 1 ? 0f : PI);
-                for (var i = 0; i <= Steps; i++) {
-                    var u = i / (float) Steps;
-                    var v = Lerp(Ease(progress) * .88f, 1f, u);
-                    var a = phi + v * PI * .94f;
-                    var edge = .61f + .387f * Sin(v * 2.17f) + .026f * flare - .04f * progress;
-                    _path[i] = _centre + Dir(a) * _radius * edge;
-                    _weight[i] = Pow(Max(0, Sin(u * PI)), .72f) * (.14f + 1.58f * u);
-                    _depth[i] = 1;
-                }
-                Curve(.43f, Ink, .86f * light, 0f);
-                Curve(.101f + .14f * light, White, fade);
-                for (var i = 0; i <= Steps; i++) _path[i] = Vector2.Lerp(_path[i], _centre, .094f + .094f * flare);
-                Curve(.042f, Moon, fade * .72f);
-            }
-            var extent = _radius * (.46f + .54f * flare);
-            for (var s = -1; s <= 1; s += 2) {
-                var dir = Dir(_angle + s * .51f);
-                var offset = dir * extent;
-                var bend = Perp(dir) * (s * extent * (1f - flare * .81f));
-                Lash(_centre - offset, _centre - offset * .23f + bend, _centre + offset * .13f - bend,
-                    _centre + offset, .21f * light, light);
-            }
         }
 
         private void Scatter(bool corridor, float progress) {

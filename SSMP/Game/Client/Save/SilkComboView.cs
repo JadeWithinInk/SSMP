@@ -11,6 +11,14 @@ internal sealed partial class SilkComboView() : SilkMesh("SSMP silk resonance", 
     private TwinStormView? _storm;
     private TwinCocoonView? _cocoon;
 
+    private float _beatAt = float.NegativeInfinity;
+    private Vector2? _contact;
+
+    internal void StormBeat(Vector2? point, float age = 0f) {
+        _beatAt = Time.time - age;
+        _contact = point;
+    }
+
     internal void Draw(ComboShow show, Vector3 a, Vector3 b, Vector3 c, Vector3 d, float age,
         StormMotion? motion = null, Vector2 firstDrift = default, Vector2 secondDrift = default) {
         if (_failed) return;
@@ -54,7 +62,10 @@ internal sealed partial class SilkComboView() : SilkMesh("SSMP silk resonance", 
             if (form is ComboForm.Storm or ComboForm.Corridor) {
                 _storm ??= new TwinStormView(this);
                 age = motion?.Age(Time.time) ?? age;
-                _storm.Draw(show, age, motion, fold, fade);
+                var elapsed = Time.time - _beatAt;
+                var beat = elapsed < SilkCombo.StormInterval ? elapsed : Mathf.Repeat(age, SilkCombo.StormInterval);
+                var contact = elapsed < StormContact.Lifetime ? _contact - (Vector2) centre : null;
+                _storm.Draw(show, age, motion, fold, fade, beat, contact);
             } else if (form == ComboForm.Cocoon) {
                 _cocoon ??= new TwinCocoonView(this);
                 _cocoon.Draw(show, age, fade, firstDrift, secondDrift);

@@ -17,6 +17,7 @@ internal static class SilkComboCheck {
 
     internal static void Run() {
         StormEcho();
+        EchoTwins();
         Wire();
         DoubleStitchChecks();
         Pairing();
@@ -168,6 +169,11 @@ internal static class SilkComboCheck {
         Require(!ComboInput.Read(windup, 42, "Hall", 3, out _), "An incomplete windup was accepted.");
         windup.Bytes = BitConverter.GetBytes(.45f);
         Require(ComboInput.Read(windup, 42, "Hall", 3, out _), "The windup limit was exclusive.");
+        var storm = winding with { Action = ComboAction.Storm };
+        var legacy = storm with { EchoStart = null };
+        Require(ComboInput.Read(Copy(storm.Packet(42, "Hall", 3)), 42, "Hall", 3, out var fresh) &&
+            fresh == storm && ComboInput.Read(Copy(legacy.Packet(42, "Hall", 3)), 42, "Hall", 3, out var old) &&
+            old == legacy, "A storm lost its windup or required it from an older client.");
         windup.PartCount = (ushort) ComboAction.Silk;
         Require(!ComboInput.Read(windup, 42, "Hall", 3, out _) &&
             (winding with { Action = ComboAction.Silk }).Packet(42, "Hall", 3).Bytes.Length == 0,
@@ -176,7 +182,7 @@ internal static class SilkComboCheck {
         Require(!book.Accept(1, winding with { EchoStart = float.NaN }, 10, 10) &&
             !book.Accept(1, winding with { EchoStart = 9.54f }, 10, 10) &&
             !book.Accept(1, winding with { EchoStart = 10.01f }, 10, 10) &&
-            !book.Accept(1, winding with { Action = ComboAction.Storm }, 10, 10) &&
+            !book.Accept(1, winding with { Action = ComboAction.Extend }, 10, 10) &&
             book.Accept(1, winding with { Action = ComboAction.Silk }, 10, 10) &&
             book.Casts is [{ Start.EchoStart: null }], "A local cast bypassed the windup rules.");
         var web = ComboShow.Empower(new(5, linked, 10), new(7, -57));
@@ -216,6 +222,46 @@ internal static class SilkComboCheck {
         var beat = trail with { EchoBeat = true, FromEcho = true };
         Require(ComboShow.Read(Copy(beat.Packet(42, "Hall", 3, 21, 21, 10)), 42, "Hall", 3, out var combined) &&
             combined == beat, "An echo lost its shared slow-motion flag.");
+        foreach (var form in new[] { ComboForm.Storm, ComboForm.Corridor }) {
+            foreach (var echo in new[] { false, true }) {
+                var twin = beat with { Form = form, FromEcho = echo };
+                Require(ComboShow.Read(Copy(twin.Packet(42, "Hall", 3, 21, 22, 10)), 42, "Hall", 3, out var readTwin) &&
+                    readTwin == twin, "A twin storm lost its resonance or slow-motion flag.");
+            }
+            var relay = beat with { Form = form };
+            guest.ObserveStormUse(relay, _ => true);
+            Require(guest.CanEnterStorm(relay.Second, false) && !guest.CanEnterStorm(relay.First, false) &&
+                !relay.SupersedesWeb(web with { First = relay.Second, Second = relay.First, FirstCast = 13 }) &&
+                relay.SupersedesWeb(web with { First = relay.Second, Second = relay.First, FirstCast = 12 }),
+                "A relayed storm consumed another cast or missed its own.");
+            guest.ReleaseStorms(_ => false);
+        }
+        Require(!ComboShow.Read(Copy((web with { FromEcho = true }).Packet(42, "Hall", 3, 21, 23, 10)),
+            42, "Hall", 3, out _), "A web claimed a storm echo.");
+        var nextWind = new StormEchoNotice(ComboWire.Self, 12, default) { Opening = true };
+        var opening = nextWind.Packet(42, "Hall", 3, 21, 24, 10);
+        opening.PlayerId = 8;
+        opening.TargetId = 3;
+        Require(StormEchoNotice.Read(Copy(opening), 42, "Hall", 3, out var next) &&
+            next is { Owner: 8, Opening: true, Serial: 12 } &&
+            guest.NoteStorm(next.Owner, next.Serial) && guest.Superseded(next.Owner, 11) &&
+            !guest.NoteStorm(next.Owner, 11) && !guest.Superseded(next.Owner, 12),
+            "A delayed echo replaced a newer storm or the start was treated as an eye.");
+        guest.Forget(8, 11);
+        Require(!guest.Superseded(8, 1), "The last storm serial survived a departure.");
+        var contact = new StormContact(beat.Token, new(12, 3));
+        var hitNotice = contact.Packet(42, "Hall", 3, 21, 25, 11);
+        hitNotice.PlayerId = 8;
+        hitNotice.TargetId = 3;
+        var pulse = new StormMotion(10, 1.65f);
+        Require(StormContact.Read(Copy(hitNotice), out var hit) && hit == contact &&
+            !ComboShow.Read(hitNotice, 42, "Hall", 3, out _) && pulse.AcceptContact(25, .01f) &&
+            !pulse.AcceptContact(25, 0f) && !pulse.AcceptContact(24, .02f) && !pulse.AcceptContact(26, .1f),
+            "A duplicate or late contact replayed a hit or replaced the storm.");
+        hitNotice.Part = ComboWire.Input;
+        pulse.Refresh(10.45f, 1.65f, true);
+        Require(!StormContact.Read(hitNotice, out _) && !pulse.AcceptContact(27, 0f),
+            "A client hit marker or a contact after folding was displayed.");
         late.Bytes = [4];
         Require(!ComboShow.Read(late, 42, "Hall", 3, out _), "Unknown echo flags accepted.");
         var cross = trail with { Form = ComboForm.Cross, C = new(1, 4), D = new(3, 2) };
@@ -379,6 +425,90 @@ internal static class SilkComboCheck {
             "A dedicated combo replaced the wrong web.");
     }
 
+    private static void EchoTwins() {
+        var book = new SilkCombo();
+        void Send(ushort peer, ComboInput input) =>
+            Require(book.Accept(peer, input, input.Time, input.Time), $"Lost {input.Action} at {input.Time}.");
+        void Close() {
+            book.Clear(0);
+            Send(1, Cast(ComboAction.Storm, 16, 9));
+            Send(1, Cast(ComboAction.StormEnd, 0, 10));
+        }
+        ComboPair? Match(float now) => book.Match(now, true, (_, _) => ComboLink.Free);
+        Close();
+        var wind = Cast(ComboAction.Storm, 6, 10.7f);
+        Send(2, wind);
+        Require(Match(10.7f) is { Form: ComboForm.Storm, EchoTwin: true, A.Peer: 2, B.End.X: 0f } &&
+            book.EchoStorm(1, 10.7f) == null && !book.CanEnterStorm(2) && Match(10.7f) == null,
+            "A fresh storm could not join a frozen storm eye exactly once at distance six.");
+        Close();
+        var remote = Cast(ComboAction.Storm, 10, 101) with { EchoStart = 100.625f };
+        Require(ComboInput.Read(remote.Packet(42, "Hall", 3), 42, "Hall", 3, out var decoded) &&
+            book.Accept(2, decoded, 11.1f, 11.35f) && Match(11.35f) is { Form: ComboForm.Corridor, EchoTwin: true },
+            "A late storm report lost the windup grace period or used the old casting position.");
+        Close();
+        Send(2, wind);
+        Require(book.Match(10.7f, true, (_, _) => ComboLink.Free,
+            echoLink: (_, _) => ComboLink.Blocked) == null, "A wall between the new cast and the echo was ignored.");
+        var held = book.Match(10.7f, true, (_, _) => ComboLink.Blocked,
+            echoLink: (a, b) => a.Peer == 2 && b.End.X == 0 ? ComboLink.Free : ComboLink.Blocked);
+        Require(held is { } echo && !echo.FoldEcho(.45f) && echo.FoldEcho(.46f) && !echo.Grow &&
+            echo.A.Apply(wind with { Action = ComboAction.StormEnd, Time = 10.76f }) &&
+            echo.FoldEcho(.06f) && !echo.FinalWave, "An echo grew, stopped too late or duplicated the final wave.");
+        foreach (var update in new[] { ComboAction.Extend, ComboAction.StormEnd }) {
+            Close();
+            Send(1, Cast(update, 8, 10.4f, 2));
+            Send(2, wind);
+            Require(book.Superseded(1, 1) && book.EchoStorm(1, 10.7f) == null && Match(10.7f) == null &&
+                book.Accept(1, Cast(ComboAction.Storm, 8, 10.3f, 2), 10.3f, 10.71f),
+                "An early update left an older eye active or prevented the matching start.");
+        }
+        Close();
+        Send(2, wind with { EchoStart = 9.9f, Time = 10.2f });
+        Require(Match(10.2f) is { EchoTwin: true }, "A windup spanning the end of a storm missed its echo.");
+        foreach (var (start, at) in new[] { (9.8f, 9.99f), (10.8f, 10.8f), (10.55f, 11f) }) {
+            Close();
+            Send(2, wind with { EchoStart = start, Time = at });
+            Require(Match(at) == null, "A storm joined outside the echo or windup window.");
+        }
+        foreach (var end in new[] { ComboAction.StormEnd, ComboAction.Cancel }) {
+            Close();
+            Send(2, Cast(end, 6, 10.75f));
+            Send(2, wind);
+            Require(Match(10.75f) == null, "A late storm start revived an ended or cancelled cast.");
+        }
+        Close();
+        Send(2, wind);
+        Send(3, Cast(ComboAction.Storm, 20, 10.72f));
+        Require(book.Match(10.72f, true, (a, b) => a == 1 || b == 1 ? ComboLink.Linked : ComboLink.Free) is { Form: ComboForm.Corridor, EchoTwin: false, A.Peer: 2, B.Peer: 3 } && book.EchoStorm(1, 10.72f) != null,
+            "A linked echo took priority over two live storms.");
+        Close();
+        Send(2, wind);
+        Send(3, Cast(ComboAction.Storm, 24, 10.72f));
+        Send(4, Cast(ComboAction.Storm, 28, 10.72f));
+        Send(5, Cast(ComboAction.Silk, 6, 10.74f) with { Rage = true });
+        static ComboLink Groups(ushort a, ushort b) => (a, b) switch {
+            (1, 2) or (2, 1) => ComboLink.Linked,
+            (3, 4) or (4, 3) or (2, 5) or (5, 2) => ComboLink.Free,
+            _ => ComboLink.Blocked
+        };
+        Require(book.Match(10.75f, true, Groups) is { EchoTwin: true, A.Peer: 2, B.Peer: 1 } &&
+            book.Match(10.75f, true, Groups) is { EchoTwin: false, A.Peer: 3, B.Peer: 4 },
+            "Unrelated living storms displaced a linked echo in a separate group.");
+        Close();
+        Send(1, Cast(ComboAction.Storm, 12, 10.1f, 2));
+        Send(1, Cast(ComboAction.Cancel, 12, 10.2f, 2));
+        Send(2, wind);
+        Require(book.EchoStorm(1, 10.7f) == null && Match(10.7f) == null,
+            "Cancelling a newer storm revived a previous echo.");
+        book.Clear(0);
+        Send(2, Cast(ComboAction.Storm, 10, 10.1f));
+        Require(book.Accept(1, Cast(ComboAction.StormEnd, 0, 10), 10, 10.2f) &&
+            book.Accept(1, Cast(ComboAction.Storm, 16, 9.6f), 9.6f, 10.2f) &&
+            Match(10.2f) is { Form: ComboForm.Corridor, EchoTwin: true, A.Peer: 2, B.End.X: 0 },
+            "Reversed delivery changed which storm supplied the frozen eye.");
+    }
+
     private static void StormOverlap() {
         var book = new SilkCombo();
         void Signal(ushort id, ComboAction action, float at, float x = 1f, ulong serial = 1) =>
@@ -391,13 +521,11 @@ internal static class SilkComboCheck {
             "A teammate could not join an active storm after 600 ms without resetting its clock.");
         Signal(3, ComboAction.Storm, .61f);
         Require(Match(.61f) == null, "A third storm reused a matched cast.");
-        foreach (var end in new[] { ComboAction.StormEnd, ComboAction.Cancel }) {
-            book.Clear(1);
-            Signal(1, ComboAction.Storm, 1);
-            Signal(1, end, 1.3f);
-            Signal(2, ComboAction.Storm, 1.31f);
-            Require(Match(1.31f) == null, "An ended or interrupted storm was revived.");
-        }
+        book.Clear(1);
+        Signal(1, ComboAction.Storm, 1);
+        Signal(1, ComboAction.Cancel, 1.3f);
+        Signal(2, ComboAction.Storm, 1.31f);
+        Require(Match(1.31f) == null, "An interrupted storm was revived.");
         book.Clear(2);
         Signal(1, ComboAction.Storm, 2);
         Signal(2, ComboAction.Storm, 4, 12);
@@ -407,7 +535,8 @@ internal static class SilkComboCheck {
         Signal(1, ComboAction.Storm, 5.2f, 12, 2);
         Signal(1, ComboAction.StormEnd, 5.3f, 12, 2);
         Signal(2, ComboAction.Storm, 5.4f);
-        Require(Match(5.4f) == null, "A superseded storm remained available.");
+        Require(Match(5.4f) is { Form: ComboForm.Corridor, A.Peer: 2, B.Peer: 1, B.Start.Serial: 2, EchoTwin: true },
+            "The echo came from a superseded storm.");
         book.Clear(6);
         Signal(1, ComboAction.Storm, 6);
         Signal(2, ComboAction.Storm, 8, 12);
@@ -613,6 +742,13 @@ internal static class SilkComboCheck {
         Require(use.Spent && use.FoldedAt(5.5f) == 5.2f, "Confirmation restarted the fold or released a spent eye.");
 
         var clock = new StormEchoClock();
+        var close = default(ComboShow) with { Form = ComboForm.Storm, Token = Guid.NewGuid() };
+        var corridor = close with { Form = ComboForm.Corridor, Token = Guid.NewGuid(), FromEcho = true };
+        var shared = new StormEchoClock();
+        Require(shared.Grant(close, 1f) && !shared.Grant(corridor, 4.99f) && shared.Grant(corridor, 5f) &&
+            !shared.Grant(close with { Form = ComboForm.Lance, Token = Guid.NewGuid() }, 5.1f) &&
+            StormEchoClock.Remaining(corridor, .08f) is > .039f and < .041f,
+            "Twin storm forms did not share the other echo skills' slow-motion cooldown.");
         var pierce = default(ComboShow) with { Form = ComboForm.Pierce, Token = Guid.NewGuid() };
         var lance = pierce with { Form = ComboForm.Lance, Token = Guid.NewGuid() };
         Require(!clock.Grant(pierce with { Form = ComboForm.Web }, 2f) && clock.Grant(pierce, 2f) &&
