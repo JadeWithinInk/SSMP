@@ -56,6 +56,7 @@
 
 - 普通死亡先写入零血进度，再在长椅复活。用 `--slot-continuation` 核对 F9 的零血校验，用 `--quick-save-session` 核对起身回传。快存编号取位置记录的 `SavedUtc.Ticks`，后台保存会更新文件时间，不能据此判断位置是否过期。
 - 同一房间分屏时，把 `snap to host` 与同帧的状态机和追击误差对照，分开统计进场定位、飞行动画和攻击。用 `--creature-motion` 检查。船长交任务后的离场在 `Bay_Fort_12` 的 `Leave Antic`，实测时错开两端读完第二段对话的时间，核对跳走和第一波出怪的先后。
+- 钓鱼用 `--fishing` 核对抢拾、取消乱序和重复结算。鱼线由 `Linecaster` 显示，鱼体由 `ReelbugEnemy` 跟踪。实测要交换钓鱼方，检查同时拾取、受击打断、鱼篓已满和切图。队友拾取成功后只向原鱼的 Control 发送 `PICKUP`，不能给钓鱼者再发一份。
 - 联机时序、协议、存档和结算逻辑的改动可以补 ProtocolCheck 用例。文案、界面布局、资源替换和数值微调不补。
 - `ProtocolCheck` 不带参数或选项拼错时，会运行耗时很长的状态空间搜索。选项名以 `ProtocolCheck/Program.cs` 为准。
 - 地图头像要分别核对快捷地图、背包世界总览和放大地图。用兼容性脚本检查 `TryOpenQuickMap` 实际调用的罗盘方法，部分游戏会直接调用 `PositionCompassAndCorpseNoUpdate`。总览由 `InventoryWideMap.UpdatePositions` 单独定位，实测时让两人先站在同一处，再分区移动。

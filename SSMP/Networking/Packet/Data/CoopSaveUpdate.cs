@@ -1013,5 +1013,6 @@ internal enum CoopSaveUpdateKind : byte {
     SilkSnare,
     WishBoardAvailability,
     PerfectParry,
-    SilkCombo
+    SilkCombo,
+    Fishing
 }
