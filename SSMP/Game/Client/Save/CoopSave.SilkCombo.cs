@@ -155,7 +155,8 @@ internal partial class CoopSave {
             hero.cState.facingRight);
         var link = input.CanWeave && ActionSettings().CoopCrossSilk ? WebPartner(ComboWire.Self) : null;
         PublishCombo(input with {
-            LinkPair = link?.Pair, EchoStart = action == ComboAction.Dart ? EchoWindup(false) : null
+            LinkPair = link?.Pair,
+            EchoStart = action == ComboAction.Dart ? EchoWindup(false) : null
         }, link);
     }
 

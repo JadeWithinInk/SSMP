@@ -675,7 +675,9 @@ internal static class SilkComboCheck {
         Require(Match(11.4f) == null, "A tangent path triggered the echo.");
 
         var spear = Cast(ComboAction.Silk, -10, 11.15f) with {
-            Right = true, EchoStart = 10.79f, Spear = [SpearFlight.Sample(80, 10000), 0]
+            Right = true,
+            EchoStart = 10.79f,
+            Spear = [SpearFlight.Sample(80, 10000), 0]
         };
         Close();
         var first = spear with { Spear = [SpearFlight.Sample(40, 5000)] };
@@ -688,8 +690,7 @@ internal static class SilkComboCheck {
             "A spear changed its windup or entered before its tip reached the eye.");
         Send(2, flight);
         Require(book.Match(11.23f, false, (_, _) => ComboLink.Free,
-                lanceOpen: (s, w, entry) => SpearFlight.EntryEye(s, w, entry).X == 0) is
-            { Form: ComboForm.Lance, Entry.X: -2.5f, Eye.X: 0 } && Match(11.23f) == null,
+                lanceOpen: (s, w, entry) => SpearFlight.EntryEye(s, w, entry).X == 0) is { Form: ComboForm.Lance, Entry.X: -2.5f, Eye.X: 0 } && Match(11.23f) == null,
             "A spear failed to use the frozen eye once during the windup grace period.");
         Close();
         Send(2, spear with { Time = 11.2f });
@@ -700,8 +701,7 @@ internal static class SilkComboCheck {
         Close();
         Send(2, spear with { Time = 9.93f, EchoStart = null, Position = new(6, 2) });
         Require(book.Match(10.1f, false, (_, _) => ComboLink.Free,
-                lanceOpen: (s, w, entry) => SpearFlight.EntryEye(s, w, entry).X == 16) is
-            { Form: ComboForm.Lance, Entry.X: 13.5f, Eye.X: 16 },
+                lanceOpen: (s, w, entry) => SpearFlight.EntryEye(s, w, entry).X == 16) is { Form: ComboForm.Lance, Entry.X: 13.5f, Eye.X: 16 },
             "A late spear report tested the wall or launched from the wrong eye.");
         Close();
         Send(2, spear with { Time = 9.93f, EchoStart = null });
