@@ -37,6 +37,8 @@ internal static class ComboWire {
 
 internal readonly record struct ComboInput(ComboAction Action, uint Run, ulong Serial, float Time, Vector2 Position,
     bool Right) {
+    internal float? EchoStart { get; init; }
+    internal bool CanEcho => Action == ComboAction.Dart || Action == ComboAction.Silk && Spear != null;
     internal int? LinkPair { get; init; }
     internal Guid CocoonToken { get; init; }
     internal int[]? Spear { get; init; }
@@ -52,6 +54,7 @@ internal readonly record struct ComboInput(ComboAction Action, uint Run, ulong S
         StateName = Rage ? RuneSurge.Clip : Nails ? DoubleStitch.Clip :
             Stitch ? "Parry Stance" : Spear == null ? "" : SpearFlight.Clip,
         WishValues = Spear == null ? [] : [.. Spear],
+        Bytes = CanEcho && EchoStart is { } start ? BitConverter.GetBytes(Time - start) : [],
         PartnerKey = Action == ComboAction.Block ? CocoonToken.ToString("N") : ""
     };
 
@@ -66,6 +69,13 @@ internal readonly record struct ComboInput(ComboAction Action, uint Run, ulong S
             if (action != ComboAction.Silk || !SpearFlight.Valid(data.WishValues)) return false;
             spear = [.. data.WishValues];
         }
+        float? echoStart = null;
+        if (data.Bytes.Length != 0) {
+            if (data.Bytes.Length != sizeof(float) || action != ComboAction.Dart && spear == null) return false;
+            var delay = BitConverter.ToSingle(data.Bytes, 0);
+            if (!(delay is >= 0f and <= SilkCombo.EchoGrace) || delay > data.PlayTime) return false;
+            echoStart = data.PlayTime - delay;
+        }
         var stitch = data.StateName == "Parry Stance";
         var rage = data.StateName == RuneSurge.Clip;
         var nails = data.StateName == DoubleStitch.Clip;
@@ -75,7 +85,7 @@ internal readonly record struct ComboInput(ComboAction Action, uint Run, ulong S
             token == Guid.Empty || data.FlagValues.Count != 0)) return false;
         input = new(action, unchecked((uint) run), data.Sequence, data.PlayTime, new(x, y), data.Amounts[2] == 1) {
             LinkPair = data.FlagValues is [var pair] ? pair : null, CocoonToken = token, Spear = spear,
-            Stitch = stitch, Rage = rage, Nails = nails
+            Stitch = stitch, Rage = rage, Nails = nails, EchoStart = echoStart
         };
         return true;
     }
@@ -84,6 +94,8 @@ internal readonly record struct ComboInput(ComboAction Action, uint Run, ulong S
 internal readonly record struct ComboShow(Guid Token, ComboForm Form, ComboPhase Phase, int Mask,
     ushort First, ushort Second, ulong FirstCast, ulong SecondCast,
     Vector2 A, Vector2 B, Vector2 C, Vector2 D, float Radius, float Duration) {
+    internal bool FromEcho { get; init; }
+    internal bool EchoBeat { get; init; }
     internal LanceState Lance { get; init; }
     internal int GuardBeat { get; init; }
     internal RunePoint[]? Runes { get; init; }
@@ -130,6 +142,7 @@ internal readonly record struct ComboShow(Guid Token, ComboForm Form, ComboPhase
         Amounts = [visit, unchecked((int) run), (int) Phase, Mask, First, Second,
             unchecked((int) FirstCast), unchecked((int) (FirstCast >> 32)),
             unchecked((int) SecondCast), unchecked((int) (SecondCast >> 32))],
+        Bytes = FromEcho || EchoBeat ? [(byte) ((FromEcho ? 2 : 0) | (EchoBeat ? 1 : 0))] : [],
         Values = Trajectory(), WishValues = Form switch {
             ComboForm.StormGuard => [GuardBeat],
             ComboForm.DoubleStitch => [StitchIndex, StitchTarget],
@@ -162,6 +175,10 @@ internal readonly record struct ComboShow(Guid Token, ComboForm Form, ComboPhase
             (ushort) first, (ushort) second, unchecked((uint) lowA | ((ulong) highA << 32)),
             unchecked((uint) lowB | ((ulong) highB << 32)), new(ax, ay), new(bx, by), new(cx, cy), new(dx, dy),
             data.Values[8], data.Values[9]);
+        if (data.Bytes.Length != 0) {
+            if (show.Form is not (ComboForm.Pierce or ComboForm.Lance) || data.Bytes is not [>= 1 and <= 3]) return false;
+            show = show with { FromEcho = (data.Bytes[0] & 2) != 0, EchoBeat = (data.Bytes[0] & 1) != 0 };
+        }
         if (show.Form == ComboForm.Lance) {
             if (!LanceState.Read(data.Values, show, out var state)) return false;
             show = show with { Lance = state };
@@ -222,22 +239,37 @@ internal static class SpearFlight {
 
     internal static bool Enters(ComboCast spear, ComboCast storm, out Vector2 entry) {
         entry = default;
-        if (spear.Spear is not { Length: > 0 } samples) return false;
+        if (spear.State == ComboAction.Cancel || !storm.Storming && storm.State != ComboAction.StormEnd ||
+            spear.Spear is not { Length: > 0 } samples) return false;
         var origin = spear.Start.Position;
         var far = samples[^1] == 0 ? samples[^2] : samples[^1];
         var end = origin + Vector2.UnitX * ((spear.Start.Right ? 1f : -1f) * Reach(far) * .001f);
-        if (!SilkCombo.ThroughStorm(origin, end, storm.Start.Position, out entry) || entry == origin) return false;
-        var distance = MathF.Abs(entry.X - origin.X) * 1000f;
+        bool Crosses(Vector2 eye, float from, float until, out Vector2 point) {
+            if (!SilkCombo.ThroughStorm(origin, end, eye, out point) || point == origin) return false;
+            var at = EntryTime(spear, point);
+            return at >= from && at < until;
+        }
+        var until = storm.EntryUntil(spear.Started);
+        if (storm.Storming || storm.Start.Position == storm.End)
+            return Crosses(storm.Start.Position, storm.At, until, out entry);
+        return Crosses(storm.Start.Position, storm.At, storm.Changed, out entry) ||
+            Crosses(storm.End, storm.Changed, until, out entry);
+    }
+
+    internal static Vector2 EntryEye(ComboCast spear, ComboCast storm, Vector2 entry) =>
+        storm.State == ComboAction.StormEnd && EntryTime(spear, entry) >= storm.Changed ? storm.End : storm.Start.Position;
+
+    private static float EntryTime(ComboCast spear, Vector2 entry) {
+        var distance = MathF.Abs(entry.X - spear.Start.Position.X) * 1000f;
         var last = 0;
-        foreach (var sample in samples) {
+        foreach (var sample in spear.Spear!) {
             if (Reach(sample) >= distance) {
                 var fraction = (distance - Reach(last)) / (Reach(sample) - Reach(last));
-                var at = spear.At + (Millis(last) + fraction * (Millis(sample) - Millis(last))) * .001f;
-                return at >= storm.At && (storm.Storming || storm.State == ComboAction.StormEnd && at < storm.Changed);
+                return spear.At + (Millis(last) + fraction * (Millis(sample) - Millis(last))) * .001f;
             }
             last = sample;
         }
-        return false;
+        return float.PositiveInfinity;
     }
 }
 
@@ -259,6 +291,11 @@ internal sealed class ComboCast(ushort peer, ComboInput input, float at) {
     internal bool Healed => State is ComboAction.Heal or ComboAction.HealFull;
     internal bool Storming => State is ComboAction.Storm or ComboAction.Extend;
     internal bool Binding => State == ComboAction.Bind;
+    internal Vector2 Eye => State == ComboAction.StormEnd ? End : Start.Position;
+    internal float Started => Start.EchoStart is { } start ? At - (Start.Time - start) : At;
+
+    internal float EntryUntil(float? started) => Storming ? float.PositiveInfinity :
+        State == ComboAction.StormEnd ? SilkCombo.EchoUntil(Changed, started) : float.NegativeInfinity;
 
     internal bool OverlapsBind(ComboCast other) =>
         Start.Action == ComboAction.Bind && other.Start.Action == ComboAction.Bind &&
@@ -274,7 +311,8 @@ internal sealed class ComboCast(ushort peer, ComboInput input, float at) {
         switch (signal.Action) {
             case ComboAction.Silk when !Used && Spear is [.., > 0] && signal.Spear is { } next &&
                 signal.Time == Start.Time && signal.Right == Start.Right && signal.Position == Start.Position &&
-                signal.LinkPair == Start.LinkPair && next.Length > Spear.Length && next.AsSpan().StartsWith(Spear):
+                signal.LinkPair == Start.LinkPair && signal.EchoStart == Start.EchoStart &&
+                next.Length > Spear.Length && next.AsSpan().StartsWith(Spear):
                 Spear = next;
                 return true;
             case ComboAction.Extend when Start.Action == ComboAction.Storm && when > Extended:
@@ -299,7 +337,8 @@ internal sealed class ComboCast(ushort peer, ComboInput input, float at) {
     }
 }
 
-internal readonly record struct ComboPair(ComboCast A, ComboCast B, ComboForm Form, Vector2 Entry = default) {
+internal readonly record struct ComboPair(ComboCast A, ComboCast B, ComboForm Form, Vector2 Entry = default,
+    Vector2 Eye = default) {
     internal bool Cancelled => A.State == ComboAction.Cancel || B.State == ComboAction.Cancel ||
         Form == ComboForm.Cocoon && !A.OverlapsBind(B) ||
         Form == ComboForm.RuneSurge && !RuneSurge.Overlaps(A, B);
@@ -353,6 +392,7 @@ internal sealed class SilkCombo {
     internal static bool CrosscutEnabled => false;
     internal const float Window = .5f;
     internal const float StormRadius = 2.5f;
+    internal const float EchoDuration = .8f, EchoGrace = .45f;
     internal const float WebRadius = .065f;
     internal const float WebDuration = 3f;
     private readonly List<ComboCast> _casts = [];
@@ -361,6 +401,23 @@ internal sealed class SilkCombo {
     private readonly Dictionary<(ushort, ushort), float> _sever = [];
     private readonly List<ushort> _spentStorms = [];
     private float _since;
+
+    internal IReadOnlyList<ComboCast> Casts => _casts;
+
+    internal static float EchoUntil(float ended, float? started) {
+        var until = ended + EchoDuration;
+        if (started is not { } start) return until;
+        return start < until ? MathF.Max(until, start + EchoGrace) : float.NegativeInfinity;
+    }
+
+    internal ComboCast? EchoStorm(ushort peer, float now, float? started = null) {
+        for (var i = _casts.Count - 1; i >= 0; i--) {
+            var cast = _casts[i];
+            if (cast.Peer == peer && !cast.Used && cast.State == ComboAction.StormEnd &&
+                now >= cast.Changed && now < cast.EntryUntil(started)) return cast;
+        }
+        return null;
+    }
 
     internal bool CanEnterStorm(ushort peer, bool host = true) {
         if (!host) return !_spentStorms.Contains(peer);
@@ -371,7 +428,7 @@ internal sealed class SilkCombo {
     }
 
     internal void ObserveStormUse(ComboShow show, Func<ushort, bool> stillCasting) {
-        if (show.LinkedWeb || show.NailWeb || show.WebImpact || show.Phase != ComboPhase.Live || show.Form is not
+        if (show.FromEcho || show.LinkedWeb || show.NailWeb || show.WebImpact || show.Phase != ComboPhase.Live || show.Form is not
             (ComboForm.Storm or ComboForm.Corridor or ComboForm.Pierce or ComboForm.Lance or ComboForm.StormGuard or
                 ComboForm.RuneSurge or ComboForm.DoubleStitch or ComboForm.Web)) return;
         if (show.Form == ComboForm.RuneSurge) {
@@ -415,6 +472,7 @@ internal sealed class SilkCombo {
         for (var i = _casts.Count - 1; i >= 0; --i) {
             var cast = _casts[i];
             if (cast.Start.Nails && now - cast.At <= DoubleStitch.Lifetime + 1f) continue;
+            if (cast.State == ComboAction.StormEnd && now - cast.Changed <= EchoDuration + EchoGrace + 1f) continue;
             if (now - cast.Changed <= (cast.Used ? 6f : Window + 1f)) continue;
             if (!cast.Used && cast.Storming && (stillCasting == null || stillCasting(cast.Peer))) continue;
             if (!cast.Used && cast.Binding && (stillBinding == null || stillBinding(cast.Peer))) continue;
@@ -426,6 +484,12 @@ internal sealed class SilkCombo {
     }
 
     internal bool Accept(ushort peer, ComboInput input, float at, float now, SeenSilk? link = null) {
+        if (input.EchoStart is { } start) {
+            if (input.Action == ComboAction.Silk && input.Spear == null && !input.Stitch && !input.Rage && !input.Nails)
+                input = input with { EchoStart = null };
+            else if (!input.CanEcho || !float.IsFinite(start) || start < 0f ||
+                !(start <= input.Time && start >= input.Time - EchoGrace)) return false;
+        }
         if ((input.Stitch || input.Rage || input.Nails) &&
             (input.Action != ComboAction.Silk || input.Spear != null || input.Stitch && input.Rage ||
              input.Nails && (input.Stitch || input.Rage))) return false;
@@ -539,21 +603,26 @@ internal sealed class SilkCombo {
                 var paired = relation == ComboLink.Linked;
                 if (relation == ComboLink.Blocked) continue;
                 var entry = default(Vector2);
+                var eye = default(Vector2);
                 ComboForm? candidate;
                 if (guard && CanGuard(a, b, now, distance, paired, guardOpen)) candidate = ComboForm.StormGuard;
                 else if (rage && RuneSurge.CanPair(a, b, distance, paired, runeOpen)) candidate = ComboForm.RuneSurge;
                 else candidate = Select(a, b, distance, paired, web && together && !a.Throwing(now) && !b.Throwing(now),
-                    lanceOpen, out entry);
+                    lanceOpen, out entry, out eye);
                 if (candidate is not { } form) continue;
                 if (form == ComboForm.Web && (a.WoveWeb || b.WoveWeb || a.PendingWeb != null || b.PendingWeb != null))
                     continue;
+                if (form is ComboForm.Pierce or ComboForm.Lance) {
+                    var source = a.Start.Action == ComboAction.Storm ? b : a;
+                    distance = Vector2.DistanceSquared(source.Start.Position, eye);
+                }
                 var rank = (paired ? 3 : 0) + (form switch { ComboForm.Cross => 2, ComboForm.Web => 0, _ => 1 });
                 if (rank < bestRank || rank == bestRank && distance >= nearest) continue;
                 if (CrosscutEnabled && form == ComboForm.Pierce && !paired &&
                     AwaitCross(a.State == ComboAction.DartEnd ? a : b, now, link)) continue;
                 if (form == ComboForm.Sever && _sever.TryGetValue(Key(a, b), out var until) &&
                     MathF.Max(a.At, b.At) < until) continue;
-                best = new(a, b, form, entry);
+                best = new(a, b, form, entry, eye);
                 nearest = distance;
                 bestRank = rank;
             }
@@ -597,8 +666,8 @@ internal sealed class SilkCombo {
         a.Peer < b.Peer ? (a.Peer, b.Peer) : (b.Peer, a.Peer);
 
     private static ComboForm? Select(ComboCast a, ComboCast b, float distance, bool linked, bool web,
-        Func<ComboCast, ComboCast, Vector2, bool>? lanceOpen, out Vector2 entry) {
-        entry = default;
+        Func<ComboCast, ComboCast, Vector2, bool>? lanceOpen, out Vector2 entry, out Vector2 eye) {
+        entry = eye = default;
         var x = a.Start;
         var y = b.Start;
         if (x.Action == ComboAction.Bind || y.Action == ComboAction.Bind) {
@@ -615,7 +684,10 @@ internal sealed class SilkCombo {
         if (a.Spear != null || b.Spear != null) {
             var (spear, storm) = a.Spear != null ? (a, b) : (b, a);
             if (storm.Start.Action == ComboAction.Storm && SpearFlight.Enters(spear, storm, out entry) &&
-                lanceOpen?.Invoke(spear, storm, entry) != false) return ComboForm.Lance;
+                lanceOpen?.Invoke(spear, storm, entry) != false) {
+                eye = SpearFlight.EntryEye(spear, storm, entry);
+                return ComboForm.Lance;
+            }
         }
         if (x.Action == ComboAction.Dart || y.Action == ComboAction.Dart) {
             if (x.Action == ComboAction.Dart && a.State != ComboAction.DartEnd ||
@@ -624,20 +696,29 @@ internal sealed class SilkCombo {
                 Intersection(x.Position, a.End, y.Position, b.End, out _, out _))
                 return ComboForm.Cross;
             var (dart, storm) = x.Action == ComboAction.Dart ? (a, b) : (b, a);
-            if (storm.Start.Action == ComboAction.Storm && EntersStorm(dart, storm, out entry)) return ComboForm.Pierce;
+            if (storm.Start.Action == ComboAction.Storm && EntersStorm(dart, storm, out entry, out eye))
+                return ComboForm.Pierce;
         }
         return web ? ComboForm.Web : null;
     }
 
-    private static bool EntersStorm(ComboCast dart, ComboCast storm, out Vector2 entry) {
+    private static bool EntersStorm(ComboCast dart, ComboCast storm, out Vector2 entry, out Vector2 eye) {
         entry = default;
+        eye = storm.Start.Position;
         var duration = dart.Changed - dart.At;
         if (duration <= 0f) return false;
-        var from = MathF.Max(0f, (storm.At - dart.At) / duration);
-        var to = storm.State == ComboAction.StormEnd ? MathF.Min(1f, (storm.Changed - dart.At) / duration) : 1f;
-        if (from >= to) return false;
-        return ThroughStorm(Vector2.Lerp(dart.Start.Position, dart.End, from),
-            Vector2.Lerp(dart.Start.Position, dart.End, to), storm.Start.Position, out entry);
+        bool Crosses(Vector2 centre, float start, float until, out Vector2 point) {
+            point = default;
+            var from = MathF.Max(0f, (start - dart.At) / duration);
+            var to = MathF.Min(1f, (until - dart.At) / duration);
+            return from < to && ThroughStorm(Vector2.Lerp(dart.Start.Position, dart.End, from),
+                Vector2.Lerp(dart.Start.Position, dart.End, to), centre, out point);
+        }
+        var until = storm.EntryUntil(dart.Started);
+        if (storm.Storming || storm.End == eye) return Crosses(eye, storm.At, until, out entry);
+        if (Crosses(eye, storm.At, storm.Changed, out entry)) return true;
+        eye = storm.End;
+        return Crosses(eye, storm.Changed, until, out entry);
     }
 
     internal static bool ThroughStorm(Vector2 a, Vector2 b, Vector2 centre, out Vector2 entry) {

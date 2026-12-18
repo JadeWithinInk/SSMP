@@ -39,8 +39,27 @@ internal partial class CoopSave {
     private Rigidbody2D? _comboDartBody;
     private float _comboDartSpeed, _comboDartBoost;
 
+    private float? _echoAntic;
+    private bool _echoThrow;
+
+    private float? EchoWindup(bool throwing) =>
+        _echoThrow == throwing && _echoAntic is { } start && Time.unscaledTime - start is >= 0f and <= SilkCombo.EchoGrace
+            ? start : null;
+
+    private void TrackEchoWindup(Clip clip) {
+        if (clip is Clip.SilkChargeAntic or Clip.SilkChargeAnticZap or Clip.NeedleThrowAnticG or Clip.NeedleThrowAnticA) {
+            var throwing = clip is Clip.NeedleThrowAnticG or Clip.NeedleThrowAnticA;
+            if (EchoWindup(throwing) == null) _echoAntic = ComboReady ? Time.unscaledTime : null;
+            _echoThrow = throwing;
+        } else if (clip is not (Clip.SilkCharge or Clip.SilkChargeZap or Clip.NeedleThrowThrowing or
+            Clip.NeedleThrowOut or Clip.NeedleThrowThread or Clip.NeedleThrowBurst)) {
+            _echoAntic = null;
+        }
+    }
+
     internal void OnComboClip(Clip clip) {
         try {
+            TrackEchoWindup(clip);
             if (clip == Clip.AirSphereRefresh) {
                 if (_comboCasting == ComboAction.Storm) UpdateCombo(_comboCastingSerial, ComboAction.Extend);
                 return;
@@ -91,7 +110,9 @@ internal partial class CoopSave {
                 _comboCastingSerial = ++_comboCastId;
                 var link = ActionSettings().CoopCrossSilk ? WebPartner(ComboWire.Self) : null;
                 var input = new ComboInput(action, GuardClock.RunId, _comboCastingSerial, Time.unscaledTime,
-                    ComboPoint(SilkHand(hero.gameObject)), hero.cState.facingRight) { LinkPair = link?.Pair };
+                    ComboPoint(SilkHand(hero.gameObject)), hero.cState.facingRight) {
+                    LinkPair = link?.Pair, EchoStart = EchoWindup(true)
+                };
                 _comboSpear = new(input, link, blade);
                 return;
             }
@@ -204,8 +225,7 @@ internal partial class CoopSave {
         _comboDartLast = current;
         if (state is not ("Silk Charge Start" or "Silk Charge")) return;
         if (_piercePreview == null) {
-            if (!CrossedComboStorm(previous, current, out _pierceEntry, out _pierceCaster)) return;
-            _pierceStorm = SilkHand(_pierceCaster);
+            if (!CrossedComboStorm(previous, current, out _pierceEntry, out _pierceCaster, out _pierceStorm)) return;
             _pierceBegan = Time.time;
             _piercePreview = new SilkComboView();
         }
@@ -237,6 +257,9 @@ internal partial class CoopSave {
     }
 
     private void FinishComboCast(ComboAction result) {
+        if (_comboCasting == ComboAction.Dart && result == ComboAction.Cancel) {
+            foreach (var mark in _echoes.Values) mark.Use.CancelPreview();
+        }
         var serial = _comboCastingSerial;
         ClearComboCasts();
         UpdateCombo(serial, result);

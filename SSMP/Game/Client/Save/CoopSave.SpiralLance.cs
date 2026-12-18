@@ -31,7 +31,8 @@ internal partial class CoopSave {
 
     private bool LanceOpen(ComboCast spear, ComboCast storm, Point entry) {
         var start = ComboVector(spear.Start.Position);
-        var end = ComboVector(SpiralLance.Origin(spear.Start.Position, storm.Start.Position));
+        var eye = SpearFlight.EntryEye(spear, storm, entry);
+        var end = ComboVector(SpiralLance.Origin(spear.Start.Position, eye));
         var path = end - ComboVector(entry);
         var side = spear.Start.Right ? Vector2.right : Vector2.left;
         var distance = Mathf.Abs(entry.X - start.x);
