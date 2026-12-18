@@ -2,6 +2,7 @@ using HutongGames.PlayMaker;
 using HutongGames.PlayMaker.Actions;
 using SSMP.Game.Client.Entity;
 using SSMP.Game.Client.Save;
+using FsmReader = SSMP.Game.Client.Entity.Action.FsmReader;
 
 namespace ProtocolCheck;
 
@@ -23,6 +24,7 @@ internal static class CreatureStepTargetCheck {
     private static bool LooksAtPlayer(FsmStateAction action) => action is Find { ByPlayer: true };
 
     public static void Run() {
+        CheckRoomActions();
         var pick = new FsmState("Pick",
             Copy("Too early", "Nearest"), new Find("Nearest"), Copy("Platform", "Nearest"), Copy("Floor", "Platform"),
             Copy("Explicit", "Floor"), Copy("Reused", "Floor"), new Find("Reused", byPlayer: false),
@@ -82,6 +84,40 @@ internal static class CreatureStepTargetCheck {
                 guestFloor = hostFloor;
             }
         }
+    }
+
+    private static void CheckRoomActions() {
+        var look = new Find("Hero");
+        var idle = new FsmState("Idle", look) { IsInitialized = false };
+        var creature = new Fsm { Initialized = true, States = [idle] };
+        Expect(!FsmReader.ReadyForMovement(creature), "Do not inspect a state before InitData binds it.");
+        idle.IsInitialized = true;
+        Expect(FsmReader.ReadyForMovement(creature), "A loaded state can supply the owner of an unbound action.");
+        var hop = new FsmState("Coop Hop", new FsmStateAction { Enabled = false }, new FsmStateAction());
+        creature.States = [idle, hop];
+        Expect(FsmReader.ReadyForMovement(creature), "Disabled and not-yet-entered clones must not block Control.");
+        idle.ActionsLoaded = false;
+        Expect(!FsmReader.ReadyForMovement(creature), "Never force action loading at scene entry.");
+        idle.ActionsLoaded = true;
+        var waiting = new FsmState("Choose State", new SetFsmFloat("Control", "Height")) {
+            IsInitialized = false, ActionsLoaded = false
+        };
+        creature.States = [idle, waiting];
+        Expect(!FsmReader.ReadyForMovement(creature), "Do not read states during InitData.");
+
+        var template = new FsmState("Template", new SetFsmInt("Control", "Index"),
+            new FsmIntAdd("Control", "Count")) { IsInitialized = false };
+        var writes = new Dictionary<string, HashSet<string>>();
+        FsmReader.CollectVariableWrites(writes, new Fsm {
+            States = [waiting, template, new FsmState("Start", new SetFsmBool("Control", "Start")),
+                new FsmState("Empty") { IsInitialized = false }]
+        });
+        Expect(writes["Control"].SetEquals(["Start", "Height", "Index", "Count"]),
+            "Keep dormant writers without loading the original.");
+        Expect(!waiting.IsInitialized && !waiting.ActionsLoaded, "Scanning must leave templates untouched.");
+        waiting.IsInitialized = waiting.ActionsLoaded = true;
+        FsmReader.CollectVariableWrites(writes, creature);
+        Expect(writes["Control"].Count == 4, "A later activation must preserve the same room variables.");
     }
 
     private static void CheckHistory() {

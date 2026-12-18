@@ -37,6 +37,7 @@
         <Compile Include="../SSMP/Game/Client/Save/GuideMotion.cs" Link="GuideMotion.cs"/>
         <Compile Include="../SSMP/Game/Client/Save/CreatureStepHistory.cs" Link="CreatureStepHistory.cs"/>
         <Compile Include="../SSMP/Game/Client/Entity/ToldValues.ObjectTargets.cs" Link="ToldValues.ObjectTargets.cs"/>
+        <Compile Include="../SSMP/Game/Client/Entity/Action/FsmReader.RoomValues.cs" Link="FsmReader.RoomValues.cs"/>
         <Compile Include="../SSMP/Game/Client/Save/CreatureReplaySnapshot.cs" Link="CreatureReplaySnapshot.cs"/>
         <Compile Include="../SSMP/Game/Client/Save/CreatureEntryLooks.cs" Link="CreatureEntryLooks.cs"/>
         <Compile Include="../SSMP/Game/Client/Save/PatrolSnapshot.cs" Link="PatrolSnapshot.cs"/>

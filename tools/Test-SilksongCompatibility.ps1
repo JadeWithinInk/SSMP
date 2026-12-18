@@ -7,6 +7,7 @@ $ErrorActionPreference = 'Stop'
 $managed = Join-Path $GameRoot 'Hollow Knight Silksong_Data/Managed'
 $core = Join-Path $GameRoot 'BepInEx/core'
 Add-Type -LiteralPath (Join-Path $core 'Mono.Cecil.dll')
+Add-Type -LiteralPath (Join-Path $core 'Mono.Cecil.Rocks.dll')
 
 function Test-ArrayMethod($member) {
     $array = $member.DeclaringType
@@ -31,6 +32,53 @@ function Test-ArrayMethod($member) {
         'Set'   { return $parameters.Count -eq 3 -and $parameters[2].ParameterType -eq $element -and $returnsVoid }
         default { return $false }
     }
+}
+
+function Assert-TinkHook($game, $patcher) {
+    $methods = $game.GetType('TinkEffect').Methods.Where({
+        $_.HasThis -and $_.FullName -ceq 'System.Boolean TinkEffect::TryDoTinkReactionNoDamager(UnityEngine.GameObject,System.Boolean,System.Boolean,System.Boolean,UnityEngine.Vector2&)'
+    })
+    if ($methods.Count -ne 1) { throw 'Tink reaction signature changed' }
+    $body = $methods[0].Body
+    [Mono.Cecil.Rocks.MethodBodyRocks]::SimplifyMacros($body)
+    $il = $body.Instructions
+    $position = $il.Where({
+        $_.OpCode.Code -eq 'Callvirt' -and $_.Operand.FullName -ceq 'UnityEngine.Vector3 UnityEngine.Transform::get_position()' -and
+        $_.Previous.OpCode.Code -eq 'Callvirt' -and $_.Previous.Operand.FullName -ceq 'UnityEngine.Transform UnityEngine.Component::get_transform()' -and
+        $_.Previous.Previous.OpCode.Code -eq 'Ldloc' -and $_.Previous.Previous.Operand.VariableType.FullName -ceq 'HeroController' -and
+        $_.Next.OpCode.Code -eq 'Stloc' -and $_.Next.Operand.VariableType.FullName -ceq 'UnityEngine.Vector3'
+    })
+    if ($position.Count -ne 1) { throw 'Tink hero position read changed' }
+    $shake = $il.Where({
+        $_.OpCode.Code -eq 'Ldarg' -and $_.Operand.Index -eq 1 -and
+        $_.Next.OpCode.Code -eq 'Ldloc' -and $_.Next.Operand.VariableType.FullName -ceq 'System.Boolean' -and
+        $_.Next.Next.OpCode.Code -eq 'And' -and $_.Next.Next.Next.OpCode.Code -eq 'Brfalse'
+    })
+    if ($shake.Count -ne 1) { throw 'Tink camera shake condition changed' }
+    foreach ($call in 'RecoilLeft', 'RecoilDown', 'RecoilRight') {
+        $recoil = $il.Where({
+            $_.OpCode.Code -eq 'Ldfld' -and $_.Operand.FullName -ceq 'System.Boolean TinkEffect::RecoilHero' -and
+            $_.Next.OpCode.Code -eq 'Brfalse' -and
+            $_.Next.Next.OpCode.Code -eq 'Ldloc' -and $_.Next.Next.Operand.VariableType.FullName -ceq 'HeroController' -and
+            $_.Next.Next.Next.OpCode.Code -eq 'Callvirt' -and $_.Next.Next.Next.Operand.FullName -ceq "System.Void HeroController::$call()"
+        })
+        if ($recoil.Count -ne 1) { throw "Tink $call condition changed" }
+    }
+    $event = $il.Where({
+        $_.OpCode.Code -eq 'Ldfld' -and $_.Operand.FullName -ceq 'System.Boolean TinkEffect::sendFSMEvent' -and
+        $_.Next.OpCode.Code -eq 'Brfalse'
+    })
+    $responder = $il.Where({
+        $_.OpCode.Code -eq 'Callvirt' -and $_.Operand.FullName -ceq 'System.Void ITinkResponder::Tinked()'
+    })
+    if ($event.Count -ne 1 -or $responder.Count -ne 1) { throw 'Tink responder or FSM condition changed' }
+    $hook = $patcher.Methods.Where({$_.Name -ceq 'TinkEffectOnTriggerEnter2D'})
+    if ($hook.Count -ne 1) { throw 'Missing tink manipulator' }
+    $fixed = $hook[0].Body.Instructions.Where({
+        $_.Operand.DeclaringType.FullName -ceq 'Mono.Cecil.Cil.OpCodes' -and
+        $_.Operand.Name -like 'Stloc*' -and $_.Next.OpCode.Code -like 'Ldc_I4*'
+    })
+    if ($fixed.Count) { throw "Tink hook writes a fixed local ($($fixed[0].Next)), hero position uses $($position[0].Next)" }
 }
 
 $resolver = [Mono.Cecil.DefaultAssemblyResolver]::new()
@@ -59,6 +107,8 @@ try {
             if (!(Test-ArrayMethod $member)) { throw "Invalid array method $($member.FullName)" }
         } elseif (!$member.Resolve()) { throw "Missing game member $($member.FullName)" }
     }
+    $patcher = $plugin.GetType('SSMP.Game.Client.GamePatcher')
+    Assert-TinkHook $game $patcher
     $map = $game.GetType('GameMap')
     $quick = $map.Methods.Where({$_.Name -ceq 'TryOpenQuickMap'})[0]
     $compass = $quick.Body.Instructions.Where({
@@ -84,7 +134,6 @@ try {
             }
         }
         $events = $plugin.GetType('SSMP.Hooks.EventHooks')
-        $patcher = $plugin.GetType('SSMP.Game.Client.GamePatcher')
         foreach ($registration in $events.Methods.Where({$_.Name -ceq 'Initialize'})[0],
                                    $patcher.Methods.Where({$_.Name -ceq 'RegisterMapCompassHooks'})[0]) {
             $il = $registration.Body.Instructions
@@ -198,7 +247,7 @@ try {
         $_.Next.OpCode.Code -eq 'Call' -and $_.Next.Operand.FullName -ceq 'System.Void GameManager::IncreaseGameTimer(System.Single&)'
     })
     if ($timer.Count -ne 1) { throw 'Room pause session timer hook target changed' }
-    Write-Output "Silksong $version, $($refs.Count) member references, $($hooks.Count) hook signatures, map compass, session timer, bounce, anchor and tag checks matched."
+    Write-Output "Silksong $version, $($refs.Count) member references, $($hooks.Count) hook signatures, tink, map compass, session timer, bounce, anchor and tag checks matched."
 } finally {
     $plugin.Dispose()
     $game.Dispose()

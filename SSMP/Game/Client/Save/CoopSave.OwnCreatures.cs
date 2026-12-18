@@ -1266,6 +1266,9 @@ internal partial class CoopSave {
             }
 
             TakeLooksAsTold(self, kept);
+            if (CreatureMotion.LaunchRotation(step.From, kept, 0f) is { } angle) {
+                creature.transform.rotation = Quaternion.Euler(0f, 0f, angle);
+            }
             if (step.Looks && MovesAt(self, kept) && !TurnsByItself(creature, kept) &&
                 !Mathf.Approximately(creature.transform.localScale.x, kept.Values[2])) {
                 Logger.Info(
@@ -2817,6 +2820,11 @@ internal partial class CoopSave {
             // on it after was put twice as far (42.8, Luminary's log, 20:47:06.595)
             var off = there - (update.PartCount == OwnToldPart ? transform.position : took.Place);
             off.z = 0f;
+            if (newest && update.StateName == "Fire" && fsm.ActiveStateName == update.StateName &&
+                CreatureMotion.LaunchRotation(took.From, update, Time.unscaledTime - took.At,
+                    transform.eulerAngles.z) is { } angle) {
+                transform.rotation = Quaternion.Euler(0f, 0f, angle);
+            }
             if (update.PartCount == OwnToldPart && MakesMoves(fsm)) {
                 Logger.Info(
                     $"[Own creatures] '{place}' is in '{update.StateName}' as in {player.Username}'s game, which " +
@@ -3740,7 +3748,7 @@ internal partial class CoopSave {
         var fought = FoughtBy(fsm);
         return Array.Exists(
             state.Actions,
-            action => action.Enabled && (GoesByLook(action, stored) || PicksFought(action, fought))
+            action => action.Enabled && (GoesByLook(state, action, stored) || PicksFought(action, fought))
         );
     }
 
@@ -3748,10 +3756,11 @@ internal partial class CoopSave {
     /// Whether an action looks at the players (see <see cref="LooksAtPlayers"/>), or sends its state on by what an
     /// action that does stored.
     /// </summary>
+    /// <param name="state">The containing state, even before PlayMaker binds the action.</param>
     /// <param name="action">The action.</param>
     /// <param name="stored">The variables that such actions of its state machine store (see PlayerWayValuesOf).</param>
-    private static bool GoesByLook(FsmStateAction action, HashSet<string> stored) {
-        return LooksAtPlayers(action) || Entity.Action.FsmReader.ChoosesWhereItGoes(action) &&
+    private static bool GoesByLook(FsmState state, FsmStateAction action, HashSet<string> stored) {
+        return LooksAtPlayers(state, action) || Entity.Action.FsmReader.ChoosesWhereItGoes(action) &&
             Entity.Action.FsmReader.ValueVariablesOf(action).Any(stored.Contains);
     }
 
@@ -3764,7 +3773,7 @@ internal partial class CoopSave {
             stored = [];
             foreach (var state in fsm.States) {
                 foreach (var action in state.Actions) {
-                    if (PlayerWayActionTypes.Contains(action.GetType().Name) || LooksAtPlayersAtTimes(action)) {
+                    if (PlayerWayActionTypes.Contains(action.GetType().Name) || LooksAtPlayersIn(state, action)) {
                         stored.UnionWith(Entity.Action.FsmReader.ValueVariablesOf(action));
                     }
                 }
@@ -3815,7 +3824,7 @@ internal partial class CoopSave {
             }
 
             checks = choosing.Exists(action => Tests(action, counts.Contains)) && !choosing.Exists(
-                action => LooksAtPlayers(action) || LooksAtWhatPlayerHas(action) || Tests(
+                action => LooksAtPlayers(state, action) || LooksAtWhatPlayerHas(action) || Tests(
                     action,
                     name => stored.Contains(name) && !foundHere.Contains(name) ||
                             own.Contains(name) && !counts.Contains(name)
@@ -3999,7 +4008,7 @@ internal partial class CoopSave {
         var ways = new List<(FsmState To, bool AsItRuns)>();
         if (!checks && HasLookAtPlayers(state) || state.Actions.Any(
                 action => action.Enabled &&
-                          (LooksAtPlayers(action) || PlayerLookActionTypes.Contains(action.GetType().Name)) &&
+                          (LooksAtPlayers(state, action) || PlayerLookActionTypes.Contains(action.GetType().Name)) &&
                           !(checks && (GamePatcher.IsFollowMover(action) || IsPlaceLookOnce(action)))
             )) {
             return ways;
@@ -4065,11 +4074,11 @@ internal partial class CoopSave {
     /// hand aimed, which the hand did as the scene host's. So does one of the kinds that look at a player only now and
     /// then, where it does (see <see cref="LooksAtPlayersAtTimes"/>).
     /// </summary>
-    private static bool LooksAtPlayers(FsmStateAction action) {
+    private static bool LooksAtPlayers(FsmState state, FsmStateAction action) {
         var looks = PlayerWayActionTypes.Contains(action.GetType().Name) &&
                (Entity.Action.FsmReader.ChoosesWhereItGoes(action) ||
                 !Entity.Action.FsmReader.LooksOnlyAtItsCreature(action)) ||
-               LooksAtPlayersAtTimes(action);
+               LooksAtPlayersIn(state, action);
         if (CombatSurvey.Enabled) CombatSurvey.SawLook(action, looks, false);
         return looks;
     }
@@ -4090,13 +4099,16 @@ internal partial class CoopSave {
     /// the player stands between two, until the scene host's next step put it where the scene host's was. One that
     /// only keeps an object, like a player in a variable, works out nothing to tell.
     /// </summary>
-    private static bool LooksAtPlayersAtTimes(FsmStateAction action) {
+    private static bool LooksAtPlayersAtTimes(FsmStateAction action) =>
+        action.State is { } state && LooksAtPlayersIn(state, action);
+
+    private static bool LooksAtPlayersIn(FsmState state, FsmStateAction action) {
         var looks = Entity.Action.ActionRegistry.TargetedWherePlayerActionTypes.Contains(action.GetType().Name) &&
                (Entity.Action.FsmReader.ChoosesWhereItGoes(action) ||
                 Entity.Action.FsmReader.ValueVariablesOf(action).Any() ||
                 ToldValues.ObjectsStoredBy(action).Any()) &&
                GamePatcher.LooksAtAPlayerByMake(action) &&
-               !Entity.Action.FsmReader.DealsWithThePlayerIn(action.State);
+               !Entity.Action.FsmReader.DealsWithThePlayerIn(state);
         if (CombatSurvey.Enabled) CombatSurvey.SawLook(action, looks, true);
         return looks;
     }
@@ -4328,7 +4340,7 @@ internal partial class CoopSave {
             way => way.ToState != target && Array.Exists(
                 state.Actions,
                 action => SendsIn(action, way.EventName) == false &&
-                          (LooksAtPlayers(action) || Entity.Action.FsmReader.ValueVariablesOf(action).Any(
+                          (LooksAtPlayers(state, action) || Entity.Action.FsmReader.ValueVariablesOf(action).Any(
                               name => stored.Contains(name) || workedOut.Contains(name)
                           ))
             )
@@ -4394,7 +4406,7 @@ internal partial class CoopSave {
 
             if (SendsIn(action, eventName) is not { } asItRuns) {
                 if (action.Enabled &&
-                    (GoesByLook(action, others) || action is HutongGames.PlayMaker.Actions.CompareHP) &&
+                    (GoesByLook(state, action, others) || action is HutongGames.PlayMaker.Actions.CompareHP) &&
                     SendsElsewhere(state, action, eventName) && !IsOwnWay(action, at, false)) {
                     looked = true;
                     lookedOnce |= GamePatcher.LooksOnce(action);
@@ -4737,6 +4749,7 @@ internal partial class CoopSave {
     /// </summary>
     private bool MakesMoves(Fsm fsm) {
         if (!_makesMoves.TryGetValue(fsm, out var makes)) {
+            if (!Entity.Action.FsmReader.ReadyForMovement(fsm)) return false;
             makes = fsm.States.Any(HasLookAtPlayers) && !OnlyWatches(fsm);
             _makesMoves[fsm] = makes;
         }
@@ -4958,7 +4971,7 @@ internal partial class CoopSave {
                     return !place.Exists(found.Contains);
                 }
 
-                if (FindsAPlace(action, owner) || VariablesOf(action, false).Any(found.Contains)) {
+                if (FindsAPlace(state, action, owner) || VariablesOf(action, false).Any(found.Contains)) {
                     found.UnionWith(VariablesOf(action, true));
                 }
             }
@@ -5008,8 +5021,8 @@ internal partial class CoopSave {
     /// like where it is or what a ray cast from it hits, or of a thing that is not its own. What it reads of a part of
     /// its own, like where the hand of a blade is, is as there (review of 06e0bad: only where a thing is counted).
     /// </summary>
-    private static bool FindsAPlace(FsmStateAction action, GameObject owner) {
-        if (LooksAtPlayers(action)) {
+    private static bool FindsAPlace(FsmState state, FsmStateAction action, GameObject owner) {
+        if (LooksAtPlayers(state, action)) {
             return true;
         }
 
@@ -5022,7 +5035,7 @@ internal partial class CoopSave {
             GameObject? thing;
             switch (field.GetValue(action)) {
                 case FsmOwnerDefault each:
-                    thing = action.Fsm.GetOwnerDefaultTarget(each);
+                    thing = state.Fsm.GetOwnerDefaultTarget(each);
                     break;
                 case FsmGameObject { IsNone: false } each:
                     thing = each.Value;

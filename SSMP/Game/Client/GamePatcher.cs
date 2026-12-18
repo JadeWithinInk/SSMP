@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Reflection;
 using HutongGames.PlayMaker.Actions;
 using Mono.Cecil.Cil;
@@ -664,107 +665,64 @@ internal partial class GamePatcher {
     /// <summary>
     /// IL hook to change the tink reaction flow so remote player hits do not trigger local-only feedback.
     /// </summary>
-    private void TinkEffectOnTriggerEnter2D(ILContext il) {
-        try {
-            var c = new ILCursor(il);
-            c.Emit(OpCodes.Ldarg_1);
-
-            var isLocalPlayer = true;
-            c.EmitDelegate<Action<GameObject>>(source => { isLocalPlayer = IsLocalHitSource(source); });
-
-            // Replace the local-hero position with the remote player's root position for spawned tink effects.
-            c.GotoNext(
-                MoveType.After,
-                i => i.MatchStloc(6)
-            );
-
-            var afterRemotePositionLabel = c.DefineLabel();
-            c.EmitDelegate(() => isLocalPlayer);
-            c.Emit(OpCodes.Brtrue, afterRemotePositionLabel);
-            c.Emit(OpCodes.Ldarg_1);
-            c.EmitDelegate<Func<GameObject, Vector3>>(GetHitSourcePosition);
-            c.Emit(OpCodes.Stloc, 6);
-            c.MarkLabel(afterRemotePositionLabel);
-
-            // A copy of another player's thrown pin that a tink of the room turns away does nothing more than turn
-            // away (see CoopHits.TinkTheCopy): the tink's spark and sound, and what it tells the room, are left out
-            c.GotoNext(
-                MoveType.After,
-                i => i.MatchCallvirt(typeof(ITinkResponder), "Tinked")
-            );
-
-            var afterCopyTurnedLabel = c.DefineLabel();
-            c.EmitDelegate(() => CoopHits.TinksTheCopyOnly);
-            c.Emit(OpCodes.Brfalse, afterCopyTurnedLabel);
-            c.Emit(OpCodes.Ldc_I4_1);
-            c.Emit(OpCodes.Ret);
-            c.MarkLabel(afterCopyTurnedLabel);
-
-            // Skip the camera shake block for remote hits.
-            c.GotoNext(
-                MoveType.After,
-                i => i.MatchLdarg(2),
-                i => i.MatchLdloc(1),
-                i => i.MatchAnd(),
-                i => i.MatchBrfalse(out _)
-            );
-
-            var afterCameraShakeLabel = c.DefineLabel();
-            c.EmitDelegate(() => isLocalPlayer);
-            c.Emit(OpCodes.Brfalse, afterCameraShakeLabel);
-
-            c.GotoNext(
-                MoveType.Before,
-                i => i.MatchLdloca(13)
-            );
-
-            c.MarkLabel(afterCameraShakeLabel);
-
-            // Skip local recoil feedback for remote hits.
-            foreach (var recoilMethod in new[] { "RecoilLeft", "RecoilDown", "RecoilRight" }) {
-                c.GotoNext(
-                    MoveType.Before,
-                    inst => inst.MatchLdloc(4),
-                    inst => inst.MatchCallvirt(typeof(HeroController), recoilMethod)
-                );
-
-                var afterRecoilLabel = c.DefineLabel();
-                c.EmitDelegate(() => isLocalPlayer);
-                c.Emit(OpCodes.Brfalse, afterRecoilLabel);
-                c.GotoNext(
-                    MoveType.After,
-                    inst => inst.MatchLdloc(4),
-                    inst => inst.MatchCallvirt(typeof(HeroController), recoilMethod)
-                );
-                c.MarkLabel(afterRecoilLabel);
+    private static void TinkEffectOnTriggerEnter2D(ILContext il) {
+        Instruction Site(string name, Func<Instruction, bool> matches) {
+            var sites = il.Body.Instructions.Where(matches).ToArray();
+            if (sites.Length != 1) {
+                throw new InvalidOperationException($"Expected one {name} in {il.Method.FullName}, found {sites.Length}");
             }
+            return sites[0];
+        }
 
-            // Skip the optional FSM event for remote hits.
-            c.GotoNext(
-                MoveType.Before,
-                i => i.MatchLdarg(0),
-                i => i.MatchLdfld(typeof(TinkEffect), "sendFSMEvent"),
-                i => i.MatchBrfalse(out _),
-                i => i.MatchLdarg(0),
-                i => i.MatchLdfld(typeof(TinkEffect), "fsm"),
-                i => i.MatchCall(typeof(UnityEngine.Object), "op_Implicit"),
-                i => i.MatchBrfalse(out _)
-            );
+        bool Loads(Instruction instruction, Type type) =>
+            instruction.MatchLdloc(out var index) && il.Body.Variables[index].VariableType.FullName == type.FullName;
 
-            var afterSendEventLabel = c.DefineLabel();
-            c.EmitDelegate(() => isLocalPlayer);
-            c.Emit(OpCodes.Brfalse, afterSendEventLabel);
-            c.GotoNext(
-                MoveType.After,
-                i => i.MatchLdarg(0),
-                i => i.MatchLdfld(typeof(TinkEffect), "fsm"),
-                i => i.MatchLdarg(0),
-                i => i.MatchLdfld(typeof(TinkEffect), "FSMEvent"),
-                i => i.MatchCallvirt(typeof(PlayMakerFSM), "SendEvent")
-            );
-            c.MarkLabel(afterSendEventLabel);
-        } catch (Exception e) {
-            Logger.Error($"Could not change TinkEffect#OnTriggerEnter2D IL:\n{e}");
+        if (il.Method.ReturnType.FullName != typeof(bool).FullName) {
+            throw new InvalidOperationException($"Unexpected tink signature {il.Method.FullName}");
+        }
+
+        var position = Site("hero position", i =>
+            i.MatchCallvirt(typeof(Transform), "get_position") &&
+            i.Previous.MatchCallvirt(typeof(Component), "get_transform") && Loads(i.Previous.Previous, typeof(HeroController)) &&
+            i.Next.MatchStloc(out var index) && il.Body.Variables[index].VariableType.FullName == typeof(Vector3).FullName);
+        var tinked = Site("responder", i => i.MatchCallvirt(typeof(ITinkResponder), "Tinked") &&
+            i.Operand is Mono.Cecil.MethodReference { ReturnType.FullName: "System.Void" });
+        var localFeedback = new List<Instruction> {
+            Site("camera shake", i => i.MatchAnd() && i.Next.MatchBrfalse(out _) &&
+                Loads(i.Previous, typeof(bool)) && i.Previous.Previous.MatchLdarg(2)),
+            Site("FSM event", i => i.MatchLdfld(typeof(TinkEffect), "sendFSMEvent") && i.Next.MatchBrfalse(out _))
+        };
+        foreach (var method in new[] { "RecoilLeft", "RecoilDown", "RecoilRight" }) {
+            localFeedback.Add(Site(method, i =>
+                i.MatchLdfld(typeof(TinkEffect), "RecoilHero") && i.Next.MatchBrfalse(out _) &&
+                Loads(i.Next.Next, typeof(HeroController)) && i.Next.Next.Next.MatchCallvirt(typeof(HeroController), method)));
+        }
+
+        var local = new VariableDefinition(il.Module.TypeSystem.Boolean);
+        il.Body.Variables.Add(local);
+        var cursor = new ILCursor(il);
+        cursor.Emit(OpCodes.Ldarg_1);
+        cursor.EmitDelegate<Func<GameObject, bool>>(IsLocalHitSource);
+        cursor.Emit(OpCodes.Stloc, local);
+
+        cursor.Goto(position, MoveType.After);
+        cursor.Emit(OpCodes.Ldarg_1);
+        cursor.Emit(OpCodes.Ldloc, local);
+        cursor.EmitDelegate<Func<Vector3, GameObject, bool, Vector3>>(
+            static (original, source, isLocal) => isLocal ? original : GetHitSourcePosition(source));
+
+        cursor.Goto(tinked, MoveType.After);
+        var continueReaction = cursor.DefineLabel();
+        cursor.EmitDelegate(static () => CoopHits.TinksTheCopyOnly);
+        cursor.Emit(OpCodes.Brfalse, continueReaction);
+        cursor.Emit(OpCodes.Ldc_I4_1);
+        cursor.Emit(OpCodes.Ret);
+        cursor.MarkLabel(continueReaction);
+
+        foreach (var condition in localFeedback) {
+            cursor.Goto(condition, MoveType.After);
+            cursor.Emit(OpCodes.Ldloc, local);
+            cursor.Emit(OpCodes.And);
         }
     }
 

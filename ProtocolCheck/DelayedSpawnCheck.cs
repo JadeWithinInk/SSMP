@@ -52,7 +52,17 @@ namespace ProtocolCheck {
                 throw new InvalidOperationException("Slash pairing must follow the spawn column, not activation order.");
             }
 
-            Console.WriteLine("Delayed spawn passed: fixed delays, per-volley counts, room snapshots and slash columns.");
+            const string cannon = "spawned Pirate Cannonball FlareDrop/";
+            foreach (var name in new[] { cannon, cannon + "Explosion/Lava_Rock_Explode0001/Hero Damager" }) {
+                float Score(float time, float x, string scene = "Bay_Treasure_Island") =>
+                    DelayedSpawn.PairScore(scene, name, time, x - 301f, 3f);
+                if (Score(.063f, 301.05f) >= Score(.021f, 277.09f) ||
+                    Score(.195f, 301.05f) <= Score(.021f, 277.09f) ||
+                    !float.IsFinite(Score(.021f, 277.09f)) || Score(.021f, 277.09f, "Other") != .021f) {
+                    throw new InvalidOperationException("A nearby volley must not swap columns or hide a lone mismatch.");
+                }
+            }
+            Console.WriteLine("Delayed spawn passed: fixed delays, per-volley counts, room snapshots and volley pairing.");
 
             int[] CheckVolley(Dictionary<int, int> counts, int expected) {
                 var result = new int[14];
