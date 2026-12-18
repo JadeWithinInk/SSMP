@@ -480,8 +480,7 @@ internal static class SilkComboCheck {
         Close();
         Send(2, wind);
         Send(3, Cast(ComboAction.Storm, 20, 10.72f));
-        Require(book.Match(10.72f, true, (a, b) => a == 1 || b == 1 ? ComboLink.Linked : ComboLink.Free) is
-            { Form: ComboForm.Corridor, EchoTwin: false, A.Peer: 2, B.Peer: 3 } && book.EchoStorm(1, 10.72f) != null,
+        Require(book.Match(10.72f, true, (a, b) => a == 1 || b == 1 ? ComboLink.Linked : ComboLink.Free) is { Form: ComboForm.Corridor, EchoTwin: false, A.Peer: 2, B.Peer: 3 } && book.EchoStorm(1, 10.72f) != null,
             "A linked echo took priority over two live storms.");
         Close();
         Send(2, wind);
