@@ -15,6 +15,17 @@ internal static class BayEncounters {
 
     private static bool Is(string scene, string name) => scene.Equals(name, StringComparison.OrdinalIgnoreCase);
 
+    internal enum HulkVictory { Unchanged, Hold, Resume }
+
+    internal static HulkVictory AfterHulkVictory(string scene, string path, string machine, string from, string? by,
+        string to, bool hornetDead, bool teamWiped) {
+        if (!hornetDead || from != "Hornet Dead" || by != "FINISHED" || to != "Attack Choice" || machine != "Control" ||
+            path != "Battle Scene/Wave Final/Bay Pirate Hulk Kelp Variant" || !Is(scene, "bay_cave_11")) {
+            return HulkVictory.Unchanged;
+        }
+        return teamWiped ? HulkVictory.Hold : HulkVictory.Resume;
+    }
+
     internal static bool IsOrdinaryHulk(string name) => name.StartsWith("Bay Pirate Hulk", StringComparison.Ordinal) &&
         !name.StartsWith("Bay Pirate Hulk Kelp Variant", StringComparison.Ordinal);
 

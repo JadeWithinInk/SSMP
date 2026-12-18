@@ -733,6 +733,18 @@ internal partial class CoopSave {
 
         // The creature, or the part of it that takes its steps as it does
         var creature = machine.gameObject;
+        if (self.ActiveStateName == "Hornet Dead" && OwnCreatures.Has(creature) &&
+            self.Variables.FindFsmBool("Hornet Dead") is { } dead) {
+            var victory = BayEncounters.AfterHulkVictory(creature.scene.name, OwnCreatures.PlaceOf(creature),
+                self.Name, self.ActiveStateName, self.LastTransition?.EventName, toState.Name, dead.Value,
+                _teamWiped && HeroController.SilentInstance is { cState.dead: true });
+            if (victory == BayEncounters.HulkVictory.Hold && MachineSwitchToStateField != null) {
+                MachineSwitchToStateField.SetValue(self, null);
+                return;
+            }
+            if (victory != BayEncounters.HulkVictory.Unchanged) dead.Value = false;
+        }
+
         var judgeBackHop = toState.Name == LastJudgeBackHop.Antic && LastJudgeBackHop.IsControl(self);
 
         // What the checks of a move found in the game of the player whose thing set it off, as it goes out of the move

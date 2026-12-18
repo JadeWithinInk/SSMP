@@ -14,10 +14,38 @@ internal static class QuickSaveSessionCheck {
             CheckSession();
             CheckBossSave();
             CheckDeathReturn();
+            CheckDepartures();
         } finally {
             Directory.Delete(Application.persistentDataPath, true);
         }
         Console.WriteLine("Team quick save passed: chunk integrity, role checks, three-player capture and repeated rollback, request approval, prepare refusal, transfer timeout and commit failure.");
+    }
+
+    private static void CheckDepartures() {
+        var host = new CoopSave(0) { State = "host", SavedDepartures = true };
+        var guest = new CoopSave(1) { State = "guest", SavedDepartures = true };
+        var team = new[] { host, guest };
+        host.Connect(guest);
+        guest.Connect(host);
+        host.QuickSaveNow();
+        Pump(team);
+        host.QuickLoadNow();
+        Pump(team);
+        foreach (var player in team) {
+            player.CheckDepartures();
+            Expect(player.DepartureCount == 4, "Quick load undid departures that were already in the save.");
+            player.SavedDepartures = false;
+        }
+
+        host.QuickLoadNow();
+        Pump(team);
+        Expect(team.All(p => p.DepartureCount == 0), "An earlier save inherited later departures.");
+        host.TryDeparture(guest, false, true);
+        Expect(host.DepartureCount == 0, "A new departure ignored the local player's missing conversation.");
+        guest.TryDeparture(host, true, false);
+        Expect(guest.DepartureCount == 0, "A new departure ignored the partner's missing conversation.");
+        guest.TryDeparture(host, true, true);
+        Expect(guest.DepartureCount == 4, "A new departure was blocked with everyone ready.");
     }
 
     private static void CheckDeathReturn() {

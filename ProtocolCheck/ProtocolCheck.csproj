@@ -22,6 +22,7 @@
         <Compile Include="../SSMP/Game/Client/Save/SteelRescueTeam.cs" Link="SteelRescueTeam.cs"/>
         <Compile Include="../SSMP/Game/Client/Save/CoopSave.SteelDecision.cs" Link="CoopSave.SteelDecision.cs"/>
         <Compile Include="../SSMP/Game/Client/Save/CoopSave.QuickSession.cs" Link="CoopSave.QuickSession.cs"/>
+        <Compile Include="../SSMP/Game/Client/Save/CoopSave.Departures.cs" Link="CoopSave.Departures.cs"/>
         <Compile Include="../SSMP/Game/Client/Save/QuickSaveLocation.cs" Link="QuickSaveLocation.cs"/>
         <Compile Include="../SSMP/Game/Client/Save/QuickSaveTransfer.cs" Link="QuickSaveTransfer.cs"/>
         <Compile Include="../SSMP/Networking/Client/ClientConnectionStatus.cs" Link="ClientConnectionStatus.cs"/>
