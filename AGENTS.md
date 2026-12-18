@@ -54,6 +54,7 @@
 
 ### 回归用例
 
+- 用 `--bug-report` 核对 GitHub 草稿。链接长度按编码后计算，预览只显示随链接带出的诊断，复制和导出保留完整记录。关闭诊断后，标题也不能带出场景名。实测时分别从联机菜单和暂停设置进入，检查中文输入、手柄翻页和返回焦点。
 - F9 和钢魂回档要先清掉上一局的离场记录，再按读入的剧情标记登记已离场 NPC。用 `--quick-save-session` 和 `--steel-soul-decision` 检查，回到更早的存档时，新离场仍须等全员满足条件。
 - `Bay_Cave_11` 最后一波团灭时，用 `--bay-encounters` 核对重型海盗从 `Hornet Dead` 返回 `Attack Choice` 的条件。实测时交换场景主机，分开验证团灭、单人放弃救援和重试，检查 `Loop count exceeded` 与 Steam 发送队列。
 - 用 `--player-relay` 核对航海者两阶段的冲刺斩映射。游戏 1.1.33404 中航海者的 `DashStab` 为空，`Dash Attack Slash` 的刀光来自纹章下的 `Dash Stab`，撕裂另用 `Dash Attack Tear`。实测时分开核对刀光和命中回传。
