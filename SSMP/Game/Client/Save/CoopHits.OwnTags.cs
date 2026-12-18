@@ -1,6 +1,10 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Runtime.CompilerServices;
+using Mono.Cecil;
+using Mono.Cecil.Cil;
+using MonoMod.Cil;
 using SSMP.Game.Client.Entity;
 using SSMP.Networking.Packet.Data;
 using SSMP.Util;
@@ -83,6 +87,33 @@ internal partial class CoopHits {
             ),
             new Action<Action<DamageTag, ITagDamageTakerOwner>, DamageTag, ITagDamageTakerOwner>(OnTagTick)
         );
+        AddILHook(typeof(TagDamageTaker).GetMethod("Tick", InstanceFlags, null, [typeof(bool)], null), GuardTagTick);
+    }
+
+    private static void GuardTagTick(ILContext il) {
+        var code = il.Body.Instructions;
+        var hits = code.Where(i => i.Operand is MethodReference {
+            FullName: "System.Void DamageTag::OnHit(ITagDamageTakerOwner)"
+        }).ToArray();
+        var field = code.FirstOrDefault(i => i.OpCode == OpCodes.Ldfld &&
+            i.Operand is FieldReference { Name: "taggedDamage", DeclaringType.FullName: "TagDamageTaker" } &&
+            i.Next?.Operand is MethodReference { Name: "get_Count", ReturnType.MetadataType: MetadataType.Int32 });
+        var loop = il.Body.ExceptionHandlers.FirstOrDefault(h => h.HandlerType == ExceptionHandlerType.Finally &&
+            hits.Length == 1 && il.IndexOf(h.TryStart) <= il.IndexOf(hits[0]) && il.IndexOf(hits[0]) < il.IndexOf(h.TryEnd));
+        var exit = loop?.TryEnd?.Previous;
+        if (field == null || exit == null || exit.OpCode.Code is not (Code.Leave or Code.Leave_S) ||
+            exit.Previous?.OpCode.Code is not (Code.Brtrue or Code.Brtrue_S) ||
+            exit.Previous?.Previous?.Operand is not MethodReference { Name: "MoveNext" }) {
+            Logger.Warn("Unrecognized tag damage loop, leaving Tick unchanged.");
+            return;
+        }
+
+        var cursor = new ILCursor(il);
+        cursor.Goto(hits[0], MoveType.After);
+        cursor.Emit(OpCodes.Ldarg_0);
+        cursor.Emit(OpCodes.Ldfld, (FieldReference) field.Operand);
+        cursor.Emit(OpCodes.Callvirt, (MethodReference) field.Next.Operand);
+        cursor.Emit(OpCodes.Brfalse, il.DefineLabel(exit));
     }
 
     /// <summary>

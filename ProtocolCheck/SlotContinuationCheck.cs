@@ -16,12 +16,12 @@ internal static class SlotContinuationCheck {
         const string scene = "Boss_Entrance";
         var host = Game(10);
         var guest = Game(50);
-        byte[] Capture(string key, int slot, float x, JObject game) => QuickSaveTransfer.Pack(new JObject {
+        byte[] Capture(string key, int slot, float x, string gate, JObject game) => QuickSaveTransfer.Pack(new JObject {
             ["Version"] = 1, ["Player"] = key, ["Slot"] = slot, ["Scene"] = scene, ["X"] = x,
-            ["Y"] = 5, ["Game"] = game, ["Marker"] = new JObject()
+            ["Y"] = 5, ["EntryGate"] = gate, ["Game"] = game, ["Marker"] = new JObject()
         }.ToString());
         var record = new QuickSaveRecord(scene, DateTime.UtcNow, new() {
-            ["host"] = Capture("host", 1, 2, host), ["guest"] = Capture("guest", 3, 6, guest)
+            ["host"] = Capture("host", 1, 2, "left1", host), ["guest"] = Capture("guest", 3, 6, "right1", guest)
         });
         UnifiedSlotDocument.PutAnchor(host, record);
         var reopened = JObject.Parse(host.ToString());
@@ -29,6 +29,24 @@ internal static class SlotContinuationCheck {
         if (anchor?.Scene != scene || (float?) UnifiedSlotDocument.Member(anchor, "host")["X"] != 2 ||
             (float?) UnifiedSlotDocument.Member(anchor, "guest")["X"] != 6) {
             throw new Exception("Reopening the original team lost their saved positions.");
+        }
+        foreach (var (key, slot, gate) in new[] { ("host", 1, "left1"), ("guest", 3, "right1") }) {
+            var saved = (string?) UnifiedSlotDocument.Member(anchor, key)["EntryGate"];
+            var entry = new SlotContinuation.AnchorEntry(slot, key, scene, 41, saved);
+            if (!entry.ContainsDoor(scene, []) || !entry.ContainsDoor(scene + "_sub", ["_sub"]) ||
+                entry.ContainsDoor("OtherRoom", ["_sub"]) || entry.ContainsDoor(scene + "_other", ["_sub"])) {
+                throw new Exception("A missing checkpoint door must not redirect a disconnect to another loaded room.");
+            }
+            string? Resolve(SlotContinuation.AnchorEntry? placed, string actual = "dreamGate") =>
+                SlotContinuation.EntryGate(actual, placed, slot, key, scene, 41);
+            if (Resolve(entry) != gate || Resolve(entry with { Gate = Resolve(entry) }) != gate ||
+                Resolve(entry, "top1") != "top1" || Resolve(null) != null ||
+                Resolve(entry with { Room = 40 }) != null || Resolve(entry with { Scene = "Bay_Cave_Sub" }) != null ||
+                Resolve(entry with { Slot = slot + 1 }) != null || Resolve(entry with { Player = "other" }) != null ||
+                Resolve(entry with { Gate = null }) != null || Resolve(entry with { Gate = "" }) != null ||
+                Resolve(entry with { Gate = "dreamGate" }) != null) {
+                throw new Exception("Only the current player's actual anchor arrival can recover a real checkpoint door.");
+            }
         }
         var captured = (JObject) UnifiedSlotDocument.Member(anchor, "guest")["Game"]!;
         var latest = Game(80);

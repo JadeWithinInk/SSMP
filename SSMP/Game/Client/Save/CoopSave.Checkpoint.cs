@@ -4,6 +4,7 @@ using GlobalEnums;
 using SSMP.Networking.Packet.Data;
 using SSMP.Util;
 using UnityEngine;
+using UnityEngine.SceneManagement;
 using Logger = SSMP.Logging.Logger;
 
 namespace SSMP.Game.Client.Save;
@@ -211,6 +212,9 @@ internal partial class CoopSave {
         StartQuickRound(false, beforeBoss: true);
     }
 
+    private string? CheckpointGate(string scene, string actual) =>
+        SlotContinuation.EntryGate(actual, _anchorEntry, QuickSlot, LocalKey, scene, SceneManager.GetActiveScene().handle);
+
     /// <summary>
     /// Gives the boss fight in a scene a checkpoint at the door that the local player came in through, and saves the
     /// game once the intro of the fight lets the player pause again.
@@ -218,10 +222,12 @@ internal partial class CoopSave {
     private void StartCheckpoint(CoopSaveMarker marker, string scene) {
         _fightSaveScene = scene;
 
-        var gate = global::GameManager.instance.GetEntryGateName();
-        if (string.IsNullOrEmpty(gate) || FindDoor(scene, gate) == null) {
+        var actual = global::GameManager.instance.GetEntryGateName();
+        var gate = CheckpointGate(scene, actual);
+        if (string.IsNullOrEmpty(gate) || FindDoor(scene, gate) == null ||
+            actual == "dreamGate" && !GateExists(scene, gate)) {
             Logger.Warn(
-                $"The boss fight in '{scene}' started, but the door that the local player came in through ('{gate}') " +
+                $"The boss fight in '{scene}' started, but the door that the local player came in through ('{gate ?? actual}') " +
                 "isn't known, so it has no checkpoint"
             );
             return;
@@ -479,12 +485,15 @@ internal partial class CoopSave {
     /// <summary>
     /// Finds the door with the given name, preferring one in the given scene, or null.
     /// </summary>
-    private static TransitionPoint? FindDoor(string scene, string gate) {
+    private TransitionPoint? FindDoor(string scene, string gate) {
         var doors = UnityEngine.Object
             .FindObjectsByType<TransitionPoint>(FindObjectsInactive.Include, FindObjectsSortMode.None)
             .Where(point => point != null && point.gameObject.name == gate)
             .ToList();
-        return doors.FirstOrDefault(point => point.gameObject.scene.name == scene) ?? doors.FirstOrDefault();
+        var direct = doors.FirstOrDefault(point => point.gameObject.scene.name == scene);
+        if (direct != null) return direct;
+        if (_anchorEntry is not { } entry) return doors.FirstOrDefault();
+        return doors.FirstOrDefault(point => entry.ContainsDoor(point.gameObject.scene.name, WorldInfo.SubSceneNameSuffixes ?? []));
     }
 
     /// <summary>
@@ -551,6 +560,7 @@ internal partial class CoopSave {
     /// than a move for the checkpoint, like by walking out or dying. Going to the menu keeps it.
     /// </summary>
     private void OnCheckpointSceneChanged(string sceneName) {
+        _anchorEntry = null;
         CancelUnwrittenQuickSave(Lang.Pick("The team changed rooms while saving.", "快存期间队伍切换了房间。"));
         _quickFightScene = null;
         _quickSavedScene = null;

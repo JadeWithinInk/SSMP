@@ -7,6 +7,7 @@ using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 using SSMP.Util;
 using UnityEngine;
+using UnityEngine.SceneManagement;
 using Logger = SSMP.Logging.Logger;
 
 namespace SSMP.Game.Client.Save;
@@ -24,6 +25,7 @@ internal partial class CoopSave {
     private Hook? _slotEntranceHook;
     private QuickSaveRecord? _hostEntry;
     private QuickMember? _startingAnchor;
+    private SlotContinuation.AnchorEntry? _anchorEntry;
     private long _startingGeneration;
     private bool _restoreStartingFields;
     private HeroController? _startingHero;
@@ -36,6 +38,7 @@ internal partial class CoopSave {
     }
 
     private void ClearSlotEntry() {
+        _anchorEntry = null;
         _savedPosition = null;
         _deathReturn = null;
         if (_startingHero != null) _startingHero.preHeroInPosition -= PlaceStartingHero;
@@ -223,7 +226,7 @@ internal partial class CoopSave {
         }
     }
 
-    private static void PlaceAtAnchor(HeroController hero, QuickMember member) {
+    private void PlaceAtAnchor(HeroController hero, QuickMember member) {
         var position = new Vector3(member.X, member.Y, hero.transform.position.z);
         hero.rb2d.position = position;
         hero.transform.position = position;
@@ -231,6 +234,8 @@ internal partial class CoopSave {
         if (member.FacingRight) hero.FaceRight();
         else hero.FaceLeft();
         hero.EnableRenderer();
+        _anchorEntry = new SlotContinuation.AnchorEntry(member.Slot, member.Player, member.Scene,
+            SceneManager.GetActiveScene().handle, member.EntryGate);
     }
 
     private void RestoreAnchorLayout(QuickMember member) {
