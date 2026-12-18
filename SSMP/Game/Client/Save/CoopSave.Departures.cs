@@ -83,11 +83,8 @@ internal partial class CoopSave {
         _departuresDone.Clear();
     }
 
-    /// <summary>
-    /// After a check: what the local player has had goes to every member again, and every character that has left by
-    /// now in the save that the check agreed on stays gone (<see cref="_departuresDone"/>).
-    /// </summary>
-    private void OnDeparturesChecked() {
+    private void RememberLoadedStory() {
+        RememberStoryFlags();
         _sentDepartureReadiness = null;
         _departureReadinessSentTo.Clear();
 
@@ -98,7 +95,7 @@ internal partial class CoopSave {
 
         foreach (var (left, _) in Departures) {
             if (playerData.GetBool(left) && _departuresDone.Add(left)) {
-                Logger.Info($"[Departures] {left} was already on at the check: that leaving is done and stays");
+                Logger.Info($"[Departures] {left} was already on in the save: that leaving is done and stays");
             }
         }
     }

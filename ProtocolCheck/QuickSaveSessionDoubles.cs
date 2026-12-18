@@ -41,6 +41,7 @@ namespace SSMP.Logging {
     internal static class Logger {
         internal static void Info(string message) { }
         internal static void Warn(string message) { }
+        internal static void Error(string message) => throw new InvalidOperationException(message);
     }
 }
 
@@ -55,7 +56,7 @@ namespace SSMP.Util {
 }
 
 namespace SSMP.Networking.Packet.Data {
-    internal enum CoopSaveUpdateKind { QuickSession, WishBoardAvailability }
+    internal enum CoopSaveUpdateKind { QuickSession, WishBoardAvailability, DepartureReadiness }
     internal static class CoopTargets {
         internal const ushort Everyone = ushort.MaxValue;
     }
@@ -66,6 +67,8 @@ namespace SSMP.Networking.Packet.Data {
         internal ushort Part, TargetId;
         internal string Scene = "", ObjectPath = "", StateName = "";
         internal List<string> Names = new();
+        internal List<string> FlagNames = new();
+        internal List<int> FlagValues = new();
         internal List<int> Amounts = new();
         internal byte[] Bytes = [];
     }
@@ -202,9 +205,45 @@ namespace SSMP.Game.Client.Save {
         private void CommitQuickRestore(Action<bool> done) {
             if (!RejectCommit) {
                 State = _prepared ?? throw new InvalidOperationException("applied before preparation");
+                ResetDepartures();
+                PlayerData.instance = _story;
+                _story.SetLeft(SavedDepartures);
+                RememberLoadedStory();
             }
             done(!RejectCommit);
         }
+
+        private sealed class PlayerData {
+            internal static PlayerData instance = null!;
+            public bool ArchitectLeft, BoneBottomShopKeepLeft, HalfwayPatronLeftGone, HalfwayPatronRightGone;
+            internal bool Ready;
+            internal void SetLeft(bool value) =>
+                ArchitectLeft = BoneBottomShopKeepLeft = HalfwayPatronLeftGone = HalfwayPatronRightGone = value;
+            internal bool GetBool(string name) => (bool?) typeof(PlayerData).GetField(name)?.GetValue(this) ?? Ready;
+        }
+
+        private readonly PlayerData _story = new();
+        private int[]? _knownStoryValues;
+        private void RememberStoryFlags() => _knownStoryValues = [];
+        private string GetCheckedNames() => string.Join(", ", _checkedMembers);
+        private static string JoinNames(List<string> names) => string.Join(", ", names);
+        internal bool SavedDepartures { get; set; }
+        internal int DepartureCount => Departures.Count(pair => _story.GetBool(pair.Left));
+        internal void CheckDepartures() {
+            PlayerData.instance = _story;
+            HoldDeparturesNow("a look at the story flags");
+        }
+
+        internal void TryDeparture(CoopSave peer, bool localReady, bool peerReady) {
+            PlayerData.instance = _story;
+            _story.SetLeft(true);
+            _story.Ready = localReady;
+            OnDepartureReadiness(peer.Self, new CoopSaveUpdate {
+                FlagNames = Departures.Select(pair => pair.Ready).ToList(),
+                FlagValues = Departures.Select(_ => peerReady ? 1 : 0).ToList()
+            });
+        }
+
         private void ReleaseQuickRuntime() { Frozen = false; _prepared = null; }
 
         private sealed class FakeNet {

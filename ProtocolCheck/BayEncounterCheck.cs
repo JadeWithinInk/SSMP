@@ -3,11 +3,44 @@ extern alias production;
 using Newtonsoft.Json;
 using production::SSMP.Game.Client;
 using production::SSMP.Game.Client.Entity;
+using HulkVictory = production::SSMP.Game.Client.BayEncounters.HulkVictory;
 
 namespace ProtocolCheck;
 
 internal static class BayEncounterCheck {
+    private static void CheckHulkDeath() {
+        const string path = "Battle Scene/Wave Final/Bay Pirate Hulk Kelp Variant";
+        HulkVictory Decide(string scene = "Bay_Cave_11", string actor = path, string machine = "Control",
+            string from = "Hornet Dead", string by = "FINISHED", string to = "Attack Choice",
+            bool hornetDead = true, bool teamWiped = true) =>
+            BayEncounters.AfterHulkVictory(scene, actor, machine, from, by, to, hornetDead, teamWiped);
+
+        var state = "Attack Choice";
+        var steps = 0;
+        while (steps < 2000) {
+            var choosing = state == "Attack Choice";
+            var next = choosing ? "Hornet Dead" : "Attack Choice";
+            if (Decide(from: state, by: choosing ? "HORNET DEAD" : "FINISHED", to: next) == HulkVictory.Hold) break;
+            state = next;
+            steps++;
+        }
+        if (steps != 1 || state != "Hornet Dead") {
+            throw new Exception($"A wipe should play the hulk victory once, got {steps} transitions.");
+        }
+        if (Decide(teamWiped: false) != HulkVictory.Resume ||
+            Decide(hornetDead: false, teamWiped: false) != HulkVictory.Unchanged) {
+            throw new Exception("A surviving teammate must still be able to fight after one player gives up.");
+        }
+        if (Decide(hornetDead: false) != HulkVictory.Unchanged || Decide(from: "Idle") != HulkVictory.Unchanged ||
+            Decide(by: "HIT") != HulkVictory.Unchanged || Decide(to: "Death") != HulkVictory.Unchanged ||
+            Decide(machine: "Stun Control") != HulkVictory.Unchanged || Decide(scene: "Bay_Cave_10") != HulkVictory.Unchanged ||
+            Decide(actor: "Battle Scene/Wave Final/Bay Pirate Hulk") != HulkVictory.Unchanged) {
+            throw new Exception("The hulk guard interrupted ordinary combat, a retry or an unrelated encounter.");
+        }
+    }
+
     public static void Run() {
+        CheckHulkDeath();
         const string Smeebug = "Bay Smeebug Scene/Alive/Bay Smeebug";
         var departure = SharedStep.All.SingleOrDefault(step =>
             step.SceneName.Equals("Bay_Fort_12", StringComparison.OrdinalIgnoreCase) &&

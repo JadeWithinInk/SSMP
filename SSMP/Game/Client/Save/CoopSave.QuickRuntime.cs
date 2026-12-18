@@ -325,7 +325,7 @@ internal partial class CoopSave {
                 foreach (var (scene, id) in _sentWorldItems) _knownWorldItems.Add(GetItemKey(scene, id));
                 _sentWishEntries = GetWishEntries();
                 foreach (var (name, value) in _sentWishEntries) RememberWish(name, value);
-                RememberStoryFlags();
+                RememberLoadedStory();
                 installed = true;
             } catch (Exception ex) {
                 installError = ex;

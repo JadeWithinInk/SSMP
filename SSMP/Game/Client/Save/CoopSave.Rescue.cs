@@ -1044,6 +1044,7 @@ internal partial class CoopSave {
     /// world on.
     /// </summary>
     private bool _deathPassesNoTime;
+    private bool _teamWiped;
 
     /// <summary>
     /// Says when the room itself kills the player and puts them straight back.
@@ -1141,6 +1142,7 @@ internal partial class CoopSave {
 
         EncounterDps.Down();
         _deathPassesNoTime = false;
+        _teamWiped = false;
 
         // A member who lies in their cocoon under a lava that has just started stands up with it in their own game,
         // which this game may not have looked at yet
@@ -1224,6 +1226,7 @@ internal partial class CoopSave {
 
             Logger.Info($"Telling {GetCheckedNames()} that nobody is coming, because this player has died as well");
 
+            _teamWiped = lethal;
             EncounterDps.Defeat();
             SendToMembers(NobodyIsComing(lethal));
 
@@ -1313,6 +1316,7 @@ internal partial class CoopSave {
     /// <param name="rescue">The wait.</param>
     /// <param name="name">The name of the member who went down last.</param>
     private void EndWaitEveryoneDown(PendingRescue rescue, string name) {
+        _teamWiped = rescue.Lethal;
         EncounterDps.Defeat();
         rescue.Outcome = RescueOutcome.Ended;
         rescue.EveryoneDown = true;
@@ -3717,6 +3721,7 @@ internal partial class CoopSave {
     /// Shows or takes away the cocoons of waiting members when the local player changes rooms.
     /// </summary>
     private void OnRescueSceneChanged() {
+        _teamWiped = false;
         ResetRebirths();
         ResetRescueView();
         try {
@@ -3738,6 +3743,7 @@ internal partial class CoopSave {
     /// waiting for a rescue of its own.
     /// </summary>
     private void ResetRescue() {
+        _teamWiped = false;
         ResetRebirths();
         ResetRescueView();
         if (_rescue is { Outcome: RescueOutcome.Waiting } rescue) {
