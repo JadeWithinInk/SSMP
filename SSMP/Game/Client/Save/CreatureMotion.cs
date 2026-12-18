@@ -16,6 +16,26 @@ internal static class CreatureMotion {
 
     internal static bool IsEffect(string machine) => machine is "Multicircle" or "Fly Anim";
 
+    private const float JellyLaunchSeconds = .05f;
+    private const float JellyMaxTurn = 30f;
+
+    internal static float? LaunchRotation(string? from, CoopSaveUpdate step, float elapsed, float? current = null) {
+        if (step.StateName != "Fire" || from != "Antic" || step.PartnerKey != from || step.FsmName != "Control" ||
+            step.PartCount != 0 || elapsed is not (>= 0f and < JellyLaunchSeconds) || current == null && elapsed != 0f ||
+            step.Values.Count < 4 || !float.IsFinite(step.Values[3])) {
+            return null;
+        }
+
+        if (current is { } angle) {
+            if (!float.IsFinite(angle)) return null;
+            var delta = System.Math.IEEERemainder((double) step.Values[3] - angle, 360d);
+            if (System.Math.Abs(delta) > JellyMaxTurn) return null;
+        }
+
+        var creature = step.ObjectPath.Substring(step.ObjectPath.LastIndexOf('/') + 1);
+        return creature.StartsWith("Bay Jelly Tiny", StringComparison.Ordinal) ? step.Values[3] : null;
+    }
+
     internal static bool ContinuesFlight(string creature, CoopSaveUpdate step) =>
         step.PartCount == 0 && step.FsmName == "Control" && (step.PartnerKey, step.StateName) switch {
             ("Point A", "Point B") or ("Point B", "Point A") =>

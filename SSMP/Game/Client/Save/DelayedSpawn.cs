@@ -6,6 +6,8 @@ using HutongGames.PlayMaker.Actions;
 namespace SSMP.Game.Client.Save;
 
 internal static class DelayedSpawn {
+    private const float CannonVolleySeconds = .05f;
+
     internal static bool IsRandom(FsmStateAction action) =>
         action is SpawnObjectFromGlobalPoolDelay {
             Enabled: true, delayMin: { IsNone: false } min, delayMax: { IsNone: false } max
@@ -20,6 +22,16 @@ internal static class DelayedSpawn {
         }
 
         return System.Math.Max(0, count - 1);
+    }
+
+    internal static float PairScore(string? scene, string name, float timeError, float dx, float tolerance) {
+        if (scene == "Bay_Treasure_Island" && System.Math.Abs(dx) > tolerance &&
+            name is "spawned Pirate Cannonball FlareDrop/" or
+                "spawned Pirate Cannonball FlareDrop/Explosion/Lava_Rock_Explode0001/Hero Damager") {
+            return timeError + CannonVolleySeconds;
+        }
+
+        return timeError;
     }
 
     internal static string PairKey(string? scene, string name, float originX) {

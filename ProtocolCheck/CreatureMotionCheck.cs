@@ -5,6 +5,7 @@ using production::SSMP.Networking.Packet.Data;
 using SSMP.Game.Client.Save;
 using UnityEngine;
 using CreatureMotion = production::SSMP.Game.Client.Save.CreatureMotion;
+using PlayerReads = production::SSMP.Game.Client.Entity.Action.FsmReader.PlayerReads;
 
 namespace ProtocolCheck;
 
@@ -71,7 +72,41 @@ internal static class CreatureMotionCheck {
             "Movement cannot be confirmed by another sender.");
         CheckCatchReplay();
         CheckFlight();
+        CheckBayAttacks();
         Console.WriteLine("Creature motion passed: flight, auxiliary attacks, crossup, catch replay and travel.");
+    }
+
+    private static void CheckBayAttacks() {
+        var fire = Step("Antic", "Fire", 49.7f);
+        fire.Values[3] = 275.94f;
+        fire.ObjectPath = "Bay Jelly Tiny (7)";
+        var launch = CreatureMotion.LaunchRotation("Antic", fire, 0f);
+        var reads = PlayerReads.Contains("GetPosition2d") && PlayerReads.Contains("GetPosition2D");
+        Require(launch == fire.Values[3] && reads,
+            $"Bay attacks must use the host's launch rotation ({launch}) and treat Tele X as a read ({reads}).");
+        Require(PlayerReads.Contains("GetPosition") && !PlayerReads.Contains("SetPosition2d"),
+            "Reading a player's position must not exempt an action moving the player.");
+        Require(CreatureMotion.LaunchRotation("Antic", fire, 0.03f, 270f) == fire.Values[3] &&
+                CreatureMotion.LaunchRotation("Antic", fire, 0.30f, 270f) == null &&
+                CreatureMotion.LaunchRotation("Antic", fire, 0.03f, 93.18f) == null &&
+                CreatureMotion.LaunchRotation("Antic", fire, 0f, 93.18f) == null,
+            "An in-flight jelly may only make small corrections at launch, never reverse direction.");
+        foreach (var invalid in new[] { float.NaN, float.PositiveInfinity, float.NegativeInfinity }) {
+            Require(CreatureMotion.LaunchRotation("Antic", fire, invalid, 270f) == null &&
+                    CreatureMotion.LaunchRotation("Antic", fire, .03f, invalid) == null,
+                "Invalid timing and local angles must not allow a correction.");
+            fire.Values[3] = invalid;
+            Require(CreatureMotion.LaunchRotation("Antic", fire, 0f) == null, "Invalid host angle.");
+            fire.Values[3] = 275.94f;
+        }
+        fire.Values[3] = 359f;
+        Require(CreatureMotion.LaunchRotation("Antic", fire, .03f, 1f) == 359f, "Angles wrap around zero.");
+        Require(CreatureMotion.LaunchRotation("Antic", Step("Antic", "Fire", 50f), 0f) == null &&
+                CreatureMotion.LaunchRotation("Idle", fire, 0f) == null,
+            "Unrelated attacks and other entrances must retain their own orientation.");
+        fire.PartCount = 9;
+        Require(CreatureMotion.LaunchRotation("Antic", fire, 0f) == null,
+            "Entry snapshots are not new attacks.");
     }
 
     private static void CheckFlight() {

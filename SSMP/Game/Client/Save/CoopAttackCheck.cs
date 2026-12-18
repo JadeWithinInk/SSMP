@@ -915,10 +915,12 @@ internal class CoopAttackCheck {
                     break;
                 }
 
-                if (ours.PairHash == theirs.PairHash && !ours.IsDoneFor(id) &&
-                    System.Math.Abs(ours.Time - expected) < nearest) {
+                if (ours.PairHash != theirs.PairHash || ours.IsDoneFor(id)) continue;
+                var score = DelayedSpawn.PairScore(_visitScene, ours.Name, System.Math.Abs(ours.Time - expected),
+                    ours.Place.x - theirs.Place.x, PlaceTolerance);
+                if (score < nearest) {
                     found = ours;
-                    nearest = System.Math.Abs(ours.Time - expected);
+                    nearest = score;
                 }
             }
 

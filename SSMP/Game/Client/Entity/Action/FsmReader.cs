@@ -4,6 +4,7 @@ using System.Reflection;
 using HutongGames.PlayMaker;
 using HutongGames.PlayMaker.Actions;
 using UnityEngine;
+using UnityEngine.SceneManagement;
 
 #pragma warning disable CS0618 // Type or member is obsolete
 
@@ -32,11 +33,12 @@ internal static partial class FsmReader {
     /// The types that only read the object they are given - look something up in it, take its position, aim at it or
     /// store it in a variable - so that being given the player character does nothing to it.
     /// </summary>
-    private static readonly HashSet<string> ReadsWithoutActing = [
-        "FindChild", "FindNamedChild", "GetChild", "GetParent", "GetRandomChild", "GetOwner", "GetHero",
-        "FindGameObject", "FindAlertRange", "GetPosition", "GetScale", "GetRotation", "SetGameObject",
-        "SpawnObjectFromGlobalPool", "FireAtTarget"
-    ];
+    internal static class PlayerReads {
+        internal static bool Contains(string name) => name is
+            "FindChild" or "FindNamedChild" or "GetChild" or "GetParent" or "GetRandomChild" or "GetOwner" or "GetHero"
+            or "FindGameObject" or "FindAlertRange" or "GetPosition" or "GetPosition2d" or "GetPosition2D"
+            or "GetScale" or "GetRotation" or "SetGameObject" or "SpawnObjectFromGlobalPool" or "FireAtTarget";
+    }
 
     /// <summary>
     /// The parameters of each action type that name the object it works on, by type.
@@ -49,7 +51,7 @@ internal static partial class FsmReader {
     /// something, but not the object it aims at, chases or faces.
     /// </summary>
     internal static bool WorksOnThePlayerCharacter(FsmStateAction action) {
-        if (action.Fsm == null || ReadsWithoutActing.Contains(action.GetType().Name)) {
+        if (action.Fsm == null || PlayerReads.Contains(action.GetType().Name)) {
             return false;
         }
 
@@ -295,5 +297,25 @@ internal static partial class FsmReader {
         }
 
         return fields;
+    }
+
+    internal static Dictionary<string, HashSet<string>> ExternalVariableWrites(
+        Scene room,
+        Func<PlayMakerFSM, bool>? includeWriter = null
+    ) {
+        var writesByFsm = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
+        foreach (var root in room.GetRootGameObjects()) {
+            foreach (var machine in root.GetComponentsInChildren<PlayMakerFSM>(true)) {
+                if (includeWriter == null || includeWriter(machine)) {
+                    var fsm = machine.Fsm;
+                    if (machine.FsmTemplate != null && fsm is not { Initialized: true, States.Length: > 0 }) {
+                        fsm = machine.FsmTemplate.fsm;
+                    }
+                    if (fsm != null) CollectVariableWrites(writesByFsm, fsm);
+                }
+            }
+        }
+
+        return writesByFsm;
     }
 }

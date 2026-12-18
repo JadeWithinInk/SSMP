@@ -1,49 +1,55 @@
 using System;
 using System.Collections.Generic;
 using HutongGames.PlayMaker;
-using UnityEngine.SceneManagement;
 
 namespace SSMP.Game.Client.Entity.Action;
 
+using Fsm = HutongGames.PlayMaker.Fsm;
+
 internal static partial class FsmReader {
-    internal static Dictionary<string, HashSet<string>> ExternalVariableWrites(
-        Scene room,
-        Func<PlayMakerFSM, bool>? includeWriter = null
+    internal static bool ReadyForMovement(Fsm? fsm) {
+        if (fsm is not { Initialized: true, States.Length: > 0 }) return false;
+        foreach (var state in fsm.States) {
+            if (state is not { IsInitialized: true, ActionsLoaded: true }) return false;
+            if (Array.Exists(state.Actions, static action => action == null)) return false;
+        }
+
+        return true;
+    }
+
+    internal static void CollectVariableWrites(
+        Dictionary<string, HashSet<string>> writesByFsm, Fsm fsm
     ) {
-        var writesByFsm = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
-        foreach (var root in room.GetRootGameObjects()) {
-            foreach (var machine in root.GetComponentsInChildren<PlayMakerFSM>(true)) {
-                if (includeWriter != null && !includeWriter(machine)) {
+        foreach (var state in fsm.States ?? []) {
+            if (state == null) continue;
+            foreach (var action in WriterActions(fsm, state)) {
+                if (VariableSetOnAnother(action) is not { } written) {
                     continue;
                 }
 
-                foreach (var state in StatesOf(machine)) {
-                    foreach (var action in state.Actions) {
-                        if (VariableSetOnAnother(action) is not { } written) {
-                            continue;
-                        }
-
-                        if (!writesByFsm.TryGetValue(written.Fsm, out var variables)) {
-                            variables = new HashSet<string>(StringComparer.Ordinal);
-                            writesByFsm[written.Fsm] = variables;
-                        }
-
-                        variables.Add(written.Variable);
-                    }
+                if (!writesByFsm.TryGetValue(written.Fsm, out var variables)) {
+                    variables = new HashSet<string>(StringComparer.Ordinal);
+                    writesByFsm[written.Fsm] = variables;
                 }
+
+                variables.Add(written.Variable);
             }
         }
-
-        return writesByFsm;
     }
 
-    /// <summary>
-    /// The states of a state machine of a room, those of its template where it has one: it is built from that only as
-    /// it is first switched on (PlayMakerFSM.Init), and holds a stand-in without them until then (review of 26d9231).
-    /// </summary>
-    private static FsmState[] StatesOf(PlayMakerFSM machine) {
-        return machine.FsmTemplate != null ? machine.FsmTemplate.fsm.States : machine.FsmStates;
+    private static FsmStateAction[] WriterActions(Fsm fsm, FsmState state) {
+        if (state.IsInitialized && state.ActionsLoaded) return state.Actions;
+        if (state.ActionData?.ActionNames is not { } names || !names.Exists(IsWriter)) return [];
+
+        var copy = new FsmState(fsm);
+        copy.CopyActionData(state);
+        return copy.Actions;
     }
+
+    private static bool IsWriter(string name) => name is
+        "HutongGames.PlayMaker.Actions.SetFsmBool" or "HutongGames.PlayMaker.Actions.SetFsmInt" or
+        "HutongGames.PlayMaker.Actions.SetFsmFloat" or "HutongGames.PlayMaker.Actions.FsmIntAdd" or
+        "SetFsmBool" or "SetFsmInt" or "SetFsmFloat" or "FsmIntAdd";
 
     /// <summary>
     /// The state machine and the variable of it that an action sets a switch or a number of, or adds to a number of,

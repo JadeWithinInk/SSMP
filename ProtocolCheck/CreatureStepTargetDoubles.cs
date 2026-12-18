@@ -18,8 +18,20 @@ namespace HutongGames.PlayMaker {
     }
 
     internal sealed class FsmState(string name, params FsmStateAction[] actions) {
+        public FsmState(Fsm fsm) : this("copy") {
+            IsInitialized = fsm != null;
+        }
         public string Name => name;
-        public FsmStateAction[] Actions => actions;
+        public bool IsInitialized { get; set; } = true;
+        public bool ActionsLoaded { get; set; } = true;
+        public ActionData ActionData => new(actions);
+        public void CopyActionData(FsmState source) => actions = source.ActionData.Serialized;
+        public FsmStateAction[] Actions => IsInitialized && ActionsLoaded
+            ? actions : throw new InvalidOperationException("Premature PlayMaker action load: " + name);
+    }
+
+    internal record ActionData(FsmStateAction[] Serialized) {
+        internal List<string> ActionNames => Serialized.Select(a => a.GetType().FullName!).ToList();
     }
 
     internal sealed partial class Fsm {
@@ -33,6 +45,15 @@ namespace HutongGames.PlayMaker {
 }
 
 namespace HutongGames.PlayMaker.Actions {
+    internal record Text(string Value);
+    internal abstract class WriteVariable(string target, string variable) : FsmStateAction {
+        public Text fsmName = new(target);
+        public Text variableName = new(variable);
+    }
+    internal sealed class SetFsmBool(string target, string variable) : WriteVariable(target, variable);
+    internal sealed class SetFsmInt(string target, string variable) : WriteVariable(target, variable);
+    internal sealed class SetFsmFloat(string target, string variable) : WriteVariable(target, variable);
+    internal sealed class FsmIntAdd(string target, string variable) : WriteVariable(target, variable);
     internal sealed class SetGameObject : FsmStateAction {
         public FsmGameObject? variable;
         public FsmGameObject? gameObject;

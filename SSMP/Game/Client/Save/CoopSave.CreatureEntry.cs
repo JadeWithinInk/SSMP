@@ -28,7 +28,7 @@ internal partial class CoopSave {
 
             creature.GetComponents(machines);
             if (machines.Any(machine => !OwnCreatures.RunsInEachGame(machine) &&
-                    machine.Fsm is { Initialized: true, States.Length: > 0 } fsm && MakesMoves(fsm))) {
+                    machine.Fsm is { } fsm && MakesMoves(fsm))) {
                 _creatureEntryLooks.Hold(creature, renderer, now);
             }
         }
