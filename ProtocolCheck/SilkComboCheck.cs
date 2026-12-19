@@ -214,6 +214,9 @@ internal static class SilkComboCheck {
         Require(!ComboShow.Read(Copy(both.Packet(42, "Hall", 3, 21, 16, 10)), 42, "Hall", 3, out _),
             "A single cocoon gave two shields.");
         var trail = show with { Form = ComboForm.Pierce, Phase = ComboPhase.Live, Mask = 0 };
+        var wave = trail with { Form = ComboForm.Storm, Phase = ComboPhase.Burst, Radius = 9.4f, Duration = .42f };
+        Require(ComboShow.Read(Copy(wave.Packet(42, "Hall", 3, 21, 19, 10)), 42, "Hall", 3, out var final) &&
+            final == wave, "The fully extended vortex lost its final sweep in transit.");
         var late = Copy(trail.Packet(42, "Hall", 3, 21, 20, 10));
         late.Bytes = [2];
         var guest = new SilkCombo();
@@ -546,12 +549,14 @@ internal static class SilkComboCheck {
     }
 
     private static void StormTiming() {
-        var motion = new StormMotion(0, 4.5f);
+        var motion = new StormMotion(0, StormMotion.VortexRadius);
         Require(motion.Opacity(0) == 1f && motion.Opacity(.15f) < .1f, "Native storms did not fade.");
-        var previous = 4.5f;
+        var previous = motion.Radius(0);
+        Require(previous == 6f, "The combined vortex did not open at full reach.");
         for (var i = 0; i < 3; ++i) {
             var start = .2f * (i + 1);
-            var next = previous + .48f;
+            var next = StormMotion.ExtendVortex(previous);
+            Require(next == previous + .75f, "A paired extension missed its vortex step.");
             motion.Refresh(start, next, false);
             for (var frame = 0; frame < 8; frame++) {
                 var at = start + frame / 60f;
@@ -562,8 +567,11 @@ internal static class SilkComboCheck {
             }
             Require(previous == next, "Extension did not reach the new boundary.");
         }
+        motion.Refresh(.8f, StormMotion.ExtendVortex(previous), false);
+        Require(previous == 8.25f && motion.Radius(.9f) == previous && motion.GrowthAge(.9f) > .29f,
+            "A capped vortex grew again or replayed its expansion.");
         motion.Refresh(1, previous, true);
-        motion.Refresh(1.06f, previous + .48f, false);
+        motion.Refresh(1.06f, previous + .75f, false);
         Require(motion.Fold(1) == 0f && motion.Fold(1.06f) is > 0f and < 1f && motion.Fold(1.13f) == 1f &&
             motion.Radius(1.2f) == previous && motion.Opacity(1.2f) == 1f,
             "A late extension kept the combined visual alive or hid the remaining storm.");
