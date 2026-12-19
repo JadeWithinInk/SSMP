@@ -12,9 +12,34 @@ internal static class BayWorldCheck {
         return JObject.Parse(reader.ReadToEnd());
     }
 
+    private static void CheckLightningShield(CoopHostSyncData rules, CoopStoryFlags story) {
+        const string delivered = "Boatbug_gaveLightningShield";
+        var items = Resource("coop-story-items").ToObject<CoopStoryItems>()!;
+        if (!items.Items.Single(item => item.Name == "Bay Lightning Shield").ShareRemoval ||
+            !story.Bools.Contains(delivered) || !rules.Fields["or"].Contains(delivered)) {
+            throw new Exception("Sharing the lightning shield payment must also share the boat unlock live and on rejoin.");
+        }
+
+        static JObject Save(bool paid) => new() {
+            ["playerData"] = new JObject { [delivered] = paid },
+            ["sceneData"] = new JObject()
+        };
+
+        foreach (var (hostPaid, guestPaid) in new[] { (false, false), (true, false), (false, true) }) {
+            var host = Save(hostPaid);
+            var joined = CoopHostSync.Merge(host, Save(guestPaid), rules, out _)!;
+            var rejoined = CoopHostSync.Merge(host, joined, rules, out _)!;
+            if ((bool?) joined["playerData"]![delivered] != (hostPaid || guestPaid) ||
+                (bool?) rejoined["playerData"]![delivered] != (hostPaid || guestPaid)) {
+                throw new Exception($"Wrong boat unlock after joining with hostPaid={hostPaid}, guestPaid={guestPaid}.");
+            }
+        }
+    }
+
     public static void Run() {
         var rules = Resource("coop-host-sync").ToObject<CoopHostSyncData>()!;
         var story = Resource("coop-story-flags").ToObject<CoopStoryFlags>()!;
+        CheckLightningShield(rules, story);
         if (story.Bools.Count(BayWorldState.IsMap) != 6 ||
             story.Enums.Concat(story.Strings).Any(BayWorldState.IsTravelContext) ||
             !story.Bools.Contains("UnlockedBaySubmersible") || !story.Bools.Contains("SubmersibleInstalledShells") ||

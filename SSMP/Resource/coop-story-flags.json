@@ -384,6 +384,7 @@
   "encounteredBlueAngel",
   "BoatbugOfferedTravel",
   "Boatbug_requestedLightningShield",
+  "Boatbug_gaveLightningShield",
   "BoatbugReturned",
   "BoatbugOfferedGame",
   "DiscoveredLocation_Reef",
