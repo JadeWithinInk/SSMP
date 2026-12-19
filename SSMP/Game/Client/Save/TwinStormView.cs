@@ -64,6 +64,12 @@ internal sealed partial class SilkComboView {
                         Lash(spot - v, spot - bow, spot + bow, spot + v, .235f * k, k * .88f, true);
                         Lash(spot - v, spot - bow, spot + bow, spot + v, .105f * k, k);
                     }
+                } else {
+                    var slash = 1f - Ease(beatAge / .10f);
+                    for (var sign = -1; sign <= 1; sign += 2) {
+                        var v = Dir(_angle + sign * .78f) * (1.4f + .82f * (1f - slash));
+                        Lash(spot - v, spot - Perp(v) * .19f, spot, spot + v, .19f * slash, slash);
+                    }
                 }
                 Contact(spot, beatAge);
             }
@@ -246,47 +252,79 @@ internal sealed partial class SilkComboView {
             Knot(_centre, strength, .68f + .39f * Sin(t * PI));
         }
 
+        private void Crescent(float angle, float radius, float arc, float width, float strength) {
+            for (var i = 0; i <= Steps; i++) {
+                var u = i / (float) Steps;
+                var a = angle + arc * (1f - u);
+                var taper = Edge(u);
+                var sweep = .28f * Square(1f - u) + .14f * Ease((u - .84f) / .16f);
+                _path[i] = Polar(a, radius * (1f - sweep) - width * taper * .38f);
+                _weight[i] = taper;
+                _depth[i] = .44f + .56f * Ease(u * 1.5f);
+            }
+            Curve(width, White, strength, .55f);
+            for (var j = 0; j < 2; j++) {
+                for (var i = 0; i <= Steps; i++) {
+                    var u = i / (float) Steps;
+                    var a = angle + arc * (1f - u) * (1.16f + .18f * j);
+                    var hook = .14f * Ease((u - .84f) / .16f);
+                    var inset = j == 0 ? .035f * (1f - u) : .44f * Square(1f - u) + .12f * Sin(PI * u);
+                    _path[i] = Polar(a, radius * (1f - inset - hook));
+                    _weight[i] = Sin(PI * u) * (1.2f - .45f * j);
+                }
+                Curve(width * .16f, Moon, strength * .9f);
+            }
+            var head = Polar(angle + .19f * arc, radius * .974f);
+            Flick(head, Dir(_angle + angle + .19f * arc - PI * .5f), width * 2.1f, width * .18f, strength);
+        }
+
         private void Vortex(float remaining) {
             var pull = Ease(_fold);
             _centre += _axis * (remaining * pull);
-            var grow = Flow(_age / .105f);
-            var r = _radius * (.49f + .51f * grow) * (1f - .86f * pull);
-            var power = .50f + .50f * grow;
-            var beat = Repeat(_age / .28f, 1f);
-            var whip = Sin(Tau * beat) * .31f;
-            var flare = .85f + .15f * _strike;
-            var cut = (1f + .46f * _strike + .21f * _extension) * power;
-            Glow(_centre, r * .97f, r * .82f, Alpha(Smoke, .12f * power));
-            Meeting(_half, r);
+            var open = Flow((_age - .018f) / .082f);
+            var r = _radius * (1f - .88f * pull);
+            var reach = r * (.32f + .68f * open);
             var spin = Tau * _age;
-            Spiral(_centre, r * .95f, 4.68f * spin + 1.22f + whip, .79f + .10f * Sin(8f * _age),
-                .64f + .45f * Sin(4.2f * _age), 3.36f, .245f * cut, power, 2, 1f, .58f);
-            Spiral(_centre, r * (.98f - .052f * Sin(9f * _age)), 4.13f - spin * 4.21f - whip,
-                .72f + .17f * Cos(5.66f * _age), -.62f + .38f * Sin(6.9f * _age), 3.53f,
-                .214f * cut, power, 2, -1f, .63f);
-            Spiral(_centre, r * (.87f + .08f * _strike), 4.08f * spin + 3.86f + whip, .48f + .14f * Sin(8f * _age),
-                1.22f + .7f * Sin(4.7f * _age), 2.88f, .153f * cut, power * .92f, 2, 1f, .48f);
+            var beat = Repeat(_age, SilkCombo.StormInterval) / SilkCombo.StormInterval;
+            var surge = Sin(Tau * beat);
+            var cut = 1f + .38f * _strike + .24f * _extension;
+            Meeting(_half, reach);
             for (var blade = 0; blade < 3; ++blade) {
-                var angle = 2.62f * spin + Tau * blade / 3f - .33f;
-                var extent = 1.27f + .65f * _strike;
-                for (var i = 0; i <= Steps; ++i) {
+                var offset = Tau * blade / 3f;
+                var angle = offset - 1.72f * spin - .14f * surge - .72f * open;
+                Crescent(angle, reach, 1.94f + .27f * _strike, reach * .069f * cut, .62f + .38f * open);
+                for (var i = 0; i <= Steps; i++) {
                     var u = i / (float) Steps;
-                    _path[i] = Polar(angle + extent * u, r * (.80f + .208f * Sin(PI * u) + .031f * _strike));
-                    _depth[i] = 1;
+                    var a = offset + 2.26f * spin - 3.55f * (1f - u);
+                    var wave = Sin(2f * a - spin * 3f);
+                    var distance = .28f + .58f * u + .065f * wave + .065f * _strike;
+                    _path[i] = Polar(a, reach * distance);
                     _weight[i] = Edge(u);
+                    _depth[i] = .52f + .32f * u + .16f * wave;
                 }
-                Curve(.119f, Ink, .64f * power, 0f);
-                Curve(.067f + .078f * _strike + .07f * _extension, White, power * flare, .72f);
+                Curve(reach * .028f * cut, Moon, .91f);
+                if (_extension > 0f || open < 1f) {
+                    var trail = open < 1f ? 1f - open : _extension;
+                    var edge = open < 1f ? r : r * (1f + .13f * (1f - trail));
+                    for (var i = 0; i <= Steps; i++) {
+                        var u = i / (float) Steps;
+                        _path[i] = Polar(angle + 2.09f * u, edge * (1f - .05f * u));
+                        _weight[i] = Sin(PI * u);
+                        _depth[i] = 1f;
+                    }
+                    Curve(.105f, White, trail);
+                }
             }
             for (var sign = -1; sign <= 1; sign += 2) {
-                var a = Local(_half * sign * (1f - pull), 0);
-                var theta = -_age * 14.75f + (sign == 1 ? 0f : PI);
-                var d = Polar(theta, r * .81f);
-                var b = Local(sign * .85f * r, sign * .42f * r);
-                var c = Polar(theta + 1.09f, r);
-                Lash(a, b, c, d, .054f + .056f * _extension, power * .91f);
+                var hand = Local(_half * sign * (1f - pull), 0f);
+                var theta = spin * 2.26f + (sign == 1 ? 0f : PI);
+                var turn = Polar(theta - 1.92f, reach * .5f);
+                var bend = Polar(theta - .94f, reach * .96f);
+                var tip = Polar(theta, reach * .80f);
+                Lash(hand, turn, bend, tip, .094f * cut, .9f);
+                Lash(hand, turn, Vector2.Lerp(_centre, bend, .78f), tip, .045f, .75f);
             }
-            Dust(r, power * (1f - pull));
+            Dust(reach, open * (1f - pull));
         }
 
         private void Corridor(float remaining) {
@@ -436,7 +474,7 @@ internal sealed partial class SilkComboView {
                 }
                 var w = .028f + .048f * Seed(i + 22);
                 var length = (.26f + .63f * Seed(i * 7)) * (1 + .54f * _extension);
-                var black = i % 4 == 0;
+                var black = span > 0f && i % 4 == 0;
                 var tint = black ? Ink : White;
                 Drop(p, v, w, w * 1.42f, tint, bright);
                 if (black) {
@@ -451,17 +489,16 @@ internal sealed partial class SilkComboView {
 
         private void Release(bool corridor, float age, float progress) {
             _age = age;
-            var open = Flow(age / .108f);
+            var open = Flow((age - .043f) / .095f);
             var cut = 1f - Ease((age - .030f) / .104f);
             var fade = 1f - Ease((age - .088f) / .293f);
-            var r = _radius * (.46f + .54f * open);
             if (corridor) {
                 Shear(age, fade);
             } else {
+                var r = _radius * (.78f - .49f * Ease(age / .043f) + .71f * open);
                 for (var j = 0; j < 3; ++j) {
-                    var start = 1.09f + j * Tau / 3f + open * 1.4f + 4.23f * progress;
-                    Spiral(_centre, r, start, .97f, 0f, (2.33f - .93f * progress) * fade,
-                        .115f + .30f * cut, fade, 2, 1f, .27f);
+                    var start = 1.09f + j * Tau / 3f - open * 1.65f - 4.23f * progress;
+                    Crescent(start, r, 2.48f - .82f * progress, r * (.035f + .079f * fade), fade);
                 }
                 for (var s = -1; s <= 1; s += 2) {
                     var a = Polar(.29f + s * .92f, r);
@@ -485,7 +522,7 @@ internal sealed partial class SilkComboView {
                 if (a <= .001f) continue;
                 var e = Perp(v);
                 var width = (.035f + .063f * seed) * a;
-                var shade = i % 4 == 0 ? Ink : White;
+                var shade = corridor && i % 4 == 0 ? Ink : White;
                 Drop(point, v, width, width * (1.2f + .96f * (1 - u)), shade, a);
                 var tail = point - (v - e * .4f) * (.17f + .66f * seed) * (1 - u);
                 Line(tail, point, 0f, width, Alpha(shade, 0), Alpha(shade, a));

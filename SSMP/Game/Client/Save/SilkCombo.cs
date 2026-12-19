@@ -411,6 +411,9 @@ internal sealed class PierceSpin {
 }
 
 internal sealed class StormMotion(float started, float radius) {
+    internal const float VortexRadius = 6f;
+    internal static float ExtendVortex(float radius) => MathF.Min(radius + .75f, 8.25f);
+
     private ulong _lastContact;
 
     internal bool AcceptContact(ulong revision, float age) {

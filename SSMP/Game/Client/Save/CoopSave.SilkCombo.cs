@@ -427,7 +427,7 @@ internal partial class CoopSave {
             pair.Form is ComboForm.StormGuard or ComboForm.RuneSurge && b.Start.Action == ComboAction.Storm) (a, b) = (b, a);
         var (radius, duration) = pair.Form switch {
             ComboForm.Web => (SilkCombo.WebRadius, SilkCombo.WebDuration),
-            ComboForm.Storm => (SilkCombo.StormRadius * 1.8f, 2f),
+            ComboForm.Storm => (StormMotion.VortexRadius, 2f),
             ComboForm.Corridor => (1.65f, 2f),
             ComboForm.Cross => (1.45f, .55f),
             ComboForm.Pierce => (.85f, SilkComboView.RiftDuration),
@@ -709,8 +709,9 @@ internal partial class CoopSave {
         if (pair.Grow && extension > fx.GrewAt) {
             fx.GrewAt = Mathf.Max(pair.A.Extended, pair.B.Extended);
             show = show with {
-                Radius = Mathf.Min(show.Radius + .48f,
-                    show.Form == ComboForm.Storm ? 6f : 2.7f)
+                Radius = show.Form == ComboForm.Storm
+                    ? StormMotion.ExtendVortex(show.Radius)
+                    : Mathf.Min(show.Radius + .48f, 2.7f)
             };
             SendCombo(show, pair);
         }
