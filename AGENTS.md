@@ -66,6 +66,7 @@
 - 普通死亡先写入零血进度，再在长椅复活。用 `--slot-continuation` 核对 F9 的零血校验，用 `--quick-save-session` 核对起身回传。快存编号取位置记录的 `SavedUtc.Ticks`，后台保存会更新文件时间，不能据此判断位置是否过期。
 - `Bay_Cave_11` 回传时用 `dreamGate` 定位，实际开战才按各自保存的实体门登记断线检查点。用 `--slot-continuation` 核对入口归属。兼容性脚本检查反弹前的 Unity 空值判断和 `TagDamageTaker.Tick` 的循环出口。盐伤致死会在 `OnHit` 内清空标签，核对伤害时分别看本地扣血、发包和对端结算。
 - 同一房间分屏时，把 `snap to host` 与同帧的状态机和追击误差对照，分开统计进场定位、飞行动画和攻击。用 `--creature-motion` 检查。船长交任务后的离场在 `Bay_Fort_12` 的 `Leave Antic`，实测时错开两端读完第二段对话的时间，核对跳走和第一波出怪的先后。
+- 用 `--bay-world` 核对避雷珠的共享消耗和出航资格。`Boatbug_gaveLightningShield` 需同时列入实时剧情同步和存档合并的 `or` 列表。实测时分别由房主和客机交付，让另一人在不重连的情况下选择前往 `Bay_Island`。
 - 钓鱼用 `--fishing` 核对抢拾、取消乱序和重复结算。鱼线由 `Linecaster` 显示，鱼体由 `ReelbugEnemy` 跟踪。实测要交换钓鱼方，检查同时拾取、受击打断、鱼篓已满和切图。队友拾取成功后只向原鱼的 Control 发送 `PICKUP`，不能给钓鱼者再发一份。
 - 联机时序、协议、存档和结算逻辑的改动可以补 ProtocolCheck 用例。文案、界面布局、资源替换和数值微调不补。
 - `ProtocolCheck` 不带参数或选项拼错时，会运行耗时很长的状态空间搜索。选项名以 `ProtocolCheck/Program.cs` 为准。
