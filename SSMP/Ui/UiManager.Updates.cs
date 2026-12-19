@@ -1,3 +1,5 @@
+using GlobalEnums;
+using SSMP.Game.Client.Save;
 using SSMP.Util;
 using UnityEngine;
 using UnityEngine.EventSystems;
@@ -10,20 +12,23 @@ internal partial class UiManager {
     private UpdateMenu? _updateMenu;
     private bool _automaticCheckStarted;
     private bool _automaticRequest;
-    private float _promptUntil = -1;
+    private float _lobbyPromptUntil = -1;
 
-    private void OpenUpdates(bool check, VersionConflict? conflict = null, UpdatePage page = UpdatePage.Notes) {
+    private void OpenUpdates(bool check, VersionConflict? conflict = null, UpdatePage page = UpdatePage.Notes,
+        bool fromTitle = false) {
         if (_updateMenu is { IsOpen: true } || _bugReportMenu is { IsOpen: true } ||
             _giftInterface is { IsOpen: true } || _coopSave?.SteelPending == true) return;
-        var source = _pauseSettings is { IsOpen: true } ? _pauseSettings.Root : _connectInterface.MenuRoot;
+        var source = fromTitle ? UM.mainMenuScreen.gameObject :
+            _pauseSettings is { IsOpen: true } ? _pauseSettings.Root : _connectInterface.MenuRoot;
         if (!source.activeInHierarchy) return;
-        _promptUntil = -1;
+        _lobbyPromptUntil = -1;
         if (check) {
             _automaticRequest = false;
             _updates.Check();
         }
         _updateMenu ??= new UpdateMenu(UiGameObject!.transform, _modSettings, _updates, RefreshUpdateLabel);
-        _updateMenu.Open(source, conflict == null ? page : UpdatePage.Conflict, conflict, check);
+        _updateMenu.Open(source, conflict == null ? page : UpdatePage.Conflict, conflict, check,
+            fromTitle ? UM.mainMenuButtons?.startButton?.gameObject : null);
     }
 
     private void RefreshUpdateLabel() => _connectInterface.UpdateVersionLabel(
@@ -47,13 +52,19 @@ internal partial class UiManager {
             RefreshUpdateLabel();
             _updateMenu?.Checked();
         }
-        if (_promptUntil < 0) return;
+        var prompt = _modSettings.CheckModUpdates && _modSettings.ShowUpdatePrompt &&
+            _updates.ShouldPrompt(_modSettings.SkippedVersion);
+        if (prompt && CanPromptAtTitle()) {
+            OpenUpdates(false, page: UpdatePage.Notice, fromTitle: true);
+            return;
+        }
+        if (_lobbyPromptUntil < 0) return;
         if (!_connectGroup.IsActive() || !_connectInterface.CanPromptForUpdate ||
             _requestedSteamLobby != null || _returnAfterSave != null || _isSlotSelectionActive ||
             _bugReportMenu is { IsOpen: true } || SceneUtil.GetCurrentSceneName() != "Menu_Title" ||
             EventSystem.current?.currentSelectedGameObject?.GetComponent<InputField>() is { isFocused: true } ||
-            Time.unscaledTime > _promptUntil) {
-            _promptUntil = -1;
+            Time.unscaledTime > _lobbyPromptUntil) {
+            _lobbyPromptUntil = -1;
             return;
         }
 
@@ -67,10 +78,21 @@ internal partial class UiManager {
             }
         }
         if (_updates.Checking) return;
-        _promptUntil = -1;
-        if (_modSettings.CheckModUpdates && _modSettings.ShowUpdatePrompt &&
-            _updates.ShouldPrompt(_modSettings.LastPromptedVersion, _modSettings.SkippedVersion)) {
-            OpenUpdates(false, page: UpdatePage.Notice);
-        }
+        _lobbyPromptUntil = -1;
+        if (prompt) OpenUpdates(false, page: UpdatePage.Notice);
+    }
+
+    private bool CanPromptAtTitle() {
+        if (!Application.isFocused || _requestedSteamLobby != null || _returnAfterSave != null ||
+            _openingMultiplayerMenu || _connectGroup.IsActive() || _isSlotSelectionActive ||
+            SceneUtil.GetCurrentSceneName() != "Menu_Title" || CoopMessageBox.IsOpen ||
+            UM is not { menuState: MainMenuState.MAIN_MENU, IsFadingMenu: false } ui ||
+            ui.mainMenuScreen == null || !ui.mainMenuScreen.isActiveAndEnabled ||
+            !ui.mainMenuScreen.interactable || ui.mainMenuScreen.alpha < .99f ||
+            ui.inputModule == null || EventSystem.current == null ||
+            IH is not { acceptingInput: true, inputActions: { } actions }) return false;
+
+        return !actions.MenuSubmit.IsPressed && !actions.MenuCancel.IsPressed &&
+            !actions.Pause.IsPressed && !Input.GetMouseButton(0);
     }
 }

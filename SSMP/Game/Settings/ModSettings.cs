@@ -72,7 +72,6 @@ internal class ModSettings {
     public bool ShowUpdatePrompt { get; set; } = true;
     public bool ShowInstalledChanges { get; set; } = true;
     public string LastInstalledVersion { get; set; } = "";
-    public string LastPromptedVersion { get; set; } = "";
     public string SkippedVersion { get; set; } = "";
     public bool ShowEncounterDps { get; set; } = true;
     public VitalsMode TeammateVitals { get; set; } = VitalsMode.Combat;

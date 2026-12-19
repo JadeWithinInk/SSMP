@@ -1514,7 +1514,7 @@ internal partial class UiManager {
     }
 
     private void OnMultiplayerMenuRequested() {
-        if (_openingMultiplayerMenu || _connectGroup.IsActive()) return;
+        if (_openingMultiplayerMenu || _connectGroup.IsActive() || _updateMenu is { IsOpen: true }) return;
         // A gamepad starts from the top of the menu when it is opened from the main menu. Back from the save selection
         // it stays by the control that went there
         Logger.Info("Multiplayer menu requested from the title screen");
@@ -1634,7 +1634,7 @@ internal partial class UiManager {
         _connectGroup.SetActive(true);
         _connectInterface.SetMenuActive(true);
         RefreshUpdateLabel();
-        if (_requestedSteamLobby == null && _returnAfterSave == null) _promptUntil = Time.unscaledTime + 4f;
+        if (_requestedSteamLobby == null && _returnAfterSave == null) _lobbyPromptUntil = Time.unscaledTime + 4f;
     }
 
     /// <summary>

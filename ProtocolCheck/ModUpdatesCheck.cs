@@ -22,9 +22,16 @@ internal static class ModUpdatesCheck {
         Require(updates.Checking && !updates.Poll(), "Never block the UI on a pending request.");
         candidate.SetResult([new ReleaseEntry { Version = "99.0.1" }]);
         Finish(updates);
-        Require(count == 1 && updates.Available && updates.ShouldPrompt("99.0.0", "98.1.1") &&
-            !updates.ShouldPrompt("99.0.1", "") && !updates.ShouldPrompt("", "99.0.1"),
-            "Duplicate checks, already viewed or skipped versions must not prompt again.");
+        Require(count == 1 && updates.Available && updates.ShouldPrompt("98.1.1"),
+            "A single startup check should allow a prompt on the title screen.");
+        updates.MarkSeen();
+        Require(!updates.ShouldPrompt(""), "Do not repeat a title notice on the multiplayer screen.");
+        var restarted = new ModUpdates(_ => candidate.Task);
+        restarted.Check();
+        Finish(restarted);
+        Require(restarted.ShouldPrompt(""),
+            "Later must allow a reminder on the next launch despite a previous prompt.");
+        Require(!restarted.ShouldPrompt("99.0.1"), "Skip must survive a restart.");
 
         candidate = new();
         updates.Check();
@@ -41,7 +48,7 @@ internal static class ModUpdatesCheck {
         updates.Check();
         candidate.SetResult([new ReleaseEntry { Version = ModVersion.Short }]);
         Finish(updates);
-        Require(!updates.Available && !updates.Failed && updates.Entries == updates.Installed,
+        Require(!updates.Available && !updates.ShouldPrompt("") && !updates.Failed && updates.Entries == updates.Installed,
             "Same version should retain installed release history.");
         Console.WriteLine("Mod updates: offline startup, deduplication, prompts, errors and cancellation passed.");
     }

@@ -9,12 +9,13 @@ internal sealed class ModUpdates {
     private readonly Func<CancellationToken, Task<List<ReleaseEntry>>> _fetch;
     private Task<List<ReleaseEntry>>? _request;
     private CancellationTokenSource? _cancel;
+    private bool _seen;
     internal List<ReleaseEntry> Installed { get; } = ReleaseFeed.Bundled();
     internal List<ReleaseEntry> Entries { get; private set; }
     internal string? Published { get; private set; }
     internal bool Checking => _request != null;
     internal bool Failed { get; private set; }
-    internal bool Available => IsUpgrade(ModVersion.Short, Published);
+    internal bool Available { get; private set; }
 
     internal ModUpdates(Func<CancellationToken, Task<List<ReleaseEntry>>> fetch) {
         _fetch = fetch;
@@ -24,8 +25,10 @@ internal sealed class ModUpdates {
     internal static bool IsUpgrade(string? from, string? to) =>
         Version.TryParse(from, out var old) && Version.TryParse(to, out var next) && next > old;
 
-    internal bool ShouldPrompt(string prompted, string ignored) =>
-        Available && Published != prompted && Published != ignored;
+    internal bool ShouldPrompt(string skippedVersion) =>
+        Available && !Checking && !_seen && Published != skippedVersion;
+
+    internal void MarkSeen() => _seen = true;
 
     internal void Check() {
         if (Checking) return;
@@ -43,6 +46,7 @@ internal sealed class ModUpdates {
             var releases = task.GetAwaiter().GetResult();
             if (!_cancel!.IsCancellationRequested) {
                 Published = releases[0].Version;
+                Available = IsUpgrade(ModVersion.Short, Published);
                 Entries = Available ? releases : Installed;
             }
         } catch (Exception) {

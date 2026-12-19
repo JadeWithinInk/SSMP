@@ -93,7 +93,9 @@ A clash or a parry gives the striker half-length hitstop. The striker resumes co
 
 Select the version in the multiplayer menu to read the five most recent releases. Notes are bundled in Chinese and work offline. Scroll with the mouse wheel, Page Up/Down or the on-screen arrows.
 
-By default SSMP checks this fork’s GitHub Releases once at the title screen. Prompts appear on the idle multiplayer home screen. **Later** leaves the update indicator visible. **Skip this release** hides it too. Personal settings include **Check now** and separate switches for automatic checks, prompts and notes after an upgrade.
+By default, SSMP checks this fork’s GitHub Releases for a new stable version once per launch. If an update is available, choose **View details** or **Download** from the title screen prompt. If you’ve already opened the multiplayer home screen, the prompt may appear there instead. It appears at most once per launch.
+
+**Later** keeps the multiplayer update indicator visible and lets SSMP remind you next time you start the game. **Skip this release** hides both the prompt and the indicator until a newer release is available. Personal settings include **Check now** and separate switches for automatic checks, prompts and notes after an upgrade.
 
 GitHub offers the full package. Nexus and Heybox require BepInEx 5 and may lag behind. Heybox copies the mod name for you to search. Check the version before downloading and exit the game before installing.
 
