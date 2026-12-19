@@ -1,25 +1,42 @@
-name: PR Format
+name: PR Checks
 
-on: pull_request
+on:
+  pull_request:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/build.yml
+      - SSMP/packages.lock.json
+      - SSMP/nuget.config
+      - ProtocolCheck/ProtocolCheck.csproj
+
+concurrency:
+  group: ssmp-checks-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+env:
+  DOTNET_VERSION: 9.x
 
 permissions:
   contents: read
 
 jobs:
   format:
+    if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
+    timeout-minutes: 5
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           fetch-depth: 2
           persist-credentials: false
 
       - name: Setup .NET
-        uses: actions/setup-dotnet@v6
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73
         with:
-          dotnet-version: 9.x
+          dotnet-version: ${{ env.DOTNET_VERSION }}
 
       - name: Check formatting
         run: |
@@ -28,23 +45,68 @@ jobs:
 
   build-and-regressions:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
+          fetch-depth: 2
           persist-credentials: false
 
-      - name: Setup .NET
-        uses: actions/setup-dotnet@v6
-        with:
-          dotnet-version: 9.x
+      - name: Select PR checks
+        id: scope
+        if: github.event_name == 'pull_request'
+        run: python3 -B .github/scripts/ci_scope.py >> "$GITHUB_OUTPUT"
 
-      - name: Build Release
-        run: dotnet build SSMP.sln --configuration Release -p:LangVersion=preview
-
-      - name: Run protocol regressions
-        run: dotnet run --project ProtocolCheck/ProtocolCheck.csproj --configuration Release -- --regressions
+      - name: Check CI selection rules
+        if: steps.scope.outputs.solution == 'true'
+        run: python3 -B -m unittest discover -s .github/scripts -p 'test_ci_scope.py'
 
       - name: Check combat survey tools
+        id: tools
+        if: steps.scope.outputs.tools == 'true'
         run: python3 -B -m unittest discover -s tools
+
+      - name: Setup .NET
+        id: dotnet
+        if: github.event_name == 'push' || steps.scope.outputs.protocol == 'true' || steps.scope.outputs.mms == 'true'
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73
+        with:
+          dotnet-version: ${{ env.DOTNET_VERSION }}
+          cache: ${{ github.event_name == 'push' || steps.scope.outputs.protocol == 'true' }}
+          cache-dependency-path: |
+            SSMP/packages.lock.json
+            SSMP/nuget.config
+            ProtocolCheck/ProtocolCheck.csproj
+
+      - name: Warm NuGet cache on main
+        if: github.event_name == 'push' && steps.dotnet.outputs.cache-hit != 'true'
+        run: dotnet restore ProtocolCheck/ProtocolCheck.csproj
+
+      - name: Build Release
+        id: solution
+        if: steps.scope.outputs.solution == 'true'
+        run: dotnet build SSMP.sln --configuration Release -p:LangVersion=preview
+
+      - name: Build MMS
+        id: mms
+        if: steps.scope.outputs.mms == 'true'
+        run: dotnet build MMS/MMS.csproj --configuration Release
+
+      - name: Build SSMP and run protocol regressions
+        id: protocol
+        if: steps.scope.outputs.protocol == 'true'
+        run: dotnet run --project ProtocolCheck/ProtocolCheck.csproj --configuration Release -- --regressions
+
+      - name: Summarize checks
+        if: always() && github.event_name == 'pull_request'
+        run: |
+          {
+            echo "### PR checks"
+            echo "- Solution: ${{ steps.solution.outcome }}"
+            echo "- MMS standalone: ${{ steps.mms.outcome }}"
+            echo "- SSMP and protocol regressions: ${{ steps.protocol.outcome }}"
+            echo "- Python tools: ${{ steps.tools.outcome }}"
+            echo "- NuGet cache hit: ${{ steps.dotnet.outputs.cache-hit || 'n/a' }}"
+          } >> "$GITHUB_STEP_SUMMARY"

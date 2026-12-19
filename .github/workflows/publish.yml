@@ -13,6 +13,7 @@ jobs:
   publish:
     if: github.event_name == 'push' && github.event.created
     runs-on: windows-latest
+    timeout-minutes: 20
     permissions:
       contents: write
 
@@ -21,7 +22,7 @@ jobs:
         run: git config --global core.autocrlf true
 
       - name: Checkout the release commit
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
 
@@ -39,14 +40,15 @@ jobs:
           }
 
       - name: Setup .NET
-        uses: actions/setup-dotnet@v6
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73
         with:
           dotnet-version: 9.x
 
       - name: Download BepInEx
         run: |
           New-Item -ItemType Directory -Path dist-assets -Force | Out-Null
-          Invoke-WebRequest 'https://github.com/BepInEx/BepInEx/releases/download/v5.4.23.6/BepInEx_win_x64_5.4.23.6.zip' -OutFile 'dist-assets/BepInEx_win_x64_5.4.23.6.zip' -TimeoutSec 60
+          Invoke-WebRequest 'https://github.com/BepInEx/BepInEx/releases/download/v5.4.23.6/BepInEx_win_x64_5.4.23.6.zip' `
+            -OutFile 'dist-assets/BepInEx_win_x64_5.4.23.6.zip' -TimeoutSec 60 -MaximumRetryCount 2 -RetryIntervalSec 5
 
       - name: Build and stage the installer
         run: ./installer/pack-npm.ps1
