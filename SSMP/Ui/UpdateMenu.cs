@@ -137,11 +137,14 @@ internal sealed class UpdateMenu {
         return button;
     }
 
-    internal void Open(GameObject source, UpdatePage page, VersionConflict? conflict, bool manual) {
+    internal void Open(GameObject source, UpdatePage page, VersionConflict? conflict, bool manual, GameObject? fallback) {
         _source = source.GetComponent<CanvasGroup>() ?? source.AddComponent<CanvasGroup>();
         _interactable = _source.interactable;
         _source.interactable = false;
         _returnTo = EventSystem.current?.currentSelectedGameObject;
+        if (fallback != null && (_returnTo == null || !_returnTo.transform.IsChildOf(source.transform))) {
+            _returnTo = fallback;
+        }
         _previousMenu = PadNavigation.KeyboardMenu;
         PadNavigation.KeyboardMenu = _root;
         _history.Clear();
@@ -233,12 +236,12 @@ internal sealed class UpdateMenu {
             case UpdatePage.Notice:
             case UpdatePage.Conflict:
                 if (page == UpdatePage.Notice) {
-                    _title.text = Pick("Update available", "发现新版本");
+                    _title.text = Pick("SSMP update available", "SSMP 发现新版本");
                     var latest = _entries[0];
                     _message.text = $"v{ModVersion.Short}   →   v{latest.Version}\n\n" + string.Join("\n", latest.Highlights());
                     _status.text = Pick("Update together before playing co-op.", "请和队友一起更新后再联机。");
                     RefreshSkip();
-                    MarkSeen();
+                    _updates.MarkSeen();
                 } else {
                     _title.text = Pick("Different mod versions", "联机版本不一致");
                     var host = _conflict!.HostVersion ?? Pick("Unknown", "未知");
@@ -287,7 +290,7 @@ internal sealed class UpdateMenu {
             else if (_manual && _updates.Failed) _status.text = Pick("Check failed. Showing saved notes.", "检查失败，暂时显示已有日志。");
             else if (_updates.Available) {
                 _status.text = Pick($"Update available   v{_updates.Published}", $"发现新版本   v{_updates.Published}");
-                MarkSeen();
+                _updates.MarkSeen();
             } else if (_manual && _updates.Published == ModVersion.Short) {
                 _status.text = Pick("You're up to date.", "已是最新版本。");
             } else if (_manual) {
@@ -343,12 +346,6 @@ internal sealed class UpdateMenu {
         _scroll.StopMovement();
         _scroll.verticalNormalizedPosition = Mathf.Clamp01(_scroll.verticalNormalizedPosition +
             direction * (ViewHeight - 54) / distance);
-    }
-
-    private void MarkSeen() {
-        if (!_updates.Available || _settings.LastPromptedVersion == _updates.Published) return;
-        _settings.LastPromptedVersion = _updates.Published!;
-        _settings.Save();
     }
 
     private void ToggleSkip() {
