@@ -32,6 +32,7 @@
 | `SSMP/`、`ProtocolCheck/` | `dotnet run --project ProtocolCheck/ProtocolCheck.csproj -c Release -- --regressions` |
 | `MMS/` | `dotnet build MMS/MMS.csproj -c Release` |
 | `tools/*.py` | `python -B -m unittest discover -s tools` |
+| `.github/workflows/build.yml`、`.github/scripts/*ci_scope.py` | `python -B -m unittest discover -s .github/scripts -p "test_ci_scope.py"` |
 | `.github/scripts/nexus_*.py` | `python -B -m unittest discover -s .github/scripts -p "test_nexus*.py"` |
 | `installer/release-changelog.ps1` | `pwsh -NoProfile -File installer/test-release-changelog.ps1` |
 | `installer/pack-*.ps1`、`installer/upload-github.ps1` | 只运行被改的脚本，上传脚本必须加 `-DryRun` |
@@ -41,7 +42,8 @@
 - 改完后统一跑一轮。通过后代码没变就不重跑，后续小改只重跑受影响的项。
 - 子代理只跑与自己改动对应的单项回归，例如 `-- --cloak-colours`。完整回归由主代理合并改动后跑一次。
 - 提 PR 前，提交后运行一次 `python -B .github/scripts/check_format.py origin/main`。它只检查已提交的内容，结果以退出码为准。退出码为 0 时，输出中的 `WHITESPACE`、`CHARSET` 报错来自未改动的旧代码，不要去修。
-- PR 的 CI 会跑完整构建、回归、工具测试和格式检查，不要在本地照着 CI 全部重演。
+- PR 始终检查格式，按改动选择构建、回归和工具测试。根目录的 `CHANGELOG.md` 会嵌入 SSMP，改动时 CI 也跑协议回归。跨目录改名要检查新旧两端，未知路径保留完整检查。
+- PR 写入的 NuGet 缓存只能由同一 PR 复用。`main` 在依赖文件或构建工作流变化时预热共享缓存，修改缓存键时同步核对 `push.paths`。
 
 ### 默认不做
 
