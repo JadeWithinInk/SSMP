@@ -1126,7 +1126,7 @@ internal class ClientManager {
             return;
         }
 
-        var look = Skin.SkinLook.Encode(Skin.CloakColours.SelectedRgb);
+        var look = Skin.SkinLook.Encode(Skin.CloakColours.SelectedRgb, Skin.CloakColours.Hat);
         if (look == _sentSkinLook) {
             return;
         }
@@ -1739,8 +1739,8 @@ internal class ClientManager {
             allowSkinsChanged = true;
 
             var message = newServerSettings.AllowSkins
-                ? Lang.Pick("Cloak colours enabled", "斗篷换色已开启")
-                : Lang.Pick("Cloak colours disabled", "斗篷换色已关闭");
+                ? Lang.Pick("Cloaks and hats enabled", "斗篷和帽子已开启")
+                : Lang.Pick("Cloaks and hats disabled", "斗篷和帽子已关闭");
 
             UiManager.Notify(message);
             Logger.Info(message);

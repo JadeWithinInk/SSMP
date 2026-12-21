@@ -13,6 +13,7 @@ internal sealed class CarryView {
     private CloakRenderer? _rider;
     private Sprite? _dyed;
     private int? _colour;
+    private CourierHat _style;
     private GameObject? _root;
     private Material? _ink;
     private MeshRenderer? _body;
@@ -20,7 +21,7 @@ internal sealed class CarryView {
     private tk2dSpriteAnimator _animator = null!;
     private tk2dSpriteAnimator? _riderAnimator;
     private MeshFilter _figure = null!, _copy = null!;
-    private SpriteRenderer _mask = null!, _cloak = null!;
+    private SpriteRenderer _mask = null!, _cloak = null!, _hat = null!;
     private readonly LineRenderer[] _silk = new LineRenderer[6];
     private readonly LineRenderer[] _limbs = new LineRenderer[4];
     private Vector3 _last, _pickup;
@@ -232,6 +233,7 @@ internal sealed class CarryView {
 
     private void SetVisible(bool show) {
         _mask.enabled = _cloak.enabled = show;
+        if (!show) _hat.enabled = false;
         foreach (var strand in _silk) strand.enabled = show;
         foreach (var limb in _limbs) limb.enabled = show;
     }
@@ -268,18 +270,30 @@ internal sealed class CarryView {
 
     private void UpdateColour() {
         var rgb = _rider != null ? _rider.Colour : null;
-        if (_colour == rgb) return;
+        var style = _rider != null ? _rider.Hat : CourierHat.None;
+        HatRenderer.Wear(_hat, style, .54f, .54f);
+        if (_colour == rgb && _style == style) return;
         ReleaseColour();
         _colour = rgb;
+        _style = style;
         _cloak.sprite = _cloakSprite;
-        if (rgb is not { } selected || selected == CloakPalette.Original || _cloth == null) return;
+        var selected = rgb ?? CloakPalette.Original;
+        if ((selected == CloakPalette.Original && style == CourierHat.None) || _cloth == null) return;
 
         var palette = CloakPalette.For(selected);
         var main = CloakColours.ToColor(palette.Main);
         var shadow = CloakColours.ToColor(palette.Shadow);
+        var trim = CloakColours.ToColor(style.TrimRgb());
         var image = new Color32[_cloth.Length];
+        var edge = -1;
         for (var i = 0; i < image.Length; i++) {
             var p = _cloth[i];
+            if (i % 256 == 0) edge = -1;
+            if (edge < 0 && p.a > 128 && p.r > 55) edge = i;
+            if (style != CourierHat.None && edge >= 0 && i - edge is >= 6 and < 11 && p.r > 55) {
+                image[i] = new Color32(trim.r, trim.g, trim.b, p.a);
+                continue;
+            }
             var dark = p.b * 2 > p.r;
             var c = dark ? shadow : main;
             var maximum = dark ? 97 : 128;
@@ -301,6 +315,7 @@ internal sealed class CarryView {
         }
         _dyed = null;
         _colour = null;
+        _style = CourierHat.None;
     }
 
     private bool Prepare(GameObject carrier, GameObject rider) {
@@ -322,6 +337,10 @@ internal sealed class CarryView {
         _mask = Part<SpriteRenderer>("Mask", 4);
         _mask.sprite = _maskSprite;
         _mask.transform.localScale = new Vector3(1.04f, .94f, 1f);
+        _hat = Part<SpriteRenderer>("Hat", 5);
+        _hat.transform.SetParent(_mask.transform, false);
+        _hat.transform.localPosition = new Vector3(.105f, -.237f, -.01f);
+        _hat.transform.localRotation = Quaternion.Euler(0f, 0f, -7f);
         for (var i = 0; i < _limbs.Length; i++) {
             _limbs[i] = Stroke(i < 2 ? "Foot" : "Hand", 1, 3, .102f, .078f);
         }

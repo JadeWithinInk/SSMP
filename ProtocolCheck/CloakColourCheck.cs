@@ -1,6 +1,8 @@
 extern alias production;
 
 using production::SSMP.Game.Client.Skin;
+using production::SSMP.Networking.Packet;
+using production::SSMP.Networking.Packet.Data;
 
 namespace ProtocolCheck;
 
@@ -47,11 +49,49 @@ internal static class CloakColourCheck {
             Require(SkinLook.Parse(invalid).CloakRgb == null);
         }
 
+        CheckHat(CourierHat.Meituan, 0xFFCA05, 0x171719);
+        CheckHat(CourierHat.Eleme, 0x1189EA, 0xFFFFFF);
+        CheckHat(CourierHat.JD, 0xEC2025, 0xFFFFFF);
+        CheckHat(CourierHat.SF, 0x353538, 0xFF2636);
+        var legacy = SkinLook.Encode(0x00FFFF);
+        Require(legacy == "p\t0\t1\t1\t1\t1\t1" && SkinLook.Parse(legacy).Hat == CourierHat.None);
+        foreach (var invalid in new[] { "h", "h\t", "h\t-1", "h\t5", "h\t257", "h\tJD", "h\t1\t2" }) {
+            Require(SkinLook.Parse(legacy + "\n" + invalid) == new SkinLook(0x00FFFF));
+        }
+
         using var stream = typeof(CloakPalette).Assembly.GetManifestResourceStream("SSMP.Cloak");
         Require(stream != null && stream.Length > 0);
         using var reader = new BinaryReader(stream!);
         Require(new string(reader.ReadChars(7)) == "UnityFS");
-        Console.WriteLine("Cloak colours: original, presets, custom RGB, name highlights, room rules, legacy payloads and embedded shader OK.");
+        Console.WriteLine("Cloak colours: presets, custom RGB, courier hats, name highlights, room rules, legacy payloads and embedded shader OK.");
+    }
+
+    private static void CheckHat(CourierHat hat, int main, int trim) {
+        var outfit = default(SkinLook).WithHat(hat);
+        Require(outfit.Hat == hat && outfit.CloakRgb == main && hat.TrimRgb() == trim);
+        Require(outfit.VisibleHat(true) == hat && outfit.VisibleHat(false) == CourierHat.None);
+        foreach (var rgb in new int?[] { main, 0x123456, null }) {
+            var manual = outfit with { CloakRgb = rgb };
+            var sent = new ServerPlayerSettingUpdate { Skin = SkinLook.Encode(manual.CloakRgb, manual.Hat), Version = 3 };
+            var upload = new Packet();
+            sent.WriteData(upload);
+            var host = new ServerPlayerSettingUpdate();
+            host.ReadData(new Packet(upload.ToArray()));
+            var relay = new Packet();
+            new ClientPlayerSettingUpdate { Id = 7, Version = host.Version, Skin = host.Skin }.WriteData(relay);
+            var member = new ClientPlayerSettingUpdate();
+            member.ReadData(new Packet(relay.ToArray()));
+            Require(member is { Id: 7, Version: 3 });
+            var synced = SkinLook.Parse(member.Skin);
+            Require(synced == manual && synced.MapCloakRgb == (rgb ?? CloakPalette.Original));
+            var join = new Packet();
+            new ServerInfo.PlayerInfo {
+                Id = 7, Username = "Host", Skin = host.Skin, CrestType = default, SaveKey = "", Room = "Room"
+            }.WriteData(join);
+            Require(SkinLook.Parse(ServerInfo.PlayerInfo.ReadData(new Packet(join.ToArray())).Skin) == manual);
+            Require(synced.WithHat(CourierHat.None) == new SkinLook(rgb));
+            Require(synced.WithHat(hat) == outfit);
+        }
     }
 
     private static void CheckColour(int rgb) {

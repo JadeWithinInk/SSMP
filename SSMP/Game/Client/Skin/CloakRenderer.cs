@@ -15,10 +15,14 @@ internal sealed class CloakRenderer : MonoBehaviour {
     private CloakRenderer? _source;
     private bool _local;
     private int? _remote;
+    private CourierHat _remoteHat;
+    [SerializeField] private SpriteRenderer? _hat;
     private tk2dSpriteCollectionData? _sheet;
     private bool _body;
     private Texture? _atlas;
     private int _painted;
+    private CourierHat _paintedHat;
+    private Vector2 _paintedDown;
     private Vector4 _region;
     private RenderTexture? _tile;
     private Mesh? _drawing;
@@ -34,6 +38,7 @@ internal sealed class CloakRenderer : MonoBehaviour {
     private readonly List<int> _triangles = new(6);
 
     public int? Colour => _source != null ? _source.Colour : _local ? CloakColours.SelectedRgb : _remote;
+    public CourierHat Hat => _source != null ? _source.Hat : _local ? CloakColours.Hat : _remoteHat;
 
     private static CloakRenderer On(GameObject target) =>
         target.TryGetComponent<CloakRenderer>(out var found) ? found : target.AddComponent<CloakRenderer>();
@@ -44,11 +49,12 @@ internal sealed class CloakRenderer : MonoBehaviour {
         cloak._source = null;
     }
 
-    public static void SetRemote(GameObject target, int? rgb) {
+    public static void SetRemote(GameObject target, int? rgb, CourierHat hat = CourierHat.None) {
         var cloak = On(target);
         cloak._local = false;
         cloak._source = null;
         cloak._remote = rgb;
+        cloak._remoteHat = hat;
     }
 
     public static void Follow(GameObject target, GameObject player) {
@@ -60,6 +66,7 @@ internal sealed class CloakRenderer : MonoBehaviour {
         cloak._local = false;
         cloak._source = source;
         cloak._remote = null;
+        cloak._remoteHat = CourierHat.None;
     }
 
     public static void FollowCopies(GameObject player, GameObject copy) {
@@ -86,6 +93,7 @@ internal sealed class CloakRenderer : MonoBehaviour {
     private void OnDisable() {
         Camera.onPreCull -= Prepare;
         Camera.onPostRender -= Finish;
+        if (_hat != null) _hat.enabled = false;
         Restore();
         if (_tile != null) {
             _tile.Release();
@@ -104,9 +112,12 @@ internal sealed class CloakRenderer : MonoBehaviour {
             Restore();
         }
 
-        if (_original != null || Colour is not { } rgb || rgb == CloakPalette.Original ||
-            _renderer == null || !_renderer.enabled || _renderer.forceRenderingOff || _filter == null ||
-            (camera.cullingMask & (1 << gameObject.layer)) == 0) {
+        if (_original != null || (camera.cullingMask & (1 << gameObject.layer)) == 0) return;
+        if (_hat != null) _hat.enabled = false;
+        var hat = Hat;
+        var rgb = Colour ?? CloakPalette.Original;
+        if ((hat == CourierHat.None && rgb == CloakPalette.Original) ||
+            _renderer == null || !_renderer.enabled || _renderer.forceRenderingOff || _filter == null) {
             return;
         }
 
@@ -124,9 +135,17 @@ internal sealed class CloakRenderer : MonoBehaviour {
             var material = _renderer.sharedMaterial;
             var mesh = _filter.sharedMesh;
             if (!_body || material == null || material.mainTexture is not Texture2D atlas ||
-                mesh == null || mesh.subMeshCount != 1 || !DrawTile(mesh, atlas, rgb)) {
+                mesh == null || mesh.subMeshCount != 1) {
                 return;
             }
+
+            mesh.GetVertices(_vertices);
+            mesh.GetColors(_colours);
+            if (hat != CourierHat.None) {
+                HatRenderer.Draw(ref _hat, hat, _renderer, sprite, _vertices,
+                    _colours.Count == 0 ? Color.white : _colours[0]);
+            }
+            if (!DrawTile(mesh, atlas, rgb, hat)) return;
 
             // Co-op poses can still be drawing the original mesh and atlas.
             if (_drawing == null) {
@@ -134,8 +153,6 @@ internal sealed class CloakRenderer : MonoBehaviour {
                 _drawing.MarkDynamic();
             }
 
-            mesh.GetVertices(_vertices);
-            mesh.GetColors(_colours);
             mesh.GetTriangles(_triangles, 0);
             _drawing.Clear();
             _drawing.SetVertices(_vertices);
@@ -165,7 +182,7 @@ internal sealed class CloakRenderer : MonoBehaviour {
         }
     }
 
-    private bool DrawTile(Mesh mesh, Texture atlas, int rgb) {
+    private bool DrawTile(Mesh mesh, Texture atlas, int rgb, CourierHat hat) {
         mesh.GetUVs(0, _uv);
         var min = Vector2.one;
         var max = Vector2.zero;
@@ -198,14 +215,18 @@ internal sealed class CloakRenderer : MonoBehaviour {
         }
 
         var region = new Vector4((float) x / w, (float) y / h, (float) _tile.width / w, (float) _tile.height / h);
-        if (atlas != _atlas || region != _region || rgb != _painted || !_tile.IsCreated()) {
-            if (!CloakShader.Draw(atlas, _tile, region, rgb)) {
+        var down = hat == CourierHat.None ? Vector2.zero : AtlasDown(w, h);
+        if (atlas != _atlas || region != _region || rgb != _painted || hat != _paintedHat ||
+            down != _paintedDown || !_tile.IsCreated()) {
+            if (!CloakShader.Draw(atlas, _tile, region, rgb, hat, down)) {
                 return false;
             }
 
             _atlas = atlas;
             _region = region;
             _painted = rgb;
+            _paintedHat = hat;
+            _paintedDown = down;
         }
 
         for (var i = 0; i < _uv.Count; i++) {
@@ -214,6 +235,16 @@ internal sealed class CloakRenderer : MonoBehaviour {
         }
 
         return true;
+    }
+
+    private Vector2 AtlasDown(int width, int height) {
+        for (var i = 1; i < _uv.Count; i++) {
+            var delta = _vertices[i] - _vertices[0];
+            if (Mathf.Abs(delta.y) < .001f || Mathf.Abs(delta.x) > .001f) continue;
+            var axis = Vector2.Scale(_uv[0] - _uv[i], new Vector2(width, height));
+            return axis.normalized * Mathf.Sign(delta.y);
+        }
+        return Vector2.down;
     }
 
     private void Finish(Camera camera) {

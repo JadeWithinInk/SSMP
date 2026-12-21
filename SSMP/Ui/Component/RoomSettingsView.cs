@@ -65,7 +65,7 @@ internal sealed class RoomSettingsView {
             "Enemy shell shard drops", "敌人甲壳碎片掉落量");
         rules.Height += RuleGroupGap;
         AddSwitch(rules, nameof(IServerSettings.DisplayNames), "Player names", "显示玩家名称");
-        AddSwitch(rules, nameof(IServerSettings.AllowSkins), "Cloak colours", "允许斗篷换色");
+        AddSwitch(rules, nameof(IServerSettings.AllowSkins), "Cloaks and hats", "允许斗篷和帽子");
         AddSwitch(rules, nameof(IServerSettings.AlwaysShowMapIcons), "Share all map locations", "全员共享地图位置");
         AddSwitch(rules, nameof(IServerSettings.OnlyBroadcastMapIconWithCompass), "Share with compass if above is off", "关闭全员共享时，罗盘可共享");
 

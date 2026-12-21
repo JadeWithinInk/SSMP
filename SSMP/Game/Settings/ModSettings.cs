@@ -1,6 +1,7 @@
 using System.IO;
 using Newtonsoft.Json;
 using SSMP.Game.Client.Save;
+using SSMP.Game.Client.Skin;
 using SSMP.Serialization;
 using SSMP.Ui.Menu;
 using SSMP.Util;
@@ -90,6 +91,7 @@ internal class ModSettings {
 
     public int? CloakRgb { get; set; }
     public bool OriginalCloak { get; set; }
+    public CourierHat Hat { get; set; }
 
     /// <summary>
     /// Whether to draw the health bars of creatures that were hurt: above their heads, and along the bottom of the
