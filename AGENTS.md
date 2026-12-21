@@ -56,6 +56,7 @@
 
 ### 回归用例
 
+- 用 `--cloak-colours` 核对戴帽配色、手动改色、摘帽和中途入房。帽子按动画帧名和画幅匹配 `hat-anchors.csv`，坐标为从左下角起算的双眼中点，角度以向右为 0°，逆时针为正。实测时核对坐姿预览、转身时的字母方向、抱人和房主切换「允许斗篷和帽子」。
 - 用 `--encounter-catchup` 核对竞技场先放行、再关门、胜利后重开。灰沼 `Greymoor_04` 普通世界的两扇门在 `Idle` 同时接收开关事件，须核对 `Gate.isClosed` 和 `activated`。双端实测时另查 `Dust_Chef` 的战斗结束事件和 `Room_CrowCourt` 的拉杆，后者不能在胜利时自动开门。
 - 用 `--mod-updates` 核对同次启动去重、「稍后再说」和跨启动跳过版本。进入联机页时原生菜单状态仍可能是 `MAIN_MENU`，实测要检查主菜单可见性、关闭弹窗后的手柄焦点和 Steam 自动进房。
 - 用 `--encounter-dps` 核对联机无记录、有记录和离线时的战报入口。1.1.33404 的暂停菜单实测 `defaultHighlight` 为空，从 `Controls` 下的 `ContinueButton` 和 `OptionsButton` 定位。首战前和关闭 DPS 后打开「暂停 → 最近战报」，核对空页、多人翻页和返回焦点。8 秒速报结束不应清空完整战报。

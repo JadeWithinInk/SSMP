@@ -101,6 +101,8 @@ internal class SettingsPanel : IRootedComponent {
 
     private readonly GameObject _cloakSection;
     private readonly RectTransform _cloakContent;
+    private readonly RectTransform _hatRow;
+    private readonly NativeMenuOption _hatOption;
     private readonly RectTransform _cloakHeadRow;
     private readonly RectTransform _cloakPresetRow;
     private readonly RectTransform _hueRow;
@@ -375,6 +377,14 @@ internal class SettingsPanel : IRootedComponent {
         _cloakSection = cloakArea.gameObject;
         _cloakContent = CreateScrollingPage(cloakArea);
 
+        _hatRow = CreateRow(_cloakContent, "HatRow", RowHeight);
+        _hatOption = CreateOptionRow(_hatRow, "Hat", Lang.Pick("Hat", "帽子"), 0f,
+            [Lang.Pick("None", "不戴帽子"), Lang.Pick("Meituan", "美团"), Lang.Pick("Ele.me", "饿了么"),
+                Lang.Pick("JD", "京东"), Lang.Pick("SF Express", "顺丰")], index => {
+                    CloakColours.ChooseHat((CourierHat) index);
+                    RefreshCloak();
+                });
+
         _cloakHeadRow = CreateRow(_cloakContent, "CloakHead", RowHeight);
         WaitingRoomPanel.CreateLabel(
             _cloakHeadRow,
@@ -502,8 +512,8 @@ internal class SettingsPanel : IRootedComponent {
         _cloakNoteText = WaitingRoomPanel.CreateLabel(
             _cloakContent,
             "CloakNote",
-            Lang.Pick("Teammates see your colour when the host allows cloak colours.",
-                "房主开启「允许斗篷换色」后，队友就能看到你的配色。"),
+            Lang.Pick("Picking a hat sets a matching colour. You can change it below. The host can hide outfits from teammates.",
+                "戴帽时自动搭配斗篷，之后可自由改色。房主开启「允许斗篷和帽子」后，队友就能看到你的装扮。"),
             new Vector2(0.03f, 1f),
             new Vector2(0.97f, 1f),
             Vector2.zero,
@@ -745,6 +755,7 @@ internal class SettingsPanel : IRootedComponent {
 
     private void LayOutCloakPage() {
         var top = 0f;
+        PlaceRow(_hatRow, ref top, RowHeight, 3f);
         PlaceRow(_cloakHeadRow, ref top, RowHeight, 3f);
         PlaceRow(_cloakPresetRow, ref top, RowHeight, 8f);
         PlaceRow(_hueRow, ref top, StripHeight, 8f);
@@ -1132,12 +1143,17 @@ internal class SettingsPanel : IRootedComponent {
         var tab = _personalMounted ? _cloakTabAction.Selectable : null;
         Selectable Preset(int index) => index == 0 ? _cloakOwnAction.Selectable : _cloakSwatches[index - 1].Button;
 
+        _hatOption.Selectable.navigation = new Navigation {
+            mode = Navigation.Mode.Explicit,
+            selectOnUp = tab,
+            selectOnDown = Preset(pressed)
+        };
         for (var i = 0; i <= _cloakSwatches.Count; i++) {
             Preset(i).navigation = new Navigation {
                 mode = Navigation.Mode.Explicit,
                 selectOnLeft = i > 0 ? Preset(i - 1) : null,
                 selectOnRight = i < _cloakSwatches.Count ? Preset(i + 1) : null,
-                selectOnUp = tab,
+                selectOnUp = _hatOption.Selectable,
                 selectOnDown = _hueStrip
             };
         }
@@ -1188,6 +1204,7 @@ internal class SettingsPanel : IRootedComponent {
             return;
         }
 
+        _hatOption.SetIndex((int) CloakColours.Hat);
         var chosen = CloakColours.Chosen;
         _cloakOwnAction.SetColor(chosen == null ? Color.white : Muted);
 
@@ -1219,11 +1236,13 @@ internal class SettingsPanel : IRootedComponent {
     }
 
     private void SetCloakStatus(int named) {
-        _cloakStatusText.text = CloakColours.SelectedRgb == null
-            ? Lang.Pick("Original red", "原版红")
-            : named >= 0
-                ? Lang.Pick(CloakPalette.Presets[named].English, CloakPalette.Presets[named].Chinese)
-                : Lang.Pick("Custom", "自定义");
+        var hat = CloakColours.Hat;
+        _cloakStatusText.text = CloakColours.SelectedRgb switch {
+            null => Lang.Pick("Original red", "原版红"),
+            int rgb when hat != CourierHat.None && rgb == hat.MainRgb() => Lang.Pick("Hat colour", "帽子配色"),
+            _ when named >= 0 => Lang.Pick(CloakPalette.Presets[named].English, CloakPalette.Presets[named].Chinese),
+            _ => Lang.Pick("Custom", "自定义")
+        };
         if (CloakColours.MatchesTeammate()) {
             _cloakStatusText.text += Lang.Pick(" · In use", " · 队友同色");
         }

@@ -14,6 +14,8 @@ internal static class CloakColours {
     public static event Action? Changed;
 
     public static int? SelectedRgb => _settings.OriginalCloak ? null : _settings.CloakRgb;
+    public static CourierHat Hat => _settings.Hat;
+    private static SkinLook Current => new(SelectedRgb, Hat: Hat);
     public static Color? Chosen => SelectedRgb is { } rgb ? ToColor(rgb) : null;
     public static Color Kept => ToColor(_settings.CloakRgb ?? CloakPalette.Indigo);
 
@@ -34,6 +36,9 @@ internal static class CloakColours {
     public static void Start(ModSettings settings, Dictionary<ushort, ClientPlayerData> players) {
         _players = players;
         _settings = settings;
+        if (!settings.Hat.IsKnown()) {
+            settings.Hat = CourierHat.None;
+        }
         if (settings.CloakRgb is not (>= 0 and <= 0xFFFFFF)) {
             var previous = LegacyPlayerColor.PreviousColour();
             settings.CloakRgb = previous is { } colour ? Pack(colour) : CloakPalette.Indigo;
@@ -57,11 +62,16 @@ internal static class CloakColours {
 
     private static int Pack(Color32 colour) => (colour.r << 16) | (colour.g << 8) | colour.b;
 
-    public static void Choose(Color? colour, bool moving = false) {
-        int? rgb = colour is { } value ? Pack(value) : null;
-        if (rgb != SelectedRgb) {
-            _settings.OriginalCloak = !rgb.HasValue;
-            if (rgb.HasValue) {
+    public static void ChooseHat(CourierHat hat) => Apply(Current.WithHat(hat), false);
+
+    public static void Choose(Color? colour, bool moving = false) =>
+        Apply(Current with { CloakRgb = colour is { } value ? Pack(value) : null }, moving);
+
+    private static void Apply(SkinLook look, bool moving) {
+        if (look != Current) {
+            _settings.Hat = look.Hat;
+            _settings.OriginalCloak = !look.CloakRgb.HasValue;
+            if (look.CloakRgb is { } rgb) {
                 _settings.CloakRgb = rgb;
             }
 

@@ -13,6 +13,8 @@ internal static class CloakShader {
     private static readonly int Shadow = Shader.PropertyToID("_Shadow");
     private static readonly int Light = Shader.PropertyToID("_Light");
     private static readonly int Linear = Shader.PropertyToID("_Linear");
+    private static readonly int Trim = Shader.PropertyToID("_Trim");
+    private static readonly int Down = Shader.PropertyToID("_Down");
 
     private static Material Load() {
         using var source = typeof(CloakShader).Assembly.GetManifestResourceStream("SSMP.Cloak")!;
@@ -34,7 +36,7 @@ internal static class CloakShader {
         }
     }
 
-    public static bool Draw(Texture atlas, RenderTexture target, Vector4 region, int rgb) {
+    public static bool Draw(Texture atlas, RenderTexture target, Vector4 region, int rgb, CourierHat hat, Vector2 down) {
         if (_failed) {
             return false;
         }
@@ -53,6 +55,9 @@ internal static class CloakShader {
             _material.SetVector(Main, Channels(palette.Main));
             _material.SetVector(Shadow, Channels(palette.Shadow));
             _material.SetVector(Light, Channels(palette.Light));
+            _material.SetVector(Trim, hat == CourierHat.None ? Vector4.zero : Channels(hat.TrimRgb()));
+            _material.SetVector(Down, new Vector4(down.x / atlas.width, down.y / atlas.height,
+                hat == CourierHat.None ? 0 : 1, hat == CourierHat.SF ? 1 : 0));
             GL.sRGBWrite = linear;
             Graphics.Blit(atlas, target, _material, 0);
             return true;

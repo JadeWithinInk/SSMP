@@ -53,6 +53,9 @@
         <EmbeddedResource Include="Ui\Resources\Images\*.dat"/>
         <EmbeddedResource Include="..\CHANGELOG.md" LogicalName="SSMP.CHANGELOG.md"/>
         <EmbeddedResource Include="Resource\Cloak\cloak.bundle" LogicalName="SSMP.Cloak"/>
+        <EmbeddedResource Include="Resource\Cloak\hats.png" LogicalName="SSMP.Hats"/>
+        <EmbeddedResource Include="Resource\Cloak\hats-left.png" LogicalName="SSMP.HatsLeft"/>
+        <EmbeddedResource Include="Resource\Cloak\hat-anchors.csv" LogicalName="SSMP.HatAnchors"/>
         <EmbeddedResource Include="Resource\carry-rider.png"/>
         <EmbeddedResource Include="Resource\cocoon-release.pcm"/>
         <EmbeddedResource Include="Resource\entity-registry.json"/>

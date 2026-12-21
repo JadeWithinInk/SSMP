@@ -14,8 +14,29 @@ Shader "Hidden/SSMP/CloakTile" {
             float3 _Shadow;
             float3 _Main;
             float3 _Light;
+            float3 _Trim;
+            float4 _Down;
+
+            float cloth(float2 uv) {
+                float4 c = tex2Dlod(_MainTex, float4(uv, 0, 0));
+                float red = min(c.r - c.g, c.r - c.b);
+                return c.a * smoothstep(.008, _Linear > .5 ? .035 : .075, red);
+            }
+
+            float edging(float2 uv) {
+                float2 d = _Down.xy;
+                float hem = cloth(uv + 2. * d) * (1. - cloth(uv + 4.5 * d)) * (1. - cloth(uv + 9. * d));
+                if (_Down.w > .5) {
+                    float4 face = tex2Dlod(_MainTex, float4(uv - 9. * d, 0, 0));
+                    float collar = cloth(uv - 1.5 * d) * (1. - cloth(uv - 3.5 * d));
+                    hem = max(hem, collar * face.a * smoothstep(.35, .65, face.g));
+                }
+                return hem;
+            }
+
             float4 paint(v2f_img i) : SV_Target {
-                float4 raw = tex2D(_MainTex, _Region.xy + i.uv * _Region.zw);
+                float2 uv = _Region.xy + i.uv * _Region.zw;
+                float4 raw = tex2D(_MainTex, uv);
                 if (raw.a == 0) return raw;
                 float3 c = (_Linear > .5 ? LinearToGammaSpace(raw.rgb) : raw.rgb) * 255.;
                 float chroma = c.r - c.g;
@@ -29,6 +50,9 @@ Shader "Hidden/SSMP/CloakTile" {
                 float3 delta = lerp(_Main - float3(121,64,75), _Shadow - float3(80,31,59), shade);
                 delta = lerp(delta, _Light - float3(168,111,124), light);
                 float3 mapped = saturate((c + delta * amount * coverage) / 255.);
+                if (_Down.z > .5) {
+                    mapped = lerp(mapped, _Trim / 255., edging(uv) * amount * coverage);
+                }
                 return float4(_Linear > .5 ? GammaToLinearSpace(mapped) : mapped,raw.a);
             }
             ENDCG

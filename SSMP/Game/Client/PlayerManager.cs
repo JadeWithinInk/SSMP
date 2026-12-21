@@ -589,7 +589,7 @@ internal class PlayerManager {
 
         var cloakRgb = playerData.Look.VisibleCloakRgb(_serverSettings.AllowSkins);
         AddNameToPlayer(playerContainer, playerData.Username, cloakRgb);
-        CloakRenderer.SetRemote(playerObject, cloakRgb);
+        CloakRenderer.SetRemote(playerObject, cloakRgb, playerData.Look.VisibleHat(_serverSettings.AllowSkins));
 
         // Store the player data
         playerData.PlayerContainer = playerContainer;
@@ -720,7 +720,7 @@ internal class PlayerManager {
         }
 
         var cloakRgb = player.Look.VisibleCloakRgb(_serverSettings.AllowSkins);
-        CloakRenderer.SetRemote(player.PlayerObject, cloakRgb);
+        CloakRenderer.SetRemote(player.PlayerObject, cloakRgb, player.Look.VisibleHat(_serverSettings.AllowSkins));
         SetNameColour(player.PlayerContainer, CloakColours.Highlight(cloakRgb));
     }
 
