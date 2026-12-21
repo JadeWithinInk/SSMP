@@ -12,7 +12,7 @@ using Random = UnityEngine.Random;
 namespace SSMP.Ui;
 
 /// <summary>
-/// This player's Hornet, sitting on the bottom edge of the multiplayer menu while its settings page is open, the way
+/// This player's Hornet, sitting in the multiplayer settings menu the way
 /// she sits on a bench, showing her cloak and the name over her head.
 ///
 /// The menu has no hero: the game loads her as a save starts and lets her go again on the way back. So she is loaded
@@ -87,6 +87,7 @@ internal class SittingPreview : MonoBehaviour {
     /// The name that this player goes by, as it stands in the menu.
     /// </summary>
     private Func<string> _username = null!;
+    private float _zoom;
 
     /// <summary>
     /// The image on the page that shows her.
@@ -123,32 +124,23 @@ internal class SittingPreview : MonoBehaviour {
     /// </summary>
     private string? _shownName;
 
-    /// <summary>
-    /// Make her place at the bottom left of the menu, hidden until the settings page opens.
-    /// </summary>
-    /// <param name="menu">The menu she sits on.</param>
-    /// <param name="username">The name that this player goes by, as it stands in the menu.</param>
-    /// <returns>Her place, which shows her while it is active.</returns>
-    public static SittingPreview Create(RectTransform menu, Func<string> username) {
+    public static SittingPreview Create(RectTransform menu, Func<string> username, float zoom = 1f) {
         var holder = new GameObject("SSMP Sitting Preview");
         holder.SetActive(false);
 
         var rect = holder.AddComponent<RectTransform>();
         rect.SetParent(menu, false);
+        rect.pivot = new Vector2(-View.x / View.width, -View.y / View.height);
+        rect.sizeDelta = View.size * (MenuUnitsPerUnit * zoom);
         rect.anchorMin = rect.anchorMax = Vector2.zero;
-        rect.pivot = Vector2.zero;
-        rect.sizeDelta = new Vector2(View.width, View.height) * MenuUnitsPerUnit;
-        // Her middle at its place from the left edge, and her seat on the border
-        rect.anchoredPosition = new Vector2(
-            MiddleFromLeft + View.x * MenuUnitsPerUnit,
-            SeatHeight - (-View.y - SeatBelowMiddle) * MenuUnitsPerUnit
-        );
+        rect.anchoredPosition = new Vector2(MiddleFromLeft, SeatHeight + SeatBelowMiddle * MenuUnitsPerUnit);
 
         var image = holder.AddComponent<RawImage>();
         image.raycastTarget = false;
         image.enabled = false;
 
         var preview = holder.AddComponent<SittingPreview>();
+        preview._zoom = zoom;
         preview._username = username;
         preview._image = image;
         return preview;
@@ -238,9 +230,10 @@ internal class SittingPreview : MonoBehaviour {
         animator.Play(SitClip);
 
         _name = PlayerManager.CreateUsername(_rig).GetComponent<TextMeshPro>();
+        _name.fontSize /= _zoom;
         ShowName(_username());
 
-        var scale = Screen.height / 1080f;
+        var scale = Screen.height / 1080f * _zoom;
         _texture = new RenderTexture(
             Mathf.CeilToInt(View.width * MenuUnitsPerUnit * scale),
             Mathf.CeilToInt(View.height * MenuUnitsPerUnit * scale),
