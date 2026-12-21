@@ -1,10 +1,23 @@
 using System.Collections.Generic;
+using System.Numerics;
 
 namespace SSMP.Game.Client.Save;
 
 internal sealed class RescueWatch {
     private bool _jumpReleased;
+    private Vector3? _vignetteHome;
     internal ushort? Target { get; private set; }
+
+    internal Vector3 FollowVignette(Vector3 current, Vector2 offset) {
+        _vignetteHome ??= current;
+        return _vignetteHome.Value + new Vector3(offset, 0);
+    }
+
+    internal Vector3? ReleaseVignette() {
+        var home = _vignetteHome;
+        _vignetteHome = null;
+        return home;
+    }
 
     internal void Reset() {
         _jumpReleased = false;

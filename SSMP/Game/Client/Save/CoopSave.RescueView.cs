@@ -12,6 +12,8 @@ internal partial class CoopSave {
     private readonly RescueWatch _rescueWatch = new();
     private readonly List<ushort> _rescueViewIds = [];
     private CameraController? _watchCamera;
+    private Transform? _watchVignette;
+    private Transform? _watchVignetteParent;
     private Vector2 _watchReturn;
     private bool _frozeWatchCamera;
     private bool _watchPrompt;
@@ -132,16 +134,31 @@ internal partial class CoopSave {
             StopRescueWatch();
             return;
         }
+        var hero = HeroController.SilentInstance.transform;
         if (_watchCamera != camera) {
             ReleaseWatchCamera();
             _watchCamera = camera;
             _watchReturn = camera.transform.position;
+            foreach (var fsm in hero.GetComponentsInChildren<PlayMakerFSM>(true)) {
+                if (fsm.FsmName != DarknessFsmName || fsm.transform == hero) continue;
+                _watchVignette = fsm.transform;
+                _watchVignetteParent = _watchVignette.parent;
+                break;
+            }
         }
         if (camera.mode != CameraController.CameraMode.FROZEN) {
             _frozeWatchCamera = true;
             camera.FreezeInPlace(true);
         }
         camera.SnapTo(position.x, position.y);
+        if (_watchVignette != null && _watchVignetteParent != null &&
+            _watchVignette.parent == _watchVignetteParent) {
+            var delta = (Vector2) position - (Vector2) hero.position;
+            var offset = _watchVignetteParent.InverseTransformVector(delta);
+            var local = _watchVignette.localPosition;
+            var at = _rescueWatch.FollowVignette(new(local.x, local.y, local.z), new(offset.x, offset.y));
+            _watchVignette.localPosition = new Vector3(at.X, at.Y, at.Z);
+        }
 
         var line = (player.Username, _rescueViewIds.Count > 1);
         if (_watchLine == line) return;
@@ -153,6 +170,15 @@ internal partial class CoopSave {
     }
 
     private void ReleaseWatchCamera() {
+        var vignette = _watchVignette;
+        var parent = _watchVignetteParent;
+        _watchVignette = null;
+        _watchVignetteParent = null;
+        if (_rescueWatch.ReleaseVignette() is { } home && vignette != null && parent != null &&
+            vignette.parent == parent) {
+            vignette.localPosition = new Vector3(home.X, home.Y, home.Z);
+        }
+
         var camera = _watchCamera;
         _watchCamera = null;
         var owned = _frozeWatchCamera;
