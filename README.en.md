@@ -32,7 +32,7 @@ During co-op, the host and any guest can press `F8` to pause or resume the room.
 
 Everyone shares their location by default, even without a compass equipped. Existing hosts automatically start with location sharing enabled after upgrading. Any sharing preference the host chooses afterward carries over to future sessions.
 
-Hosts can open **Pause → Options → Room settings** during a game or **Settings → Room (Host)** in the multiplayer lobby. The menu covers enemy health scaling, location sharing, overhead names, teammate cloak colours and co-op actions. Changes are saved on the host's machine and sent to the players in the room. Guests can view the room rules.
+Hosts can open **Pause → Options → Room settings** during a game or **Settings → Room rules** in the multiplayer lobby. The menu covers enemy health scaling, location sharing, overhead names, teammates' cloaks and hats, and co-op actions. Changes are saved on the host's machine and sent to the players in the room. Guests can view the room rules.
 
 While waiting in a rescue cocoon, press Jump to watch a surviving teammate in the same room. Use Left or Right to switch, then Jump to return. Only the camera moves. Rescuers see off-screen directions and the team's hit count above each cocoon.
 
@@ -46,7 +46,9 @@ After victory or a wipe, the summary appears for eight seconds once you regain c
 
 Hosts and guests can open **Pause → Options → Personal settings** to adjust their map icon outline, enemy health bars, the opacity of teammates' tool and Silk Skill effects, and whether to display ping and packet loss. These choices affect only their own screen.
 
-In the multiplayer lobby, open **Settings → Cloak colour** to choose a preset or a custom colour. When the room allows it, teammates can see your cloak colour without installing another mod. The menu flags a colour already in use by a teammate. Map icons use each player's cloak colour for the outline. Names automatically follow cloak colours. Dark shades appear lighter for readability.
+Open **Settings → Outfit** in the multiplayer lobby or **Pause → Options → Personal settings → Outfit** in a game. Each courier hat (Meituan, Ele.me, JD or SF Express) comes with a matching cloak colour and trim. You can then pick a preset or a custom colour. Taking off the hat keeps your current colour. When the host enables **Cloaks and hats**, teammates can see your outfit without installing another mod.
+
+The menu flags a colour already in use by a teammate. Map icons use each player's cloak colour for the outline. Names automatically follow cloak colours. Dark shades appear lighter for readability.
 
 Co-op actions are on by default. The host can disable all or individual actions in **Pause → Options → Room settings → Co-op actions**. Rebind the co-op key (default `G` or click the left stick) in **Pause → Co-op save → Co-op key**.
 
@@ -129,7 +131,7 @@ Hosts edit room rules in **Pause → Options → Room settings** or from the mul
 - Enemy health can scale by a fixed amount per extra player (50% of solo health by default), multiply per additional player or use a fixed multiplier.
 - **Clash hitstop only for the striker** gives the striker half-length hitstop and lets teammates keep playing.
 - **Share all map locations** shows everyone by default. If disabled, the host can still allow players with a compass to share their location.
-- **Player names** controls overhead names. **Cloak colours** lets teammates see custom cloaks when enabled.
+- **Player names** controls overhead names. **Cloaks and hats** lets teammates see custom cloak colours and hats.
 
 ## Copyright and license
 HKMP is a game modification for Hollow Knight that adds multiplayer.

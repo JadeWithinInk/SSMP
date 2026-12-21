@@ -10,16 +10,14 @@
 从 GitHub 安装包导出联机战斗日志：试玩后，两人分别退出游戏，在各自解压的安装包里双击 EXPORT-COMBAT-LOGS.bat。
 同目录会生成 combat-logs-*.zip，收录本机保留的同一构建各次启动的战斗记录。把两份 ZIP 发给排查的人，并注明谁是房主。
 
-【安装可以完全离线】模组加载器已经放在包里，
-安装过程不需要联网，不用梯子，也不受任何网站能不能打开的影响。
+GitHub 完整安装包已包含模组加载器，可离线安装。N 网插件包需另装 Windows x64 版 BepInEx 5。
 
 
 一、怎么装
 ----------
 
 先看你拿到的是哪种包：
-  - 从 N 网（Nexus）下载的 zip：里面直接就是 BepInEx 文件夹、winhttp.dll 这些，
-    没有 INSTALL.bat。按下面的 A 装。
+  - 从 N 网（Nexus）下载的 ZIP 只含插件、说明和许可证，没有 INSTALL.bat。按下面的 A 装。
   - 从 JadeWithinInk/SSMP 的 GitHub Releases 下载的安装包，或者里面有 INSTALL.bat 的包：按下面的 B 装。
 
 A. 解压到游戏目录（N 网的包）
@@ -39,7 +37,7 @@ A. 解压到游戏目录（N 网的包）
      （比如 D:\SteamLibrary\steamapps\common\Hollow Knight Silksong）；Steam 本身装在别处的话，
      在那个 Steam 文件夹的 steamapps\common\Hollow Knight Silksong。
 
-3. 把压缩包里的内容完整解压到游戏目录。
+3. 退出游戏。先安装 Windows x64 版 BepInEx 5，已经装好的可以跳过。再把 N 网的 ZIP 完整解压到游戏目录。
 
 4. 装好以后，游戏目录里应该能直接看到这几样：
      Hollow Knight Silksong.exe
@@ -84,8 +82,9 @@ C. 升级本 fork 的联机插件
 2. 如果旧包没有更新器，请下载新版 ZIP，完整解压后运行新包里的 INSTALL.bat。
 3. 一起玩的人都更新到同一版本后，再启动游戏联机。
 
-SSMP 已内置斗篷换色。在联机大厅打开「设置 → 斗篷颜色」，选择预设或自定义颜色。
-房间允许时，队友能直接看到你的配色。安装和更新都会保留原有的第三方模组及其配置。
+在联机大厅打开「设置 → 角色装扮」，或在游戏中打开「暂停 → 选项 → 个人设置 → 角色装扮」。
+戴上美团、饿了么、京东或顺丰的帽子后，斗篷会自动配色。你仍可选预设或自定义颜色，摘帽保留当前颜色。
+房主开启「允许斗篷和帽子」后，队友就能看到你的装扮。安装和更新都会保留原有的第三方模组及其配置。
 旧包附带的 Player Color 0.0.3 在 SSMP 运行期间会暂停，避免重复染色。
 首次使用时，SSMP 会读取你之前启用的斗篷颜色，以后按你在 SSMP 里的选择显示。
 
@@ -93,16 +92,15 @@ SSMP 已内置斗篷换色。在联机大厅打开「设置 → 斗篷颜色」�
 二、安全吗
 ----------
 
-- N 网的包里没有任何脚本，只有模组文件和这份说明。
+- N 网的包里没有脚本，只有插件、README.txt 和许可证。
 - INSTALL.bat 只往【游戏目录】写东西，外加一个存档备份。
   不改注册表、不改系统设置、不装任何后台程序、不联网。
 - 不需要管理员权限（除非你的游戏装在 C:\Program Files 里）。
 - 卸载联机插件时，移除 BepInEx\plugins\SSMP。仅在没有其他模组使用加载器时，
   再清理 BepInEx 及游戏根目录的 winhttp.dll、doorstop_config.ini 等加载器文件。
 
-包里的 BepInEx 文件（N 网的包里是 BepInEx 文件夹和 winhttp.dll 这些，带 INSTALL.bat 的包里
-是 BepInEx_win_x64_5.4.23.6 文件夹），是 BepInEx 官方在 GitHub 上发布的原版压缩包
-（BepInEx_win_x64_5.4.23.6.zip，642,076 字节）原样解压出来的，一个都没改。
+制作 GitHub 完整安装包时，我们直接解压 BepInEx 官方发布的 BepInEx_win_x64_5.4.23.6.zip，
+保留加载器的原始文件。
 
 有一点要提前说：BepInEx 这类模组加载器的工作方式，是在游戏
 exe 旁边放一个 dll（就是 winhttp.dll），让游戏启动时连带加载它。
@@ -261,11 +259,9 @@ INSTALL.bat 会尝试自动备份；N 网的包请按上面 A 的第 1 步自己
 ※ 有任何问题请找我，【不要去原作者的 Discord 或 issues 页面】。
   这些改动不是人家写的，人家既复现不了也没义务解释。
 
-包里还有两个别人的东西：
+第三方组件
   BouncyCastle.Cryptography.dll —— 第三方加密库，MIT 许可证，
     版权归 The Legion of the Bouncy Castle Inc.，
     完整条款见 LICENSE-BouncyCastle.md（N 网的包里在 BepInEx\plugins\SSMP 下，
     带 INSTALL.bat 的包里就在这份说明旁边）。
-  BepInEx 的文件（N 网的包里是 winhttp.dll 这些，和 BepInEx 文件夹里除了 plugins\SSMP
-    以外的东西；带 INSTALL.bat 的包里是 BepInEx_win_x64_5.4.23.6 文件夹）—— BepInEx 官方发布的原包
-    原样解压出来的，一个字节都没有改过。
+  GitHub 完整安装包里的 BepInEx_win_x64_5.4.23.6 文件夹由 BepInEx 官方发布的原包直接解压得到。
