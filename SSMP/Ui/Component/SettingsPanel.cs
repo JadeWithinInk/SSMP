@@ -82,6 +82,7 @@ internal class SettingsPanel : IRootedComponent {
 
     /// <summary>This player's Hornet, who sits on the bottom of the menu while this page is open.</summary>
     private readonly SittingPreview _preview;
+    private readonly SittingPreview _outfitPreview;
 
     private readonly NativeMenuOption _healthBarsAction;
     private readonly NativeMenuOption _dpsAction;
@@ -235,6 +236,10 @@ internal class SettingsPanel : IRootedComponent {
         rect.pivot = new Vector2(0.5f, 1f);
         _pages = new GameObject("SettingsPages", typeof(RectTransform)).GetComponent<RectTransform>();
         StretchUnder(_pages, rect, 0f);
+        _outfitPreview = SittingPreview.Create(_pages, username, 2.5f);
+        var outfitRect = (RectTransform) _outfitPreview.transform;
+        outfitRect.anchorMin = outfitRect.anchorMax = new Vector2(.5f, .5f);
+        outfitRect.anchoredPosition = new Vector2(-232f, 20f);
 
         var categories = new GameObject("Settings Categories", typeof(RectTransform)).GetComponent<RectTransform>();
         StretchUnder(categories, _pages, 0f);
@@ -432,8 +437,8 @@ internal class SettingsPanel : IRootedComponent {
                 _cloakPresetRow,
                 $"Cloak{CloakPalette.Presets[i].English}",
                 "",
-                new Vector2(left + 0.006f, 1f),
-                new Vector2(left + slot - 0.006f, 1f),
+                new Vector2(left + 0.009f, 1f),
+                new Vector2(left + slot - 0.009f, 1f),
                 Color.white,
                 () => ChooseCloak(colour),
                 out var swatchImage,
@@ -512,8 +517,8 @@ internal class SettingsPanel : IRootedComponent {
         _cloakNoteText = WaitingRoomPanel.CreateLabel(
             _cloakContent,
             "CloakNote",
-            Lang.Pick("Picking a hat sets a matching colour. You can change it below. The host can hide outfits from teammates.",
-                "戴帽时自动搭配斗篷，之后可自由改色。房主开启「允许斗篷和帽子」后，队友就能看到你的装扮。"),
+            Lang.Pick("Pick a hat, then adjust the matching cloak colour as you like.\nTeammates see your outfit when the host allows cloaks and hats.",
+                "戴帽时自动配色，之后可自由改色。摘帽保留当前颜色。\n房主开启「允许斗篷和帽子」后，队友就能看到你的装扮。"),
             new Vector2(0.03f, 1f),
             new Vector2(0.97f, 1f),
             Vector2.zero,
@@ -550,7 +555,7 @@ internal class SettingsPanel : IRootedComponent {
 
     private static string PageTitle(Page page) => page switch {
         Page.Own => Lang.Pick("Personal settings", "个人设置"),
-        Page.Cloak => Lang.Pick("Cloak colour", "斗篷颜色"),
+        Page.Cloak => Lang.Pick("Outfit", "角色装扮"),
         Page.Room => Lang.Pick("Room rules", "房间规则"),
         _ => ""
     };
@@ -754,13 +759,17 @@ internal class SettingsPanel : IRootedComponent {
     }
 
     private void LayOutCloakPage() {
+        var area = (RectTransform) _cloakSection.transform;
+        area.offsetMin = _personalMounted ? Vector2.zero : new Vector2(176f, -28f);
+        area.offsetMax = _personalMounted ? new Vector2(0f, -NoteHeight - SectionGap) : new Vector2(200f, -16f);
+        var gap = _personalMounted ? 10f : 16f;
         var top = 0f;
-        PlaceRow(_hatRow, ref top, RowHeight, 3f);
-        PlaceRow(_cloakHeadRow, ref top, RowHeight, 3f);
-        PlaceRow(_cloakPresetRow, ref top, RowHeight, 8f);
-        PlaceRow(_hueRow, ref top, StripHeight, 8f);
-        PlaceRow(_lightRow, ref top, StripHeight, 8f);
-        PlaceRow(_codeRow, ref top, RowHeight, 8f);
+        PlaceRow(_hatRow, ref top, RowHeight, gap);
+        PlaceRow(_cloakHeadRow, ref top, RowHeight, gap / 2f);
+        PlaceRow(_cloakPresetRow, ref top, RowHeight, gap);
+        PlaceRow(_hueRow, ref top, StripHeight, gap);
+        PlaceRow(_lightRow, ref top, StripHeight, gap);
+        PlaceRow(_codeRow, ref top, RowHeight, gap + 4f);
         PlaceRow(_cloakNoteText.rectTransform, ref top, NoteHeightOf(_cloakNoteText), 0f);
         _cloakContent.sizeDelta = new Vector2(0f, top + 4f);
     }
@@ -1259,6 +1268,9 @@ internal class SettingsPanel : IRootedComponent {
         _cloakTabAction.SetColor(_page == Page.Cloak ? Color.white : Muted);
         _pageTitle.gameObject.SetActive(!_personalMounted && _page is Page.Own or Page.Cloak);
         _pageTitle.text = PageTitle(_page);
+        var outfit = _page == Page.Cloak && !_personalMounted;
+        _pageTitle.fontSize = outfit ? 30 : 24;
+        PlaceInRow(_pageTitle.gameObject, outfit ? -56f : 0f, outfit ? 38f : NoteHeight);
         foreach (var section in _ownSections) {
             section.SetActive(_page == Page.Own);
         }
@@ -1336,9 +1348,10 @@ internal class SettingsPanel : IRootedComponent {
     /// the menu rather than in the page, which ends above its bottom edge.
     /// </summary>
     private void ShowPreviewWithPage() {
-        if (_preview != null) {
-            _preview.gameObject.SetActive(!_personalMounted && _page != Page.Categories && GameObject.activeSelf);
-        }
+        if (_preview == null || _outfitPreview == null) return;
+        var visible = !_personalMounted && GameObject.activeSelf;
+        _preview.gameObject.SetActive(visible && _page is Page.Own or Page.Room);
+        _outfitPreview.gameObject.SetActive(visible && _page == Page.Cloak);
     }
 
     /// <inheritdoc />
