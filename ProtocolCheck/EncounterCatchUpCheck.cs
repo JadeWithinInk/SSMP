@@ -1,19 +1,77 @@
+extern alias production;
+
 using SSMP.Game.Client;
 using SSMP.Game.Client.Entity;
 using SSMP.Game.Client.Save;
 using SSMP.Networking.Packet.Data;
+using Client = production::SSMP.Game.Client;
 
 namespace ProtocolCheck;
 
 internal static class EncounterCatchUpCheck {
     public static void Run() {
         CheckArena();
+        CheckArenaGates();
         CheckArenaHostTransfer();
         CheckDelayedArenaCallbacks();
         CheckBoss();
         Console.WriteLine(
-            "Encounter catch-up passed: arena host transfer, late victory, stale waves and callbacks, last hit and phase reset."
+            "Encounter catch-up passed: gates, host transfer, late victory, stale waves, callbacks, last hit and phase reset."
         );
+    }
+
+    private enum StartState { Default, StartOpen }
+
+    private sealed class TestGate {
+        public StartState startState = StartState.StartOpen;
+        public bool activated;
+        public bool isClosed;
+        public int Opens;
+
+        public void ForceClose() => isClosed = true;
+
+        public void Open() {
+            if (startState == StartState.StartOpen && !isClosed || activated) return;
+            activated = true;
+            isClosed = false;
+            Opens++;
+        }
+    }
+
+    private static void CheckArenaGates() {
+        static void Close(TestGate door) => Client.ArenaGate<TestGate>.ForceClose(door, g => g.ForceClose());
+        static bool NeedsOpen(TestGate door) => Client.ArenaGate<TestGate>.NeedsOpen(door);
+
+        var gate = new TestGate();
+        Close(gate);
+        gate.Open();
+        Check(!gate.isClosed && gate.Opens == 1, "The initial release opens the gate");
+        Close(gate);
+        Check(gate.isClosed, "Locking in again must close the gate until the battle ends");
+        gate.Open();
+        gate.Open();
+        Check(!gate.isClosed && gate.Opens == 2 && !NeedsOpen(gate),
+            "Greymoor_04 must reopen once after release, relock and victory");
+
+        Client.ArenaGate<TestGate>.ForceClose(gate, _ => { });
+        Check(gate.activated && !gate.isClosed, "A held close must leave the opened gate untouched");
+        Close(gate);
+        Close(gate);
+        Check(NeedsOpen(gate), "A missed victory event must allow a single retry");
+        gate.Open();
+        Check(gate.Opens == 3 && !NeedsOpen(gate), "The retry must not repeat");
+
+        var delayed = new TestGate { isClosed = true, activated = true };
+        Close(delayed);
+        Check(delayed.activated && !NeedsOpen(delayed),
+            "An opening already in progress must not start a second time");
+        var other = new TestGate { startState = StartState.Default, activated = true };
+        Close(other);
+        Check(other.activated && !NeedsOpen(other), "Leave other gate types alone");
+        var unknown = new object();
+        var closes = 0;
+        Client.ArenaGate<object>.ForceClose(unknown, _ => closes++);
+        Check(closes == 1 && !Client.ArenaGate<object>.NeedsOpen(unknown), "Missing fields must preserve vanilla closing");
     }
 
     private static void CheckArenaHostTransfer() {

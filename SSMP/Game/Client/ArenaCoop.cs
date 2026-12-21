@@ -158,6 +158,8 @@ internal partial class ArenaCoop {
     /// Reflected field with the FSMs of the gates of an arena, which SendEventToChildren sends its events to.
     /// </summary>
     private static readonly FieldInfo? GateFsmsField = typeof(BattleScene).GetField("gateFsms", InstanceFlags);
+    private static readonly FieldInfo? OpenGatesOnEndField =
+        typeof(BattleScene).GetField("openGatesOnEnd", InstanceFlags);
 
     /// <summary>
     /// Reflected method that turns the FSMs and enemy detection of a wave's enemies on or off.
@@ -723,7 +725,13 @@ internal partial class ArenaCoop {
             return;
         }
 
-        orig(self);
+        var arena = self.GetComponentInParent<BattleScene>();
+        if (arena != null && GatesField?.GetValue(arena) is GameObject gates && gates != null &&
+            self.transform.parent == gates.transform && !self.TryGetComponent<PersistentBoolItem>(out _)) {
+            ArenaGate<Gate>.ForceClose(self, orig);
+        } else {
+            orig(self);
+        }
     }
 
     /// <summary>
@@ -793,7 +801,38 @@ internal partial class ArenaCoop {
         }
 
         var finish = orig(self, waitExtra);
+        if (firstWin && OpenGatesOnEndField?.GetValue(self) is true &&
+            GateFsmsField?.GetValue(self) is List<PlayMakerFSM> gates &&
+            gates.Any(fsm => fsm != null && fsm.TryGetComponent<Gate>(out _))) {
+            finish = CheckGatesAfterWin(self, state, gates, finish);
+        }
         return firstWin && IsBossArena(self) && HasParty(state.Path) ? FinishBossArena(self, state, finish) : finish;
+    }
+
+    private IEnumerator CheckGatesAfterWin(
+        BattleScene arena, ArenaState state, List<PlayMakerFSM> gates, IEnumerator finish
+    ) {
+        using (finish as IDisposable) {
+            while (finish.MoveNext()) {
+                yield return finish.Current;
+            }
+        }
+
+        if (arena == null || !_arenas.TryGetValue(arena, out var current) || current != state ||
+            !state.Ended || state.LockedIn || !IsCompleted(arena) || OpenGatesOnEndField?.GetValue(arena) is not true) {
+            yield break;
+        }
+
+        foreach (var fsm in gates) {
+            if (fsm == null || !fsm.isActiveAndEnabled || !TakesEvent(fsm, OpenGatesEvent) ||
+                !fsm.TryGetComponent<Gate>(out var gate) || !gate.isActiveAndEnabled ||
+                gate.TryGetComponent<PersistentBoolItem>(out _) || !ArenaGate<Gate>.NeedsOpen(gate)) {
+                continue;
+            }
+
+            Logger.Warn($"Opening still-closed gate '{gate.name}' after winning arena '{state.Path}'");
+            fsm.SendEvent(OpenGatesEvent);
+        }
     }
 
     private IEnumerator FinishBossArena(BattleScene battleScene, ArenaState state, IEnumerator finish) {
