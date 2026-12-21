@@ -479,6 +479,7 @@ internal partial class ArenaCoop {
             var battleScene = pair.Key;
             var state = pair.Value;
 
+            var waitingOutside = state.PendingEntrance != null && state.StartRequest.Pending;
             state.HostUpdate = null;
             state.HostUpdatePending = false;
             state.StartRequest = default;
@@ -490,7 +491,7 @@ internal partial class ArenaCoop {
             if (state.Started) {
                 Logger.Info($"Continuing arena '{state.Path}' as the scene host");
                 SendRunning(battleScene, state);
-            } else if (state.LockedIn) {
+            } else if (state.LockedIn || waitingOutside) {
                 // The previous scene host left before it started the battle, while the local player is behind the gates
                 Logger.Info($"Starting arena '{state.Path}' as the scene host");
                 CallArenaMethod(StartBattleMethod!, battleScene);
@@ -505,8 +506,8 @@ internal partial class ArenaCoop {
 
         var now = Time.unscaledTime;
         foreach (var (battleScene, state) in _arenas) {
-            if (!state.StartRequest.CanRetry(now) || !state.LockedIn || state.Ended || state.HostUpdate != null ||
-                battleScene == null || battleScene.gameObject.scene != scene ||
+            if (!state.StartRequest.CanRetry(now) || !state.LockedOrWaitingAtGate || state.Ended ||
+                state.HostUpdate != null || battleScene == null || battleScene.gameObject.scene != scene ||
                 !battleScene.gameObject.activeInHierarchy || IsCompleted(battleScene)) {
                 continue;
             }
@@ -562,6 +563,9 @@ internal partial class ArenaCoop {
     private void OnStartBattle(Action<BattleScene> orig, BattleScene self) {
         var state = GetState(self);
         var isRemote = IsRemoteTarget(self);
+        if (state.Entrance != ArenaCatchUpOrder.Entrance.Ordinary && EntranceFinished(self, state)) {
+            return;
+        }
 
         // An arena whose end is played for the local player without the fight is not fought again
         if (state.LiveEndOwed || state.LiveEndPlayed) {
@@ -665,9 +669,13 @@ internal partial class ArenaCoop {
             return;
         }
 
+        var state = GetState(self);
+        if (HoldSideEntrance(self, state)) {
+            return;
+        }
+
         orig(self);
 
-        var state = GetState(self);
         state.LockedIn = true;
         StartArenaDps(self, state);
         foreach (var gate in state.HeldGates) {
@@ -954,6 +962,15 @@ internal partial class ArenaCoop {
         }
 
         StartOwnArena(self, state);
+        UpdateLavaRoof(self, state);
+        if (state.PendingEntrance is { } entry) {
+            if (EntranceFinished(self, state)) {
+                state.PendingEntrance = null;
+            } else if (state.Started && InsideEntrance(entry)) {
+                state.PendingEntrance = null;
+                LockIn(self, state);
+            }
+        }
 
         ReleaseHeldTriggerStart(self, state);
         ReleaseHeldBossEvents(self, state);
@@ -961,7 +978,7 @@ internal partial class ArenaCoop {
         WatchForABattleThatStopped(self, state);
         OpenGatesThatFinishedClosing(state);
 
-        if (state.StartRequest.Expire(Time.unscaledTime) && state.LockedIn) {
+        if (state.StartRequest.Expire(Time.unscaledTime) && state.LockedOrWaitingAtGate) {
             Logger.Warn($"The scene host did not start arena '{state.Path}', opening the gates");
             Release(self, state);
         }
@@ -1030,7 +1047,7 @@ internal partial class ArenaCoop {
             case BattleSceneStatus.AlreadyWon:
                 // The answer to the local player walking in, who has the end of a memory's arena played now
                 var walkedIn = state.LockedIn;
-                if (state.LockedIn) {
+                if (state.LockedOrWaitingAtGate) {
                     Release(battleScene, state);
                 }
 
@@ -1048,7 +1065,7 @@ internal partial class ArenaCoop {
 
                 break;
             case BattleSceneStatus.Unavailable:
-                if (state.LockedIn) {
+                if (state.LockedOrWaitingAtGate) {
                     Release(battleScene, state);
                 }
 
@@ -1107,7 +1124,80 @@ internal partial class ArenaCoop {
         }
 
         ApplyStarterDarkness(battleScene);
-        LockInIfInBossArena(battleScene, GetState(battleScene));
+        var state = GetState(battleScene);
+        LockInIfInBossArena(battleScene, state);
+        if (state.Started && !state.LockedIn && !state.Ended &&
+            battleScene.gameObject.scene.name == "Bone_East_LavaChallenge" &&
+            battleScene.transform.Find("Roof Blocker") is { } roof &&
+            roof.TryGetComponent<BoxCollider2D>(out var blocker) && blocker.enabled && !blocker.isTrigger &&
+            BossRoomCoop.GetWorldBounds(blocker) is { } bounds) {
+            blocker.enabled = false;
+            state.PendingLavaRoof = (blocker, bounds.yMin);
+        }
+    }
+
+    private static bool EntranceFinished(BattleScene arena, ArenaState state) =>
+        ArenaCatchUpOrder.EntranceFinished(state.Ended, state.HostUpdate?.Status) || IsCompleted(arena);
+
+    private bool HoldSideEntrance(BattleScene arena, ArenaState state) {
+        if (state.Entrance is not (ArenaCatchUpOrder.Entrance.Ring or ArenaCatchUpOrder.Entrance.MessHall) ||
+            state.LockedIn || state.PendingEntrance == null && !IsOtherPlayerInScene()) {
+            return false;
+        }
+
+        if (state.PendingEntrance == null) {
+            if (GatesField?.GetValue(arena) is not GameObject gates || gates == null) return false;
+            var ring = state.Entrance == ArenaCatchUpOrder.Entrance.Ring;
+            var left = gates.transform.Find(ring ? "Battle Gate Understore" : "Battle Gate Bay");
+            if (left == null || !left.TryGetComponent<BoxCollider2D>(out var first) || first.isTrigger ||
+                BossRoomCoop.GetWorldBounds(first) is not { } bounds) return false;
+
+            var rightEdge = float.PositiveInfinity;
+            if (!ring) {
+                var right = gates.transform.Find("Battle Gate Bay (1)");
+                if (right == null || !right.TryGetComponent<BoxCollider2D>(out var second) || second.isTrigger ||
+                    BossRoomCoop.GetWorldBounds(second) is not { } other || other.xMin <= bounds.xMax) return false;
+                rightEdge = other.xMin;
+            }
+
+            var trigger = arena.GetComponent<BoxCollider2D>();
+            var area = trigger != null ? BossRoomCoop.GetWorldBounds(trigger) : null;
+            var entry = Rect.MinMaxRect(bounds.xMax, (area?.yMin ?? bounds.yMin) - BossLockAreaMargin,
+                rightEdge, (area?.yMax ?? bounds.yMax) + BossLockAreaMargin);
+            if (InsideEntrance(entry)) return false;
+            state.PendingEntrance = entry;
+        }
+
+        if (CamLocksField?.GetValue(arena) is GameObject locks && locks != null && locks.activeSelf) {
+            locks.SetActive(false);
+        }
+        return true;
+    }
+
+    private static bool InsideEntrance(Rect entry) {
+        var hero = HeroController.instance;
+        if (hero == null || !hero.isHeroInPosition || hero.col2d == null || !hero.col2d.isActiveAndEnabled) return false;
+        var bounds = hero.col2d.bounds;
+        return BossTrigger.BetweenGates(bounds.min.x, bounds.max.x, entry.xMin, entry.xMax) &&
+               ArenaCatchUpOrder.AtEntranceHeight(bounds.min.y, bounds.max.y, entry.yMin, entry.yMax);
+    }
+
+    private static void UpdateLavaRoof(BattleScene arena, ArenaState state) {
+        if (state.PendingLavaRoof is not { } roof || roof.Collider == null) {
+            return;
+        }
+
+        var ended = state.Ended || IsCompleted(arena);
+        var hero = HeroController.instance;
+        var body = hero != null && hero.isHeroInPosition ? hero.col2d : null;
+        float? top = body != null && body.isActiveAndEnabled ? body.bounds.max.y : null;
+        if (ArenaCatchUpOrder.CanCloseLavaRoof(top, roof.Bottom, ended, roof.Collider.gameObject.activeInHierarchy)) {
+            state.PendingLavaRoof = null;
+            roof.Collider.enabled = true;
+            LockIn(arena, state);
+        } else if (ended) {
+            state.PendingLavaRoof = null;
+        }
     }
 
     /// <summary>
@@ -1466,6 +1556,7 @@ internal partial class ArenaCoop {
 
         state.StartRequest = default;
         state.LockedIn = false;
+        state.PendingEntrance = null;
         CallArenaMethod(SendEventToChildrenMethod!, battleScene, OpenGatesEvent);
         NoteGatesStillClosing(battleScene, state);
 
@@ -1643,7 +1734,11 @@ internal partial class ArenaCoop {
     /// </summary>
     private ArenaState GetState(BattleScene battleScene) {
         if (!_arenas.TryGetValue(battleScene, out var state)) {
-            state = new ArenaState(ScenePath.Get(battleScene.transform));
+            state = new ArenaState(ScenePath.Get(battleScene.transform)) {
+                Entrance = battleScene.name == "Battle Scene"
+                    ? ArenaCatchUpOrder.GetEntrance(battleScene.gameObject.scene.name)
+                    : ArenaCatchUpOrder.Entrance.Ordinary
+            };
             _arenas[battleScene] = state;
         }
 
@@ -1806,6 +1901,10 @@ internal partial class ArenaCoop {
         /// Whether the gates are closed for the local player.
         /// </summary>
         public bool LockedIn;
+        public ArenaCatchUpOrder.Entrance Entrance;
+        public Rect? PendingEntrance;
+        public bool LockedOrWaitingAtGate => LockedIn || PendingEntrance != null;
+        public (BoxCollider2D Collider, float Bottom)? PendingLavaRoof;
 
         /// <summary>
         /// The last wave that this game started, or -1 if it didn't start one yet.

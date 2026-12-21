@@ -12,12 +12,73 @@ internal static class EncounterCatchUpCheck {
     public static void Run() {
         CheckArena();
         CheckArenaGates();
+        CheckLavaRoof();
+        CheckSeparateEntrances();
         CheckArenaHostTransfer();
         CheckDelayedArenaCallbacks();
         CheckBoss();
         Console.WriteLine(
             "Encounter catch-up passed: gates, host transfer, late victory, stale waves, callbacks, last hit and phase reset."
         );
+    }
+
+    private static void CheckLavaRoof() {
+        const float bottom = 20.43f;
+        static bool CanClose(float? heroTop, bool ended = false, bool active = true) =>
+            ArenaCatchUpOrder.CanCloseLavaRoof(heroTop, bottom, ended, active);
+
+        Check(!CanClose(28f), "Bone_East_LavaChallenge: remote start must not seal the roof below a late player");
+        Check(!CanClose(null), "The roof must wait for the local player to spawn");
+        Check(!CanClose(22f) && !CanClose(bottom), "The roof must not close through a descending player");
+        Check(!CanClose(20f, active: false), "The delayed roof must not be armed before the native start resumes");
+        Check(!CanClose(20f, ended: true, active: false), "Victory during the start delay must leave the roof open");
+        Check(CanClose(20f), "The roof must close once the entire player is below it");
+        Check(!CanClose(20f, ended: true), "A late descent after victory must not close the roof");
+    }
+
+    private static void CheckSeparateEntrances() {
+        static bool Matches(string scene, string owner, string fsm, string state, string message) =>
+            ArenaCatchUpOrder.IsEntranceTrigger(ArenaCatchUpOrder.GetEntrance(scene), owner, fsm, state, message);
+        static bool Inside(float min, float max, float left, float right) =>
+            Client.BossTrigger.BetweenGates(min, max, left, right);
+        static bool InRingRoom(float bottom, float top) => Inside(117f, 118f, 103.81f, float.PositiveInfinity) &&
+            ArenaCatchUpOrder.AtEntranceHeight(bottom, top, 35.79f - 1.5f, 55.38f + 1.5f);
+
+        Check(!ArenaCatchUpOrder.EntranceFinished(false, null) &&
+              !ArenaCatchUpOrder.EntranceFinished(false, BattleSceneStatus.Running) &&
+              ArenaCatchUpOrder.EntranceFinished(true, BattleSceneStatus.Running) &&
+              ArenaCatchUpOrder.EntranceFinished(false, BattleSceneStatus.Won) &&
+              ArenaCatchUpOrder.EntranceFinished(false, BattleSceneStatus.AlreadyWon),
+            "A delayed entrance must respect victory even before the native end sequence runs");
+        Check(Matches("Cog_10_Destroyed", "Wake Scene", "Control", "Idle", "ENTER") &&
+              Matches("Library_02", "Door Closer", "Control", "State 1", "ENTER"),
+            "A late arrival must not close the cog roof or library doors after victory");
+        foreach (var message in new[] { "ENTER", "DID TAUNT", "NOISE START" }) {
+            Check(Matches("Bay_Ship_06", "Start Control", "Control", "Idle", message),
+                "A finished mess hall must ignore late starts by walking in, taunting or making noise");
+        }
+        Check(Matches("Under_18", "Battle Start Sequence", "Start Control", "Idle", "OPEN") &&
+              Matches("Under_18", "Battle Start Sequence", "Start Control", "Start Pause", "FINISHED") &&
+              Matches("Bay_Ship_06", "Start Control", "Control", "Range Check", "START") &&
+              !Matches("Under_18", "Harpoon Ring Pull Switch", "Pull Control", "Idle", "CONNECT"),
+            "Only the completed battle must ignore the pull, not the ring itself");
+        Check(!Matches("Cog_10_Destroyed", "Wake Scene", "Control", "Idle", "BATTLE COMPLETED") &&
+              !Matches("Library_02", "Door Closer", "Control", "State 1", "BG OPEN") &&
+              !Matches("Under_10", "Battle Start Sequence", "Start Control", "Idle", "OPEN") &&
+              !Matches("Bay_Ship_06", "Other", "Control", "Idle", "ENTER"),
+            "Completion, opening, unrelated switches and other rooms must keep their native behaviour");
+
+        Check(!Inside(102f, 103f, 103.81f, float.PositiveInfinity) &&
+              !Inside(103.8f, 104.5f, 103.81f, float.PositiveInfinity) &&
+              Inside(104f, 105f, 103.81f, float.PositiveInfinity),
+            "Under_18 must wait for a late player to clear the door after the shared pull");
+        Check(!InRingRoom(13f, 15f) && InRingRoom(33f, 35f) && InRingRoom(40f, 42f),
+            "A player in the lower Under_18 passage must not close the gate above them");
+        Check(!Inside(274f, 275f, 274.86f, 312.9f) && !Inside(312f, 313f, 274.86f, 312.9f) &&
+              Inside(285f, 286f, 274.86f, 312.9f), "Both approaches to the mess hall must stay passable");
+        Check(!Inside(7.5f, 8.5f, 18f, 55.99f) && !Inside(61.5f, 62.5f, 18f, 55.99f) &&
+              !Inside(17.8f, 18.8f, 18f, 55.99f) && Inside(31.5f, 32.5f, 18f, 55.99f),
+            "Clover_19 camera locks extend past both physical gates");
     }
 
     private enum StartState { Default, StartOpen }

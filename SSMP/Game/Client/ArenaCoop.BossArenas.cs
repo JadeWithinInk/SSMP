@@ -137,6 +137,7 @@ internal partial class ArenaCoop {
     /// The hook on PlayMaker's event processing, which holds the events that start boss arenas.
     /// </summary>
     private Hook? _processEventHook;
+    private bool _hasSeparateEntrance;
 
     /// <summary>
     /// Tells the other players, wherever they are, that the local player waits for them in a room.
@@ -202,12 +203,42 @@ internal partial class ArenaCoop {
         FsmEvent fsmEvent,
         FsmEventData eventData
     ) {
+        if (_hasSeparateEntrance && fsmEvent?.Name is { } message && HoldEntranceEvent(self, message)) {
+            return;
+        }
+
         if (_isBossArenaScene && !_resendingBossEvent && fsmEvent?.Name is { } eventName &&
             self.ActiveState?.Name is { } stateName && TryHoldBossEvent(self, stateName, eventName)) {
             return;
         }
 
         orig(self, fsmEvent!, eventData);
+    }
+
+    private bool HoldEntranceEvent(Fsm fsm, string message) {
+        if (message != CloseGatesEvent && (fsm.Name is not ("Control" or "Start Control") ||
+            message is not ("ENTER" or "DID TAUNT" or "NOISE START" or "START" or "OPEN") &&
+            !(message == "FINISHED" && fsm.ActiveState?.Name == "Start Pause"))) {
+            return false;
+        }
+
+        var owner = fsm.GameObject;
+        if (owner == null || owner.GetComponentInParent<BattleScene>(true) is not { } arena ||
+            arena.name != "Battle Scene") {
+            return false;
+        }
+
+        var state = GetState(arena);
+        if (state.Entrance == ArenaCatchUpOrder.Entrance.Ordinary) return false;
+        if (message == CloseGatesEvent) {
+            return GatesField?.GetValue(arena) is GameObject gates && gates != null &&
+                   owner.transform.parent == gates.transform &&
+                   (EntranceFinished(arena, state) || HoldSideEntrance(arena, state));
+        }
+
+        return fsm.ActiveState?.Name is { } step &&
+               ArenaCatchUpOrder.IsEntranceTrigger(state.Entrance, owner.name, fsm.Name, step, message) &&
+               EntranceFinished(arena, state);
     }
 
     /// <summary>
@@ -776,11 +807,11 @@ internal partial class ArenaCoop {
     /// </summary>
     private void UpdateBossArenaScene() {
         _isBossArenaScene = false;
+        _hasSeparateEntrance = false;
         for (var i = 0; i < SceneManager.sceneCount; i++) {
-            if (BossArenaScenes.Contains(SceneManager.GetSceneAt(i).name)) {
-                _isBossArenaScene = true;
-                return;
-            }
+            var scene = SceneManager.GetSceneAt(i).name;
+            _isBossArenaScene |= BossArenaScenes.Contains(scene);
+            _hasSeparateEntrance |= ArenaCatchUpOrder.GetEntrance(scene) != ArenaCatchUpOrder.Entrance.Ordinary;
         }
     }
 

@@ -78,6 +78,7 @@ internal partial class BossRoomCoop {
     /// The boss rooms of the current scene, by their root object.
     /// </summary>
     private readonly Dictionary<Transform, BossRoom> _bossRooms = new();
+    private PalestagGates? _palestagGates;
 
     internal bool HasPendingBossFight(string scene) => _bossRooms.Values.Any(room =>
         room.Root != null && room.Root.gameObject.scene.name == scene && room.Root.gameObject.activeInHierarchy &&
@@ -361,6 +362,7 @@ internal partial class BossRoomCoop {
     /// Continues the events that start fights once every player is in the room.
     /// </summary>
     private void UpdateEventStarts() {
+        _palestagGates?.Update();
         if (_heldEventStarts.Count == 0) {
             return;
         }
@@ -477,7 +479,7 @@ internal partial class BossRoomCoop {
     /// of each gate.
     /// </summary>
     private static RoomShape GetRoomShape(BossRoom room, Vector2 anchor) {
-        var shape = new RoomShape(anchor);
+        var shape = new RoomShape(anchor) { Palestag = room.Palestag };
         foreach (var lockArea in room.LockAreas) {
             if (lockArea != null && ContainsPoint(lockArea, anchor)) {
                 shape.LockAreas.Add(lockArea);
@@ -683,6 +685,12 @@ internal partial class BossRoomCoop {
         if (!_bossRooms.TryGetValue(root, out var room)) {
             room = new BossRoom(root);
             _bossRooms[root] = room;
+            if (root.gameObject.scene.name == "Clover_19" && root.name == "Boss Scene" &&
+                root.Find("Gates/First Weaver Gate")?.GetComponent<BoxCollider2D>() is { isTrigger: false } left &&
+                root.Find("Gates/First Weaver Gate (1)")?.GetComponent<BoxCollider2D>() is { isTrigger: false } right &&
+                GetWorldBounds(left) is { } a && GetWorldBounds(right) is { } b && a.xMax < b.xMin) {
+                _palestagGates = room.Palestag = new PalestagGates(left, right, a.xMax, b.xMin);
+            }
             AnalyzeRoom(room);
         }
 
@@ -828,6 +836,8 @@ internal partial class BossRoomCoop {
     /// and forgets the boss rooms of the current scene.
     /// </summary>
     private void ClearEventStarts() {
+        _palestagGates?.Restore();
+        _palestagGates = null;
         var heldEventStarts = _heldEventStarts.ToList();
         _heldEventStarts.Clear();
         _bossRooms.Clear();
@@ -858,6 +868,8 @@ internal partial class BossRoomCoop {
     /// A boss scene: where its camera locks and gates are, and which events start its fight.
     /// </summary>
     private sealed class BossRoom {
+        public PalestagGates? Palestag;
+
         /// <summary>
         /// The root object of the boss scene.
         /// </summary>
@@ -947,10 +959,55 @@ internal partial class BossRoomCoop {
         }
     }
 
+    private sealed class PalestagGates(BoxCollider2D left, BoxCollider2D right, float min, float max) {
+        private BoxCollider2D? _held;
+        private bool _entered;
+
+        public bool Contains(Rect body) => BossTrigger.BetweenGates(body.xMin, body.xMax, min, max);
+
+        public void Update() {
+            if (left == null || right == null ||
+                !left.gameObject.activeInHierarchy || !right.gameObject.activeInHierarchy) {
+                Restore();
+                _entered = false;
+                return;
+            }
+
+            var hero = HeroController.instance;
+            if (_entered || hero == null || !hero.isHeroInPosition ||
+                hero.col2d == null || !hero.col2d.isActiveAndEnabled) {
+                return;
+            }
+
+            var body = GetBody(hero, hero.transform.position);
+            if (Contains(body)) {
+                Restore();
+                _entered = true;
+                return;
+            }
+
+            var gate = body.xMin <= min ? left : right;
+            if (_held != gate && gate.enabled) {
+                Restore();
+                gate.enabled = false;
+                _held = gate;
+            }
+        }
+
+        public void Restore() {
+            if (_held != null) {
+                _held.enabled = true;
+                _held = null;
+            }
+        }
+    }
+
     /// <summary>
     /// The part of a room that players must be in: inside its camera locks, on the inner side of its gates.
     /// </summary>
     private sealed class RoomShape {
+        public PalestagGates? Palestag;
+
         /// <summary>
         /// The point that the shape was found from.
         /// </summary>
@@ -974,6 +1031,14 @@ internal partial class BossRoomCoop {
         /// Whether a point is in the room.
         /// </summary>
         public bool Contains(Vector2 point) {
+            if (Palestag != null) {
+                var hero = HeroController.instance;
+                if (hero == null || !hero.isHeroInPosition || hero.col2d == null || !hero.col2d.isActiveAndEnabled ||
+                    !Palestag.Contains(GetBody(hero, point))) {
+                    return false;
+                }
+            }
+
             if (LockAreas.Count > 0 && !IsInRegions(LockAreas, point)) {
                 return false;
             }
