@@ -426,12 +426,12 @@ internal sealed partial class SilkComboView {
         }
 
         private void Shear(float age, float fade) {
-            var close = Ease(age / .088f);
-            var burst = Flow((age - .054f) / .076f);
+            var close = Flow(age / .082f);
+            var burst = Flow(age / .115f);
             var retract = Ease((age - .115f) / .24f);
-            var pulse = Exp(-Square((age - .077f) / .047f));
-            var height = 4.15f * (1f - close);
-            var span = _half + _radius * (.51f + .37f * burst);
+            var pulse = 1f - Ease(age / .105f);
+            var height = _radius * (1f - close);
+            var span = _half + _radius * (.94f - .15f * retract);
             for (var s = -1; s <= 1; s += 2) {
                 var bend = height - .67f * burst;
                 for (var i = 0; i <= Steps; i++) {
@@ -489,20 +489,20 @@ internal sealed partial class SilkComboView {
 
         private void Release(bool corridor, float age, float progress) {
             _age = age;
-            var open = Flow((age - .043f) / .095f);
             var cut = 1f - Ease((age - .030f) / .104f);
             var fade = 1f - Ease((age - .088f) / .293f);
             if (corridor) {
                 Shear(age, fade);
             } else {
-                var r = _radius * (.78f - .49f * Ease(age / .043f) + .71f * open);
+                var sweep = Flow(age / .145f);
+                var r = _radius * (1f - .32f * Ease((age - .065f) / .29f));
                 for (var j = 0; j < 3; ++j) {
-                    var start = 1.09f + j * Tau / 3f - open * 1.65f - 4.23f * progress;
+                    var start = 1.09f + j * Tau / 3f - sweep * 1.65f - 4.23f * progress;
                     Crescent(start, r, 2.48f - .82f * progress, r * (.035f + .079f * fade), fade);
                 }
                 for (var s = -1; s <= 1; s += 2) {
                     var a = Polar(.29f + s * .92f, r);
-                    var z = Perp(a) * (.83f * (1f - open) + .10f);
+                    var z = Perp(a) * (.83f * (1f - sweep) + .10f);
                     Lash(-a, -z, z, a, .32f * cut, cut);
                 }
             }
