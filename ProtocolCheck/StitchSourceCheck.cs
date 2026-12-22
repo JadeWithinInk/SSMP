@@ -124,8 +124,7 @@ internal static class StitchSourceCheck {
             if (freezesEnemy && hits.Freezes.TryDequeue(out var packet)) {
                 if (mode == "water") CheckWaterReceiver(packet);
                 else CheckReceiver(packet, crab.gameObject.name);
-            }
-            else if (freezesEnemy || hits.Freezes.Count != 0) failures.Add($"{mode}: unexpected freeze count.");
+            } else if (freezesEnemy || hits.Freezes.Count != 0) failures.Add($"{mode}: unexpected freeze count.");
             hits.Freezes.Clear();
         }
 

@@ -56,7 +56,7 @@
 
 ### 回归用例
 
-- 用 `--hitstop-debt` 核对十字绣的原生碰撞和状态机直接发出的 `PARRIED`。发送者取自进入 `Parry Clash` 前的事件记录，后续动作会替换它。蟹的斩击可触发共御，虾怪的两种直属斩击只补怪物顿帧。盐弹、身体接触和组合技主动触发要分别对照。实测按编号比对 `clash-local`、`clash-peer` 与 `clash-peer-end`。
+- 用 `--hitstop-debt` 核对十字绣的原生碰撞和状态机直接发出的 `PARRIED`。发送者取自进入 `Parry Clash` 前的事件记录，后续动作会替换它。蟹的斩击可触发共御，虾怪的两种直属斩击只补怪物顿帧。水中跳斩看 `Water Control`，地面有同名状态。盐弹、身体接触和组合技主动触发要分别对照。实测按编号比对 `clash-local`、`clash-peer` 与 `clash-peer-end`。
 - 用 `--creature-motion` 核对重型海盗停跑。主机在切换前写入横坐标与速度，客机只在同向、同层且到达停跑点后才可发原生事件。实测对照 `windup-sync`、`run-stop` 和起跳时的 `snap to host`，区分跑过头和本机先停。前摇中换目标、同一 FSM 的随机次数不同或已受击时，不能直接抢先出招。
 - 第三幕用 `--combat-health-baseline` 对照手动预热和实际启动。原版 `BlackThreadState.OnStart` 可以先写 `hasStarted`，Unity `Start` 才调用 `SetupThreaded(true)`。分别测试主客机先激活、血量先到、首击先到、原生设血和后段重置。实机核对首次变黑丝与受击，尤其单击大于原始血量时的原生死亡回调。
 - `--creature-motion` 核对补播时的出招帧。蛤蜊怪 `Charge Antic` 在 12 fps 的第 5 帧触发冲锋，骨猎蜂刺击为 12 fps 的第 4 帧，海盗 Boss 上勾拳为 24 fps 的第 8 帧，均从 0 计数。实测抓取结束后紧接冲锋，对齐前摇首帧、原生事件、首次可伤和实际扣血。动画后段循环时不能等整段播放结束。
