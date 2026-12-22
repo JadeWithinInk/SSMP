@@ -1205,7 +1205,7 @@ internal class ClientManager {
             Username = playerConnect.Username,
             SaveKey = playerConnect.SaveKey
         };
-        _playerData[playerConnect.Id] = playerData;
+        playerData.Join(_playerData);
         _uiManager.ConnectInterface.RefreshCloakStatus();
 
         UiManager.Notify(Lang.Pick(

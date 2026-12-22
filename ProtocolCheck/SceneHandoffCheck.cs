@@ -12,6 +12,7 @@ using production::SSMP.Networking.Packet.Data;
 using production::SSMP.Networking.Packet.Update;
 using production::SSMP.Networking.Server;
 using production::SSMP.Ui;
+using SessionPlayer = production::SSMP.Game.Client.ClientPlayerData;
 using production::SSMP.Util;
 
 namespace ProtocolCheck;
@@ -23,6 +24,7 @@ internal static partial class CoopEventOrderCheck {
         CheckJoinDuringDisconnect();
         CheckRejoinWhileTimeoutDispatches();
         CheckWaitingRoomReplacement();
+        CheckOverlappingSaveMembers();
         CheckRepeatedSceneEntries();
         CheckConnectionAndEntryOrder();
         foreach (var legacy in new[] { false, true }) {
@@ -342,6 +344,28 @@ internal static partial class CoopEventOrderCheck {
     }
 
     private enum DisconnectCause { Disconnect, Timeout, Reconnect }
+
+    private static void CheckOverlappingSaveMembers() {
+        var failures = new List<string>();
+        foreach (var (name, key) in new[] { ("peer", "key"), ("renamed", "key"), ("peer", "different") }) {
+            foreach (var oldId in new ushort[] { 1, 65534 }) {
+                var group = new Dictionary<ushort, SessionPlayer>();
+                var host = new SessionPlayer { Id = 0, Username = "host", SaveKey = "other" };
+                var old = new SessionPlayer { Id = oldId, Username = "peer", SaveKey = "key" };
+                var next = new SessionPlayer { Id = 2, Username = name, SaveKey = key };
+                host.Join(group);
+                old.Join(group);
+                next.Join(group);
+                var members = SessionPlayer.InSession(group);
+                if (!members.SequenceEqual([host, next]) || !ReferenceEquals(group[oldId], old)) {
+                    failures.Add($"{oldId} to {next.Id} ({name}/{key}) gave {members.Count} seats");
+                }
+                group.Remove(oldId);
+                Require(SessionPlayer.InSession(group).SequenceEqual([host, next]), "Cleanup removed the replacement.");
+            }
+        }
+        Require(failures.Count == 0, string.Join(Environment.NewLine, failures));
+    }
 
     private static void CheckWaitingRoomReplacement() {
         var errors = new List<string>();
