@@ -33,7 +33,8 @@ namespace UnityEngine {
         public Transform transform { get; } = new();
         public bool activeInHierarchy => true;
         public T[] GetComponents<T>() => [];
-        public T? GetComponent<T>() where T : class => throw new NotSupportedException();
+        public T? GetComponent<T>() where T : class => typeof(T) == typeof(PlayMakerFSM) ? Machines.FirstOrDefault() as T
+            : typeof(T) == typeof(HealthManager) ? Health as T : throw new NotSupportedException();
         public bool CompareTag(string tag) => throw new NotSupportedException();
     }
 

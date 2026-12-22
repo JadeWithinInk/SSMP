@@ -116,6 +116,9 @@ internal sealed partial class ToldValues {
             var value = fought?.Contains(name) == true && variable is FsmGameObject creature
                 ? FoughtCreature.Of(creature.Value)
                 : ValueOf(variable);
+            if (value is float deadline && TimeLimit.UsesClock(fsm, name)) {
+                value = TimeLimit.Capture(deadline, Time.time);
+            }
             if (value != null) {
                 values.Add((name, value));
             }
@@ -140,7 +143,10 @@ internal sealed partial class ToldValues {
     /// </summary>
     /// <param name="fsm">The FSM.</param>
     /// <param name="only">The names of the variables to set, or null for all.</param>
-    public void ApplyTo(HutongGames.PlayMaker.Fsm fsm, ICollection<string>? only = null) {
+    /// <param name="restoredLimits">Deadlines actually restored for a snapshot entry.</param>
+    public void ApplyTo(
+        HutongGames.PlayMaker.Fsm fsm, ICollection<string>? only = null, ISet<string>? restoredLimits = null
+    ) {
         var variables = fsm.Variables;
         foreach (var (name, value) in _values) {
             if (only != null && !only.Contains(name)) {
@@ -148,7 +154,12 @@ internal sealed partial class ToldValues {
             }
 
             switch (value) {
-                case float number when variables.FindFsmFloat(name) is { } variable:
+                case TimeLimit limit when float.IsFinite(limit.Seconds) && variables.FindFsmFloat(name) is { } variable &&
+                                          TimeLimit.UsesClock(fsm, name):
+                    variable.Value = limit.At(Time.time);
+                    restoredLimits?.Add(name);
+                    break;
+                case float number when variables.FindFsmFloat(name) is { } variable && !TimeLimit.UsesClock(fsm, name):
                     variable.Value = number;
                     break;
                 case int number when variables.FindFsmInt(name) is { } variable:
@@ -247,8 +258,16 @@ internal sealed partial class ToldValues {
     public void Write(BinaryWriter writer) {
         writer.Write((byte) _values.Count);
         foreach (var (name, value) in _values) {
-            writer.Write(value is PlacedAt ? PlacedAtPrefix + name : name);
+            writer.Write(value switch {
+                TimeLimit => TimeLimit.Prefix + name,
+                PlacedAt => PlacedAtPrefix + name,
+                _ => name
+            });
             switch (value) {
+                case TimeLimit limit:
+                    writer.Write((byte) VariableType.Float);
+                    writer.Write(limit.Seconds);
+                    break;
                 case float number:
                     writer.Write((byte) VariableType.Float);
                     writer.Write(number);
@@ -317,7 +336,10 @@ internal sealed partial class ToldValues {
                 VariableType.Object => new FoughtCreature(reader.ReadString(), reader.ReadString()),
                 var kind => throw new IOException($"A told value of the kind {kind} is never written")
             };
-            if (value is Vector3 position && name.StartsWith(PlacedAtPrefix, StringComparison.Ordinal)) {
+            if (value is float seconds && name.StartsWith(TimeLimit.Prefix, StringComparison.Ordinal)) {
+                name = name[TimeLimit.Prefix.Length..];
+                value = new TimeLimit(seconds);
+            } else if (value is Vector3 position && name.StartsWith(PlacedAtPrefix, StringComparison.Ordinal)) {
                 name = name[PlacedAtPrefix.Length..];
                 value = new PlacedAt(position);
             }

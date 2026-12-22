@@ -37,12 +37,14 @@
         <Compile Include="../SSMP/Game/Client/Save/GuideMotion.cs" Link="GuideMotion.cs"/>
         <Compile Include="../SSMP/Game/Client/Save/CreatureStepHistory.cs" Link="CreatureStepHistory.cs"/>
         <Compile Include="../SSMP/Game/Client/Entity/ToldValues.ObjectTargets.cs" Link="ToldValues.ObjectTargets.cs"/>
+        <Compile Include="../SSMP/Game/Client/Entity/ToldValues.TimeLimits.cs" Link="ToldValues.TimeLimits.cs"/>
         <Compile Include="../SSMP/Game/Client/Entity/Action/FsmReader.RoomValues.cs" Link="FsmReader.RoomValues.cs"/>
         <Compile Include="../SSMP/Game/Client/Save/CreatureReplaySnapshot.cs" Link="CreatureReplaySnapshot.cs"/>
         <Compile Include="../SSMP/Game/Client/Save/CreatureEntryLooks.cs" Link="CreatureEntryLooks.cs"/>
         <Compile Include="../SSMP/Game/Client/Save/PatrolSnapshot.cs" Link="PatrolSnapshot.cs"/>
         <Compile Include="../SSMP/Game/Client/Entity/SceneAuthority.cs" Link="SceneAuthority.cs"/>
         <Compile Include="../SSMP/Game/Client/Entity/OwnLosses.cs" Link="OwnLosses.cs"/>
+        <Compile Include="../SSMP/Game/Client/Save/CoopSave.OwnSummons.cs" Link="CoopSave.OwnSummons.cs"/>
         <Compile Include="../SSMP/Networking/Packet/SceneReentryOrder.cs" Link="SceneReentryOrder.cs"/>
     </ItemGroup>
 

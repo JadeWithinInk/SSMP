@@ -229,14 +229,14 @@ internal partial class CoopSave {
     /// anew here, which goes with every loss of it: of one that is not out here, if it was.
     /// </summary>
     private void TellHealthTo(ClientPlayerData player, HealthManager health) {
-        var sets = OwnLosses.SetsOf(health);
+        var (sets, hp) = OwnLosses.SnapshotOf(health);
         if (health.isDead || !health.gameObject.activeInHierarchy && sets == 0) {
             return;
         }
 
-        var word = WordOfHealth(health, OwnSetPart, sets, health.hp);
+        var word = WordOfHealth(health, OwnSetPart, sets, hp);
         Logger.Info(
-            $"[Own creatures] {player.Username} is told that '{word.ObjectPath}' has {health.hp} health here, given " +
+            $"[Own creatures] {player.Username} is told that '{word.ObjectPath}' has {hp} health here, given " +
             $"anew {sets} time(s)"
         );
         word.TargetId = player.Id;

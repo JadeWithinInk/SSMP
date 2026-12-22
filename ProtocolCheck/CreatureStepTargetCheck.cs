@@ -38,6 +38,8 @@ internal static class CreatureStepTargetCheck {
     public static void Run() {
         CheckRoomActions();
         CheckPickedRing();
+        CheckTimeLimits();
+        CheckSnapshotEntry();
         var pick = new FsmState("Pick",
             Copy("Too early", "Nearest"), new Find("Nearest"), Copy("Platform", "Nearest"), Copy("Floor", "Platform"),
             Copy("Explicit", "Floor"), Copy("Reused", "Floor"), new Find("Reused", byPlayer: false),
@@ -78,7 +80,8 @@ internal static class CreatureStepTargetCheck {
         Expect(ToldValues.InheritedTargetsAt(fsm, "Recover", "Slam", true, LooksAtPlayer, PicksByPlayer) == null,
             "A step out of a different state must not supply inherited fields");
         CheckHistory();
-        Console.WriteLine("Creature step targets passed: inherited floor, picked ring, local reselection, repeated slams and ordering.");
+        Console.WriteLine("Creature step targets passed: deadlines, inherited floor, picked ring, local reselection, " +
+                          "repeated slams and ordering.");
 
         void Receive(int number, int rolls, int hostFloor) {
             if (!history.TryRecord("host", "arena", "boss", "control", number, "Slam", number, out _)) {
@@ -98,6 +101,85 @@ internal static class CreatureStepTargetCheck {
             if (inherited?.Contains("Floor") == true) {
                 guestFloor = hostFloor;
             }
+        }
+    }
+
+    private static void CheckTimeLimits() {
+        const string attack = "Attack Cooldown Time", retreat = "Next Run Back Time", alert = "Aggro Timer";
+        var actions = new FsmState("Alert",
+            new TimeLimitSet(new("Limit"), new("Delay")),
+            new TimeLimitSetV2(new(attack), new("Time Delay")),
+            new TimeLimitSetRandom(new(retreat), new("Min"), new("Max")),
+            new TimeLimitCheck(new("Check Only")), new TimeLimitCheckV2(new(alert)),
+            new TimeLimitSet(new("Disabled"), new("Delay")) { Enabled = false },
+            new TimeLimitCheck(new("Constant", false)), new TimeLimitRandomBool(), new OtherTimer(new("Other")));
+        var template = new FsmState("Template", new TimeLimitCheck(new("Later"))) {
+            IsInitialized = false, ActionsLoaded = false
+        };
+        var fsm = new Fsm { States = [actions, template] };
+        Expect(!TimeLimit.UsesClock(fsm, attack), "An uninitialized FSM must be left alone.");
+        fsm.Initialized = true;
+        Expect(!TimeLimit.UsesClock(fsm, "Later"), "Do not force a template to load.");
+        template.IsInitialized = template.ActionsLoaded = true;
+        foreach (var name in new[] { attack, retreat, alert, "Limit", "Check Only", "Later" }) {
+            Expect(TimeLimit.UsesClock(fsm, name), $"Missing deadline {name}.");
+        }
+        foreach (var name in new[] { "Delay", "Time Delay", "Min", "Max", "Disabled", "Constant", "Other",
+                     "In Alert Range", "Can Attack", "Random Bool" }) {
+            Expect(!TimeLimit.UsesClock(fsm, name), $"Unexpected deadline {name}.");
+        }
+        Expect(!TimeLimit.UsesClock(new Fsm { Initialized = true, States = [new FsmState("Idle")] }, alert),
+            "Variable names are local to one machine.");
+        Expect(TimeLimit.Capture(401f, 400f).At(10f) == 11f && TimeLimit.Capture(13f, 10f).At(400f) == 403f,
+            "Preserve the delay across both clock offsets.");
+        Expect(TimeLimit.Capture(39f, 40f).At(5f) == 0f && TimeLimit.Capture(0f, 400f).At(5f) == 0f,
+            "Expired and unset deadlines must stay expired even on the preceding physics tick.");
+    }
+
+    private static void CheckSnapshotEntry() {
+        const string retreat = "Next Run Back Time", attack = "Attack Cooldown Time";
+        var check = new TimeLimitCheck(new(retreat));
+        var set = new TimeLimitSetRandom(new(retreat), new("Min"), new("Max"));
+        var waitRandom = new FsmStateAction();
+        var runBack = new FsmState("Run Back", check, set, waitRandom);
+        var end = new TimeLimitSetV2(new(attack), new("Time Delay"));
+        var attackEnd = new FsmState("Attack End", end);
+        var running = EnterRunBack(TimeLimit.Capture(102, 100).At(10), [retreat]);
+        var expired = EnterRunBack(TimeLimit.Capture(99, 100).At(10), [retreat]);
+        var deadline = TimeLimit.Capture(100.75f, 100).At(10);
+        using (TimeLimit.BeforeEntry(attackEnd, new HashSet<string> { attack })) {
+            if (end.Enabled) deadline = 11;
+        }
+        Expect(running == ("Run Back", 12f, 0, 1) && expired == ("Run Back", 0f, 0, 1) && deadline == 10.75f,
+            $"Snapshot must keep the completed entry: active={running}, expired={expired}, Attack End={deadline}.");
+        Expect(end.Enabled && EnterRunBack(12, null) == ("Pause", 12f, 0, 0) &&
+               EnterRunBack(0, [attack]) == ("Run Back", 13f, 1, 1),
+            "A normal entry or unrelated deadline must preserve FINISHED and the original draws.");
+
+        var watch = new TimeLimitCheck(new(retreat)) { EveryFrame = true };
+        var alert = new TimeLimitSetV2(new(attack), new("Delay")) { EveryFrame = true };
+        var compare = new TimeLimitCheckV2(new(attack)) { EveryFrame = true };
+        var disabled = new TimeLimitSet(new(attack), new("Delay")) { Enabled = false };
+        var after = new TimeLimitCheck(new(retreat));
+        var mixed = new FsmState("Alert", watch, set, after, alert, compare, disabled);
+        HashSet<string> limits = [attack, retreat];
+        try {
+            using var skipped = TimeLimit.BeforeEntry(mixed, limits);
+            Expect(!set.Enabled && watch.Enabled && after.Enabled && alert.Enabled && compare.Enabled,
+                "Keep per-frame actions and a check after its setter.");
+            throw new OperationCanceledException();
+        } catch (OperationCanceledException) {
+            Expect(set.Enabled && !disabled.Enabled, "An aborted entry must restore only actions it skipped.");
+        }
+        runBack.IsSequence = true;
+        Expect(EnterRunBack(12, limits).State == "Pause", "A sequence may have actions still outstanding.");
+        runBack.ActionsLoaded = false;
+        Expect(TimeLimit.BeforeEntry(runBack, limits) == null, "Never load a dormant state.");
+
+        (string State, float Deadline, int Cooldowns, int Waits) EnterRunBack(float until, HashSet<string>? restored) {
+            using var skipped = TimeLimit.BeforeEntry(runBack, restored);
+            if (check.Enabled && until > 10f) return ("Pause", until, 0, 0);
+            return ("Run Back", set.Enabled ? 13f : until, set.Enabled ? 1 : 0, waitRandom.Enabled ? 1 : 0);
         }
     }
 

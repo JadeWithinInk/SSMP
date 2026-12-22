@@ -804,14 +804,14 @@ internal partial class CoopSave {
 
             var isTheStep = toState.Name == hostsStep;
             List<FsmStateAction> keptOn = [];
+            HashSet<string>? restoredLimits = null;
             if (isTheStep) {
                 OwnCreatures.SceneHostsStep = null;
 
                 // The step itself, which a creature got up into, plays as the game has it (see WalkInto)
                 _gettingUpFrom = null;
                 if (_wayInStep != null) {
-                    PutAtSceneHostsStep(self, _wayInStep, StaysWhereItIs(self, _wayInStep), checkLanding: true,
-                        entering: true);
+                    restoredLimits = PutBeforeOwnEntry(self, _wayInStep);
                     if (_wayInStep.PartCount == OwnToldPart) {
                         keptOn = PutSwitches(self, _wayInStep);
                     }
@@ -846,6 +846,7 @@ internal partial class CoopSave {
                 try {
                     var entering = _wayInStep!;
                     FollowsSilkLookAsTold(machine, toState, entering, _stepsHost);
+                    using var skipped = TimeLimit.BeforeEntry(toState, restoredLimits);
                     EnterOwnState(orig, self, toState);
                 } finally {
                     LetPutBack(keptOn, true);
@@ -900,11 +901,12 @@ internal partial class CoopSave {
             _ownWays.Remove(self);
             ReachKeptStep(self, toState.Name);
             _ownSteps.Remove(self);
-            PutAtSceneHostsStep(self, through, StaysWhereItIs(self, through), checkLanding: true, entering: true);
+            var restoredLimits = PutBeforeOwnEntry(self, through);
             StartsOwnLeap(machine, toState);
             FollowsSilkLookAsTold(machine, toState, through, _stepsHost);
             SeeTargetAsTold(self, through);
             try {
+                using var skipped = TimeLimit.BeforeEntry(toState, restoredLimits);
                 EnterOwnState(orig, self, toState);
             } finally {
                 OwnCreatures.SeeTargetHere();
@@ -2268,14 +2270,14 @@ internal partial class CoopSave {
         // Their own has all its health, which the blows before they came took here, and counts its deaths from as many
         // as it had here, of one that came back from them (see OwnCreatures.TakeDeath)
         if (health != null) {
-            update.Values.Add(health.hp);
+            update.Values.Add(OwnLosses.SnapshotOf(health).Hp);
             update.Sequence = OwnCreatures.DeathsOf(thing);
         }
 
         Logger.Info(
             $"[Own creatures] {player.Username} is told that '{OwnCreatures.PlaceOf(thing)}' is in " +
             $"'{state.Name}' of '{fsm.Name}' here" + (look != null && !shown ? ", out of sight" : "") +
-            (health != null ? $", with {health.hp} health" : "")
+            (health != null ? $", with {update.Values[OwnHealthValue]} health" : "")
         );
         Send(update);
     }
@@ -3135,6 +3137,12 @@ internal partial class CoopSave {
               $"{step.Values[OwnBesideValue + 1]:F1} from it there";
     }
 
+    private HashSet<string>? PutBeforeOwnEntry(Fsm fsm, CoopSaveUpdate update) {
+        HashSet<string>? snapshot = update.PartCount == OwnToldPart ? [] : null;
+        PutAtSceneHostsStep(fsm, update, StaysWhereItIs(fsm, update), checkLanding: true, snapshotEntry: snapshot);
+        return snapshot;
+    }
+
     /// <summary>
     /// Puts a creature that every game runs by itself where the scene host's was as it took a step, turned the way it
     /// was turned there, going as fast and falling as it fell there, with the rolls and the song that it took the step
@@ -3153,10 +3161,10 @@ internal partial class CoopSave {
     /// <param name="stays">Whether the creature stays where it is.</param>
     /// <param name="checkLanding">Whether to block a pose that would overlap the local player.</param>
     /// <param name="shiftHistory">Whether to move recorded step positions with the creature.</param>
-    /// <param name="entering">Whether the target state's entry actions will now run.</param>
+    /// <param name="snapshotEntry">Collect restored deadlines only when entering the host's current state.</param>
     private bool PutAtSceneHostsStep(
         Fsm fsm, CoopSaveUpdate update, bool stays, bool checkLanding = false, bool shiftHistory = false,
-        bool entering = false
+        HashSet<string>? snapshotEntry = null
     ) {
         GoOnFromCheck(fsm);
         var creature = fsm.GameObject;
@@ -3248,8 +3256,8 @@ internal partial class CoopSave {
         }
 
         SharedDice.SetSong(creature, (int) update.Values[4]);
-        worked.ApplyTo(fsm);
-        if (entering && update.PartCount == OwnToldPart && update.StateName == "Shift") {
+        worked.ApplyTo(fsm, restoredLimits: snapshotEntry);
+        if (snapshotEntry != null && update.StateName == "Shift") {
             PatrolSnapshot.BeforeEntry(fsm, creature.scene.name, creature.name, update.StateName, worked.Names);
         }
         return stays;

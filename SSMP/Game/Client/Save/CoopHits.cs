@@ -475,6 +475,11 @@ internal partial class CoopHits {
     internal event Action<HealthManager, CoopHitUpdate, bool>? SilkDownstrike;
     internal Func<DamageEnemies, HealthManager, NailContact?>? SampleNail { private get; set; }
     internal Action<HealthManager, CoopHitUpdate, NailContact?>? NailWound { private get; set; }
+    internal Func<string, string, int, ushort, bool, bool>? KeepsSummonLoss { private get; set; }
+    internal Func<HealthManager, bool, Action, bool>? KeepsSummonHit { private get; set; }
+
+    private bool WaitForSummonHealth(HealthManager struck, CoopHitUpdate update, float? waited) =>
+        KeepsSummonHit?.Invoke(struck, update.ExtraDamage, () => ReplayHit(update, waited)) == true;
 
     private static HealthManager NailHealth(HealthManager part) {
         var owner = OwnCreatures.OwningHealth(part);
@@ -861,8 +866,9 @@ internal partial class CoopHits {
         var target = FindPlace(update);
         if (target == null) {
             // What a summon lost there before it is made here it loses here too
-            if (update.Took != 0 && OwnCreatures.IsSummonPlace(update.Path)) {
-                OwnLosses.OweToSummon(update.Path, update.Took, update.Sets);
+            if (update.Took != 0 && OwnCreatures.IsSummonPlace(update.Path) &&
+                KeepsSummonLoss?.Invoke(update.Scene, update.Path, update.Took, update.Sets, update.ExtraDamage) != true) {
+                OwnLosses.OweToSummon(update.Scene, update.Path, update.Took, update.Sets, update.ExtraDamage);
             }
 
             NotReplayed(update, "hit", "the object is not here");
@@ -884,7 +890,11 @@ internal partial class CoopHits {
         // One that is not out here yet loses what it lost there all the same
         if (component is Behaviour { isActiveAndEnabled: false }) {
             if (component is HealthManager notOut && OwnCreatures.OwningHealth(notOut) != null) {
-                OwnLosses.TakeOff(notOut, update.Took, update.Sets);
+                var health = OwnLosses.DamageTarget(notOut, update.ExtraDamage);
+                if (OwnCreatures.PathOf(health.gameObject) is not { } at ||
+                    KeepsSummonLoss?.Invoke(at.Scene, at.Path, update.Took, update.Sets, update.ExtraDamage) != true) {
+                    OwnLosses.TakeOff(health, update.Took, update.Sets);
+                }
             }
 
             NotReplayed(update, "hit", "the object is switched off here");
@@ -905,6 +915,9 @@ internal partial class CoopHits {
             FreezeForUnplayedCriticalHit(update);
             return;
         }
+
+        if (update.Took != 0 && component is HealthManager active && OwnCreatures.IsSummonPlace(update.Path) &&
+            WaitForSummonHealth(active, update, waited)) return;
 
         if (waited == null && HoldReplay(update, target)) {
             return;

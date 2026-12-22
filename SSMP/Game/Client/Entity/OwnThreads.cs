@@ -32,6 +32,7 @@ internal static class OwnThreads {
     /// the words of its steps and of its death.
     /// </summary>
     public const ushort WordPart = 3;
+    internal const int SetupWord = (int) Word.Is;
 
     /// <summary>
     /// What the game writes after the name of the creature's object to keep in the save whether it turns.
