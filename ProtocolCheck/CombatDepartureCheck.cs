@@ -30,7 +30,9 @@ internal static partial class CoopEventOrderCheck {
         CheckFinalCombatUpdate();
         ForwardCombatAtDeparture(true, 0, "set split hit split disconnect", "set hit disconnect", loseFirst: true);
         ForwardCombatAtDeparture(true, 0, "hit disconnect", "hit disconnect", loseFirst: true);
+        CheckUdpFinalHitReplay();
         CheckUdpDisconnectReplayLimit();
+        CheckUdpDisconnectReplayReset();
     }
 
     private static void ForwardCombatAtDeparture(
@@ -148,6 +150,91 @@ internal static partial class CoopEventOrderCheck {
         }
     }
 
+    private static void CheckUdpFinalHitReplay() {
+        var failures = new List<string>();
+        Check([60065, 60065, 60065], [1, 3]);
+        Check([60065, 60065, 60065, 165], [1, 2, 4]);
+        Check([65535, 65535, 165], [1, 3]);
+        Check([60065, 60065, 60065, 165], [1, 2, 4], expired: true);
+        Check([60065, 60065, 60065, 165, 165], [1, 2, 4, 5]);
+        Require(failures.Count == 0, string.Join(Environment.NewLine, failures));
+
+        void Check(int[] sizes, int[] replay, bool expired = false) {
+            var wire = new CapturingTransport(true) { HandlesFragmentation = true };
+            var sender = new ClientUpdateManager { Transport = wire };
+            var receiver = new ServerUpdateManager { TransportClient = new CapturingTransport(true) };
+            for (var i = 0; i < sizes.Length; i++) {
+                sender.SetCoopHitUpdate(new CoopHitUpdate { Strike = (uint) i + 1, Hit = new byte[sizes[i] - 65] });
+                if (i + 1 < sizes.Length) Flush(sender);
+            }
+            Require(wire.Frames.Select(frame => frame.Length).SequenceEqual(sizes.SkipLast(1)),
+                "Unexpected size before the final hit.");
+            if (expired) {
+                var kept = (System.Collections.IEnumerable) FindField(sender, "_keptToSendAgain").GetValue(sender)!;
+                foreach (var frame in kept) SetField(frame, "_sentAt", DateTime.UtcNow.AddSeconds(-10));
+            }
+            var start = wire.Frames.Count;
+            sender.SetPlayerDisconnect();
+            SetField(sender, "_isUpdating", true);
+            sender.StopUpdates();
+            var sent = new List<int>();
+            var received = new List<int>();
+            var handlers = new PacketManager();
+            handlers.RegisterServerUpdatePacketHandler<CoopHitUpdate>(ServerUpdatePacketId.CoopHitUpdate,
+                (_, hit) => received.Add((int) hit.Strike));
+            handlers.RegisterServerUpdatePacketHandler(ServerUpdatePacketId.PlayerDisconnect,
+                _ => received.Add(sizes.Length + 1));
+            var dropped = false;
+            foreach (var frame in wire.Frames.SelectMany(Read<ServerUpdatePacket, ServerUpdatePacketId>)) {
+                sent.Add(frame.ReliableNumber);
+                if (!dropped && frame.ReliableNumber == sizes.Length) {
+                    dropped = true;
+                    continue;
+                }
+                receiver.OnReceivePacket<ServerUpdatePacket, ServerUpdatePacketId>(frame);
+                foreach (var ready in receiver.TakeInOrder<ServerUpdatePacket, ServerUpdatePacketId>(frame)) {
+                    handlers.HandleServerUpdatePacket(Sender, ready, receiver.QuickEpoch);
+                }
+            }
+            var bytes = wire.Frames.Skip(start).Sum(frame => frame.Length);
+            var replayBytes = bytes - sizes[^1] - wire.Frames[^1].Length;
+            if (!sent.SequenceEqual(Enumerable.Range(1, sizes.Length).Concat(replay).Append(sizes.Length + 1)) ||
+                !received.SequenceEqual(Enumerable.Range(1, sizes.Length + 1)) ||
+                replayBytes != replay.Sum(n => sizes[n - 1]) || replayBytes > 2 * ServerUpdatePacket.MaxFrameLength) {
+                failures.Add($"UDP [{string.Join(",", sizes)}], expired={expired}: sent [{string.Join(",", sent)}], " +
+                             $"received [{string.Join(",", received)}], final bytes={bytes}, replay={replayBytes}.");
+            }
+        }
+    }
+
+    private static void CheckUdpDisconnectReplayReset() {
+        var wire = new CapturingTransport(true) { HandlesFragmentation = true };
+        var sender = new ClientUpdateManager { Transport = wire };
+        SetField(sender, "_isUpdating", true);
+        sender.SetCoopHitUpdate(new CoopHitUpdate { Strike = 1 });
+        Flush(sender);
+        ExpireReliableFrames(sender);
+        sender.UpdatePlayerScale(true);
+        sender.SetCoopHitUpdate(new CoopHitUpdate { Strike = 2 });
+        sender.SetPlayerDisconnect();
+        Flush(sender);
+        ExpireReliableFrames(sender);
+        sender.StopUpdates();
+        Require(Numbers().SequenceEqual([1, 2, 1, 2, 3]),
+            "Movement or teardown replayed the same frames outside the disconnect budget.");
+
+        sender.Reset();
+        wire.Frames.Clear();
+        sender.SetCoopHitUpdate(new CoopHitUpdate { Strike = 3 });
+        Flush(sender);
+        ExpireReliableFrames(sender);
+        Flush(sender);
+        Require(Numbers().SequenceEqual([1, 1]), "A new UDP session inherited the previous disconnect.");
+
+        IEnumerable<int> Numbers() => wire.Frames.SelectMany(Read<ServerUpdatePacket, ServerUpdatePacketId>)
+            .Where(frame => (frame.Numbering & NumberingFlags.Numbered) != 0).Select(frame => (int) frame.ReliableNumber);
+    }
+
     private static void CheckUdpDisconnectReplayLimit() {
         var wire = new CapturingTransport(true) { HandlesFragmentation = true };
         var sender = new ClientUpdateManager { Transport = wire };
@@ -177,9 +264,9 @@ internal static partial class CoopEventOrderCheck {
         SetField(sender, "_isUpdating", true);
         sender.StopUpdates();
         var sent = wire.Frames.SelectMany(Read<ServerUpdatePacket, ServerUpdatePacketId>).ToList();
-        Require(sent.Select(p => (int) p.ReliableNumber).SequenceEqual([2, 3, 5]) &&
+        Require(sent.Select(p => (int) p.ReliableNumber).SequenceEqual([2, 4, 5]) &&
                 sent[^1].GetPacketData().ContainsKey(ServerUpdatePacketId.PlayerDisconnect),
-            "Disconnect should replay only the oldest unacknowledged frames within two maximum frame lengths.");
+            "Disconnect should replay the oldest and latest unacknowledged frames within two maximum frame lengths.");
         foreach (var frame in sent) Deliver(frame);
         Require(received.SequenceEqual([2, 3, 4, 5]), "The bounded replay should release held hits once before disconnect.");
 

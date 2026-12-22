@@ -304,6 +304,9 @@ internal abstract class UpdateManager<TOutgoing, TPacketId>
     private const int MostKeptToSendAgain = 8192;
     private const int DisconnectReplayBytes = 2 * UpdatePacket<TPacketId>.MaxFrameLength;
 
+    private enum UdpDisconnect { None, Pending, Replayed }
+    private volatile UdpDisconnect _udpDisconnect;
+
     /// <summary>
     /// How long, in milliseconds, packets with reliable data that arrived before one sent earlier are held for it while
     /// things arrive, before they are taken in without it; a stretch in which nothing arrives counts for at most
@@ -830,7 +833,18 @@ internal abstract class UpdateManager<TOutgoing, TPacketId>
         return new TOutgoing { QuickEpoch = QuickEpoch.Value, ReliableDataSet = _reliableDataSet };
     }
 
+    private bool IsUdpDisconnect(TOutgoing? packet) =>
+        RequiresReliability && packet is ServerUpdatePacket upload &&
+        upload.SendingData.ContainsKey(ServerUpdatePacketId.PlayerDisconnect);
+
+    private void DeferReplayUntilDisconnect() {
+        if (_udpDisconnect == UdpDisconnect.None && IsUdpDisconnect(CurrentUpdatePacket)) {
+            _udpDisconnect = UdpDisconnect.Pending;
+        }
+    }
+
     private void QueueCurrentPacket() {
+        DeferReplayUntilDisconnect();
         var limit = ActiveDatagramLimit;
         _directQueue.Schedule(CurrentUpdatePacket, limit > 0 ? limit : UpdatePacket<TPacketId>.MaxFrameLength);
         CurrentUpdatePacket = NextPacket();
@@ -1069,6 +1083,9 @@ internal abstract class UpdateManager<TOutgoing, TPacketId>
     /// </summary>
     private void CreateAndSendPacket(bool final = false) {
         if (_pendingSplit != null) {
+            lock (Lock) {
+                DeferReplayUntilDisconnect();
+            }
             SendSplit(_pendingSplit);
         }
 
@@ -1081,6 +1098,7 @@ internal abstract class UpdateManager<TOutgoing, TPacketId>
         TOutgoing? single = null;
         var count = 0;
         lock (Lock) {
+            DeferReplayUntilDisconnect();
             var current = CurrentUpdatePacket;
             CurrentUpdatePacket = NextPacket();
             if (limit > 0) {
@@ -1227,9 +1245,7 @@ internal abstract class UpdateManager<TOutgoing, TPacketId>
         lock (_transportSendLock) {
             try {
                 if (!realtime) {
-                    var disconnect = RequiresReliability && packet is ServerUpdatePacket upload &&
-                                     upload.SendingData.ContainsKey(ServerUpdatePacketId.PlayerDisconnect);
-                    SendAgainIfAsked(disconnect);
+                    SendAgainIfAsked(packet);
                 }
             } catch {
                 lock (_reliableLock) {
@@ -1333,7 +1349,15 @@ internal abstract class UpdateManager<TOutgoing, TPacketId>
     /// as many in one message as the transport carries: each message waits for the lock of Steam's networking, which
     /// is slow while a link is being made.
     /// </summary>
-    private void SendAgainIfAsked(bool disconnect = false) {
+    private void SendAgainIfAsked(TOutgoing? packet = null) {
+        var state = _udpDisconnect;
+        if (state == UdpDisconnect.Replayed) return;
+        var disconnect = state == UdpDisconnect.Pending;
+        if (disconnect) {
+            if (!IsUdpDisconnect(packet)) return;
+            _udpDisconnect = UdpDisconnect.Replayed;
+        }
+
         List<KeptReliable>? again = null;
         string why;
         NumberingFlags flags;
@@ -1351,11 +1375,17 @@ internal abstract class UpdateManager<TOutgoing, TPacketId>
 
             var now = DateTime.UtcNow;
             var udpTimeout = RequiresReliability ? _rttTracker?.RetransmitTimeout(CurrentSendRate) : null;
-            var remaining = disconnect ? DisconnectReplayBytes : int.MaxValue;
+            KeptReliable? last = null;
+            if (disconnect) {
+                foreach (var kept in _keptToSendAgain) last = kept;
+            }
+            var remaining = DisconnectReplayBytes - (last?.Raw.Length ?? 0);
             foreach (var kept in _keptToSendAgain) {
-                if (all || kept.DueAgain(now, udpTimeout)) {
-                    if (kept.Raw.Length > remaining) break;
+                if (last != null && kept != last) {
+                    if (kept.Raw.Length > remaining) continue;
                     remaining -= kept.Raw.Length;
+                }
+                if (all || kept.DueAgain(now, udpTimeout)) {
                     kept.SentAgain(now);
                     (again ??= []).Add(kept);
                 }
@@ -1902,6 +1932,7 @@ internal abstract class UpdateManager<TOutgoing, TPacketId>
         lock (Lock) {
             _receivedSequences = default;
             _localSequence = 0;
+            _udpDisconnect = UdpDisconnect.None;
             _directQueue.Clear();
             _pendingSplit = null;
             QuickEpoch.Set(0);
