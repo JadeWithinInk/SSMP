@@ -702,8 +702,7 @@ internal partial class CoopSave {
             return false;
         }
         if (!pair.EchoTwin && pair.EndedStorm != 0) {
-            if (pair.A.State == ComboAction.StormEnd && now - pair.A.Changed > .45f ||
-                pair.B.State == ComboAction.StormEnd && now - pair.B.Changed > .45f) {
+            if (pair.StormWaitExpired(now)) {
                 SendCombo(show with { Phase = ComboPhase.Stop }, pair);
                 return false;
             }

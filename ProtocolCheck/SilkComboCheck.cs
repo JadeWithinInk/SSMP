@@ -992,6 +992,36 @@ internal static class SilkComboCheck {
         Require(pair.EndedStorm == 1 && !pair.FinalWave &&
             book.Accept(2, Cast(ComboAction.StormEnd, 2, 11.2f), 11.2f, 11.2f) &&
             pair.FinalWave, "A paired finish did not emit exactly one wave.");
+
+        foreach (var first in new ushort[] { 1, 2 }) {
+            var other = (ushort) (3 - first);
+            foreach (var lag in new[] { .05f, .10f, .20f }) {
+                pair = Match(ComboAction.Storm);
+                book.Accept(first, Cast(ComboAction.StormEnd, first, 11), 11, 11);
+                const float at = 11 + 17 / 60f;
+                var end = Cast(ComboAction.StormEnd, other, at);
+                for (var frame = 1; 11 + frame / 60f < at + lag; ++frame)
+                    Require(!pair.StormWaitExpired(11 + frame / 60f),
+                        $"The host discarded a synchronized finish before delivery at {lag}s one-way latency.");
+                Require(book.Accept(other, end, at, at + lag) && pair.FinalWave &&
+                    !book.Accept(other, end, at, at + lag + .03f), "Delayed finish lost or repeated.");
+            }
+            pair = Match(ComboAction.Storm);
+            book.Accept(first, Cast(ComboAction.StormEnd, first, 11), 11, 11);
+            Require(!pair.StormWaitExpired(11.54f) && pair.StormWaitExpired(11.56f),
+                "A missing partner did not time out after the delivery allowance.");
+            book.Forget(other, 11.56f);
+            Require(!book.Accept(other, Cast(ComboAction.StormEnd, other, 11.28f), 11.28f, 11.57f) &&
+                !pair.FinalWave, "A departed partner revived a storm.");
+            pair = Match(ComboAction.Storm);
+            book.Accept(first, Cast(ComboAction.StormEnd, first, 11), 11, 11);
+            book.Accept(other, Cast(ComboAction.StormEnd, other, 11.31f), 11.31f, 11.51f);
+            Require(!pair.FinalWave, "Network grace extended the players' timing window.");
+            pair = Match(ComboAction.Storm);
+            book.Accept(first, Cast(ComboAction.StormEnd, first, 11), 11, 11);
+            book.Accept(other, Cast(ComboAction.Cancel, other, 11.28f), 11.28f, 11.48f);
+            Require(pair.Cancelled && !pair.FinalWave, "Interrupted storm emitted a delayed finisher.");
+        }
     }
 
     private static void LanceDrill() {
