@@ -381,7 +381,7 @@ internal partial class CoopHits {
             _within = LocalStrikeNumber;
             if (marks) {
                 _localStrikeDepth++;
-                LocalStrikeNumber = ++_lastLocalStrike;
+                LocalStrikeNumber = _lastLocalStrike = CreatureBlow.NextStrike(_lastLocalStrike);
             }
         }
 

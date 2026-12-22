@@ -170,14 +170,6 @@ internal partial class CoopSave {
     private (ushort Striker, uint Strike)? _dyingOfBlow;
 
     /// <summary>
-    /// The blow of another player, by their ID and its number in their game, that each creature whose state machines
-    /// play its death died of there, as their game told, and died of here as told: the blow comes after the word of the
-    /// death, and kills it no second time, nor do the blows of theirs before it that waited here (see
-    /// <see cref="DiedOfBlow"/>).
-    /// </summary>
-    private readonly Dictionary<HealthManager, (ushort Striker, uint Strike)> _diedOfBlows = new();
-
-    /// <summary>
     /// The creatures that every game runs by itself that the game has die now (HealthManager.Die), with, for one whose
     /// death this game tells, the words of the steps that its state machines take in it, and whether each is one that
     /// the game hands them (see <see cref="OnOwnCreatureDie"/>), or null.
@@ -1618,15 +1610,6 @@ internal partial class CoopSave {
     }
 
     /// <summary>
-    /// Whether a blow of another player is the one that a creature died of there, as their game told, and died of here
-    /// as told, or one of theirs before it: the maestro's little automatons died three times over here, at the step of
-    /// their death, at the word of it and at the blow (the user's log of 11-29, 20:31:47.023).
-    /// </summary>
-    private bool DiedOfBlow(HealthManager health, ushort striker, uint strike) {
-        return _diedOfBlows.TryGetValue(health, out var blow) && blow.Striker == striker && strike <= blow.Strike;
-    }
-
-    /// <summary>
     /// Has a creature die as the game has it (see <see cref="OnOwnCreatureDie"/>): the word of the death that this game
     /// tells the members in the room, or null.
     /// </summary>
@@ -2388,7 +2371,7 @@ internal partial class CoopSave {
         // did not here, or has not come yet
         if (update.PartCount == 2) {
             ForgetAwaitedBlows(creature);
-            if (!OwnCreatures.TakeDeath(creature, update.Sequence)) {
+            if (!TakeCreatureDeath(player, health, update, out var fatalStrike)) {
                 Logger.Info(
                     $"[Own creatures] '{place}' died in {player.Username}'s game, its death {update.Sequence} there, " +
                     $"which it played here already, of {OwnCreatures.DeathsOf(creature)} here"
@@ -2475,9 +2458,8 @@ internal partial class CoopSave {
                     SharedDice.SetRollCounts(creature, update.Amounts.GetRange(1, update.Amounts.Count - 1));
                 }
 
-                if (update.Amounts[0] > 0) {
-                    _dyingOfBlow = (player.Id, (uint) update.Amounts[0]);
-                    _diedOfBlows[health] = (player.Id, (uint) update.Amounts[0]);
+                if (fatalStrike != 0) {
+                    _dyingOfBlow = (player.Id, fatalStrike);
                 }
             }
 

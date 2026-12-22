@@ -23,6 +23,11 @@ namespace UnityEngine {
 
 namespace SSMP.Game.Client.Entity {
     internal static partial class OwnCreatures {
+        private static void ForgetDeathLook(GameObject creature) { }
+        internal static void ClearDeaths() {
+            Dead.Clear();
+            Deaths.Clear();
+        }
         internal const char SummonPartStart = '|';
         internal readonly record struct SummonMaker(string Place, string Fsm, string State, int Action, string Under);
         internal static GameObject? MakeSummonAsTold(string place, SummonMaker maker) => throw new NotSupportedException();
@@ -46,6 +51,12 @@ namespace SSMP.Game.Client.Entity {
 
 namespace SSMP.Game.Client.Save {
     internal partial class CoopSave {
+        internal bool ReceiveDeath(CoopSave sender, HealthManager health, CoopSaveUpdate update) =>
+            TakeCreatureDeath(sender.Self, health, update, out _);
+
+        internal bool SkipStrike(CoopSave sender, HealthManager health, uint strike) =>
+            DiedOfBlow(health, sender.Self.Id, strike);
+
         internal const ushort OwnLossPart = 24, OwnSetPart = 25, OwnHealPart = 26;
         internal readonly List<ushort> TakenSummonWords = [];
 
