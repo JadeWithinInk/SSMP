@@ -21,6 +21,7 @@ internal static partial class CoopEventOrderCheck {
 
     public static void Run() {
         CheckServerStartup();
+        CheckTimeoutDuringHandshake();
         CheckSemiPersistentReset();
         foreach (var legacy in new[] { false, true }) {
             ForwardHitHitDeath(legacy, splitAtSource: false);
@@ -92,10 +93,42 @@ internal static partial class CoopEventOrderCheck {
         }
     }
 
+    private static void CheckTimeoutDuringHandshake() {
+        const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
+        var room = new HandoffRoom(true);
+        var links = (System.Collections.Concurrent.ConcurrentDictionary<ushort, NetServerClient>)
+            FindField(room.Network, "_clientsById").GetValue(room.Network)!;
+        var transport = new StartupTransport([48]);
+        var next = new CapturingTransport(true);
+        var timeout = typeof(NetServer).GetMethod("HandleClientTimeout", flags)!;
+        room.Network.Start(0, transport);
+        try {
+            Require(SpinWait.SpinUntil(() => links.Count > 0, TimeSpan.FromSeconds(3)), "Initial link was not created.");
+            var old = links.Values.Single();
+            room.Network.ClientTimeoutEvent += _ => transport.Client.Receive([0]);
+            var info = new ClientInfo {
+                Username = "joining", AuthKey = "joining", HandshakeVersion = ModVersion.HandshakeVersion
+            };
+            room.Network.ConnectionRequestEvent += (client, _, _) => timeout.Invoke(room.Network, [client]);
+            typeof(NetServer).GetMethod("OnConnectionRequest", flags)!.Invoke(room.Network, [old.Id, info, new ServerInfo()]);
+            var orphan = room.Players.ContainsKey(old.Id);
+            transport.Client.Receive([0]);
+            transport.Accept(next);
+            next.Receive([48]);
+            Require(SpinWait.SpinUntil(() => links.Values.Any(link => link.TransportClient == next),
+                TimeSpan.FromSeconds(3)), "An independent new link did not arrive.");
+            var rebuilt = links.Values.Any(link => link.TransportClient == transport.Client);
+            Require(!orphan && !rebuilt, $"Timeout during registration left a player={orphan}, rebuilt transport={rebuilt}.");
+        } finally {
+            room.Network.Stop();
+        }
+    }
+
     private sealed class StartupTransport(byte[] first, bool fail = false) : IEncryptedTransportServer {
         public event Action<IEncryptedTransportClient>? ClientConnectedEvent;
         internal readonly CapturingTransport Client = new(true);
         internal bool Stopped { get; private set; }
+        internal void Accept(CapturingTransport peer) => ClientConnectedEvent?.Invoke(peer);
 
         public void Start(int port) {
             ClientConnectedEvent?.Invoke(Client);

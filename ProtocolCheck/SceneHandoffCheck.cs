@@ -17,9 +17,17 @@ namespace ProtocolCheck;
 
 internal static partial class CoopEventOrderCheck {
     public static void RunSceneHandoff() {
+        CheckOldConnectionTimeout();
         CheckRepeatedSceneEntries();
         CheckConnectionAndEntryOrder();
         foreach (var legacy in new[] { false, true }) {
+            CheckRescueGeneration(legacy, stale: true);
+            CheckRescueGeneration(legacy, stale: true, standingPeer: true);
+            CheckRescueGeneration(legacy, stale: false);
+            CheckRecoveryAfterRoomEnd(legacy, returnFirst: false);
+            CheckRecoveryAfterRoomEnd(legacy, returnFirst: true);
+            CheckRecoveryAfterRoomEnd(legacy, returnFirst: true, confirmedDeath: true);
+            CheckRecoveryAfterRoomEnd(legacy, returnFirst: true, victory: true);
             foreach (var reason in Enum.GetValues<DisconnectCause>()) {
                 CheckDisconnect(legacy, reason, host: true);
                 CheckDisconnect(legacy, reason, host: false);
@@ -46,6 +54,155 @@ internal static partial class CoopEventOrderCheck {
                           "reordered transitions, permanent death and role dispatch.");
     }
 
+    private static void CheckOldConnectionTimeout() {
+        var room = new HandoffRoom(true);
+        NetServerClient.ResetIds();
+        using var previous = room.Add("previous", "old", true);
+        room.Network.OnClientDisconnect(previous.Id);
+        room.Players.Clear();
+        NetServerClient.ResetIds();
+        using var current = room.Add("current", "arena", true);
+        Require(current.Id == previous.Id, "Reopening a lobby must reuse the first player ID in this check.");
+        var timeouts = 0;
+        room.Network.ClientTimeoutEvent += _ => timeouts++;
+        var timeout = typeof(NetServer).GetMethod("HandleClientTimeout", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        timeout.Invoke(room.Network, [previous]);
+        Require(timeouts == 0 && room.Network.GetUpdateManagerForClient(current.Id) == current.UpdateManager &&
+                room.Players.TryGetValue(current.Id, out var player) && player.IsSceneHost && player.CurrentScene == "arena",
+            "A late timeout from an earlier lobby disconnected the new owner of the ID.");
+        timeout.Invoke(room.Network, [current]);
+        timeout.Invoke(room.Network, [current]);
+        Require(timeouts == 1 && room.Network.GetUpdateManagerForClient(current.Id) == null &&
+                !room.Players.ContainsKey(current.Id), "The current connection should time out exactly once.");
+    }
+
+    private static void CheckRescueGeneration(bool legacy, bool stale, bool standingPeer = false) {
+        const string scene = "arena";
+        var room = new HandoffRoom(legacy);
+        using var last = room.Add("last", scene, true);
+        using var waiting = room.Add("waiting", scene);
+        using var peer = standingPeer ? room.Add("standing", scene) : null;
+        var a = room.Players[last.Id];
+        var b = room.Players[waiting.Id];
+        var first = new CapturingTransport(legacy);
+        var second = new CapturingTransport(legacy);
+        var sender = new ClientUpdateManager { Transport = first };
+        var victim = new ClientUpdateManager { Transport = second };
+        SendRescue(CoopSaveUpdateKind.RescueOffer, 7);
+        SendRescue(CoopSaveUpdateKind.RescueEnd, 7);
+        SendRescue(CoopSaveUpdateKind.RescueOffer, 8);
+        Require(b.Down && b.RescueKey == 8, "The new cocoon was not registered.");
+        sender.SetCoopSaveUpdate(new CoopSaveUpdate {
+            Kind = CoopSaveUpdateKind.RescueLost, Sequence = 1, Scene = scene, TargetId = CoopTargets.Everyone,
+            Part = 1, Amounts = [waiting.Id], Names = [stale ? "7" : "8"]
+        });
+        Flush(sender);
+        room.Deliver(last, first.Frames[^1]);
+        Require(a.DiedForGood, "The sender's own death still counts.");
+        if (!stale) {
+            Require(a.CurrentScene != scene && a.CurrentScene == b.CurrentScene, "A current wipe left the room open.");
+            return;
+        }
+        var successor = peer == null ? b : room.Players[peer.Id];
+        Require(successor.IsSceneHost && !a.IsSceneHost && b.IsSceneHost == (peer == null) &&
+                a.CurrentScene == scene && b.CurrentScene == scene,
+            $"An earlier rescue ended the current room: {a.CurrentScene}, {b.CurrentScene}, UDP={legacy}.");
+        sender.SetLeftScene(scene);
+        sender.SetEnterSceneData(scene, new(1, 0), false, 0, 2);
+        Flush(sender);
+        room.Deliver(last, first.Frames[^1]);
+        SendRescue(CoopSaveUpdateKind.RescueEnd, 8);
+        SendRescue(CoopSaveUpdateKind.RescueStoodUp, 8);
+        Require(!b.Down && !a.DiedForGood && a.CurrentScene == scene && b.CurrentScene == scene &&
+                room.Players.Values.Count(p => p.IsSceneHost) == 1,
+            "The player who returned and the rescued player were left in separate visits.");
+
+        void SendRescue(CoopSaveUpdateKind kind, ulong key) {
+            victim.SetCoopSaveUpdate(new CoopSaveUpdate { Kind = kind, Scene = scene, Key = key, TargetId = last.Id });
+            Flush(victim);
+            room.Deliver(waiting, second.Frames[^1]);
+        }
+    }
+
+    private static void CheckRecoveryAfterRoomEnd(bool legacy, bool returnFirst, bool confirmedDeath = false,
+        bool victory = false) {
+        const string scene = "arena";
+        var room = new HandoffRoom(legacy);
+        using var last = room.Add("last", scene, true);
+        using var waiting = room.Add("waiting", scene);
+        var a = room.Players[last.Id];
+        var b = room.Players[waiting.Id];
+        var party = (BossParty) FindField(room.Server, "_bossParty").GetValue(room.Server)!;
+        var seat = new BossParty.Seat(last.Id, 1, scene);
+        var fight = party.Request(seat, "Boss Scene", [waiting.Id], [seat, new(waiting.Id, 1, scene)]);
+        var uplink = new CapturingTransport(legacy);
+        var victimLink = new CapturingTransport(legacy);
+        var sender = new ClientUpdateManager { Transport = uplink };
+        var victim = new ClientUpdateManager { Transport = victimLink };
+        Send(CoopSaveUpdateKind.RescueOffer, 7);
+        sender.SetCoopSaveUpdate(new CoopSaveUpdate {
+            Kind = CoopSaveUpdateKind.RescueLost, Sequence = 1, Scene = scene, TargetId = waiting.Id,
+            Part = 1, Amounts = [waiting.Id], Names = ["7"]
+        });
+        Flush(sender);
+        room.Deliver(last, uplink.Frames[^1]);
+        Require(fight != 0 && a.DiedForGood && a.CurrentScene != scene && b.CurrentScene == a.CurrentScene,
+            "The return journey must be isolated from a potential wipe.");
+        var retained = party.Waiting;
+        if (returnFirst) Return();
+        if (confirmedDeath) {
+            Send(CoopSaveUpdateKind.RescueLost, 0);
+            Send(CoopSaveUpdateKind.RescueEnd, 7);
+            Require(!party.Waiting && b.DiedForGood && b.CurrentScene != scene && a.IsSceneHost,
+                "A real wipe kept its old lobby or resumed the old instance.");
+            return;
+        }
+        Send(CoopSaveUpdateKind.RescueEnd, 7);
+        Send(CoopSaveUpdateKind.RescueStoodUp, 6);
+        Require(b.CurrentScene != scene, "Ending a cocoon or an earlier revival is not proof of standing.");
+        if (victory) {
+            victim.SetBossRoomUpdate(new BossRoomUpdate {
+                Kind = BossRoomUpdateKind.PartyFinished, SceneName = scene, Visit = 1, Fight = fight, Path = "Boss Scene"
+            });
+            Flush(victim);
+            room.Deliver(waiting, victimLink.Frames[^1]);
+        }
+        Send(CoopSaveUpdateKind.RescueStoodUp, 7);
+        if (victory) {
+            Require(retained && !party.Waiting && b.CurrentScene == scene,
+                "A victory received before standing left the lobby blocked.");
+            return;
+        }
+        if (!returnFirst) Return();
+        Send(CoopSaveUpdateKind.RescueOffer, 8);
+        Send(CoopSaveUpdateKind.RescueEnd, 8);
+        Send(CoopSaveUpdateKind.RescueStoodUp, 8);
+        Require(retained && a.CurrentScene == scene && b.CurrentScene == scene &&
+                !b.Down && !b.DiedForGood && a.IsSceneHost == returnFirst && b.IsSceneHost != returnFirst &&
+                party.Includes(fight, new(waiting.Id, 1, scene)),
+            $"Revival after a delayed report split the party: {a.CurrentScene}/{b.CurrentScene}, retained={retained}.");
+
+        void Return() {
+            sender.SetLeftScene(scene);
+            sender.SetEnterSceneData(scene, new(1, 0), false, 0, 2);
+            Flush(sender);
+            room.Deliver(last, uplink.Frames[^1]);
+            if (returnFirst) {
+                Require(a.IsSceneHost && !party.Includes(fight, new(last.Id, 2, scene)),
+                    "Re-entry before confirmation resumed the possibly lost fight.");
+            }
+        }
+
+        void Send(CoopSaveUpdateKind kind, ulong key) {
+            victim.SetCoopSaveUpdate(new CoopSaveUpdate {
+                Kind = kind, Key = key, Sequence = kind == CoopSaveUpdateKind.RescueLost ? 1UL : 0UL,
+                Scene = kind == CoopSaveUpdateKind.RescueStoodUp ? "" : scene, TargetId = last.Id
+            });
+            Flush(victim);
+            room.Deliver(waiting, victimLink.Frames[^1]);
+        }
+    }
+
     private enum DisconnectCause { Disconnect, Timeout, Reconnect }
 
     private static void CheckDisconnect(bool legacy, DisconnectCause reason, bool host) {
@@ -63,7 +220,10 @@ internal static partial class CoopEventOrderCheck {
 
         var first = players.First(p => p.Key == peer.Id || p.Key == observer.Id).Key == peer.Id ? peer : observer;
         var second = first == peer ? observer : peer;
-        FlushDuringBroadcast(first.UpdateManager, second.UpdateManager, Disconnect);
+        FlushDuringBroadcast(first.UpdateManager, second.UpdateManager, Disconnect,
+            reason == DisconnectCause.Timeout ? () => typeof(ServerManager)
+                .GetMethod("OnPlayerDisconnect", BindingFlags.Instance | BindingFlags.NonPublic)!
+                .Invoke(room.Server, [departing.Id]) : null);
 
         Require(!players.ContainsKey(departing.Id) && !held.ContainsKey(departing.Id) &&
                 room.Network.GetUpdateManagerForClient(departing.Id) == null && !old.IsSceneHost && old.CurrentScene == "",
@@ -124,7 +284,8 @@ internal static partial class CoopEventOrderCheck {
         }
     }
 
-    private static void FlushDuringBroadcast(ServerUpdateManager first, ServerUpdateManager second, Action disconnect) {
+    private static void FlushDuringBroadcast(ServerUpdateManager first, ServerUpdateManager second, Action disconnect,
+        Action? simultaneousLeave = null) {
         const BindingFlags Flags = BindingFlags.Instance | BindingFlags.NonPublic;
         var type = typeof(ServerUpdateManager).BaseType!;
         var gate = type.GetProperty("Lock", Flags)!;
@@ -139,7 +300,10 @@ internal static partial class CoopEventOrderCheck {
                     return pending.SendingData.ContainsKey(ClientUpdatePacketId.PlayerDisconnect);
                 }
             }, TimeSpan.FromSeconds(3));
-            if (queued) Flush(first);
+            if (queued) {
+                Flush(first);
+                simultaneousLeave?.Invoke();
+            }
         }
         broadcast.GetAwaiter().GetResult();
         Require(queued, "The first peer did not get a disconnect before the second peer was released.");

@@ -7,6 +7,24 @@ using Logger = SSMP.Logging.Logger;
 
 namespace SSMP.Game.Client.Save;
 
+internal static class RescueReport {
+    internal static bool IsEarlier(CoopSaveUpdate update, ulong current, System.Predicate<ushort> belongsToPlayer) {
+        if (update.Part != 1 || update.Names.Count != update.Amounts.Count) return false;
+
+        var firstKey = (current >> 32 << 32) + 1;
+        var earlier = false;
+        for (var i = 0; i < update.Names.Count; i++) {
+            var id = update.Amounts[i];
+            if (id is < 0 or >= ushort.MaxValue || !belongsToPlayer((ushort) id) ||
+                !ulong.TryParse(update.Names[i], NumberStyles.None, CultureInfo.InvariantCulture, out var key)) continue;
+            if (key == current) return false;
+            earlier |= key >= firstKey && key < current;
+        }
+
+        return earlier;
+    }
+}
+
 internal partial class CoopSave {
     /// <summary>
     /// The last member who could have pulled this player up died while this player was waiting, so the wait ends and
@@ -28,7 +46,7 @@ internal partial class CoopSave {
             return;
         }
 
-        if (ReportsEarlierRescue(update, rescue.Key)) {
+        if (RescueReport.IsEarlier(update, rescue.Key, id => !_playerData.ContainsKey(id))) {
             Logger.Info($"Ignoring an old loss from {player.Username} during rescue {rescue.Key}");
             return;
         }
@@ -46,22 +64,6 @@ internal partial class CoopSave {
         // out of the room it died in too, as the game of the one who said it first is (ServerManager.MarkDiedForGood)
         Logger.Info($"Telling {GetCheckedNames()} that nobody is coming, because this player dies as well");
         SendToMembers(NobodyIsComing(rescue.Lethal));
-    }
-
-    private bool ReportsEarlierRescue(CoopSaveUpdate update, ulong current) {
-        if (update.Part != 1 || update.Names.Count != update.Amounts.Count) return false;
-
-        var firstKey = (current >> 32 << 32) + 1;
-        var earlier = false;
-        for (var i = 0; i < update.Names.Count; i++) {
-            var id = update.Amounts[i];
-            if (id is < 0 or >= ushort.MaxValue || _playerData.ContainsKey((ushort) id) ||
-                !ulong.TryParse(update.Names[i], NumberStyles.None, CultureInfo.InvariantCulture, out var key)) continue;
-            if (key == current) return false;
-            earlier |= key >= firstKey && key < current;
-        }
-
-        return earlier;
     }
 
     /// <summary>

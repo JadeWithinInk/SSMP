@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
 using System.Net;
+using System.Runtime.CompilerServices;
 using System.Threading;
 using SSMP.Logging;
 using SSMP.Networking.Packet;
@@ -206,6 +207,7 @@ internal class NetServer {
     /// </summary>
     private void StartProcessing(Receiver receiver, CancellationToken token) {
         WaitHandle[] waitHandles = [_processingWaitHandle, token.WaitHandle];
+        var connections = new ConditionalWeakTable<IEncryptedTransportClient, NetServerClient>();
 
         while (!token.IsCancellationRequested) {
             WaitHandle.WaitAny(waitHandles);
@@ -216,19 +218,9 @@ internal class NetServer {
 
                 var transportClient = receivedData.TransportClient;
 
-                // Which connection these bytes belong to comes from the queue itself and decides which reassembly
-                // buffer they are added to, so it has to be settled before a single byte is parsed
-                // Looked through rather than queried, as this is every message: the values of the dictionary are a copy
-                // of them each time, made with all its locks taken, and the query added a closure
-                NetServerClient? client = null;
-                foreach (var pair in _clientsById) {
-                    if (pair.Value.TransportClient == transportClient) {
-                        client = pair.Value;
-                        break;
-                    }
-                }
-
-                if (client == null) {
+                if (connections.TryGetValue(transportClient, out var client)) {
+                    if (!IsCurrent(client)) continue;
+                } else {
                     // Extract throttle key for throttling
                     var throttleKey = transportClient.EndPoint;
 
@@ -250,6 +242,7 @@ internal class NetServer {
                     // We didn't find a client with the given identifier, so we assume it is a new client
                     // that wants to connect
                     client = CreateNewClient(transportClient);
+                    connections.Add(transportClient, client);
                 }
 
                 var leftover = _leftoverByClient.GetOrAdd(transportClient, _ => new LeftoverBuffer());
@@ -317,17 +310,15 @@ internal class NetServer {
     /// </summary>
     /// <param name="client">The client that timed out.</param>
     private void HandleClientTimeout(NetServerClient client) {
+        var transport = _transportServer;
+        if (!DetachClient(client)) return;
         var id = client.Id;
 
-        // Only execute the client timeout callback if the client is registered and thus has an ID
-        if (client.IsRegistered || client.WaitingForBoss) {
+        try {
             ClientTimeoutEvent?.Invoke(id);
+        } finally {
+            CloseClient(client, transport);
         }
-
-        client.Dispose();
-        _transportServer?.DisconnectClient(client.TransportClient);
-        _clientsById.TryRemove(id, out _);
-        _leftoverByClient.TryRemove(client.TransportClient, out _);
 
         Logger.Info($"Client {id} timed out");
     }
@@ -422,6 +413,7 @@ internal class NetServer {
 
         // Invoke the connection request event ourselves first, then check the result
         ConnectionRequestEvent?.Invoke(client, clientInfo, serverInfo);
+        if (!IsCurrent(client)) return;
 
         if (serverInfo.ConnectionResult == ServerConnectionResult.Accepted) {
             Logger.Debug(
@@ -429,6 +421,7 @@ internal class NetServer {
             );
 
             client.ConnectionManager.FinishConnection(() => {
+                if (!IsCurrent(client)) return;
                 Logger.Debug("Connection has finished sending data, registering client");
 
                 client.IsRegistered = true;
@@ -468,8 +461,10 @@ internal class NetServer {
         if (serverInfo.ConnectionResult != ServerConnectionResult.Accepted) {
             // The rejection message has now been enqueued (by ProcessClientInfo -> SendServerInfo)
             // Wait for it to finish sending, then disconnect and throttle
+            var transport = _transportServer;
             client.ConnectionManager.FinishConnection(() => {
-                    OnClientDisconnect(clientId);
+                    if (!DetachClient(client)) return;
+                    CloseClient(client, transport);
                     var throttleKey = client.TransportClient.EndPoint;
                     if (throttleKey != null) {
                         _throttledClients[throttleKey] = Stopwatch.StartNew();
@@ -548,18 +543,29 @@ internal class NetServer {
     /// Callback method for when a client disconnects from the server.
     /// </summary>
     /// <param name="id">The ID of the client.</param>
-    public void OnClientDisconnect(ushort id) {
+    public bool OnClientDisconnect(ushort id) {
+        var transport = _transportServer;
         if (!_clientsById.TryGetValue(id, out var client)) {
             Logger.Warn($"Handling disconnect from ID {id}, but there's no matching client");
-            return;
+            return false;
         }
 
-        client.Dispose();
-        _transportServer?.DisconnectClient(client.TransportClient);
-        _clientsById.TryRemove(id, out _);
-        _leftoverByClient.TryRemove(client.TransportClient, out _);
-
+        if (!DetachClient(client)) return false;
+        CloseClient(client, transport);
         Logger.Info($"Client {id} disconnected");
+        return true;
+    }
+
+    internal bool IsCurrent(NetServerClient client) =>
+        _clientsById.TryGetValue(client.Id, out var current) && current == client;
+
+    private bool DetachClient(NetServerClient client) =>
+        ((ICollection<KeyValuePair<ushort, NetServerClient>>) _clientsById).Remove(new(client.Id, client));
+
+    private void CloseClient(NetServerClient client, IEncryptedTransportServer? transport) {
+        client.Dispose();
+        if (transport == _transportServer) transport?.DisconnectClient(client.TransportClient);
+        _leftoverByClient.TryRemove(client.TransportClient, out _);
     }
 
     /// <summary>

@@ -78,12 +78,30 @@ internal static partial class CoopEventOrderCheck {
             host.QuickLoadNow();
             var acknowledgement = guest.RejectPreparation ? null : WaitForGuest();
             var joining = Login(late, "late");
+            using var timedOut = Add("timedout", waiting: true);
+            Require(Login(timedOut, "timedout").WaitingForBoss && links.TryRemove(timedOut.Link.Id, out _),
+                "A third player's transport must be gone before the lobby releases it.");
+            if (exit == LoadExit.NoFightComplete) {
+                using var leaving = Add("leaving", waiting: true);
+                Require(Login(leaving, "leaving").WaitingForBoss, "A second newcomer bypassed the load.");
+                var party = FindField(server, "_bossParty").GetValue(server)!;
+                bool? locked = null;
+                var transport = (CapturingTransport) leaving.Link.TransportClient;
+                transport.AfterWrite = () => locked = Monitor.IsEntered(party);
+                SetField(leaving.Link.UpdateManager, "_isUpdating", true);
+                leaving.Client.SetPlayerDisconnect();
+                SendBossPackets(network, leaving);
+                Require(locked == false && !links.ContainsKey(leaving.Link.Id),
+                    $"Closing a waiting connection must release the party lock before stopping updates (held={locked}).");
+            }
             a.ReceiveState();
             host.Tick();
             Require(host.Connected && host.QuickBusy && joining.WaitingForBoss && players.Count == 2 && arrivals == 0,
                 $"A newcomer interrupted ordinary F9 (arrivals: {arrivals}, players: {players.Count}, host connected: {host.Connected}, busy: {host.QuickBusy}).");
             if (acknowledgement != null) host.Receive(guest, acknowledgement);
             QuickSaveSessionCheck.Pump(team);
+            Require(!players.ContainsKey(timedOut.Link.Id), "A detached waiting connection was admitted during timeout.");
+            Invoke("OnClientTimeout", timedOut.Link.Id);
             a.ReceiveState();
             Require(team.All(p => p.Connected && !p.QuickBusy) && (host.Epoch == 0) == guest.RejectPreparation &&
                 arrivals == 1 && !joining.WaitingForBoss && joining.PlayerInfos.Count == 2 && players.ContainsKey(late.Link.Id),

@@ -40,6 +40,23 @@ internal abstract partial class ServerManager {
     private static BossParty.Seat SeatOf(ServerPlayerData player) =>
         new(player.Id, player.RoomsEntered, player.CurrentScene);
 
+    private static BossParty.Seat RetainedSeat(ServerPlayerData player) =>
+        player.PendingRescue == 0 ? SeatOf(player) :
+            new BossParty.Seat(player.Id, player.RoomsEntered, SceneOf(player.CurrentScene));
+
+    private BossParty.Seat[] RemainingSeats() => _playerData.Values.Select(RetainedSeat).ToArray();
+
+    private void ResumeParty(ServerPlayerData player) {
+        if (!_bossParty.Waiting || _playerData.Values.Any(other => other.PendingRescue != 0 &&
+                SceneOf(other.CurrentScene) == player.CurrentScene)) return;
+        foreach (var (path, number) in _bossParty.Resume(SeatOf(player))) {
+            _netServer.GetUpdateManagerForClient(player.Id)?.AddBossRoomUpdateData(new BossRoomUpdate {
+                Kind = BossRoomUpdateKind.PartyStarted, Visit = player.RoomsEntered, Path = path,
+                SceneName = player.CurrentScene, Fight = number
+            });
+        }
+    }
+
     // The lobby acknowledges its first handshake before we send the second, even when the fight has already ended.
     private void OnWaitingReady(ushort id) {
         lock (_bossParty) {
@@ -56,6 +73,7 @@ internal abstract partial class ServerManager {
         }
         foreach (var waiting in _waitingForBoss.Values.Where(w => w.Ready).ToArray()) {
             _waitingForBoss.Remove(waiting.Player.Id);
+            if (!_netServer.IsCurrent(waiting.Client)) continue;
             waiting.Info.WaitingForBoss = false;
             waiting.Client.WaitingForBoss = false;
             waiting.Info.ServerSettingsUpdate = new ServerSettingsUpdate { ServerSettings = InternalServerSettings };
@@ -72,9 +90,9 @@ internal abstract partial class ServerManager {
             return false;
         }
         lock (_bossParty) {
-            if (!_playerData.TryGetValue(id, out var sender) || sender.CurrentScene != update.SceneName ||
-                sender.RoomsEntered != update.Visit) return true;
-            var seat = SeatOf(sender);
+            if (!_playerData.TryGetValue(id, out var sender) || sender.RoomsEntered != update.Visit) return true;
+            var seat = update.Kind == BossRoomUpdateKind.PartyFinished ? RetainedSeat(sender) : SeatOf(sender);
+            if (seat.Scene != update.SceneName) return true;
             if (update.Kind == BossRoomUpdateKind.PartyFinished) {
                 if (update.VariableName.Length > 0 && _bossParty.Includes(update.Fight, seat)) {
                     foreach (var peer in _playerData.Values) {
@@ -86,7 +104,7 @@ internal abstract partial class ServerManager {
                         }
                     }
                 }
-                _bossParty.Finish(seat, update.Fight, _playerData.Values.Select(SeatOf).ToArray());
+                _bossParty.Finish(seat, update.Fight, RemainingSeats());
                 ReleaseWaitingPlayers();
             } else if (update.Kind == BossRoomUpdateKind.RequestParty && _quickLoad == null) {
                 var number = _bossParty.Request(seat, update.Path, update.Peers, _playerData.Values.Select(SeatOf).ToArray());

@@ -14,6 +14,7 @@ internal class ServerPlayerData {
     private long _mapIconOrder = long.MinValue;
 
     internal void ResetSpatialState() {
+        PendingRescue = 0;
         _entryOrder = _departureOrder = _positionOrder = _scaleOrder = _mapPositionOrder = _mapIconOrder = long.MinValue;
         Position = MapPosition = null;
         Scale = false;
@@ -41,6 +42,7 @@ internal class ServerPlayerData {
             MapPosition = null;
         }
         AnimationId = entry.AnimationClipId;
+        PendingRescue = 0;
         DiedForGood = Down = false;
         return true;
     }
@@ -146,6 +148,7 @@ internal class ServerPlayerData {
     public bool Down { get; set; }
 
     internal ulong RescueKey { get; set; }
+    internal ulong PendingRescue { get; set; }
 
     /// <summary>
     /// How many times this player came into a scene since they connected, which their game counts the same way: what
