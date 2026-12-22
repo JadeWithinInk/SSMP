@@ -1,4 +1,7 @@
+using HutongGames.PlayMaker;
 using SSMP.Game.Client.Entity;
+using SSMP.Game.Client.Save;
+using SSMP.Networking.Packet.Data;
 
 namespace ProtocolCheck;
 
@@ -8,13 +11,124 @@ internal static class CombatHealthBaselineCheck {
             SimultaneousLethalLosses();
             HalfHealthOnJoin(started: true);
             HalfHealthOnJoin(started: false);
+            SummonBeforeControlStarts(started: true);
+            SummonBeforeControlStarts(started: false);
+            SummonBehindEarlierWords();
+            SummonPhaseChange();
+            SummonBeforeCreation("%moth");
+            SummonBeforeCreation("%moth|Head");
             LossBetweenStartAndUpdate();
             FirstLocalHit();
             HandoffBeforeFirstUpdate();
         } finally {
+            OwnCreatures.Summons.Clear();
             OwnLosses.Clear();
         }
-        Console.WriteLine("Combat health baseline passed: concurrent lethal losses, half-health snapshots before/after spawn and phase changes.");
+        Console.WriteLine("Combat health baseline passed: concurrent lethal losses, summon entry order, spawn and phase changes.");
+    }
+
+    private static CoopSaveUpdate Snapshot(string path, int hp) => new() {
+        Kind = CoopSaveUpdateKind.OwnCreature, Scene = "Nest", ObjectPath = path,
+        PartCount = CoopSave.OwnSetPart, Amounts = [hp]
+    };
+
+    private static void SummonBeforeControlStarts(bool started) {
+        const string path = "%fly";
+        var save = new CoopSave(1);
+        var health = new HealthManager { hp = 100, hasStarted = started };
+        var control = health.gameObject.AddMachine("Control");
+        OwnCreatures.Summons[("Nest", path)] = health.gameObject;
+        if (!started) {
+            OwnLosses.TakeOff(health, 9, 0);
+        }
+        save.ReceiveSummon(Snapshot(path, 50));
+        OwnLosses.TakeOff(health, 7, 0);
+        if (!started) {
+            Expect(health.hp == 100, "A summon took its snapshot before native initialization.");
+            health.hasStarted = true;
+        }
+        control.Fsm.ActiveState = new FsmState("Idle");
+        save.TickSummons();
+        OwnLosses.UpdateStarting();
+        Expect(health.hp == 43, $"Summon snapshot erased a later hit: started={started}, expected 43, got {health.hp}.");
+    }
+
+    private static void SummonPhaseChange() {
+        const string path = "%phase";
+        var save = new CoopSave(1);
+        var health = new HealthManager { hp = 100, hasStarted = true };
+        var control = health.gameObject.AddMachine("Control");
+        OwnCreatures.Summons[("Nest", path)] = health.gameObject;
+        var phase = Snapshot(path, 80);
+        phase.StateName = "HealToMax";
+        phase.Key = 1;
+        save.ReceiveSummon(phase);
+        save.TickSummons();
+        Expect(health.hp == 100 && !save.KeepsSummonLoss("Nest", path, 7, 1),
+            "An unnamed machine's phase change was treated as a join snapshot.");
+        OwnLosses.TakeOff(health, 7, 1);
+        control.Fsm.ActiveState = new FsmState("Idle");
+        save.TickSummons();
+        Expect(health.hp == 73 && OwnLosses.SetsOf(health) == 1, "The phase lost its queued hit.");
+    }
+
+    private static void SummonBehindEarlierWords() {
+        const string path = "%threaded";
+        var save = new CoopSave(1);
+        var health = new HealthManager { hp = 100, hasStarted = true };
+        var control = health.gameObject.AddMachine("Control");
+        var attack = health.gameObject.AddMachine("Attack");
+        OwnCreatures.Summons[("Nest", path)] = health.gameObject;
+        save.ReceiveSummon(new CoopSaveUpdate {
+            Scene = "Nest", ObjectPath = path, PartCount = OwnThreads.WordPart
+        });
+        Expect(!save.KeepsSummonLoss("Nest", path, 9, 0), "A third-act word alone captured a hit.");
+        save.ReceiveSummon(new CoopSaveUpdate {
+            Scene = "Nest", ObjectPath = path, FsmName = "Attack", StateName = "Aim"
+        });
+        save.ReceiveSummon(Snapshot(path, 50));
+        Expect(save.KeepsSummonLoss("Nest", path, 7, 0), "A hit overtook a queued snapshot.");
+        save.TickSummons();
+        Expect(save.TakenSummonWords.Count == 0 && health.hp == 100, "Health overtook third-act setup.");
+        control.Fsm.ActiveState = new FsmState("Idle");
+        save.TickSummons();
+        Expect(save.TakenSummonWords.SequenceEqual([OwnThreads.WordPart]) && health.hp == 100,
+            "A pending combat step or its snapshot ran before the selected machine.");
+        attack.Fsm.ActiveState = new FsmState("Ready");
+        save.TickSummons();
+        Expect(save.TakenSummonWords.SequenceEqual([OwnThreads.WordPart, (ushort) 0, CoopSave.OwnSetPart]) &&
+               health.hp == 43, "A queued snapshot and hit did not follow the earlier steps.");
+    }
+
+    private static void SummonBeforeCreation(string path) {
+        var save = new CoopSave(1);
+        var health = new HealthManager { hp = 100 };
+        if (!path.Contains('|')) {
+            health.gameObject.AddMachine("Control");
+            OwnLosses.OweToSummon(path, 3, 0);
+        }
+        save.ReceiveSummon(Snapshot(path, 70));
+        Expect(save.KeepsSummonLoss("Nest", path, 9, 0), "The missing summon lost its first hit.");
+        save.ReceiveSummon(Snapshot(path, 50));
+        Expect(!save.KeepsSummonLoss("Other", path, 7, 0), "A summon took a hit from a different scene.");
+        Expect(save.KeepsSummonLoss("Nest", path, 7, 0), "The missing summon lost its later hit.");
+        Expect(save.KeepsSummonLoss("Nest", path, 5, 1), "The missing summon lost a later phase's hit.");
+        save.TickSummons();
+        Expect(save.TakenSummonWords.Count == 0, "A missing summon took its snapshot.");
+        OwnCreatures.Summons[("Nest", path)] = new UnityEngine.GameObject();
+        save.TickSummons();
+        Expect(save.TakenSummonWords.Count == 0, "A summon without a health component took its snapshot.");
+        OwnCreatures.Summons[("Nest", path)] = health.gameObject;
+        if (!path.Contains('|')) {
+            OwnLosses.TakeOwedToSummon(health, path);
+        }
+        save.TickSummons();
+        health.hasStarted = true;
+        OwnLosses.UpdateStarting();
+        save.TickSummons();
+        Expect(health.hp == 43, $"Queued snapshots and losses on {path}: expected 43, got {health.hp}.");
+        OwnLosses.TakeSet(health, 1, 80, "phase 2");
+        Expect(health.hp == 75, "The summon did not keep its next phase's hit.");
     }
 
     private static void LossBetweenStartAndUpdate() {

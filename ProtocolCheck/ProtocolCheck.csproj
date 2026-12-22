@@ -44,6 +44,7 @@
         <Compile Include="../SSMP/Game/Client/Save/PatrolSnapshot.cs" Link="PatrolSnapshot.cs"/>
         <Compile Include="../SSMP/Game/Client/Entity/SceneAuthority.cs" Link="SceneAuthority.cs"/>
         <Compile Include="../SSMP/Game/Client/Entity/OwnLosses.cs" Link="OwnLosses.cs"/>
+        <Compile Include="../SSMP/Game/Client/Save/CoopSave.OwnSummons.cs" Link="CoopSave.OwnSummons.cs"/>
         <Compile Include="../SSMP/Networking/Packet/SceneReentryOrder.cs" Link="SceneReentryOrder.cs"/>
     </ItemGroup>
 

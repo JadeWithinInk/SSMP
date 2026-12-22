@@ -33,11 +33,11 @@ internal partial class CoopSave {
     /// </summary>
     private const ushort OwnMadePart = 18;
 
-    /// <summary>
-    /// The words of the scene host's game of the summons that are not made here yet, or have not started, by their
-    /// places, as they came (see <see cref="KeepsSummonWord"/>).
-    /// </summary>
-    private readonly Dictionary<string, List<(ClientPlayerData Player, CoopSaveUpdate Word)>> _summonWords = new();
+    private sealed record SummonWord(ClientPlayerData Player, CoopSaveUpdate Word) {
+        public List<(int Amount, ushort Sets)>? Losses;
+    }
+
+    private readonly Dictionary<(string Scene, string Place), List<SummonWord>> _summonWords = new();
 
     /// <summary>
     /// Keeps a word of the scene host's game of a summon, or of a part of one, that is not made here yet, as its maker
@@ -53,29 +53,46 @@ internal partial class CoopSave {
         }
 
         var place = update.ObjectPath;
-        if (!_summonWords.ContainsKey(place) && OwnCreatures.Find(update.Scene, place) is { } found &&
-            HasStarted(found, update)) {
-            return false;
-        }
+        var key = (update.Scene, place);
+        if (!_summonWords.TryGetValue(key, out var words)) {
+            if (CanTakeSummonWord(update)) {
+                return false;
+            }
 
-        if (!_summonWords.TryGetValue(place, out var words)) {
             words = [];
-            _summonWords[place] = words;
+            _summonWords[key] = words;
             Logger.Info(
                 $"[Own creatures] {player.Username}'s game told of '{place}', a summon that is not made or not " +
                 "started here yet, and the word waits for it"
             );
         }
 
-        words.Add((player, update));
+        words.Add(new SummonWord(player, update));
         return true;
     }
 
-    /// <summary>
-    /// Whether the state machine of a summon, or of a part of one, that a word is of has started, or the first of the
-    /// object, for a word of no state machine.
-    /// </summary>
-    private static bool HasStarted(GameObject thing, CoopSaveUpdate update) {
+    internal bool KeepsSummonLoss(string scene, string place, int amount, ushort sets) {
+        if (amount == 0 || !_summonWords.TryGetValue((scene, place), out var words) ||
+            words.FindLast(pending => IsSummonSnapshot(pending.Word)) is not { } snapshot) {
+            return false;
+        }
+
+        (snapshot.Losses ??= []).Add((amount, sets));
+        return true;
+    }
+
+    private static bool IsSummonSnapshot(CoopSaveUpdate update) =>
+        update.PartCount == OwnSetPart && update.FsmName.Length == 0 && update.StateName.Length == 0;
+
+    private static bool CanTakeSummonWord(CoopSaveUpdate update) {
+        if (IsSummonSnapshot(update)) {
+            return OwnCreatures.FindPath(update.Scene, update.ObjectPath)?.GetComponent<HealthManager>() != null;
+        }
+
+        if (OwnCreatures.Find(update.Scene, update.ObjectPath) is not { } thing) {
+            return false;
+        }
+
         var machine = update.FsmName.Length > 0
             ? MachineKeys.FindOn(thing, update.FsmName)
             : thing.GetComponent<PlayMakerFSM>();
@@ -91,19 +108,29 @@ internal partial class CoopSave {
             return;
         }
 
-        foreach (var place in _summonWords.Keys.ToList()) {
-            var words = _summonWords[place];
-            var first = words[0].Word;
-            if (OwnCreatures.Find(first.Scene, place) is not { } found || !HasStarted(found, first)) {
+        foreach (var key in _summonWords.Keys.ToList()) {
+            var words = _summonWords[key];
+            if (!CanTakeSummonWord(words[0].Word)) {
                 continue;
             }
 
-            _summonWords.Remove(place);
+            _summonWords.Remove(key);
             Logger.Info(
-                $"[Own creatures] '{place}' is made and started here, and takes {words.Count} word(s) that waited"
+                $"[Own creatures] '{key.Place}' is ready to resume {words.Count} queued word(s)"
             );
-            foreach (var (player, word) in words) {
-                OnOwnCreature(player, word);
+            foreach (var pending in words) {
+                OnOwnCreature(pending.Player, pending.Word);
+                if (pending.Losses == null) {
+                    continue;
+                }
+
+                if (_summonWords.TryGetValue(key, out var waiting)) {
+                    waiting[^1].Losses = pending.Losses;
+                } else if (OwnCreatures.FindPath(key.Scene, key.Place)?.GetComponent<HealthManager>() is { } health) {
+                    foreach (var (amount, sets) in pending.Losses) {
+                        OwnLosses.TakeOff(health, amount, sets);
+                    }
+                }
             }
         }
     }

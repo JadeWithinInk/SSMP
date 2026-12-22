@@ -475,6 +475,7 @@ internal partial class CoopHits {
     internal event Action<HealthManager, CoopHitUpdate, bool>? SilkDownstrike;
     internal Func<DamageEnemies, HealthManager, NailContact?>? SampleNail { private get; set; }
     internal Action<HealthManager, CoopHitUpdate, NailContact?>? NailWound { private get; set; }
+    internal Func<string, string, int, ushort, bool>? KeepsSummonLoss { private get; set; }
 
     private static HealthManager NailHealth(HealthManager part) {
         var owner = OwnCreatures.OwningHealth(part);
@@ -861,7 +862,8 @@ internal partial class CoopHits {
         var target = FindPlace(update);
         if (target == null) {
             // What a summon lost there before it is made here it loses here too
-            if (update.Took != 0 && OwnCreatures.IsSummonPlace(update.Path)) {
+            if (update.Took != 0 && OwnCreatures.IsSummonPlace(update.Path) &&
+                KeepsSummonLoss?.Invoke(update.Scene, update.Path, update.Took, update.Sets) != true) {
                 OwnLosses.OweToSummon(update.Path, update.Took, update.Sets);
             }
 
@@ -883,7 +885,8 @@ internal partial class CoopHits {
 
         // One that is not out here yet loses what it lost there all the same
         if (component is Behaviour { isActiveAndEnabled: false }) {
-            if (component is HealthManager notOut && OwnCreatures.OwningHealth(notOut) != null) {
+            if (component is HealthManager notOut && OwnCreatures.OwningHealth(notOut) != null &&
+                KeepsSummonLoss?.Invoke(update.Scene, update.Path, update.Took, update.Sets) != true) {
                 OwnLosses.TakeOff(notOut, update.Took, update.Sets);
             }
 
