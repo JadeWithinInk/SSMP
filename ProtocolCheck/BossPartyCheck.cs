@@ -11,6 +11,9 @@ using production::SSMP.Networking.Packet.Data;
 using production::SSMP.Networking.Packet.Update;
 using production::SSMP.Networking.Server;
 using production::SSMP.Util;
+using TestQuickAction = SSMP.Networking.Packet.Data.QuickAction;
+using TestSave = SSMP.Game.Client.Save.CoopSave;
+using TestSaveUpdate = SSMP.Networking.Packet.Data.CoopSaveUpdate;
 
 namespace ProtocolCheck;
 
@@ -24,11 +27,239 @@ internal static partial class CoopEventOrderCheck {
     internal static void RunBossParty() {
         CheckTriggerAndIntro();
         foreach (var legacy in new[] { false, true }) {
+            CheckBossLoad(legacy, LoadExit.NoFightComplete);
+            CheckBossLoad(legacy, LoadExit.NoFightPrepareFailed);
+            CheckBossLoad(legacy);
+            CheckBossLoad(legacy, leaveTogether: true);
+            CheckBossLoad(legacy, steel: true);
+            CheckBossLoad(legacy, LoadExit.PrepareFailed);
+            CheckBossLoad(legacy, LoadExit.HostTimeout);
+            CheckBossLoad(legacy, LoadExit.Disconnect);
+            CheckBossLoad(legacy, LoadExit.LoadTimeout, leaveTogether: true, steel: true);
             CheckBossLobby(legacy);
             CheckBossLobby(legacy, mixedProgress: true);
             CheckBossLobby(legacy, mixedProgress: true, priorArenaWin: true);
         }
-        Console.WriteLine("Boss party passed: three players, trigger roster, deferred login, combat isolation, targeted intro, scene handoff and checkpoint regroup.");
+        Console.WriteLine("Boss party passed: trigger roster, deferred login, combat isolation, targeted intro, scene handoff, checkpoint regroup and quick load.");
+    }
+
+    private enum LoadExit { Complete, PrepareFailed, HostTimeout, Disconnect, LoadTimeout, NoFightComplete, NoFightPrepareFailed }
+
+    private static void CheckBossLoad(bool legacy, LoadExit exit = LoadExit.Complete, bool leaveTogether = false, bool steel = false) {
+        const string scene = "arena";
+        var packets = new PacketManager();
+        var network = new NetServer(packets);
+        var players = new ConcurrentDictionary<ushort, ServerPlayerData>();
+        var server = CreateTestServer(network, packets, players);
+        server.Initialize();
+        var links = (ConcurrentDictionary<ushort, NetServerClient>) FindField(network, "_clientsById").GetValue(network)!;
+        using var a = Add("host");
+        using var b = Add("guest");
+        var host = new TestSave(0) {
+            State = "host", HoldBossLobbyForLoad = server.HoldBossLobbyForLoad, SteelProtectionEnabled = () => steel
+        };
+        var guest = new TestSave(1) { State = "guest", SteelProtectionEnabled = () => steel };
+        var team = new[] { host, guest };
+        host.Connect(guest);
+        guest.Connect(host);
+        host.QuickSaveNow();
+        QuickSaveSessionCheck.Pump(team);
+        Require(host.QuickSlotLabel().Length > 0, "The pre-fight checkpoint must exist.");
+        using var late = Add("late", waiting: true);
+        if (exit is LoadExit.NoFightComplete or LoadExit.NoFightPrepareFailed) {
+            var arrivals = 0;
+            var hostPackets = (PacketManager) FindField(a, "_packets").GetValue(a)!;
+            hostPackets.RegisterClientUpdatePacketHandler<PlayerConnect>(ClientUpdatePacketId.PlayerConnect, player => {
+                Require(player.Id == late.Link.Id, "The host received an unexpected newcomer.");
+                arrivals++;
+                host.Connect(new TestSave(player.Id), loaded: false);
+            });
+            guest.RejectPreparation = exit == LoadExit.NoFightPrepareFailed;
+            host.QuickLoadNow();
+            var acknowledgement = guest.RejectPreparation ? null : WaitForGuest();
+            var joining = Login(late, "late");
+            using var timedOut = Add("timedout", waiting: true);
+            Require(Login(timedOut, "timedout").WaitingForBoss && links.TryRemove(timedOut.Link.Id, out _),
+                "A third player's transport must be gone before the lobby releases it.");
+            if (exit == LoadExit.NoFightComplete) {
+                using var leaving = Add("leaving", waiting: true);
+                Require(Login(leaving, "leaving").WaitingForBoss, "A second newcomer bypassed the load.");
+                var party = FindField(server, "_bossParty").GetValue(server)!;
+                bool? locked = null;
+                var transport = (CapturingTransport) leaving.Link.TransportClient;
+                transport.AfterWrite = () => locked = Monitor.IsEntered(party);
+                SetField(leaving.Link.UpdateManager, "_isUpdating", true);
+                leaving.Client.SetPlayerDisconnect();
+                SendBossPackets(network, leaving);
+                Require(locked == false && !links.ContainsKey(leaving.Link.Id),
+                    $"Closing a waiting connection must release the party lock before stopping updates (held={locked}).");
+            }
+            a.ReceiveState();
+            host.Tick();
+            Require(host.Connected && host.QuickBusy && joining.WaitingForBoss && players.Count == 2 && arrivals == 0,
+                $"A newcomer interrupted ordinary F9 (arrivals: {arrivals}, players: {players.Count}, host connected: {host.Connected}, busy: {host.QuickBusy}).");
+            if (acknowledgement != null) host.Receive(guest, acknowledgement);
+            QuickSaveSessionCheck.Pump(team);
+            Require(!players.ContainsKey(timedOut.Link.Id), "A detached waiting connection was admitted during timeout.");
+            Invoke("OnClientTimeout", timedOut.Link);
+            a.ReceiveState();
+            Require(team.All(p => p.Connected && !p.QuickBusy) && (host.Epoch == 0) == guest.RejectPreparation &&
+                arrivals == 1 && !joining.WaitingForBoss && joining.PlayerInfos.Count == 2 && players.ContainsKey(late.Link.Id),
+                "Ordinary F9 must release the newcomer once, after completion or preparation failure.");
+            return;
+        }
+        var request = new BossRoomUpdate {
+            Kind = BossRoomUpdateKind.RequestParty, SceneName = scene, Visit = 1, Path = "Boss Scene", Peers = [b.Link.Id]
+        };
+        Request();
+        b.ReceiveState();
+        var fight = a.Boss.Single().Fight;
+        Require(fight != 0 && b.Boss.Single().Fight == fight, "Both players must start the original fight.");
+        var info = Login(late, "late");
+        Require(info.WaitingForBoss && players.Count == 2, "The late player should be ready in the lobby.");
+
+        guest.RejectPreparation = true;
+        host.QuickLoadNow();
+        if (exit == LoadExit.PrepareFailed) {
+            Leave(a);
+            Leave(b);
+            Require(host.QuickBusy && info.WaitingForBoss && players.Count == 2, "Clearing the room changed the team during preparation.");
+            QuickSaveSessionCheck.Pump(team);
+            Require(!host.QuickBusy && host.Epoch == 0 && players.ContainsKey(late.Link.Id),
+                "A preparation failure kept the ready player waiting in an empty arena.");
+            return;
+        }
+        QuickSaveSessionCheck.Pump(team);
+        guest.RejectPreparation = false;
+        Require(!host.QuickBusy && host.Epoch == 0 && info.WaitingForBoss, "A failed preparation interrupted the original fight.");
+        Leave(a);
+        Enter(a, 2);
+        Require(a.Boss.Count == 2 && a.Boss.Last().Fight == fight && a.Boss.Last().Visit == 2,
+            "An ordinary re-entry must still resume the fight.");
+        a.Boss.Clear();
+        b.Boss.Clear();
+        if (steel) {
+            a.Client.SetBossRoomUpdate(new BossRoomUpdate {
+                Kind = BossRoomUpdateKind.PartyFinished, SceneName = scene, Visit = 2, Fight = fight, Path = request.Path
+            });
+            SendBossPackets(network, a);
+            host.ReceiveFatalHit();
+            QuickSaveSessionCheck.Pump(team);
+            host.SteelLoad(host.SteelCheckpoint());
+        } else {
+            host.QuickLoadNow();
+        }
+        var loaded = WaitForGuest();
+        Require(!((BossParty) FindField(server, "_bossParty").GetValue(server)!).TracksVisits,
+            "A committed load retained a live fight or a completed visit.");
+        if (exit is LoadExit.HostTimeout or LoadExit.Disconnect) {
+            using var another = Add("another", waiting: true);
+            Require(Login(another, "another").WaitingForBoss && players.Count == 2,
+                "A connection during restore joined the snapshot after the fight was cleared.");
+            if (exit == LoadExit.HostTimeout) {
+                Invoke("OnClientTimeout", a.Link);
+            } else {
+                host.LoseConnection();
+            }
+            Require(players.ContainsKey(late.Link.Id) && players.ContainsKey(another.Link.Id),
+                "The lobby remained locked after losing the host.");
+            return;
+        }
+        Leave(a);
+        if (leaveTogether) Leave(b);
+        Enter(a, 3);
+        if (!leaveTogether) Leave(b);
+        Enter(b, 2);
+        Require(a.Boss.Count == 0 && b.Boss.Count == 0,
+            $"A quick load resumed fight {fight} without a trigger (host: {a.Boss.Count}, guest: {b.Boss.Count}).");
+        Require(info.WaitingForBoss && players.Count == 2, "The ready lobby player joined before the team finished loading.");
+        request.Visit = 3;
+        Request();
+        Require(a.Boss.Count == 0, "A start request slipped through while the checkpoint was loading.");
+        if (exit == LoadExit.LoadTimeout) {
+            UnityEngine.Time.realtimeSinceStartup += 91;
+            host.Tick();
+            Require(host.SteelPending && !host.QuickBusy && players.ContainsKey(late.Link.Id),
+                "An aborted Steel Soul load must release the lobby without resolving the death.");
+            return;
+        }
+        host.Receive(guest, loaded);
+        Require(!host.QuickBusy && players.ContainsKey(late.Link.Id) && !info.WaitingForBoss && info.PlayerInfos.Count == 2,
+            "The ready player needs a fresh roster once the host has all load acknowledgements.");
+        QuickSaveSessionCheck.Pump(team);
+        Require(team.All(p => p.Connected && !p.QuickBusy && !p.SteelPending), "The team did not finish restoring.");
+        Request();
+        Require(a.Boss.Count == 0, "The pre-load roster was accepted without the newly admitted player.");
+        Enter(late, 1);
+        request.Peers = [b.Link.Id, late.Link.Id];
+        Request();
+        var next = a.Boss.Single().Fight;
+        Require(next != 0 && next != fight, "Regrouping must start a fresh fight.");
+        server.BeginQuickEpoch(host.Epoch, [b.Link.Id]);
+        Leave(a);
+        Enter(a, 4);
+        Require(a.Boss.Count == 2 && a.Boss.Last().Fight == next, "Repeating the same epoch erased a newer fight.");
+
+        TestSaveUpdate WaitForGuest() {
+            TestSaveUpdate? reply = null;
+            QuickSaveSessionCheck.Pump(team, (sender, packet) => {
+                if (sender == host && (TestQuickAction) packet.Part == TestQuickAction.Commit) {
+                    server.BeginQuickEpoch(packet.Key, [b.Link.Id]);
+                    a.Client.BeginQuickEpoch(packet.Key);
+                    b.Client.BeginQuickEpoch(packet.Key);
+                }
+                if (sender == guest && (TestQuickAction) packet.Part == TestQuickAction.Loaded) {
+                    reply = packet;
+                    return false;
+                }
+                return true;
+            });
+            Require(reply != null && host.QuickBusy && host.Epoch != 0 && host.Epoch == guest.Epoch,
+                "The load must wait for the last acknowledgement.");
+            return reply!;
+        }
+
+        void Request() {
+            a.Client.SetBossRoomUpdate(request);
+            SendBossPackets(network, a);
+            a.ReceiveState();
+        }
+
+        void Invoke(string method, params object[] args) => typeof(ServerManager)
+            .GetMethod(method, BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(server, args);
+
+        ServerInfo Login(PausePeer peer, string name) {
+            var result = new ServerInfo();
+            Invoke("OnConnectionRequest", peer.Link, new ClientInfo {
+                Username = name, AuthKey = name, HandshakeVersion = ModVersion.HandshakeVersion
+            }, result);
+            peer.Client.SetBossRoomUpdate(new BossRoomUpdate { Kind = BossRoomUpdateKind.LobbyReady });
+            SendBossPackets(network, peer);
+            return result;
+        }
+
+        PausePeer Add(string name, bool waiting = false) {
+            var peer = new PausePeer(legacy, packets, name);
+            links[peer.Link.Id] = peer.Link;
+            peer.Link.IsRegistered = true;
+            if (!waiting) {
+                players[peer.Link.Id] = new ServerPlayerData(peer.Link.Id, name, name, name) {
+                    CurrentScene = scene, RoomsEntered = 1, ConnectionToken = peer.Link.ConnectionToken
+                };
+            }
+            return peer;
+        }
+
+        void Leave(PausePeer peer) {
+            peer.Client.SetLeftScene(scene);
+            SendBossPackets(network, peer);
+        }
+
+        void Enter(PausePeer peer, uint visit) {
+            peer.Client.SetEnterSceneData(scene, new(2, 3), false, 0, visit);
+            SendBossPackets(network, peer);
+            peer.ReceiveState();
+        }
     }
 
     private static void CheckTriggerAndIntro() {
@@ -182,7 +413,7 @@ internal static partial class CoopEventOrderCheck {
         Require(players.Values.Any(p => p.CurrentScene == scene && p.IsSceneHost) && !players.ContainsKey(late.Link.Id),
             "Scene host transfer must retain the fight roster.");
 
-        Invoke("OnClientTimeout", b.Link.Id);
+        Invoke("OnClientTimeout", b.Link);
         using var reconnect = Add("rejoin", null);
         var rejoin = Login(reconnect, "guest");
         Require(rejoin.WaitingForBoss, "The same identity returning through last-room login bypassed the live fight.");
@@ -212,7 +443,9 @@ internal static partial class CoopEventOrderCheck {
             links[peer.Link.Id] = peer.Link;
             peer.Link.IsRegistered = true;
             if (room != null) {
-                players[peer.Link.Id] = new ServerPlayerData(peer.Link.Id, name, name, name) { CurrentScene = room, RoomsEntered = 1 };
+                players[peer.Link.Id] = new ServerPlayerData(peer.Link.Id, name, name, name) {
+                    CurrentScene = room, RoomsEntered = 1, ConnectionToken = peer.Link.ConnectionToken
+                };
             }
             return peer;
         }
@@ -229,18 +462,20 @@ internal static partial class CoopEventOrderCheck {
             peer.ReceiveState();
         }
 
-        void Send(PausePeer peer) {
-            Flush(peer.Client);
-            foreach (var frame in OvertakeAndDuplicate(peer.Uplink.Frames)) {
-                byte[]? leftover = null;
-                var raw = PacketManager.HandleReceivedData(frame, frame.Length, ref leftover);
-                typeof(NetServer).GetMethod("HandleClientPackets", BindingFlags.Instance | BindingFlags.NonPublic)!
-                    .Invoke(network, [peer.Link, raw]);
-            }
-            peer.Uplink.Frames.Clear();
-        }
+        void Send(PausePeer peer) => SendBossPackets(network, peer);
 
         void Invoke(string method, params object[] args) => typeof(ServerManager)
             .GetMethod(method, BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(server, args);
+    }
+
+    private static void SendBossPackets(NetServer network, PausePeer peer) {
+        Flush(peer.Client);
+        foreach (var frame in OvertakeAndDuplicate(peer.Uplink.Frames)) {
+            byte[]? leftover = null;
+            var raw = PacketManager.HandleReceivedData(frame, frame.Length, ref leftover);
+            typeof(NetServer).GetMethod("HandleClientPackets", BindingFlags.Instance | BindingFlags.NonPublic)!
+                .Invoke(network, [peer.Link, raw]);
+        }
+        peer.Uplink.Frames.Clear();
     }
 }

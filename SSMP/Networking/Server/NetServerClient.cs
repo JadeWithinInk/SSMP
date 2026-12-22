@@ -29,7 +29,8 @@ internal class NetServerClient : IDisposable {
     /// Concurrent dictionary for the set of IDs that are used. We use a dictionary because there is no
     /// standard implementation for a concurrent set.
     /// </summary>
-    private static readonly ConcurrentDictionary<ushort, byte> UsedIds = new();
+    private static readonly ConcurrentDictionary<ushort, object> UsedIds = new();
+    internal object ConnectionToken { get; } = new();
 
     /// <summary>
     /// The last ID that was assigned.
@@ -81,7 +82,7 @@ internal class NetServerClient : IDisposable {
     public NetServerClient(IEncryptedTransportClient transportClient, PacketManager packetManager) {
         TransportClient = transportClient;
 
-        Id = GetId();
+        Id = GetId(ConnectionToken);
 
         UpdateManager = new ServerUpdateManager {
             TransportClient = transportClient
@@ -96,7 +97,9 @@ internal class NetServerClient : IDisposable {
     /// Disconnect the client from the server.
     /// </summary>
     private void Disconnect() {
-        UsedIds.TryRemove(Id, out _);
+        lock (IdLock) {
+            if (UsedIds.TryGetValue(Id, out var owner) && owner == ConnectionToken) UsedIds.TryRemove(Id, out _);
+        }
 
         UpdateManager.StopUpdates();
         ChunkSender.Stop();
@@ -137,14 +140,14 @@ internal class NetServerClient : IDisposable {
     /// a co-op update that goes to every player (<see cref="SSMP.Networking.Packet.Data.CoopTargets.Everyone"/>).
     /// </summary>
     /// <returns>An unused ID.</returns>
-    private static ushort GetId() {
+    private static ushort GetId(object owner) {
         lock (IdLock) {
             ushort newId;
             do {
                 newId = _lastId++;
             } while (UsedIds.ContainsKey(newId) || newId == SSMP.Networking.Packet.Data.CoopTargets.Everyone);
 
-            UsedIds[newId] = 0;
+            UsedIds[newId] = owner;
             return newId;
         }
     }

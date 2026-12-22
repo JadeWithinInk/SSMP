@@ -6,9 +6,10 @@ namespace ProtocolCheck;
 
 internal static class TwinCocoonCheck {
     internal static void Run() {
+        NativeEvasion();
         SharedShield();
         var cast = new TwinCocoon();
-        var contact = new object();
+        var contact = new EnemyHit(new object());
         bool Block() => cast.Block(contact, 1f, true, out _);
         cast.Start(7);
         cast.Arm(6, true);
@@ -16,7 +17,7 @@ internal static class TwinCocoonCheck {
         cast.Arm(7, true);
         Require(cast.Block(contact, 1f, true, out var spent) && spent &&
             cast.Block(contact, 1.01f, true, out spent) && !spent, "Repeated contact charged two blocks.");
-        cast.Activate(contact);
+        cast.Activate(contact.Source);
         cast.Arm(7, true);
         Require(!cast.Block(contact, 1.02f, true, out _), "A reactivated attack reused the spent shield.");
         Require(cast.Finish(false, 2, 5, 8, 1f) == ComboAction.Heal && cast.Finish(false, 5, 8, 8, 1f) == null,
@@ -69,34 +70,73 @@ internal static class TwinCocoonCheck {
         cast.Clear();
         Require(!Block() && cast.End(15, true, true, 7, 8, 12.5f) == (false, false),
             "A room reset kept a shield or pending award.");
-        Console.WriteLine("Twin cocoon passed: one shield, real healing, late pairing, overflow and cancellation.");
+        Console.WriteLine("Twin cocoon passed: evasion, one shield, healing, late pairing, overflow and cancellation.");
+    }
+
+    private static void NativeEvasion() {
+        var projectile = new EnemyHit(new object());
+        var body = new EnemyHit(new object(), Body: true);
+        var cast = new TwinCocoon();
+        foreach (var (avoided, damaging) in new[] {
+            (projectile with { Evading = true }, projectile),
+            (projectile with { ShadowDashing = true }, projectile with { WhipLashing = true }),
+            (body with { ShadowDashing = true }, body),
+            (body with { WhipLashing = true }, body with { Evading = true }),
+            (projectile with { DownspikeSteps = 1 }, projectile with { DownspikeSteps = 1, NoBounceCooldown = true })
+        }) {
+            cast.Clear();
+            cast.Start(17);
+            cast.Arm(17, true);
+            Require(cast.Finish(false, 2, 5, 8, 1f) == ComboAction.Heal, "The faster binder did not heal.");
+            Require(!cast.Block(avoided, 1.01f, true, out var spent) && !spent &&
+                cast.ShieldSerial == 17 && !cast.SameContact(avoided.Source),
+                $"Native evasion consumed the shared shield or cached the hit: {avoided}.");
+            Require(cast.Block(damaging, 1.02f, true, out spent) && spent &&
+                !cast.Block(avoided, 1.03f, true, out spent) && !spent &&
+                cast.Block(damaging, 1.035f, true, out spent) && !spent &&
+                !cast.Block(damaging with { Source = new object() }, 1.04f, true, out spent) && !spent,
+                $"The next damaging contact did not consume exactly one shield: {damaging}.");
+        }
     }
 
     private static void SharedShield() {
         var a = new TwinCocoon();
         var b = new TwinCocoon();
+        var hit = new EnemyHit(new object());
+        var key = Guid.NewGuid();
+        var live = new ComboShow(key, ComboForm.Cocoon, ComboPhase.Live, 0, 3, ComboWire.Self,
+            11, 12, default, default, default, default, 1.45f, 3f);
+        var first = new ComboInput(ComboAction.Bind, 1, 11, .1f, default, true);
+        var second = new ComboInput(ComboAction.Bind, 2, 12, .6f, default, false);
+        var pair = new ComboPair(new(live.First, first, first.Time), new(live.Second, second, second.Time), live.Form);
         a.Start(11);
         b.Start(12);
         a.Arm(11, true);
         b.Arm(12, true);
-        Require(b.Block(new object(), 1, false, out var spent) && spent, "Second player could not block.");
+        Require(a.Finish(false, 2, 5, 8, .9f) == ComboAction.Heal &&
+            pair.A.Apply(first with { Action = ComboAction.Heal, Time = .9f }) && b.Binding &&
+            !a.Block(hit with { Evading = true }, .95f, false, out var spent) && !spent && a.ShieldSerial == 11,
+            "The faster binder claimed a shield while evading.");
+        Require(b.Block(hit, 1, false, out spent) && spent, "Second player could not block.");
+        var request = second with { Action = ComboAction.Block, Time = 1, CocoonToken = key };
+        Require(pair.TryBlock(live, live.Second, request) is { Mask: 2 } blocked &&
+            pair.TryBlock(blocked, live.Second, request) == null &&
+            pair.TryBlock(blocked, live.First, request with { Run = first.Run, Serial = first.Serial }) == null,
+            "The host lost the partner's block or approved a second one.");
         a.Arm(11, false);
         a.Arm(11, true);
-        Require(!a.Block(new object(), 1, false, out _), "A stale update rearmed the partner.");
+        Require(!a.Block(hit, 1, false, out _), "A stale update rearmed the partner.");
         a.Start(13);
         a.Arm(13, true);
         a.Finish(false, 2, 5, 8, 1.1f);
-        Require(a.Block(new object(), 1.2f, false, out var used) && used,
+        Require(a.Block(hit, 1.2f, false, out var used) && used,
             "The faster binder lost protection before the shared cocoon opened.");
         a.Start(14);
         a.Arm(14, true);
         a.Finish(false, 2, 5, 8, 1.3f);
         Require(a.End(14, true, false, 5, 8, 1.4f).Heal && !a.HasProtection,
             "A shield outlived the joint reward.");
-        var key = Guid.NewGuid();
         var claim = new CocoonClaim(key, 12, 2, 5f);
-        var live = new ComboShow(key, ComboForm.Cocoon, ComboPhase.Live, 0, 3, ComboWire.Self,
-            11, 12, default, default, default, default, 1.45f, 3f);
         Require(claim.Result(live) == null && claim.Result(live with { Mask = 2 }) == true &&
             claim.Result(live with { Mask = 1 }) == false && claim.Result(live with { Phase = ComboPhase.Stop }) == false &&
             claim.Result(live with { Token = Guid.NewGuid(), Mask = 2 }) == null &&

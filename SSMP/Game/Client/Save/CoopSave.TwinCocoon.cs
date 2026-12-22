@@ -160,13 +160,13 @@ internal partial class CoopSave {
                 (flags & DamagePropertyFlags.Self) != 0 ||
                 hero != HeroController.SilentInstance || source == null || !ComboReady || _aidCast != null ||
                 !source.TryGetComponent<DamageHero>(out var hit) || !hit.isActiveAndEnabled || hit.damageDealt != amount ||
-                hit.hazardType != hazard || !hero.CanTakeDamage() || hero.damageMode != DamageMode.FULL_DAMAGE ||
-                hero.IsParrying() || hero.WillDoBellBindHit() ||
+                hit.hazardType != hazard || !CanHurtHero(hero) ||
                 _twin.Binding && !hero.cState.isBinding && _twinBind?.Variables.FindFsmBool("Is Binding") is not { Value: true })
                 return false;
             var now = Time.unscaledTime;
             var serial = _twin.ShieldSerial;
-            if (!_twin.Block(hit, now, _guardActivationHook != null, out var spent)) return false;
+            var contact = ReadEnemyHit(hero, source, hit);
+            if (!_twin.Block(contact, now, _guardActivationHook != null, out var spent)) return false;
             if (!spent) return true;
             var accepted = false;
             try {

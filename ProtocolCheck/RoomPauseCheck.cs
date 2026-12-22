@@ -61,7 +61,9 @@ internal static partial class CoopEventOrderCheck {
         using var host = AddPeer();
         using var guest = AddPeer();
         players[host.Link.Id] = new ServerPlayerData(host.Link.Id, "host", "host", "host") { CurrentScene = "arena" };
-        players[guest.Link.Id] = new ServerPlayerData(guest.Link.Id, "guest", "guest", "guest") { CurrentScene = "bench" };
+        players[guest.Link.Id] = new ServerPlayerData(guest.Link.Id, "guest", "guest", "guest") {
+            CurrentScene = "bench", ConnectionToken = guest.Link.ConnectionToken
+        };
 
         using (var previous = AddPeer()) {
             var rejected = new ServerInfo();
@@ -97,7 +99,7 @@ internal static partial class CoopEventOrderCheck {
         ExpectState(new RoomPauseState(4, false), "A guest must be able to resume a pause started by the host.", host, guest, joiner);
         Toggle(guest);
         ExpectState(new RoomPauseState(5, true), "The guest must be able to pause again after resuming.", host, guest, joiner);
-        InvokeServer("OnClientTimeout", guest.Link.Id);
+        InvokeServer("OnClientTimeout", guest.Link);
         Require(!players.ContainsKey(guest.Link.Id), "The initiating guest did not disconnect.");
         Toggle(joiner);
         ExpectState(new RoomPauseState(6, false), "A remaining guest must be able to resume after the initiator disconnects.", host, joiner);

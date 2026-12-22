@@ -41,6 +41,11 @@ internal abstract partial class ServerManager {
         var host = _playerData.Values.FirstOrDefault(IsRoomHost);
         if (host != null) {
             _netServer.BeginQuickEpoch(epoch, guests.Append(host.Id), id => {
+                if (id == host.Id) {
+                    lock (_bossParty) {
+                        _bossParty.Clear();
+                    }
+                }
                 if (_playerData.TryGetValue(id, out var player)) player.ResetSpatialState();
             });
         }
@@ -252,8 +257,12 @@ internal abstract partial class ServerManager {
 
             RegisterPacketHandlers();
 
-            // Start server again with given port
-            _netServer.Start(port, transportServer);
+            try {
+                _netServer.Start(port, transportServer);
+            } catch {
+                DeregisterPacketHandlers();
+                throw;
+            }
         }
     }
 
@@ -285,6 +294,7 @@ internal abstract partial class ServerManager {
 
     private void ClearRoom() {
         lock (_bossParty) {
+            _quickLoad = null;
             _waitingForBoss.Clear();
             _bossParty.Clear();
         }
@@ -339,7 +349,7 @@ internal abstract partial class ServerManager {
         }
 
         if (playerData.CurrentScene.Length != 0 && playerData.AcceptDeparture(playerEnterScene.OriginalOrder)) {
-            HandlePlayerLeaveScene(id, false);
+            HandlePlayerLeaveScene(playerData, false);
         }
 
         PlayerUpdateType superseded;
@@ -348,14 +358,9 @@ internal abstract partial class ServerManager {
                 return;
             }
             if (_bossParty.TracksVisits) {
-                _bossParty.Leave(id, _playerData.Values.Select(SeatOf).ToArray(), false);
+                _bossParty.Leave(id, RemainingSeats(), false);
             }
-            foreach (var (path, number) in _bossParty.Resume(SeatOf(playerData))) {
-                _netServer.GetUpdateManagerForClient(id)?.AddBossRoomUpdateData(new BossRoomUpdate {
-                    Kind = BossRoomUpdateKind.PartyStarted, Visit = playerData.RoomsEntered, Path = path,
-                    SceneName = playerData.CurrentScene, Fight = number
-                });
-            }
+            ResumeParty(playerData);
             ReleaseWaitingPlayers();
         }
         var newSceneName = playerEnterScene.NewSceneName;
@@ -448,7 +453,7 @@ internal abstract partial class ServerManager {
 
         if (playerData.AcceptDeparture(playerLeaveScene.OriginalOrder) &&
             SceneOf(playerData.CurrentScene) == playerLeaveScene.SceneName) {
-            HandlePlayerLeaveScene(id, false);
+            HandlePlayerLeaveScene(playerData, false);
         }
     }
 
@@ -560,15 +565,11 @@ internal abstract partial class ServerManager {
     /// <summary>
     /// Handle a player leaving a scene by transition, disconnect or timeout.
     /// </summary>
-    /// <param name="id">The ID of the player that left the scene.</param>
+    /// <param name="playerData">The player that left the scene.</param>
     /// <param name="disconnected">Whether the player disconnected from the server.</param>
-    /// <param name="timeout">Whether the disconnect was due to connection timeout.</param>
-    private void HandlePlayerLeaveScene(ushort id, bool disconnected, bool timeout = false) {
-        if (!_playerData.TryGetValue(id, out var playerData)) {
-            Logger.Warn($"Handling player leave scene (dc: {disconnected}) for ID {id}, but player is not in mapping");
-            return;
-        }
-
+    private void HandlePlayerLeaveScene(ServerPlayerData playerData, bool disconnected) {
+        var id = playerData.Id;
+        if (!_playerData.TryGetValue(id, out var current) || current != playerData) return;
         var room = playerData.CurrentScene;
         if (!disconnected && room.Length == 0) {
             Logger.Warn($"Handling player leave scene for ID {id}, but there was no last scene registered");
@@ -580,10 +581,10 @@ internal abstract partial class ServerManager {
         if (!disconnected) {
             _netServer.GetUpdateManagerForClient(id)?.ClearPendingSceneRole();
         }
+        var pendingRescue = playerData.PendingRescue != 0;
+        playerData.PendingRescue = 0;
         playerData.CurrentScene = "";
         SendPlayerRoom(id, "");
-
-        var username = playerData.Username;
 
         var scenePlayers = new List<ServerPlayerData>();
         foreach (var (otherId, otherPlayer) in _playerData) {
@@ -599,13 +600,10 @@ internal abstract partial class ServerManager {
         }
 
         var scene = SceneOf(room);
-        foreach (var otherPlayer in scenePlayers) {
-            Logger.Info($"Sending leave scene packet to {otherPlayer.Id}");
-            var updateManager = _netServer.GetUpdateManagerForClient(otherPlayer.Id);
-            if (disconnected) {
-                updateManager?.AddPlayerDisconnectData(id, username, timeout);
-            } else {
-                updateManager?.AddPlayerLeaveSceneData(id, scene);
+        if (!disconnected) {
+            foreach (var otherPlayer in scenePlayers) {
+                Logger.Info($"Sending leave scene packet to {otherPlayer.Id}");
+                _netServer.GetUpdateManagerForClient(otherPlayer.Id)?.AddPlayerLeaveSceneData(id, scene);
             }
         }
 
@@ -618,14 +616,16 @@ internal abstract partial class ServerManager {
             EndRoom(room);
         }
 
-        if (disconnected) {
-            // Now remove the client from the player data mapping
-            _playerData.TryRemove(id, out _);
-        }
         lock (_bossParty) {
-            if (_bossParty.TracksVisits) {
-                _bossParty.Leave(id, _playerData.Values.Select(SeatOf).ToArray(), disconnected);
+            if (disconnected && !((ICollection<KeyValuePair<ushort, ServerPlayerData>>) _playerData)
+                    .Remove(new(id, playerData))) return;
+            if (disconnected && _quickLoad?.Host == playerData) {
+                _quickLoad = null;
             }
+            if (_bossParty.TracksVisits) {
+                _bossParty.Leave(id, RemainingSeats(), disconnected);
+            }
+            if (pendingRescue) ResumeReturnedParty(scene);
             ReleaseWaitingPlayers();
         }
     }
@@ -642,12 +642,21 @@ internal abstract partial class ServerManager {
     /// standing up from here, so a member whose own word is held up on the way does not leave the room going on.
     /// </summary>
     /// <param name="playerData">The player.</param>
-    private void MarkDiedForGood(ServerPlayerData playerData) {
+    /// <param name="report">The rescue keys known to the sender when the last player fell.</param>
+    private void MarkDiedForGood(ServerPlayerData playerData, CoopSaveUpdate report) {
         if (playerData.DiedForGood) {
             return;
         }
 
         playerData.DiedForGood = true;
+        if (playerData.PendingRescue != 0) {
+            lock (_bossParty) {
+                playerData.PendingRescue = 0;
+                _bossParty.Prune(RemainingSeats());
+                ResumeReturnedParty(SceneOf(playerData.CurrentScene));
+                ReleaseWaitingPlayers();
+            }
+        }
         var room = playerData.CurrentScene;
         if (room.Length == 0 || room != SceneOf(room)) {
             Logger.Info($"({playerData.Id}, {playerData.Username}) died for good, in no room that goes on");
@@ -661,19 +670,21 @@ internal abstract partial class ServerManager {
             }
         }
 
-        var alive = inTheRoom.Find(other => !other.DiedForGood && !other.Down);
+        var successor = inTheRoom.Find(other => !other.DiedForGood && !other.Down) ??
+                        inTheRoom.Find(other => !other.DiedForGood && other.Down &&
+                            Client.Save.RescueReport.IsEarlier(report, other.RescueKey, id => id == other.Id));
         Logger.Info(
             $"({playerData.Id}, {playerData.Username}) died for good in '{room}', " +
-            (alive == null
+            (successor == null
                 ? "with nobody on their feet left in it"
-                : $"with ({alive.Id}, {alive.Username}) on their feet in it")
+                : $"with ({successor.Id}, {successor.Username}) still in it, down={successor.Down}")
         );
 
-        if (alive == null) {
-            EndRoom(room);
+        if (successor == null) {
+            EndRoom(room, report);
         } else if (playerData.IsSceneHost) {
             inTheRoom.Add(playerData);
-            HandOverSceneHost(playerData, alive, room, inTheRoom, "died for good");
+            HandOverSceneHost(playerData, successor, room, inTheRoom, "died for good");
         }
     }
 
@@ -685,11 +696,18 @@ internal abstract partial class ServerManager {
     /// the scene that the others come back into.
     /// </summary>
     /// <param name="sceneName">The name of the scene.</param>
-    private void EndRoom(string sceneName) {
+    /// <param name="report">The last player's report, before the waiting teammates confirm their own outcomes.</param>
+    private void EndRoom(string sceneName, CoopSaveUpdate? report = null) {
         var ended = $"{sceneName}{EndedRoomMark}{++_roomsEnded}";
         var names = new List<string>();
         foreach (var player in _playerData.Values) {
             if (player.CurrentScene == sceneName) {
+                var index = report?.Amounts.IndexOf(player.Id) ?? -1;
+                if (player.Down && !player.DiedForGood && player.RescueKey != 0 && report is { Part: 1 } &&
+                    report.Amounts.Count == report.Names.Count && index >= 0 &&
+                    report.Names[index] == Client.Save.SteelRescueTeam.KeyText(player.RescueKey)) {
+                    player.PendingRescue = player.RescueKey;
+                }
                 player.CurrentScene = ended;
                 names.Add(player.Username);
 
@@ -701,7 +719,7 @@ internal abstract partial class ServerManager {
 
         lock (_bossParty) {
             if (_bossParty.Waiting) {
-                _bossParty.Prune(_playerData.Values.Select(SeatOf).ToArray());
+                _bossParty.Prune(RemainingSeats());
                 ReleaseWaitingPlayers();
             }
         }
@@ -709,6 +727,20 @@ internal abstract partial class ServerManager {
             $"Nobody alive is in '{sceneName}' any more, so the room is over: whoever comes in next runs it anew, " +
             $"and {string.Join(", ", names)} go(es) on in it as '{ended}' until they leave"
         );
+    }
+
+    private void RestoreRescuedPlayer(ServerPlayerData player) {
+        var scene = SceneOf(player.CurrentScene);
+        if (scene == player.CurrentScene || player.DiedForGood) return;
+        _netServer.GetUpdateManagerForClient(player.Id)?.ClearPendingSceneRole();
+        player.IsSceneHost = false;
+        player.PendingRescue = 0;
+        player.CurrentScene = scene;
+        SendPlayerRoom(player.Id, scene);
+        OnClientEnterScene(player);
+        lock (_bossParty) {
+            ResumeReturnedParty(scene);
+        }
     }
 
     /// <summary>
@@ -759,22 +791,20 @@ internal abstract partial class ServerManager {
     /// Process a disconnect for the player with the given ID.
     /// </summary>
     /// <param name="id">The ID of the player.</param>
-    /// <param name="timeout">Whether this player timed out or disconnected normally.</param>
-    private void ProcessPlayerDisconnect(ushort id, bool timeout = false) {
+    /// <param name="expired">The original connection when it timed out, otherwise null.</param>
+    private void ProcessPlayerDisconnect(ushort id, NetServerClient? expired = null) {
+        var timeout = expired != null;
+        bool waiting;
+        ServerPlayerData? playerData;
         lock (_bossParty) {
-            if (_waitingForBoss.Remove(id)) {
-                if (!timeout) {
-                    _netServer.OnClientDisconnect(id);
-                }
-                return;
-            }
+            if (expired != null && _waitingForBoss.TryGetValue(id, out var joining) && joining.Client != expired) return;
+            waiting = _waitingForBoss.Remove(id);
+            _playerData.TryGetValue(id, out playerData);
+            if (!waiting && expired != null && playerData?.ConnectionToken != expired.ConnectionToken) return;
         }
-        if (!timeout) {
-            // If this isn't a timeout, then we need to propagate this packet to the NetServer
-            _netServer.OnClientDisconnect(id);
-        }
+        if (!timeout && !_netServer.OnClientDisconnect(id)) return;
 
-        if (!_playerData.TryGetValue(id, out var playerData)) {
+        if (waiting || playerData == null || !_playerData.TryGetValue(id, out var current) || current != playerData) {
             return;
         }
 
@@ -788,6 +818,7 @@ internal abstract partial class ServerManager {
                 continue;
             }
 
+            if (!_playerData.TryGetValue(id, out current) || current != playerData) return;
             _netServer.GetUpdateManagerForClient(idPlayerDataPair.Key)?.AddPlayerDisconnectData(
                 id,
                 username,
@@ -799,7 +830,8 @@ internal abstract partial class ServerManager {
         // is look the player up, so it found nothing, said so and gave up - on every disconnect there has ever been.
         // What it gave up on was handing the scene host to whoever is left, and telling the other player that this one
         // has left the room.
-        HandlePlayerLeaveScene(id, true, timeout);
+        if (!_playerData.TryGetValue(id, out current) || current != playerData) return;
+        HandlePlayerLeaveScene(playerData, true);
 
         try {
             PlayerDisconnectEvent?.Invoke(playerData);
@@ -1099,6 +1131,10 @@ internal abstract partial class ServerManager {
                     playerData.RescueKey = update.Key;
                 }
                 playerData.Down = false;
+                if (update.Kind == CoopSaveUpdateKind.RescueStoodUp && update.Key != 0 &&
+                    update.Key == playerData.PendingRescue) {
+                    RestoreRescuedPlayer(playerData);
+                }
                 break;
 
             // A player who says that nobody is coming has died for good, with nobody left standing who could pull
@@ -1107,7 +1143,7 @@ internal abstract partial class ServerManager {
             // with their coming into the next, which a packet has taken in first, and that room goes on
             case CoopSaveUpdateKind.RescueLost:
                 if (update.Sequence == playerData.RoomsEntered && update.Scene == SceneOf(playerData.CurrentScene)) {
-                    MarkDiedForGood(playerData);
+                    MarkDiedForGood(playerData, update);
                 } else {
                     Logger.Info(
                         $"({id}, {playerData.Username}) said that nobody is coming in '{update.Scene}' (room " +
@@ -1221,6 +1257,7 @@ internal abstract partial class ServerManager {
     /// <param name="serverInfo">The server info instance to modify based on whether the client should be accepted
     /// or not.</param>
     private void OnConnectionRequest(NetServerClient netServerClient, ClientInfo clientInfo, ServerInfo serverInfo) {
+        if (!_netServer.IsCurrent(netServerClient)) return;
         var clientDisplayString = netServerClient.TransportClient.ToDisplayString();
         Logger.Info($"Received connection request from {clientDisplayString}, username: {clientInfo.Username}");
 
@@ -1287,9 +1324,10 @@ internal abstract partial class ServerManager {
             uniqueIdentifier,
             clientInfo.Username,
             clientInfo.AuthKey
-        );
+        ) { ConnectionToken = netServerClient.ConnectionToken };
         lock (_bossParty) {
-            if (_bossParty.Waiting) {
+            if (!_netServer.IsCurrent(netServerClient)) return;
+            if (BossLobbyClosed) {
                 serverInfo.WaitingForBoss = true;
                 serverInfo.PlayerInfos = [];
                 netServerClient.WaitingForBoss = true;
@@ -1379,10 +1417,9 @@ internal abstract partial class ServerManager {
     /// <summary>
     /// Callback method for when a client times out.
     /// </summary>
-    /// <param name="id">The ID of the client.</param>
-    private void OnClientTimeout(ushort id) {
-        // Since the client has timed out, we can formally disconnect them
-        ProcessPlayerDisconnect(id, true);
+    /// <param name="client">The connection that timed out.</param>
+    private void OnClientTimeout(NetServerClient client) {
+        ProcessPlayerDisconnect(client.Id, client);
     }
 
     /// <summary>

@@ -66,14 +66,15 @@ internal sealed class TwinCocoon {
 
     internal bool SameContact(object hit) => ReferenceEquals(_contact, hit);
 
-    internal bool Block(object hit, float now, bool track, out bool spent) {
+    internal bool Block(EnemyHit hit, float now, bool track, out bool spent) {
         spent = false;
-        if (SameContact(hit) && now < _contactUntil) return true;
+        if (hit.Avoided) return false;
+        if (SameContact(hit.Source) && now < _contactUntil) return true;
         if (ShieldSerial == 0) return false;
         ShieldSerial = 0;
         spent = true;
         if (track) {
-            _contact = hit;
+            _contact = hit.Source;
             _contactUntil = now + .12f;
         }
         return true;

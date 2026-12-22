@@ -49,6 +49,7 @@ internal partial class CoopSave {
     }
 
     private QuickRound? _quick;
+    private Action? _releaseBossLobby;
     private string? _quickSavedScene;
     private ulong _quickLastRound;
     private ulong _quickLastCatalog;
@@ -63,6 +64,7 @@ internal partial class CoopSave {
     private float _quickNextCatalogRequest;
 
     internal Action? DisconnectQuickSession { get; set; }
+    internal Func<Action?>? HoldBossLobbyForLoad { get; set; }
     internal Func<string, bool>? HasPendingBossFight { get; set; }
     internal bool QuickIsHost => IsHosting?.Invoke() == true;
     internal bool QuickBusy => _quick != null;
@@ -170,6 +172,7 @@ internal partial class CoopSave {
                 throw new InvalidOperationException(Lang.Pick("Join a co-op game first.", "请先进入联机游戏。"));
             }
 
+            if (load) _releaseBossLobby = HoldBossLobbyForLoad?.Invoke();
             var players = (steelCase == 0 ? _playerData.Values.AsEnumerable() : SteelMembers()).ToArray();
             var keys = new HashSet<string>(players.Select(p => p.SaveKey), StringComparer.Ordinal) { LocalKey };
             if (keys.Count != players.Length + 1 || keys.Contains("")) {
@@ -274,8 +277,7 @@ internal partial class CoopSave {
                 if (older.Host != sender.Id || older.Phase == QuickPhase.Applying && !older.LocalReady) {
                     return;
                 }
-                _quick = null;
-                ReleaseQuickRuntime();
+                ClearQuickRound();
                 if (older.Phase == QuickPhase.Applying) {
                     _netClient.UpdateManager.SetSceneResyncRequest();
                 }
@@ -446,13 +448,24 @@ internal partial class CoopSave {
         if (round.SteelCase != 0 && _steel?.Id == round.SteelCase) CloseHostSteel(round.Id);
     }
 
-    private void ReleaseQuickRound(QuickRound round) {
+    private void ClearQuickRound() {
+        var round = _quick;
         _quick = null;
+        var release = _releaseBossLobby;
+        _releaseBossLobby = null;
+        try {
+            if (round != null) ReleaseQuickRuntime();
+        } finally {
+            release?.Invoke();
+        }
+    }
+
+    private void ReleaseQuickRound(QuickRound round) {
         if (round.Phase == QuickPhase.Capturing && round.Scene == SceneUtil.GetCurrentSceneName()) {
             _quickSavedScene = round.Scene;
             _savedPosition = round.Position?.PositionOnly(round.SavedUtc.Ticks);
         }
-        ReleaseQuickRuntime();
+        ClearQuickRound();
         if (SteelPending) HoldSteelRuntime();
         if (round.Phase == QuickPhase.Applying) {
             _netClient.UpdateManager.SetSceneResyncRequest();
@@ -548,11 +561,7 @@ internal partial class CoopSave {
     }
 
     private void StopQuickRound(string reason, bool disconnect) {
-        var wasBusy = _quick != null;
-        _quick = null;
-        if (wasBusy) {
-            ReleaseQuickRuntime();
-        }
+        ClearQuickRound();
         Logger.Warn("Team quick save/load: " + reason);
         QuickNotice?.Invoke(reason);
         if (_steel is { } pending) {
@@ -598,10 +607,7 @@ internal partial class CoopSave {
             _steelNextSend = 0;
         }
         ClearQuickRequest();
-        if (_quick != null) {
-            _quick = null;
-            ReleaseQuickRuntime();
-        }
+        ClearQuickRound();
         _quickSendCatalog = true;
         _quickAskAgain = _quickNextCatalogRequest = 0;
         _quickHostKey = "";

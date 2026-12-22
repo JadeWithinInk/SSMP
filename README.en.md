@@ -24,6 +24,8 @@ To select a particular Steam library, open PowerShell in the **extracted package
 2. The host chooses the save that the group will play. If you're joining for the first time, choose an **empty slot**. If you pick an existing save, the mod backs it up and aligns its bosses, quests and world mechanisms with the host. Use another slot to keep a separate solo run.
 3. To continue later, have the host and guests select their original co-op slots. Press `/`, type `coopsave` and press Enter to check the current save and party.
 
+If the team is loading a save or fighting a boss that requires the whole party to start, you'll see a waiting message. You can wait in the lobby or select **Leave room**. Players waiting in the lobby don't take part in the fight or receive its rewards.
+
 You can also join via a matchmaking room ID or connect directly to the host's IP and port on a LAN. For an internet game over direct IP, the host may need to forward the selected UDP port (default `26960`).
 
 When a player picks up the Horn Fragment, Broodmother’s Eye, Groll Plume, Pickled Muckmaggot or Crown Fragment, teammates who still need it get a copy. When the party rejoins, missing copies are restored automatically if anyone still has the item.

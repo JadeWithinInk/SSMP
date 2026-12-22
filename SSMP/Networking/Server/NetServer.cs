@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
 using System.Net;
+using System.Runtime.CompilerServices;
 using System.Threading;
 using SSMP.Logging;
 using SSMP.Networking.Packet;
@@ -46,10 +47,7 @@ internal class NetServer {
     /// </summary>
     private readonly ConcurrentDictionary<IPEndPoint, Stopwatch> _throttledClients;
 
-    /// <summary>
-    /// Concurrent queue that contains received data from a client ready for processing.
-    /// </summary>
-    private readonly ConcurrentQueue<ReceivedData> _receivedQueue;
+    private Receiver? _receiver;
 
     /// <summary>
     /// Wait handle for inter-thread signaling when new data is ready to be processed.
@@ -92,7 +90,7 @@ internal class NetServer {
     /// <summary>
     /// Event that is called when a client times out.
     /// </summary>
-    public event Action<ushort>? ClientTimeoutEvent;
+    public event Action<NetServerClient>? ClientTimeoutEvent;
 
     /// <summary>
     /// Event that is called when something arrives from a client after a stretch in which nothing did, with the ID of
@@ -141,8 +139,6 @@ internal class NetServer {
         _clientsById = new ConcurrentDictionary<ushort, NetServerClient>();
         _throttledClients = new ConcurrentDictionary<IPEndPoint, Stopwatch>();
 
-        _receivedQueue = new ConcurrentQueue<ReceivedData>();
-
         _processingWaitHandle = new AutoResetEvent(false);
     }
 
@@ -170,65 +166,61 @@ internal class NetServer {
         IsStarted = true;
         LinkWatch.Hosting = true;
 
-        _transportServer = transportServer;
-        _transportServer.Start(port);
-
-        // Create a cancellation token source for the tasks that we are creating
         _taskTokenSource = new CancellationTokenSource();
+        var token = _taskTokenSource.Token;
+        var receiver = _receiver = new Receiver(_processingWaitHandle, token);
+        _transportServer = transportServer;
+        try {
+            transportServer.ClientConnectedEvent += receiver.OnClientConnected;
+            transportServer.Start(port);
 
-        // Start a thread for handling the processing of received data
-        _processingThread = new Thread(() => StartProcessing(_taskTokenSource.Token)) { IsBackground = true };
-        _processingThread.Start();
-
-        _transportServer.ClientConnectedEvent += OnClientConnected;
+            _processingThread = new Thread(() => StartProcessing(receiver, token)) { IsBackground = true };
+            _processingThread.Start();
+        } catch {
+            try {
+                StopInternal();
+            } catch (Exception e) {
+                Logger.Warn($"Error cleaning up failed server startup: {e.Message}");
+            }
+            throw;
+        }
     }
 
-    /// <summary>
-    /// Callback when a new client connects via any transport.
-    /// Subscribe to the client's data event and enqueue received data.
-    /// </summary>
-    private void OnClientConnected(IEncryptedTransportClient transportClient) {
-        transportClient.DataReceivedEvent += (buffer, length) => {
-            _receivedQueue.Enqueue(
-                new ReceivedData {
+    private sealed class Receiver(AutoResetEvent ready, CancellationToken token) {
+        internal readonly ConcurrentQueue<ReceivedData> Pending = new();
+
+        internal void OnClientConnected(IEncryptedTransportClient transportClient) {
+            transportClient.DataReceivedEvent += (buffer, length) => {
+                if (token.IsCancellationRequested) return;
+                Pending.Enqueue(new ReceivedData {
                     TransportClient = transportClient,
                     Buffer = buffer,
                     NumReceived = length
-                }
-            );
-            _processingWaitHandle.Set();
-        };
+                });
+                ready.Set();
+            };
+        }
     }
 
     /// <summary>
     /// Starts processing queued network data.
     /// </summary>
-    /// <param name="token">The cancellation token for checking whether this task is requested to cancel.</param>
-    private void StartProcessing(CancellationToken token) {
+    private void StartProcessing(Receiver receiver, CancellationToken token) {
         WaitHandle[] waitHandles = [_processingWaitHandle, token.WaitHandle];
+        var connections = new ConditionalWeakTable<IEncryptedTransportClient, NetServerClient>();
 
         while (!token.IsCancellationRequested) {
             WaitHandle.WaitAny(waitHandles);
 
             // Process all available items in one go
-            while (_receivedQueue.TryDequeue(out var receivedData)) {
+            while (receiver.Pending.TryDequeue(out var receivedData)) {
                 if (token.IsCancellationRequested) break;
 
                 var transportClient = receivedData.TransportClient;
 
-                // Which connection these bytes belong to comes from the queue itself and decides which reassembly
-                // buffer they are added to, so it has to be settled before a single byte is parsed
-                // Looked through rather than queried, as this is every message: the values of the dictionary are a copy
-                // of them each time, made with all its locks taken, and the query added a closure
-                NetServerClient? client = null;
-                foreach (var pair in _clientsById) {
-                    if (pair.Value.TransportClient == transportClient) {
-                        client = pair.Value;
-                        break;
-                    }
-                }
-
-                if (client == null) {
+                if (connections.TryGetValue(transportClient, out var client)) {
+                    if (!IsCurrent(client)) continue;
+                } else {
                     // Extract throttle key for throttling
                     var throttleKey = transportClient.EndPoint;
 
@@ -250,6 +242,7 @@ internal class NetServer {
                     // We didn't find a client with the given identifier, so we assume it is a new client
                     // that wants to connect
                     client = CreateNewClient(transportClient);
+                    connections.Add(transportClient, client);
                 }
 
                 var leftover = _leftoverByClient.GetOrAdd(transportClient, _ => new LeftoverBuffer());
@@ -317,17 +310,15 @@ internal class NetServer {
     /// </summary>
     /// <param name="client">The client that timed out.</param>
     private void HandleClientTimeout(NetServerClient client) {
+        var transport = _transportServer;
+        if (!DetachClient(client)) return;
         var id = client.Id;
 
-        // Only execute the client timeout callback if the client is registered and thus has an ID
-        if (client.IsRegistered || client.WaitingForBoss) {
-            ClientTimeoutEvent?.Invoke(id);
+        try {
+            ClientTimeoutEvent?.Invoke(client);
+        } finally {
+            CloseClient(client, transport);
         }
-
-        client.Dispose();
-        _transportServer?.DisconnectClient(client.TransportClient);
-        _clientsById.TryRemove(id, out _);
-        _leftoverByClient.TryRemove(client.TransportClient, out _);
 
         Logger.Info($"Client {id} timed out");
     }
@@ -422,6 +413,7 @@ internal class NetServer {
 
         // Invoke the connection request event ourselves first, then check the result
         ConnectionRequestEvent?.Invoke(client, clientInfo, serverInfo);
+        if (!IsCurrent(client)) return;
 
         if (serverInfo.ConnectionResult == ServerConnectionResult.Accepted) {
             Logger.Debug(
@@ -429,6 +421,7 @@ internal class NetServer {
             );
 
             client.ConnectionManager.FinishConnection(() => {
+                if (!IsCurrent(client)) return;
                 Logger.Debug("Connection has finished sending data, registering client");
 
                 client.IsRegistered = true;
@@ -461,21 +454,28 @@ internal class NetServer {
 
         // ProcessClientInfo will invoke OnConnectionRequest which populates the serverInfo,
         // and then send the ServerInfo packet to the client
-        var serverInfo = client.ConnectionManager.ProcessClientInfo(clientInfo);
+        ServerInfo serverInfo;
+        try {
+            serverInfo = client.ConnectionManager.ProcessClientInfo(clientInfo);
+        } catch (ObjectDisposedException) when (!IsCurrent(client)) {
+            return;
+        }
+        if (!IsCurrent(client)) return;
 
         // If connection was rejected, we need to finish sending the rejection message
         // and then disconnect + throttle the client
         if (serverInfo.ConnectionResult != ServerConnectionResult.Accepted) {
             // The rejection message has now been enqueued (by ProcessClientInfo -> SendServerInfo)
             // Wait for it to finish sending, then disconnect and throttle
+            var transport = _transportServer;
             client.ConnectionManager.FinishConnection(() => {
-                    OnClientDisconnect(clientId);
-                    var throttleKey = client.TransportClient.EndPoint;
-                    if (throttleKey != null) {
-                        _throttledClients[throttleKey] = Stopwatch.StartNew();
-                    }
+                if (!DetachClient(client)) return;
+                CloseClient(client, transport);
+                var throttleKey = client.TransportClient.EndPoint;
+                if (throttleKey != null) {
+                    _throttledClients[throttleKey] = Stopwatch.StartNew();
                 }
-            );
+            });
         }
     }
 
@@ -489,6 +489,11 @@ internal class NetServer {
 
         Logger.Info("Stopping NetServer");
 
+        StopInternal();
+        ShutdownEvent?.Invoke();
+    }
+
+    private void StopInternal() {
         IsStarted = false;
         LinkWatch.Hosting = false;
 
@@ -502,9 +507,8 @@ internal class NetServer {
                 // TODO: Revisit shutdown sequencing so processing cannot observe partially torn-down state.
                 Logger.Warn("Processing thread did not exit within timeout");
             }
-
-            _processingThread = null;
         }
+        _processingThread = null;
 
         // Dispose and clear task token source
         _taskTokenSource?.Dispose();
@@ -524,41 +528,49 @@ internal class NetServer {
         _clientsById.Clear();
 
         // Stop transport AFTER disconnecting clients to ensure we can send disconnect packets
-        if (_transportServer != null) {
-            _transportServer.ClientConnectedEvent -= OnClientConnected;
-            _transportServer.Stop();
+        var transport = _transportServer;
+        _transportServer = null;
+        if (transport != null && _receiver != null) {
+            transport.ClientConnectedEvent -= _receiver.OnClientConnected;
         }
+        _receiver?.Pending.Clear();
+        _receiver = null;
+        transport?.Stop();
 
         // Reset client IDs so the next session starts from 0
         NetServerClient.ResetIds();
 
         // Clean up throttled clients
         _throttledClients.Clear();
-
-        // Clean up received queue
-        while (_receivedQueue.TryDequeue(out _)) {
-        }
-
-        // Invoke the shutdown event to notify all registered parties of the shutdown
-        ShutdownEvent?.Invoke();
     }
 
     /// <summary>
     /// Callback method for when a client disconnects from the server.
     /// </summary>
     /// <param name="id">The ID of the client.</param>
-    public void OnClientDisconnect(ushort id) {
+    public bool OnClientDisconnect(ushort id) {
+        var transport = _transportServer;
         if (!_clientsById.TryGetValue(id, out var client)) {
             Logger.Warn($"Handling disconnect from ID {id}, but there's no matching client");
-            return;
+            return false;
         }
 
-        client.Dispose();
-        _transportServer?.DisconnectClient(client.TransportClient);
-        _clientsById.TryRemove(id, out _);
-        _leftoverByClient.TryRemove(client.TransportClient, out _);
-
+        if (!DetachClient(client)) return false;
+        CloseClient(client, transport);
         Logger.Info($"Client {id} disconnected");
+        return true;
+    }
+
+    internal bool IsCurrent(NetServerClient client) =>
+        _clientsById.TryGetValue(client.Id, out var current) && current == client;
+
+    private bool DetachClient(NetServerClient client) =>
+        ((ICollection<KeyValuePair<ushort, NetServerClient>>) _clientsById).Remove(new(client.Id, client));
+
+    private void CloseClient(NetServerClient client, IEncryptedTransportServer? transport) {
+        client.Dispose();
+        if (transport == _transportServer) transport?.DisconnectClient(client.TransportClient);
+        _leftoverByClient.TryRemove(client.TransportClient, out _);
     }
 
     /// <summary>
