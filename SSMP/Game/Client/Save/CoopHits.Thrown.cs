@@ -149,6 +149,7 @@ internal partial class CoopHits {
         Quaternion rotation,
         bool stealActiveSpawned
     ) {
+        using var pool = new ThrownThings.PoolScope(prefab);
         IDisposable? runeNaming = null;
         IDisposable? naming = null;
         try {
@@ -210,7 +211,7 @@ internal partial class CoopHits {
         // What a creature that every game runs by itself throws is named alike in every game, each naming its own. It
         // goes after the player the creature goes after, which its own actions are pointed at, and otherwise after this
         // game's player
-        if (SharedDice.NextOwnThrowKey(action) is not { } ownKey) {
+        if (SharedDice.OwnThrowSource(action) is not { } source) {
             return null;
         }
 
@@ -218,7 +219,7 @@ internal partial class CoopHits {
         var ownCreature = Entity.OwnCreatures.Owning(action.Fsm.GameObject);
         var goesAfter = (ownCreature != null ? GamePatcher.TargetOf(ownCreature) : null) ??
                         (hero != null ? hero.gameObject : null);
-        return ThrownThings.ExpectOwnThrow(ownKey, prefab, goesAfter);
+        return ThrownThings.ExpectOwnThrow(source, prefab, goesAfter);
     }
 
     /// <summary>
@@ -226,8 +227,9 @@ internal partial class CoopHits {
     /// first rolls of its state machines go by it.
     /// </summary>
     private void OnActivateSpawningObject(Action<GameObject, bool> orig, GameObject gameObject, bool alreadyActive) {
+        ThrownMark? mark = null;
         try {
-            ThrownThings.OnActivating(gameObject);
+            mark = ThrownThings.OnActivating(gameObject);
             RuneRolls.OnActivating(gameObject);
         } catch (Exception e) {
             if (!_thrownFailed) {
@@ -236,7 +238,7 @@ internal partial class CoopHits {
             }
         }
 
-        orig(gameObject, alreadyActive);
+        ThrownThings.Activate(orig, gameObject, alreadyActive, mark);
     }
 
     /// <summary>

@@ -42,6 +42,7 @@ namespace UnityEngine {
     }
 
     internal sealed class Transform(GameObject owner) {
+        public Vector3 localScale { get; set; } = new(1f, 1f, 1f);
         public Vector3 position => throw new NotSupportedException();
         public Transform? parent { get; set; }
         public bool IsChildOf(Transform ancestor) {
@@ -57,6 +58,8 @@ namespace UnityEngine {
     }
 
     internal struct Vector3 {
+        public float x, y, z;
+        public Vector3(float x, float y, float z) => (this.x, this.y, this.z) = (x, y, z);
         public static Vector3 zero => default;
         public float sqrMagnitude => throw new NotSupportedException();
         public static Vector3 operator -(Vector3 left, Vector3 right) => throw new NotSupportedException();

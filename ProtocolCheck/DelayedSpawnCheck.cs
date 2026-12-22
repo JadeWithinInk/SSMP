@@ -11,6 +11,7 @@ using ThrownThings = production::SSMP.Game.Client.Save.ThrownThings;
 namespace ProtocolCheck {
     internal static class DelayedSpawnCheck {
         internal static void Run() {
+            ProjectilePoolCheck.Run();
             var fixedDelay = new SpawnObjectFromGlobalPoolDelay(0.02f, 0.02f);
             var disabled = new SpawnObjectFromGlobalPoolDelay(0f, 0.25f) { Enabled = false };
             var unset = new SpawnObjectFromGlobalPoolDelay(0f, 0.25f);
