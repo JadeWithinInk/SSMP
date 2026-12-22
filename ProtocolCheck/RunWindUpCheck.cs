@@ -13,6 +13,9 @@ internal static class RunWindUpCheck {
         var resolve = ThrownThings.FigureOf;
         var scale = Time.timeScale;
         var errors = new List<string>();
+        var maxOverrun = 0f;
+        var stopped = 0;
+        var rejected = 0;
         try {
             var hero = new GameObject();
             ThrownThings.FigureOf = (code, sender, recipient) => code == 3 && sender == 1 && recipient == 2 ? hero : null;
@@ -36,6 +39,7 @@ internal static class RunWindUpCheck {
             Time.timeScale = scale;
         }
         if (errors.Count != 0) throw new InvalidOperationException(string.Join(Environment.NewLine, errors));
+        Console.WriteLine($"Run to wind-up: {stopped} stops, max simulated overrun {maxOverrun:F3}, {rejected} exclusions.");
 
         void Check(float start, float stop, float speed, float duration, int hz, GameObject target,
             float received = 0, string? scenario = null) {
@@ -113,9 +117,13 @@ internal static class RunWindUpCheck {
             }
             if (scenario != null) {
                 if (fsm.ActiveState != run || fsm.Events.Count != 0) errors.Add($"Unsafe stop: {scenario}.");
+                rejected++;
             } else if (fsm.ActiveState != windUp || !fsm.Events.SequenceEqual(["ATTACK"]) ||
                 Math.Abs(body.position.x - stop) > Math.Abs(speed) * .041f) {
                 errors.Add($"Run {start} toward {stop} at {hz} Hz, stopped at {body.position.x:F2} in {fsm.ActiveStateName}.");
+            } else {
+                maxOverrun = Math.Max(maxOverrun, Math.Abs(body.position.x - stop));
+                stopped++;
             }
         }
     }

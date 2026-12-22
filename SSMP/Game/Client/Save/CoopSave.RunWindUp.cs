@@ -73,8 +73,8 @@ internal partial class CoopSave {
 
     private static FsmEvent? RunStopEvent(Fsm fsm, FsmState state, string next) {
         if (!state.IsInitialized || !state.ActionsLoaded || fsm.GetState(next) is not {
-                IsInitialized: true, ActionsLoaded: true, Transitions: [var done]
-            } windUp) return null;
+            IsInitialized: true, ActionsLoaded: true, Transitions: [var done]
+        } windUp) return null;
         FsmEvent? stop = null;
         foreach (var way in state.Transitions) {
             if (way.ToState != next) continue;
@@ -96,8 +96,10 @@ internal partial class CoopSave {
             if (!action.Enabled || action.Finished) continue;
             if (action is SetVelocityByScale { everyFrame: true, gameObject: not null } move &&
                 fsm.GetOwnerDefaultTarget(move.gameObject) == fsm.GameObject) running = true;
-            if (action is GetXDistance { everyFrame: true, gameObject: not null,
-                    storeResult: { UseVariable: true, Name.Length: > 0 } result } look &&
+            if (action is GetXDistance {
+                everyFrame: true, gameObject: not null,
+                storeResult: { UseVariable: true, Name.Length: > 0 } result
+            } look &&
                 fsm.GetOwnerDefaultTarget(look.gameObject) == fsm.GameObject && GivenAPlayer(look)) distance = result.Name;
             if (action is FloatCompare { everyFrame: true } test && test.lessThan?.Name == stop.Name &&
                 distance != null && test.float1?.Name == distance) compares = true;
