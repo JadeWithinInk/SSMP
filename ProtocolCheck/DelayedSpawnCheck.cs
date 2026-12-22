@@ -121,6 +121,23 @@ namespace ProtocolCheck {
                 throw new InvalidOperationException("A new visit has fresh coverage, but cannot replay old batches.");
             }
 
+            foreach (var lateSecond in new[] { false, true }) {
+                var capped = new AttackCheck.MemberGame();
+                capped.Take(17, 1, 0, 0, 10);
+                if (lateSecond) {
+                    capped.Take(17, 3, 2, 0, 10);
+                }
+                capped.Take(17, 2, 1, lateSecond ? 1.15f : 0, 10, truncatedEnd: 2);
+                if (!lateSecond) {
+                    capped.Take(17, 3, 2, 0, 10);
+                }
+                if (!capped.MissingBefore(3, 1.9f, .62f, 0) || !capped.MissingBefore(3, 2.4f, .62f, 0) ||
+                    !capped.MissingBefore(3, 2.625f, .625f, 0) || capped.MissingBefore(3, 2.626f, .625f, 0) ||
+                    capped.MissingBefore(2, 1.55f, .62f, 0)) {
+                    throw new InvalidOperationException("A truncated predecessor can hide the competing 101st attack.");
+                }
+            }
+
             game.Names[1] = "Spike";
             if (!game.Take(18, 1, 0, 2, 50) || game.Names.Count != 0 || game.Take(17, 4, 3, 0, 10) ||
                 game.Diagnostic.RunId != 18 || game.Diagnostic.Offset != 2 || game.Diagnostic.Ready ||

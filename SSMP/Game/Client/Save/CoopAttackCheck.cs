@@ -779,7 +779,8 @@ internal class CoopAttackCheck {
             }
 
             var previousRun = game.Diagnostic.RunId;
-            if (!game.Take(runId, seq, start, Time.unscaledTime - sentAt, roundTrip)) {
+            float? truncatedEnd = dropped > 0 && scene == _visitScene ? sentAt : null;
+            if (!game.Take(runId, seq, start, Time.unscaledTime - sentAt, roundTrip, truncatedEnd)) {
                 return;
             }
             if (previousRun != runId) {
@@ -1413,7 +1414,7 @@ internal class CoopAttackCheck {
     internal sealed class MemberGame {
         private const int Width = sizeof(ulong) * 8;
         private readonly HashSet<uint> _retiredRuns = [];
-        private readonly float[] _starts = new float[Width];
+        private readonly (float Start, float? TruncatedEnd)[] _batches = new (float, float?)[Width];
         private uint _latest;
         private ulong _seen;
 
@@ -1421,7 +1422,7 @@ internal class CoopAttackCheck {
         public MemberClock Diagnostic { get; } = new();
         public Dictionary<uint, string> Names { get; } = new();
 
-        public bool Take(uint run, uint seq, float start, float reading, int roundTrip) {
+        public bool Take(uint run, uint seq, float start, float reading, int roundTrip, float? truncatedEnd = null) {
             Combat.Sample(run, reading, roundTrip);
             if (_seen != 0 && Diagnostic.RunId != run) {
                 if (_retiredRuns.Contains(run)) {
@@ -1443,18 +1444,24 @@ internal class CoopAttackCheck {
                 roundTrip = Diagnostic.RoundTrip;
             }
 
-            _starts[seq % Width] = start;
+            _batches[seq % Width] = (start, truncatedEnd);
             Diagnostic.Sample(run, reading, roundTrip);
             return true;
         }
 
         public bool MissingBefore(uint batch, float here, float window, float visitStart) {
+            var current = batch;
             for (var age = unchecked(_latest - batch); age < Width; age++, batch--) {
                 var history = _seen >> (int) age;
                 if ((history & 1) == 0) {
                     return batch != 0 || history != 0;
                 }
-                var start = _starts[batch % Width] + Diagnostic.Offset;
+                var record = _batches[batch % Width];
+                if (batch != current && record.TruncatedEnd is { } end) {
+                    var until = end + Diagnostic.Offset;
+                    return until >= visitStart && until + window >= here;
+                }
+                var start = record.Start + Diagnostic.Offset;
                 if (start < visitStart || start + window < here) {
                     break;
                 }
