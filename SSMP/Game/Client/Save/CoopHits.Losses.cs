@@ -344,14 +344,6 @@ internal partial class CoopHits {
     }
 
     /// <summary>
-    /// Whether the health of a creature goes alike in every game (see <see cref="CoopHits"/>): one that every game runs
-    /// by itself, or a part of one, and not one that each player has to themselves.
-    /// </summary>
-    private static bool GoesAlike(HealthManager health) {
-        return OwnCreatures.OwningHealth(health) != null && !PersonalPlaces.Contains(health.gameObject);
-    }
-
-    /// <summary>
     /// Whether the health of a creature goes alike here and in the game of another member, who is in the room (see
     /// <see cref="GoesAlike"/>).
     /// </summary>
