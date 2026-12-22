@@ -8,7 +8,10 @@ namespace HutongGames.PlayMaker {
         public FsmState State { get; set; } = null!;
     }
 
-    internal sealed record FsmFloat(string Name, bool UseVariable = true);
+    internal sealed record FsmFloat(string Name, bool UseVariable = true) {
+        public float Value { get; set; }
+        public bool IsNone => UseVariable && Name.Length == 0;
+    }
 
     internal sealed class FsmGameObject(string name) {
         public UnityEngine.GameObject? Value { get; set; }

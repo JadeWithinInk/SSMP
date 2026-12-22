@@ -27,47 +27,31 @@ internal partial class CoopSave {
         return false;
     }
 
-    private void CatchUpBehind(Fsm fsm, CoopSaveUpdate step) {
-        if (step.PartCount != 0 || fsm.ActiveState is not { } state || step.PartnerKey != state.Name ||
-            _ownWays.Contains(fsm) || _ledMoves.ContainsKey(fsm) || PlaysOwnMove(fsm) ||
-            (!CreatureMotion.IsStand(state.Name) &&
-             !(state.Name == "Turn" && IsAttackWindUp(step.StateName))) ||
-            !StandsStill(fsm) || OwnWayOut(state, step.StateName) is not { } way ||
-            way is not (Wait or WaitRandom or RandomWait) || Progress(way) is not { } progress ||
-            progress.Played >= progress.Length) {
-            return;
-        }
-
-        foreach (var action in state.Actions) {
-            if (action != way && action.Enabled && !action.Finished) {
-                return;
-            }
-        }
-        if (state.Name == "Turn") {
-            var animator = fsm.GameObject.GetComponentInChildren<tk2dSpriteAnimator>();
-            if (ClipProgress(animator) is { } clip && clip.Played < clip.Length) {
-                return;
-            }
-        }
-
-        EndWait(way);
-        Logger.Info(
-            $"[CombatFlow] idle-release scene='{step.Scene}' object='{step.ObjectPath}' fsm='{fsm.Name}' " +
-            $"from='{state.Name}' into='{step.StateName}' step={StepNumber(step)} " +
-            $"saved={progress.Length - progress.Played:F3} queue={Time.unscaledTime - step.CameAt:F3}"
-        );
-    }
-
-    private static int StepNumber(CoopSaveUpdate step) => step.FlagValues.Count == 1 ? step.FlagValues[0] : -1;
-
     private static void TraceWindUpStep(CoopSaveUpdate step, string phase) {
         if (step.PartCount != 0 || !IsAttackWindUp(step.StateName)) {
             return;
         }
 
+        var motion = "";
+        if (Logging.CombatSurvey.Enabled && step.Values.Count >= 7) {
+            motion = $" hostX={step.Values[0]:F3} hostY={step.Values[1]:F3} hostVx={step.Values[5]:F3}";
+            if (phase == "received" && OwnCreatures.Find(step.Scene, step.ObjectPath) is { } creature &&
+                creature.TryGetComponent<Rigidbody2D>(out var body)) {
+                motion += $" localX={body.position.x:F3} localY={body.position.y:F3} localVx={body.linearVelocity.x:F3}";
+            }
+        }
         Logger.Info(
             $"[CombatFlow] windup-sync {phase} scene='{step.Scene}' object='{step.ObjectPath}' " +
-            $"fsm='{step.FsmName}' from='{step.PartnerKey}' into='{step.StateName}' step={StepNumber(step)}"
+            $"fsm='{step.FsmName}' from='{step.PartnerKey}' into='{step.StateName}' step={StepNumber(step)}{motion}"
+        );
+    }
+
+    private static void TraceRunStop(Fsm fsm, CoopSaveUpdate step, float x, float vx) {
+        if (!Logging.CombatSurvey.Enabled) return;
+        Logger.Info(
+            $"[CombatFlow] run-stop scene='{step.Scene}' object='{step.ObjectPath}' fsm='{step.FsmName}' " +
+            $"into='{step.StateName}' active='{fsm.ActiveStateName}' step={StepNumber(step)} " +
+            $"hostX={step.Values[0]:F3} localX={x:F3} localVx={vx:F3} queued={Time.unscaledTime - step.CameAt:F3}"
         );
     }
 
@@ -85,36 +69,5 @@ internal partial class CoopSave {
 
         // The queued step can predate this local wind-up. Give its native exit time to fire, bounded if it stalls.
         return CreatureMotion.WaitForWindUp(step, progress.Played, progress.Length, Time.time);
-    }
-
-    /// <summary>
-    /// Ends what a timer waits for at once, as though its time ran out, so that it finishes as the game has it as its
-    /// state next goes on. Whether the action is a timer.
-    /// </summary>
-    private static bool EndWait(FsmStateAction action) {
-        switch (action) {
-            case Wait wait:
-                wait.timer = wait.time.Value;
-                wait.startTime = FsmTime.RealtimeSinceStartup - wait.time.Value;
-                return true;
-            case WaitRandom wait:
-                wait.timer = wait.time;
-                wait.startTime = FsmTime.RealtimeSinceStartup - wait.time;
-                return true;
-            case RandomWait wait:
-                wait.timer = wait.time;
-                wait.startTime = FsmTime.RealtimeSinceStartup - wait.time;
-                return true;
-            default:
-                return false;
-        }
-    }
-
-    /// <summary>
-    /// A timed wait may be shortened once the creature has settled.
-    /// </summary>
-    private static bool StandsStill(Fsm fsm) {
-        var creature = OwnCreatures.Owning(fsm.GameObject) ?? fsm.GameObject;
-        return !creature.TryGetComponent<Rigidbody2D>(out var body) || body.linearVelocity.sqrMagnitude <= 0.01f;
     }
 }

@@ -97,6 +97,7 @@ internal static class CreatureMotionCheck {
         CheckBayAttacks();
         CheckWindUpReplay();
         CreatureWindUpCheck.Run();
+        RunWindUpCheck.Run();
         Console.WriteLine("Creature motion passed: flight, auxiliary attacks, crossup, catch replay and travel.");
     }
 

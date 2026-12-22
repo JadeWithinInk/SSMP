@@ -712,7 +712,7 @@ internal partial class CoopSave {
                 holds, cutShort, toldNoMore, now - firstStep.CameAt, MoveThroughWait
             );
             if (decision == KeptCreatureStep.Wait) {
-                CatchUpBehind(fsm, firstStep);
+                CatchUpBehind(fsm, firstStep, sender);
                 continue;
             }
 

@@ -17,17 +17,20 @@ internal sealed class tk2dSpriteAnimationFrame {
 
 namespace HutongGames.PlayMaker.Actions {
     internal sealed class Wait : FsmStateAction {
+        internal float startTime { get; set; }
         internal FsmEvent? finishEvent { get; set; }
         internal float timer { get; set; }
         internal TimerValue time { get; set; } = new(0);
         internal record TimerValue(float Value);
     }
     internal class WaitRandom : FsmStateAction {
+        internal float startTime { get; set; }
         internal FsmEvent? finishEvent { get; set; }
         internal float timer { get; set; }
         internal float time { get; set; }
     }
     internal sealed class RandomWait : FsmStateAction {
+        internal float startTime { get; set; }
         internal FsmEvent? finishEvent { get; set; }
         internal float timer { get; set; }
         internal float time { get; set; }
