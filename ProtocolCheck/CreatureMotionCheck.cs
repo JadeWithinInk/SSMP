@@ -73,7 +73,64 @@ internal static class CreatureMotionCheck {
         CheckCatchReplay();
         CheckFlight();
         CheckBayAttacks();
+        CheckWindUpReplay();
         Console.WriteLine("Creature motion passed: flight, auxiliary attacks, crossup, catch replay and travel.");
+    }
+
+    private static void CheckWindUpReplay() {
+        foreach (var names in new[] {
+                     new[] { "Stomp Leap Antic", "Stomp Leap Aim", "Leap", "In Air", "Stomp Antic", "Stomp" },
+                     new[] { "Stab Antic", "Slash Combo 1", "Slash Combo 2", "Slash Combo 3" },
+                     new[] { "To Patrol V", "Patrol Antic", "Spikes Out 1", "Spikes Out 2" },
+                     new[] { "Noise Alert", "Return", "Idle", "Antic", "Charge Start", "Charge" },
+                     new[] { "Force L?", "Downstab Antic", "Dstab Angle", "Downstab" }
+                 }) {
+            var pending = names.Select((name, i) => (Sender: (ushort) 1,
+                Step: Step(i == 0 ? "Start" : names[i - 1], name, name == "Stomp Antic" || name == "Stomp" ? 8 : 1)
+            )).ToArray();
+            var skipped = Skipped(pending.Select(item => item.Step));
+            var warning = pending.Last(item => item.Step.StateName.EndsWith("Antic", StringComparison.Ordinal)).Step;
+            var last = pending[^1].Step;
+            var attack = pending[Array.FindLastIndex(pending, item => item.Step == warning) + 1].Step;
+            warning.Part = 1;
+            attack.Part = 2;
+            var (through, exit) = CreatureMotion.ReplayThrough(pending, skipped, name => name == last.StateName);
+            Require(through == warning, $"Replay ran through {through.StateName} instead of stopping at {warning.StateName}.");
+            Require(exit == attack && exit.Part == 2, "The first attack may switch targets after its warning.");
+            Require(CreatureMotion.ReplayThrough(pending, skipped, _ => false).Exit == null,
+                "A harmless or completed move must not be delayed.");
+            skipped.Add(warning);
+            Require(CreatureMotion.ReplayThrough(pending, skipped, _ => true).Exit == null,
+                "A superseded warning cannot restart its attack.");
+        }
+
+        var windUp = Step("In Air", "Stomp Antic", 1);
+        var hit = Step("Stomp Antic", "Stomp", 1);
+        const float duration = 4f / 12f;
+        Require(Enumerable.Range(0, 120).All(_ => CreatureMotion.WaitForWindUp(hit, 0f, duration, 10f)) &&
+                CreatureMotion.WaitForWindUp(hit, .1f, duration, 10.1f),
+            "A pause or slowdown must not consume the warning in real time.");
+        Require(!CreatureMotion.WaitForWindUp(hit, duration, duration, 10.34f) &&
+                !CreatureMotion.WaitForWindUp(hit, .1f, duration, 10.6f) && hit.Copy().WindUpUntil == null,
+            "The original exit or a stalled clip must release the queued attack.");
+        var land = Step("Stomp", "Stomp Land", 6);
+        Require(CreatureMotion.ReplayThrough([(1, windUp), (1, hit), (1, land)], Skipped([windUp, hit, land]),
+                name => name == "Stomp").Through == land, "A confirmed landing must not replay an expired stomp.");
+        Require(CreatureMotion.ReplayThrough([(1, windUp), (2, hit)], null, _ => true).Exit == null,
+            "Different hosts cannot supply halves of an attack.");
+        var oldWarning = windUp.Copy();
+        oldWarning.PlayerId = 2;
+        Require(CreatureMotion.ReplayThrough([(1, oldWarning), (1, hit)], null, _ => true).Exit == null,
+            "A leap's latest host cannot relabel a previous host's warning.");
+        foreach (var change in new Action<CoopSaveUpdate>[] {
+                     s => s.PartCount = 10, s => s.Sequence = 1, s => s.FsmName = "Stun Control", s => s.Names.Add("tool"),
+                     s => s.ObjectPath += "/Part", s => s.Scene = "elsewhere", s => s.PartnerKey = "Other"
+                 }) {
+            var changed = hit.Copy();
+            change(changed);
+            Require(CreatureMotion.ReplayThrough([(1, windUp), (1, changed)], null, _ => true).Exit == null,
+                "An interruption or unrelated step must split the chain.");
+        }
     }
 
     private static void CheckBayAttacks() {

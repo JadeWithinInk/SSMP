@@ -110,7 +110,7 @@ internal static class OwnLosses {
     /// <param name="sets">How many times it had been given its health anew, as that game knew.</param>
     public static int Take(HealthManager health, int amount, ushort sets) {
         var kept = KeptOf(health);
-        if (sets == kept.Sets && health.hasStarted) {
+        if (sets == kept.Sets && health.hasStarted && kept.ToStart == null) {
             kept.Lost += amount;
             return amount;
         }
@@ -138,7 +138,14 @@ internal static class OwnLosses {
     /// Takes off a creature what it lost in another game, as it told, with no blow here (see <see cref="Take"/>).
     /// </summary>
     public static void TakeOff(HealthManager health, int amount, ushort sets) {
+        BeforeDamage(health);
         health.hp = Mathf.Max(health.hp - Take(health, amount, sets), LeastHealth);
+    }
+
+    internal static void BeforeDamage(HealthManager health) {
+        if (Starting.Count != 0 && health.hasStarted && Starting.Remove(health)) {
+            TakeAsStarted(health);
+        }
     }
 
     /// <summary>
@@ -153,6 +160,11 @@ internal static class OwnLosses {
         var kept = KeptOf(health);
         if (leads) {
             var given = health.hp;
+            kept.Sets = kept.ToStart?.Sets ?? kept.Sets;
+            kept.ToStart = null;
+            kept.Early = null;
+            kept.Late = null;
+            kept.Told = null;
             kept.Sets++;
             kept.Lost = 0;
             TakeOwed(health, kept);
@@ -194,6 +206,8 @@ internal static class OwnLosses {
         }
 
         if (health.hasStarted) {
+            kept.ToStart = null;
+            Starting.Remove(health);
             Give(health, kept, sets, to, step);
             return;
         }

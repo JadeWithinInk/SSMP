@@ -4,6 +4,7 @@ using System.Reflection;
 using System.Text;
 using MonoMod.RuntimeDetour;
 using SSMP.Api.Server;
+using SSMP.Game.Client.Entity;
 using SSMP.Game.Client.Save;
 using SSMP.Util;
 using UnityEngine;
@@ -227,6 +228,7 @@ internal class EnemyHealthCoop {
     /// Scales extra damage that is applied as a plain amount, and writes down what it took.
     /// </summary>
     private void OnApplyExtraDamage(Action<HealthManager, int> orig, HealthManager self, int damageAmount) {
+        OwnLosses.BeforeDamage(self);
         var hpBefore = self.hp;
         _scaled.Remove(self.GetInstanceID());
         orig(self, ScaleDamage(self, damageAmount));
@@ -239,6 +241,10 @@ internal class EnemyHealthCoop {
     /// before and after is what the hit really took.
     /// </summary>
     private void OnTakeDamage(Action<HealthManager, HitInstance> orig, HealthManager self, HitInstance hit) {
+        OwnLosses.BeforeDamage(self);
+        if (self.sendDamageTo != null) {
+            OwnLosses.BeforeDamage(self.sendDamageTo);
+        }
         var hpBefore = self.hp;
         _scaled.Remove(self.GetInstanceID());
         _stunScaled.Remove(self.GetInstanceID());
@@ -266,6 +272,7 @@ internal class EnemyHealthCoop {
     /// Writes down what extra damage that comes with a hit took from a creature.
     /// </summary>
     private void OnApplyExtraHitDamage(Action<HealthManager, HitInstance> orig, HealthManager self, HitInstance hit) {
+        OwnLosses.BeforeDamage(self);
         var hpBefore = self.hp;
         _scaled.Remove(self.GetInstanceID());
         orig(self, hit);

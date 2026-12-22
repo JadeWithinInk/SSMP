@@ -29,6 +29,8 @@ internal abstract class UpdatePacket<TPacketId> : BasePacket<TPacketId> where TP
         get {
             foreach (var data in NormalPacketData.Values) {
                 if (data is PacketDataCollection<CoopSaveUpdate> { DataInstances.Count: > 0 } or
+                    PacketDataCollection<BattleSceneUpdate> { DataInstances.Count: > 0 } or
+                    PacketDataCollection<BossRoomUpdate> { DataInstances.Count: > 0 } or
                     PacketDataCollection<CoopHitUpdate> { DataInstances.Count: > 0 }) {
                     return true;
                 }

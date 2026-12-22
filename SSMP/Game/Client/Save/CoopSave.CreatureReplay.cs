@@ -899,31 +899,35 @@ internal partial class CoopSave {
             // which tells a part of the room and takes the state machine nowhere (review of 4362d0d: the step into
             // the state that picks, which the creature stayed in, made no sound, as the pick was the last word)
             var pendingSteps = kept.Select(each => (Sender: each.Player.Id, each.Step))
-                .Concat(after.Select(each => (Sender: each.Player.Id, each.Step)));
+                .Concat(after.Select(each => (Sender: each.Player.Id, each.Step))).ToList();
             var lastOf = new Dictionary<(string, string, bool), CoopSaveUpdate>();
             foreach (var (_, step) in pendingSteps) {
                 lastOf[(step.ObjectPath, step.FsmName, step.PartCount == OwnPickPart)] = step;
             }
 
             var skipped = CompletedTravel(fsm, pendingSteps, sender.Id, firstStep, kept.Count + after.Count, "timeout");
+            var canPlay = WindUpGuard(fsm, pendingSteps, skipped);
 
             _lastSteps.UnionWith(lastOf.Values);
             _takingStepsAfterMove = true;
             _settingOntoLatest = true;
             try {
-                TakeKeptSteps(fsm, skipped: skipped);
+                TakeKeptSteps(fsm, canPlay, skipped);
                 foreach (var (player, step) in after) {
                     if (generation != _creatureReplayGeneration) {
                         break;
                     }
 
-                    if (skipped?.Contains(step) != true) {
+                    if (canPlay?.Invoke(player, step) == false) {
+                        KeepOwnStep(fsm, player, step);
+                    } else if (skipped?.Contains(step) != true) {
                         OnOwnCreature(player, step);
                     }
                 }
             } finally {
                 _takingStepsAfterMove = false;
                 _settingOntoLatest = false;
+                _audibleWindUp = null;
                 _lastSteps.Clear();
                 _atLastStep.Clear();
             }
@@ -939,6 +943,28 @@ internal partial class CoopSave {
         return _ownLeaps.ContainsKey(fsm) ||
                OwnCreatures.Owning(fsm.GameObject) is { } owner &&
                (OwnCreatures.IsPart(fsm.GameObject) && InOwnLeap(owner) || HoldsAPlayer(owner));
+    }
+
+    private CoopSaveUpdate? _audibleWindUp;
+
+    private Func<ClientPlayerData, CoopSaveUpdate, bool>? WindUpGuard(
+        Fsm fsm, List<(ushort Sender, CoopSaveUpdate Step)> pending, HashSet<CoopSaveUpdate>? skipped
+    ) {
+        var last = pending[^1].Step;
+        if (pending.Count < 2 || last.FsmName != MachineKeys.Of(fsm) ||
+            last.ObjectPath != OwnCreatures.PlaceOf(fsm.GameObject)) return null;
+
+        var (warning, exit) = CreatureMotion.ReplayThrough(pending, skipped, name => ActivatesHit(fsm, name));
+        if (exit == null) return null;
+        _audibleWindUp = warning;
+        var waiting = false;
+        return (player, step) => {
+            if (!waiting && step == exit && FinishingWindUp(fsm, step)) {
+                TakeWhomItGoesAfter(player, fsm.GameObject, step);
+                waiting = true;
+            }
+            return !waiting;
+        };
     }
 
     private HashSet<CoopSaveUpdate>? CompletedTravel(
@@ -1020,7 +1046,8 @@ internal partial class CoopSave {
             _playedOn.Add(toState.Name);
         }
 
-        if (!_takingKeptSteps && !_settingOntoLatest && _playOn == null && _gettingUpFrom == null) {
+        if (!_takingKeptSteps && !_settingOntoLatest && _playOn == null && _gettingUpFrom == null ||
+            _audibleWindUp != null && _wayInStep == _audibleWindUp && toState.Name == _audibleWindUp.StateName) {
             orig(fsm, toState);
             return;
         }

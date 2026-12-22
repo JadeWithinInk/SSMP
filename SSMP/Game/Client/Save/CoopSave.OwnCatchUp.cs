@@ -12,11 +12,15 @@ namespace SSMP.Game.Client.Save;
 using Fsm = HutongGames.PlayMaker.Fsm;
 
 internal partial class CoopSave {
-    internal static bool IsAttackWindUp(string stateName) {
-        for (var i = stateName.IndexOf("antic", StringComparison.OrdinalIgnoreCase); i >= 0;
-             i = stateName.IndexOf("antic", i + 5, StringComparison.OrdinalIgnoreCase)) {
-            if (i == 0 || !char.IsLetter(stateName[i - 1]) ||
-                char.IsLower(stateName[i - 1]) && char.IsUpper(stateName[i])) {
+    internal static bool IsAttackWindUp(string stateName) => CreatureMotion.IsAttackWindUp(stateName);
+
+    private static bool ActivatesHit(Fsm fsm, string name) {
+        if (fsm.GetState(name) is not { IsInitialized: true, ActionsLoaded: true } state) return false;
+        foreach (var action in state.Actions) {
+            if (action is ActivateGameObject { Enabled: true } set && set.activate?.Value == true &&
+                set.gameObject != null && fsm.GetOwnerDefaultTarget(set.gameObject) is { } target && target != null &&
+                target != fsm.GameObject && target.transform.IsChildOf(fsm.GameObject.transform) &&
+                target.TryGetComponent<DamageHero>(out _)) {
                 return true;
             }
         }
@@ -76,12 +80,12 @@ internal partial class CoopSave {
             _ownWays.Contains(fsm) || PlaysOwnMove(fsm) ||
             (_stepsAfterMove.TryGetValue(fsm, out var after) && after.Exists(entry => entry.Step.PartCount != 0)) ||
             OwnWayOut(state, step.StateName, allowFrameEvents: true) is not { } way ||
-            Progress(way) is not { } progress || progress.Played >= progress.Length) {
+            Progress(way) is not { } progress) {
             return false;
         }
 
         // The queued step can predate this local wind-up. Give its native exit time to fire, bounded if it stalls.
-        return TimeIn(state) < progress.Length + 0.25f;
+        return CreatureMotion.WaitForWindUp(step, progress.Played, progress.Length, Time.time);
     }
 
     /// <summary>

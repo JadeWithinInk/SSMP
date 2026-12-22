@@ -175,6 +175,8 @@ internal sealed class CoopSaveUpdate : CoopEvent {
     /// </summary>
     public float StayedThere { get; set; }
 
+    internal float? WindUpUntil { get; set; }
+
     public CoopSaveUpdate() {
         Records = [];
         ItemScenes = [];

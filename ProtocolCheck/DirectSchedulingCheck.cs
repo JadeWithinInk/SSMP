@@ -1,5 +1,6 @@
 extern alias production;
 
+using System.Reflection;
 using production::SSMP.Game.Client.Save;
 using production::SSMP.Math;
 using production::SSMP.Networking;
@@ -16,6 +17,7 @@ internal static partial class CoopEventOrderCheck {
     private const int DirectLimit = UdpMessageFraming.SingleDatagramPayloadLimit;
 
     public static void RunDirectScheduling() {
+        CheckReconnectPacing();
         CheckDirectMixedTraffic();
         DispatchMixedSenders(DirectLimit);
         CheckForwardedCombatOrder();
@@ -26,6 +28,30 @@ internal static partial class CoopEventOrderCheck {
         CheckDownstreamMovement();
         Console.WriteLine("Steam direct scheduling passed: real frames, byte limit, combat order, fair bulk, " +
                           "sequence wrap, ACK, replay, epoch, scene reentry and relay fallback.");
+    }
+
+    private static void CheckReconnectPacing() {
+        var sender = new ClientUpdateManager { Transport = new CapturingTransport(true) };
+        var interval = sender.CurrentSendRate;
+        var estimate = new RttEstimate();
+        estimate.Add(650);
+        SetField(FindField(sender, "_rttTracker").GetValue(sender)!, "_estimate", estimate);
+        sender.OnReceivePacket<ClientUpdatePacket, ClientUpdatePacketId>(new ClientUpdatePacket());
+        Require(sender.CurrentSendRate > interval, "A congested connection must first slow down.");
+
+        sender.Transport = new CapturingTransport(false);
+        sender.Reset();
+        var afterCongestion = sender.CurrentSendRate;
+        SetField(sender, "_transportRenewSession", (Func<bool>) (() => true));
+        Require(Call("RenewLink") && Call("HeldAfterRenewal"), "A renewed link must wait within its session.");
+        sender.Transport = new CapturingTransport(true);
+        sender.Reset();
+        var held = Call("HeldAfterRenewal");
+        Require(afterCongestion == interval && !held,
+            $"A new session inherited old pacing: interval {afterCongestion} ms, held {held}.");
+
+        bool Call(string name) => (bool) typeof(ClientUpdateManager).BaseType!
+            .GetMethod(name, BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(sender, null)!;
     }
 
     private static CoopSaveUpdate HostPart(int part) => new() {

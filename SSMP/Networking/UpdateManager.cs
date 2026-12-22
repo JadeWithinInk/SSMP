@@ -1810,6 +1810,8 @@ internal abstract class UpdateManager<TOutgoing, TPacketId>
     /// </summary>
     public void Reset() {
         StopUpdates();
+        CurrentSendRate = CongestionManager<TOutgoing, TPacketId>.HighSendRate;
+        _heldUntil = 0;
 
         // Said again for a new connection, which the last one's silence must not keep quiet
         _timeoutGraceTold = false;
