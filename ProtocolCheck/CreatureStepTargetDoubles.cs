@@ -26,6 +26,8 @@ namespace HutongGames.PlayMaker {
             IsInitialized = fsm != null;
         }
         public string Name => name;
+        public Fsm? Fsm { get; init; }
+        public FsmTransition[] Transitions { get; init; } = [];
         public bool IsInitialized { get; set; } = true;
         public bool IsSequence { get; set; }
         public bool ActionsLoaded { get; set; } = true;
@@ -39,6 +41,8 @@ namespace HutongGames.PlayMaker {
         internal List<string> ActionNames => Serialized.Select(a => a.GetType().FullName!).ToList();
     }
 
+    internal record FsmTransition(string ToState, string EventName);
+
     internal sealed partial class Fsm {
         public bool Initialized { get; set; }
         public string Name { get; init; } = "";
@@ -46,6 +50,8 @@ namespace HutongGames.PlayMaker {
         public UnityEngine.GameObject? GameObject { get; init; }
         public FsmState? PreviousActiveState { get; set; }
         public FsmState? ActiveState { get; set; }
+        public FsmTransition? LastTransition { get; init; }
+        public FsmTransition[] GlobalTransitions { get; init; } = [];
     }
 }
 

@@ -94,7 +94,7 @@ internal static class CreatureMoves {
     private static void OnEnter(Action<FsmState> orig, FsmState self) {
         try {
             if (self.Fsm is { } fsm) {
-                Note(fsm, self.Name, () => CauseOf(fsm, self));
+                Note(fsm, self.Name);
             }
         } catch (Exception e) {
             Failed(e);
@@ -117,7 +117,7 @@ internal static class CreatureMoves {
     /// Notes that a state machine goes into a state, and writes the line of the state that it leaves if it is a
     /// creature's, with what took it there.
     /// </summary>
-    private static void Note(HutongGames.PlayMaker.Fsm fsm, string stateName, Func<string> cause) {
+    private static void Note(HutongGames.PlayMaker.Fsm fsm, string stateName) {
         var now = Time.time;
         if (!Tracks.TryGetValue(fsm, out var track)) {
             if (Time.unscaledTime - _notCreaturesSince > NotCreatureTime) {
@@ -135,10 +135,13 @@ internal static class CreatureMoves {
             Tracks[fsm] = track;
             WatchFrames();
             Start(track, stateName, now);
-            Write(
-                $"[Creatures] '{track.Name}' '{track.Machine}' is first seen in '{stateName}' at " +
-                $"({track.From.x:F1}, {track.From.y:F1}){cause()}{About(track)}"
-            );
+            var initialTarget = TargetOf(track);
+            if (ShouldWrite()) {
+                Write(
+                    $"[Creatures] '{track.Name}' '{track.Machine}' is first seen in '{stateName}' at " +
+                    $"({track.From.x:F1}, {track.From.y:F1}){CauseOf(fsm, stateName)}{About(track, initialTarget)}"
+                );
+            }
             return;
         }
 
@@ -146,18 +149,24 @@ internal static class CreatureMoves {
             return;
         }
 
-        var at = (Vector2) track.Body.transform.position;
-        Grow(track, at);
-        var windUp = CoopSave.IsAttackWindUp(track.State);
-        var timing = windUp
-            ? $" [CombatFlow] windup-exit scene='{track.Body.scene.name}' real={Time.unscaledTime - track.RealSince:F3}"
-            : "";
-        Write(
-            $"[Creatures] '{track.Name}' '{track.Machine}': '{track.State}' {now - track.Since:F2} s, " +
-            $"({track.From.x:F1}, {track.From.y:F1}) to ({at.x:F1}, {at.y:F1}), " +
-            $"x {track.Min.x:F1}..{track.Max.x:F1}, y {track.Min.y:F1}..{track.Max.y:F1}; " +
-            $"then '{stateName}'{cause()}{About(track)}{timing}"
-        );
+        var target = TargetOf(track);
+        if (ShouldWrite()) {
+            var at = (Vector2) track.Body.transform.position;
+            Grow(track, at);
+            var timing = "";
+            if (CoopSave.IsAttackWindUp(track.State)) {
+                var elapsed = Time.unscaledTime - track.RealSince;
+                timing = $" [CombatFlow] windup-exit scene='{track.Body.scene.name}' real={elapsed:F3}";
+            }
+
+            Write(
+                $"[Creatures] '{track.Name}' '{track.Machine}': '{track.State}' {now - track.Since:F2} s, " +
+                $"({track.From.x:F1}, {track.From.y:F1}) to ({at.x:F1}, {at.y:F1}), " +
+                $"x {track.Min.x:F1}..{track.Max.x:F1}, y {track.Min.y:F1}..{track.Max.y:F1}; " +
+                $"then '{stateName}'{CauseOf(fsm, stateName)}{About(track, target)}{timing}"
+            );
+        }
+
         Start(track, stateName, now);
     }
 
@@ -231,8 +240,8 @@ internal static class CreatureMoves {
     /// What took a state machine into a state, for the log: the event, and what sent it if another state machine did,
     /// and a blow that it came at.
     /// </summary>
-    private static string CauseOf(HutongGames.PlayMaker.Fsm fsm, FsmState state) {
-        var way = fsm.LastTransition is { } last && last.ToState == state.Name
+    private static string CauseOf(HutongGames.PlayMaker.Fsm fsm, string stateName) {
+        var way = fsm.LastTransition is { } last && last.ToState == stateName
             ? $" by '{last.EventName}'"
             : " set straight there";
         var teller = HutongGames.PlayMaker.Fsm.EventData?.SentByFsm;
@@ -245,12 +254,11 @@ internal static class CreatureMoves {
         return way + told + blow;
     }
 
-    /// <summary>
-    /// The health of a creature and whom it goes after, for the log.
-    /// </summary>
-    private static string About(Track track) {
+    private static GameObject? TargetOf(Track track) => track.Own != null ? GamePatcher.TargetOf(track.Own) : null;
+
+    private static string About(Track track, GameObject? player) {
         var health = track.Health != null ? $", hp {track.Health.hp}" : "";
-        var target = track.Own != null && GamePatcher.TargetOf(track.Own) is { } player
+        var target = player != null
             ? player == (HeroController.SilentInstance is { } hero ? hero.gameObject : null)
                 ? ", after the local player"
                 : $", after {player.name}"
@@ -282,10 +290,9 @@ internal static class CreatureMoves {
     }
 
     /// <summary>
-    /// Writes a line, unless the lines of this second are many already, which are counted and told once the second
-    /// is over.
+    /// Checks the limit before formatting a line and reports the previous second's omissions.
     /// </summary>
-    private static void Write(string line) {
+    private static bool ShouldWrite() {
         var second = (int) Time.unscaledTime;
         if (second != _second) {
             if (_leftOut > 0) {
@@ -297,11 +304,16 @@ internal static class CreatureMoves {
             _leftOut = 0;
         }
 
-        if (++_lines > MaxLinesPerSecond) {
+        if (_lines >= MaxLinesPerSecond) {
             _leftOut++;
-            return;
+            return false;
         }
 
+        return true;
+    }
+
+    private static void Write(string line) {
+        _lines++;
         Logger.Info(line);
     }
 

@@ -56,6 +56,7 @@ internal static class Program {
         ("--quick-save-store", QuickSaveStoreCheck.Run),
         ("--bug-report", BugReportCheck.Run),
         ("--session-log", SessionLogCheck.Run),
+        ("--combat-survey", CombatSurveyCheck.Run),
         ("--combat-survey-waits", CombatSurveyWaitCheck.Run),
         ("--needle-navigation", NeedleNavigationCheck.Run),
         ("--room-picks", RoomHazardCastCheck.Run),

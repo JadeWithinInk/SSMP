@@ -56,10 +56,8 @@ internal partial class GamePatcher {
     }
 
     private static void SurveyAction(FsmStateAction action, string metric, string detail) {
-        if (action.Fsm?.FsmComponent is not { } machine || machine == null || action.State == null) return;
-        var instance = CombatSurvey.InstanceOf(machine);
-        if (instance.Length == 0) return;
-        var where = new CombatMetrics.Location(machine.gameObject.scene.name, instance, machine.FsmName, action.State.Name);
-        CombatMetrics.Sample(metric, where, detail, 1);
+        if (action.State is { } state && CombatSurvey.LocationOf(action.Fsm, state.Name) is { } where) {
+            CombatMetrics.Sample(metric, where, detail, 1);
+        }
     }
 }

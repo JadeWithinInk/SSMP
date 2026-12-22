@@ -75,7 +75,9 @@ internal sealed class TransitionPoint {
 }
 
 namespace UnityEngine.SceneManagement {
-    internal readonly record struct Scene(int handle);
+    internal readonly record struct Scene(int handle) {
+        public string name => $"Scene{handle}";
+    }
 }
 
 namespace UnityEngine {
