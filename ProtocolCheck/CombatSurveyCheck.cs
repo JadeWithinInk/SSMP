@@ -1,0 +1,117 @@
+using BepInEx;
+using HutongGames.PlayMaker;
+using SSMP.Logging;
+using UnityEngine;
+
+namespace ProtocolCheck {
+    internal static class CombatSurveyCheck {
+        private sealed class RunFSM : FsmStateAction;
+        private sealed class DamageHeroDirectly : FsmStateAction;
+
+        internal static void Run() {
+            var folder = Directory.CreateTempSubdirectory("ssmp-combat-survey-");
+            Paths.BepInExRootPath = folder.FullName;
+            try {
+                CombatSurvey.Start(false);
+                if (CombatSurvey.Enabled || folder.EnumerateFileSystemInfos().Any()) {
+                    throw new InvalidOperationException("Disabled combat survey must not start recording.");
+                }
+                CombatSurvey.Start(true);
+                CheckEntries();
+                Console.WriteLine("Combat survey passed: RunFSM isolation and dormant templates.");
+            } finally {
+                CombatSurvey.ClearScene();
+                folder.Delete(true);
+            }
+        }
+
+        private static void CheckEntries() {
+            var component = new GameObject().AddMachine("Control");
+            var original = component.Fsm;
+            var dormant = new FsmState("Grab Start", new RunFSM()) { IsInitialized = false, ActionsLoaded = false };
+            component.FsmTemplate = new FsmTemplate(new Fsm { States = [dormant] });
+            CombatSurvey.Register(component, "Clam Goomba");
+            CombatSurvey.Flush();
+            var initial = Rows("templates.csv").Single();
+            if (initial["status"] != "uninitialized" || !initial["serialized_actions"].EndsWith("RunFSM") ||
+                dormant.IsInitialized || dormant.ActionsLoaded) {
+                throw new InvalidOperationException("Registration must leave serialized actions unloaded.");
+            }
+
+            var root = component.Fsm = new Fsm { Name = "Control", FsmComponent = component, Initialized = true };
+            var run = new RunFSM { Fsm = root };
+            var grab = new FsmState("Grab Start", run) { Fsm = root };
+            root.States = [grab, new FsmState("Idle") { Fsm = root }];
+            var nested = new Fsm { Name = "grab_hero_damage_start", FsmComponent = component, Initialized = true };
+            var damage = new DamageHeroDirectly { Fsm = nested };
+            var child = new FsmState("Grab Start", damage) { Fsm = nested };
+            var deal = new FsmState("Deal Damage") { Fsm = nested };
+            nested.States = [child, deal];
+
+            var sibling = new GameObject().AddMachine("Control");
+            var expected = new CombatMetrics.Location(component.gameObject.scene.name, initial["instance"], "Control", grab.Name);
+            if (CombatSurvey.LocationOf(run.Fsm, grab.Name) != expected ||
+                CombatSurvey.LocationOf(damage.Fsm, child.Name) != null ||
+                CombatSurvey.LocationOf(original, grab.Name) != null ||
+                CombatSurvey.LocationOf(sibling.Fsm, grab.Name) != null ||
+                CombatSurvey.LocationOf(null, grab.Name) != null) {
+                throw new InvalidOperationException("Action, position and wait samples require the current registered root.");
+            }
+
+            CombatSurvey.Enter(grab);
+            CombatSurvey.SawLook(run, false, false);
+            CombatSurvey.Enter(child);
+            CombatSurvey.SawLook(damage, true, false);
+            CombatSurvey.SawPlace(child, true);
+            CombatSurvey.Enter(deal);
+            CombatSurvey.Decision(nested, deal, "held", true, false, false, false, false, false);
+            CombatSurvey.Decision(root, grab, "passed", false, false, false, false, false, false);
+            CombatSurvey.Flush();
+
+            var templates = Rows("templates.csv");
+            var last = templates.Last(row => row["state"] == "Grab Start");
+            if (!CombatSurvey.Enabled || templates.Count != 3 || last["instance"] != initial["instance"] ||
+                last["status"] != "initialized" || last["enabled_actions"] != "RunFSM" ||
+                last["looks_at_players"] != "false" || last["places_by_player"] != "" ||
+                !templates.Any(row => row["state"] == "Idle")) {
+                throw new InvalidOperationException($"Parent Grab Start has {last["enabled_actions"]}, " +
+                    $"looks={last["looks_at_players"]}, places={last["places_by_player"]}, rows={templates.Count}.");
+            }
+            var transitions = Rows("transitions.csv");
+            if (transitions.Count != 2 || transitions.Any(row => row["instance"] != initial["instance"] ||
+                    row["to_state"] != "Grab Start" || row["count"] != "1") ||
+                !transitions.Any(row => row["outcome"] == "entered") || !transitions.Any(row => row["outcome"] == "passed")) {
+                throw new InvalidOperationException("Only the registered root may contribute entries and decisions.");
+            }
+            CombatSurvey.ClearScene();
+            if (CombatSurvey.LocationOf(root, grab.Name) != null) {
+                throw new InvalidOperationException("A scene change must discard previous registrations.");
+            }
+        }
+
+        private static List<Dictionary<string, string>> Rows(string file) {
+            var path = Directory.GetFiles(Paths.BepInExRootPath, file, SearchOption.AllDirectories).Single();
+            var lines = File.ReadAllLines(path);
+            var columns = lines[0].Split(',');
+            return lines.Skip(1).Select(line => columns.Zip(line.Split(',')).ToDictionary()).ToList();
+        }
+    }
+}
+
+namespace BepInEx {
+    internal static class Paths {
+        internal static string BepInExRootPath { get; set; } = "";
+    }
+}
+
+namespace SSMP.Game {
+    internal static class SteamManager {
+        internal const string LocalModVersion = "test";
+    }
+}
+
+namespace SSMP.Util {
+    internal static class GameVersion {
+        internal static string? Running => "test";
+    }
+}

@@ -13,9 +13,6 @@ internal partial class CoopSave {
     private int _surveyHostFrame = -1;
     private long _surveyHostTick;
 
-    private static Location SurveyLocation(Fsm fsm, string state) =>
-        new(fsm.GameObject.scene.name, CombatSurvey.InstanceOf(fsm.FsmComponent), fsm.Name, state);
-
     private static void TracePatrol(Fsm fsm, string stage) {
         var obj = fsm.GameObject;
         if (obj == null || PatrolSnapshot.ExtraValues(fsm, obj.scene.name, obj.name) == null) {
@@ -31,7 +28,7 @@ internal partial class CoopSave {
     }
 
     private void SurveyWaitDecision(Fsm fsm, bool held) {
-        var where = SurveyLocation(fsm, fsm.ActiveStateName);
+        if (CombatSurvey.LocationOf(fsm, fsm.ActiveStateName) is not { } where) return;
         (_surveyWaits ??= new(CombatMetrics.Sample)).Candidate(fsm, where, held, Stopwatch.GetTimestamp());
     }
 

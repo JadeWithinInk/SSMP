@@ -86,6 +86,8 @@ namespace UnityEngine {
     }
 }
 
+internal sealed record FsmTemplate(Fsm fsm);
+
 internal sealed class PlayMakerFSM {
     private readonly GameObject _owner;
 
@@ -94,7 +96,11 @@ internal sealed class PlayMakerFSM {
         Fsm = new Fsm { Name = name, FsmComponent = this, GameObject = owner };
     }
 
-    public Fsm Fsm { get; }
+    public GameObject gameObject => _owner;
+    public bool enabled => isActiveAndEnabled;
+    public Fsm Fsm { get; set; }
+    public FsmTemplate? FsmTemplate { get; set; }
+    public FsmState[] FsmStates => Fsm.States;
     public string FsmName => Fsm.Name;
     public bool isActiveAndEnabled { get; set; } = true;
     public void GetComponents(List<PlayMakerFSM> results) => _owner.GetComponents(results);

@@ -36,8 +36,12 @@ internal static class CombatSurvey {
     private static volatile bool _enabled;
     internal static bool Enabled => _enabled;
 
-    private sealed class Machine(string[] identity) {
-        internal readonly string[] Identity = identity;
+    private sealed class Machine(CombatMetrics.Location location, string path) {
+        internal readonly CombatMetrics.Location Location = location;
+        internal readonly string[] Identity = [
+            GameVersion.Running ?? "unknown", SteamManager.LocalModVersion,
+            location.Scene, location.Instance, path, location.Fsm
+        ];
         internal readonly Dictionary<string, Template> Templates = [];
         internal bool SawInitializedFsm;
     }
@@ -66,8 +70,12 @@ internal static class CombatSurvey {
         internal bool SawLooksFalse, SawAtTimesFalse;
     }
 
-    internal static string InstanceOf(PlayMakerFSM machine) =>
-        Machines.TryGetValue(machine, out var owner) ? owner.Identity[3] : "";
+    private static Machine? Registered(Fsm? fsm) =>
+        fsm?.FsmComponent is { } machine && Machines.TryGetValue(machine, out var owner) &&
+        machine != null && ReferenceEquals(machine.Fsm, fsm) ? owner : null;
+
+    internal static CombatMetrics.Location? LocationOf(Fsm? fsm, string state) =>
+        Registered(fsm) is { } owner ? owner.Location with { State = state } : null;
 
     internal static void Start(bool enabled) {
         if (!enabled) return;
@@ -88,10 +96,8 @@ internal static class CombatSurvey {
     internal static void Register(PlayMakerFSM machine, string path) {
         try {
             if (Machines.TryGetValue(machine, out _)) return;
-            var owner = new Machine([
-                GameVersion.Running ?? "unknown", SteamManager.LocalModVersion, machine.gameObject.scene.name,
-                (++_instance).ToString(CultureInfo.InvariantCulture), path, machine.FsmName
-            ]);
+            var owner = new Machine(new CombatMetrics.Location(machine.gameObject.scene.name,
+                (++_instance).ToString(CultureInfo.InvariantCulture), machine.FsmName, ""), path);
             Machines.Add(machine, owner);
             var states = machine.FsmStates;
             var template = machine.FsmTemplate != null && !states.Any(state => state.IsInitialized)
@@ -135,8 +141,8 @@ internal static class CombatSurvey {
 
     internal static void Enter(FsmState state) {
         try {
-            var fsm = state.Fsm;
-            if (fsm?.FsmComponent is not { } machine || !Machines.TryGetValue(machine, out var owner)) return;
+            if (!state.IsInitialized || state.Fsm is not { } fsm || Registered(fsm) is not { } owner) return;
+            var machine = fsm.FsmComponent!;
             if (!owner.SawInitializedFsm && fsm.Initialized) {
                 foreach (var other in fsm.States) ReadState(owner, machine, other, false);
                 owner.SawInitializedFsm = true;
@@ -151,7 +157,7 @@ internal static class CombatSurvey {
     internal static void Decision(Fsm fsm, FsmState to, string outcome, bool? waitedFor,
         bool? endsRun, bool? byItself, bool byBeat, bool byWave, bool? byHit) {
         try {
-            if (Machines.TryGetValue(fsm.FsmComponent, out var owner)) {
+            if (Registered(fsm) is { } owner) {
                 var current = fsm.ActiveState;
                 var way = fsm.LastTransition is { } last && last.ToState == to.Name &&
                           (current != null && Array.IndexOf(current.Transitions, last) >= 0 ||

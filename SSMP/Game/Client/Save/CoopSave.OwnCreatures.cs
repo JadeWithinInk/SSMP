@@ -2839,9 +2839,8 @@ internal partial class CoopSave {
                     "by that"
                 );
                 transform.position += off;
-                if (CombatSurvey.Enabled) {
-                    CombatMetrics.Sample("position_correction_units", SurveyLocation(fsm, update.StateName),
-                        "entry", off.magnitude);
+                if (CombatSurvey.Enabled && CombatSurvey.LocationOf(fsm, update.StateName) is { } where) {
+                    CombatMetrics.Sample("position_correction_units", where, "entry", off.magnitude);
                 }
                 MoveOwnSteps(creature, off);
             } else if (off.magnitude > OwnCreatureDrift) {
@@ -3227,8 +3226,8 @@ internal partial class CoopSave {
                         }
 
                         transform.SetPositionAndRotation(position, rotation);
-                        if (CombatSurvey.Enabled) {
-                            CombatMetrics.Sample("position_correction_units", SurveyLocation(fsm, update.StateName),
+                        if (CombatSurvey.Enabled && CombatSurvey.LocationOf(fsm, update.StateName) is { } where) {
+                            CombatMetrics.Sample("position_correction_units", where,
                                 update.PartCount == OwnToldPart ? "entry" : "step", snap);
                         }
                     }

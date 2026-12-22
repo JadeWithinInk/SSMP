@@ -12,6 +12,8 @@
         <Compile Include="../SSMP/Logging/BugReport.cs" Link="BugReport.cs"/>
         <Compile Include="../SSMP/Logging/BugReportLog.cs" Link="BugReportLog.cs"/>
         <Compile Include="../SSMP/Logging/SessionLogFiles.cs" Link="SessionLogFiles.cs"/>
+        <Compile Include="../SSMP/Logging/CombatSurvey.cs" Link="CombatSurvey.cs"/>
+        <Compile Include="../SSMP/Logging/CombatMetrics.cs" Link="CombatMetrics.cs"/>
         <Compile Include="../SSMP/Game/Client/Save/CrossSilk.cs" Link="CrossSilk.cs"/>
         <Compile Include="../SSMP/Game/Client/Save/CarrySession.cs" Link="CarrySession.cs"/>
         <Compile Include="../SSMP/Game/Client/Save/TetherSession.cs" Link="TetherSession.cs"/>
