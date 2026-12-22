@@ -51,9 +51,9 @@ internal partial class CoopHits {
         if (eventName == "PARRIED" && !_isReplaying && !_isMakingRemoteHit && !TakesAnothersBlow &&
             _parryAttack != null && _parryAttack.TryGetComponent<DamageHero>(out var source) &&
             HeroController.SilentInstance is { } defender && self == defender.silkSpecialFSM &&
-            self.Fsm.ActiveStateName == "Parry Stance") {
+            self.ActiveStateName == "Parry Stance") {
             orig(self, eventName);
-            if (self.Fsm.ActiveStateName == ParryClashState) SuccessfulStitch?.Invoke(source);
+            if (self.ActiveStateName == ParryClashState) SuccessfulStitch?.Invoke(source);
             return true;
         }
         return false;

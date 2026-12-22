@@ -1,6 +1,24 @@
+extern alias production;
+
+global using CoopHitKind = production::SSMP.Networking.Packet.Data.CoopHitKind;
+
 using GlobalEnums;
 using HutongGames.PlayMaker;
 using UnityEngine;
+using Packet = production::SSMP.Networking.Packet.Packet;
+
+namespace SSMP.Logging {
+    internal static class Diag {
+        internal static void Log(string line) { }
+        internal static string HeroClip() => "Parry Clash";
+    }
+}
+
+namespace UnityEngine.SceneManagement {
+    internal static class SceneManager {
+        internal static Scene GetActiveScene() => default;
+    }
+}
 
 namespace GlobalEnums {
     internal enum FreezeMomentTypes { BossStun }
@@ -12,6 +30,9 @@ internal sealed class FireballProjectile;
 
 namespace UnityEngine {
     internal sealed partial class GameObject {
+        internal bool HitstopTarget { get; set; }
+        internal bool Frozen { get; set; }
+        internal bool Tween { get; set; }
         internal int layer { get; set; }
         internal bool Thrown { get; set; }
         internal FireballProjectile? Fireball { get; set; }
@@ -20,6 +41,7 @@ namespace UnityEngine {
 
 namespace SSMP.Game.Client.Entity {
     internal static partial class OwnCreatures {
+        internal static Func<GameObject, int>? VisitOf => _ => 1;
         internal static GameObject? OwningHealth(HealthManager health) => health.gameObject;
         internal static bool FightsCreatures(GameObject creature) => false;
     }
@@ -45,6 +67,43 @@ namespace SSMP.Game.Client.Save {
     }
 
     internal partial class CoopHits {
+        private sealed class Still {
+            private readonly GameObject _owner;
+            internal Still(GameObject owner) {
+                _owner = owner;
+                owner.Frozen = true;
+            }
+            internal static bool HasTween(GameObject owner) => owner.Tween;
+            internal void LetGo() => _owner.Frozen = false;
+        }
+        private sealed class TestClashClock {
+            internal uint RunId => 9;
+            internal float? ClashClockOffset(ushort player, uint run) => run == RunId ? 0f : null;
+        }
+        private readonly TestClashClock _attackCheck = new();
+        private bool KeepsClashLocal => HasMembers;
+        internal readonly Queue<CoopHitUpdate> Freezes = new();
+        internal GameObject? PeerCreature;
+        private GameObject? FindPlace(CoopHitUpdate hit) => PeerCreature?.name == hit.Path ? PeerCreature : null;
+        private static bool TryGetPlace(GameObject owner, out string scene, out string path) {
+            scene = owner.scene.name;
+            path = owner.name;
+            return owner.HitstopTarget;
+        }
+        private bool SendToRoomMembers(CoopHitUpdate hit) {
+            hit.PlayerId = 1;
+            hit.TargetId = 2;
+            var payload = new Packet();
+            hit.WriteData(payload);
+            var received = new CoopHitUpdate();
+            received.ReadData(new Packet(payload.ToArray()));
+            Freezes.Enqueue(received);
+            return true;
+        }
+        internal void ReceiveFreeze(CoopHitUpdate hit) => ReceiveCreatureHitstop(hit);
+        internal void ApplyFreezes() => UpdateCreatureHitstops();
+        internal void LeaveAttack(Fsm fsm) => ReleaseBeforeCreatureStep(fsm);
+        internal float? HoldUntil(GameObject actor) => _clashHolds.GetValueOrDefault(actor)?.Until;
         private const string ParryClashState = "Parry Clash";
         private static DamageHero? _clashAttack;
         private static bool _isReplaying;
@@ -75,6 +134,9 @@ namespace SSMP.Game.Client.Save {
             (GameObject? Owner, uint Id, bool Half) observed = default;
             PlayLocalHitstop((_, _, _) => {
                 observed = (_localMoment!.Value.Owner, _localMoment.Value.Id, _halveNextFreezeMoment);
+                float down = 0, wait = .25f, up = .1f;
+                ApplyLocalHitstop(ref down, ref wait, ref up, 0);
+                if (down != 0 || wait != .125f || up != .05f) throw new InvalidOperationException("Changed local hitstop.");
             }, GameManager.instance, FreezeMomentTypes.BossStun, null);
             return observed;
         }

@@ -31,6 +31,7 @@ namespace UnityEngine {
 
     internal static class Mathf {
         internal static int Max(int a, int b) => Math.Max(a, b);
+        internal static float Max(float a, float b) => Math.Max(a, b);
     }
 }
 
@@ -42,7 +43,7 @@ namespace SSMP.Game.Client {
 
 namespace SSMP.Game.Client.Entity {
     internal static partial class OwnCreatures {
-        internal static bool Has(GameObject creature) => creature.Thread != null;
+        internal static bool Has(GameObject creature) => creature.Thread != null || creature.HitstopTarget;
         private static void ForgetDeathLook(GameObject creature) { }
         internal static void ClearDeaths() {
             Dead.Clear();

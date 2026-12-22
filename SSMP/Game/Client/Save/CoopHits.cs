@@ -1480,17 +1480,7 @@ internal partial class CoopHits {
             $"freeze timing: down={rampDownTime:F3} wait={waitTime:F3} up={rampUpTime:F3} speed={targetSpeed:F2} " +
             $"halved={_halveNextFreezeMoment}"
         );
-        if (_halveNextFreezeMoment) {
-            _halveNextFreezeMoment = false;
-            rampDownTime /= 2f;
-            waitTime /= 2f;
-            rampUpTime /= 2f;
-        }
-
-        if (_localMoment is { } moment) {
-            _localMoment = null;
-            SendCreatureHitstop(moment, rampDownTime, waitTime, rampUpTime, targetSpeed);
-        }
+        ApplyLocalHitstop(ref rampDownTime, ref waitTime, ref rampUpTime, targetSpeed);
 
         return orig(self, rampDownTime, waitTime, rampUpTime, targetSpeed, onFinish);
     }
