@@ -162,10 +162,11 @@ internal partial class CoopSave {
             return;
         }
 
-        _knownQuestVersion = version;
         _nextWishCheckTime = Time.unscaledTime + WishCheckInterval;
 
         try {
+            FinishFleaLeaderWish(playerData);
+            _knownQuestVersion = QuestManager.Version;
             CoopSaveUpdate? update = null;
             foreach (var pair in playerData.QuestCompletionData.Enumerate()) {
                 // A wish that dialogue changes goes to the partner with what the dialogue took and gave, and one of
@@ -186,6 +187,26 @@ internal partial class CoopSave {
         } catch (Exception e) {
             LogWishError(e);
         }
+    }
+
+    private void FinishFleaLeaderWish(PlayerData playerData) {
+        const string name = CoopHostSync.FleaLeaderWish;
+        if (_netClient.UpdateManager.RestoringQuickWorld || IsHeldByWishTalk(name) ||
+            GetPlayerDataField(CoopHostSync.CaravanLocation) is not { FieldType.IsEnum: true } location) {
+            return;
+        }
+
+        var wish = playerData.QuestCompletionData.GetData(name);
+        if (!CoopHostSync.ShouldFinishFleaLeaderWish(ReadStoryValue(location, playerData), wish.IsAccepted,
+                wish.IsCompleted)) {
+            return;
+        }
+
+        wish.IsCompleted = true;
+        wish.WasEverCompleted = true;
+        playerData.QuestCompletionData.SetData(name, wish);
+        _knownWishes[name] = PackCompletion(wish);
+        QuestManager.IncrementVersion();
     }
 
     /// <summary>
