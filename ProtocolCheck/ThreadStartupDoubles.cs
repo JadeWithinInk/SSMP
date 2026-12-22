@@ -2,7 +2,7 @@ using SSMP.Game.Client.Entity;
 using UnityEngine;
 
 internal sealed class BlackThreadState : MonoBehaviour {
-    internal readonly HealthManager healthManager = new() { hp = 28, hasStarted = true };
+    internal readonly HealthManager healthManager = new() { hp = 28, initHp = 28, hasStarted = true };
     internal GameObject gameObject => healthManager.gameObject;
     internal readonly PlayMakerFSM singFsm;
     internal bool hasStarted { get; set; } = true;
@@ -70,7 +70,8 @@ namespace SSMP.Game.Client.Save {
         internal void SendStartup(CoopSave member, GameObject creature, string scene, string place) =>
             SendCreatureEntry(member.Self, creature, scene, place);
 
-        private void TellEntryCreature(ClientPlayerData player, GameObject creature, string scene, string place) {
+        private void TellEntryCreature(ClientPlayerData player, GameObject creature, string scene, string place, bool nativeHealth) {
+            if (nativeHealth) return;
             var word = EntryHealthOf(creature.Health!)!;
             word.TargetId = player.Id;
             Send(word);

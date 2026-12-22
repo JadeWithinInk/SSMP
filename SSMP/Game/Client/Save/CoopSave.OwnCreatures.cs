@@ -2060,7 +2060,7 @@ internal partial class CoopSave {
         }
     }
 
-    private void TellEntryCreature(ClientPlayerData player, GameObject creature, string scene, string place) {
+    private void TellEntryCreature(ClientPlayerData player, GameObject creature, string scene, string place, bool nativeHealth) {
         var removed = creature.TryGetComponent<HealthManager>(out var health) && health.isDead &&
             !(OwnCreatures.IsMarkedDead(creature) &&
               (OwnCreatures.PlaysEndInEachGame(creature) || ComesBackFromDeath(creature)));
@@ -2075,7 +2075,7 @@ internal partial class CoopSave {
 
         var afterCorpse = health != null && OwnCreatures.IsMarkedDead(creature) && !HasHealthBack(health) &&
                           OwnLosses.PendingStepOf(health) != null;
-        if (health != null && !afterCorpse) {
+        if (health != null && !afterCorpse && !nativeHealth) {
             TellHealthTo(player, health);
         }
 
@@ -2119,7 +2119,7 @@ internal partial class CoopSave {
         // 16:12:52.180; her chat "我不能duihua")
         foreach (var machine in creature.GetComponents<PlayMakerFSM>().OrderBy(WaitsForTalkHere)) {
             if (!OwnCreatures.RunsInEachGame(machine)) {
-                TellOwnState(player, machine, health);
+                TellOwnState(player, machine, nativeHealth ? null : health);
             }
         }
     }

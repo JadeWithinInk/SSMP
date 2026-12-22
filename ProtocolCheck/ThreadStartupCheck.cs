@@ -21,6 +21,8 @@ internal static class ThreadStartupCheck {
             CheckPrewarmedHost();
             CheckEntryBeforeSetup();
             CheckInterruptedSetup();
+            CrossedFirstStrike(arrived: false);
+            CrossedFirstStrike(arrived: true);
         } finally {
             OwnThreads.Clear();
             OwnCreatures.SceneRole = role;
@@ -28,6 +30,39 @@ internal static class ThreadStartupCheck {
             SceneData.instance = scene;
         }
         if (failures.Count != 0) throw new InvalidOperationException(string.Join("; ", failures));
+
+        void CrossedFirstStrike(bool arrived) {
+            OwnThreads.Clear();
+            OwnLosses.Clear();
+            SceneData.instance = new();
+            var room = new CoopSave(1);
+            var member = new CoopSave(2);
+            room.Connect(member);
+            room.Role(true);
+            var host = new BlackThreadState { Roll = true };
+            var guest = new BlackThreadState();
+            var at = ("Nest", "%crossed");
+            OwnCreatures.Summons[at] = host.gameObject;
+            host.Enable();
+            room.SendStartup(member, host.gameObject, at.Item1, at.Item2);
+            member.Role(false);
+            guest.Start();
+            var hit = Strike(guest.healthManager);
+            room.Role(true);
+            if (arrived) OwnLosses.TakeOff(host.healthManager, hit.Took, hit.Sets);
+            CoopSaveUpdate? setup = null;
+            OwnThreads.SendToRoomMembers = word => setup = word;
+            host.Start();
+            room.TickCreatureSteps();
+            if (!arrived) OwnLosses.TakeOff(host.healthManager, hit.Took, hit.Sets);
+            member.Role(false);
+            OwnCreatures.Summons[at] = guest.gameObject;
+            OwnThreads.Take(guest.gameObject, setup!, "A");
+            while (room.Sent.TryDequeue(out var entry)) member.ReceiveSummon(entry);
+            if (host.healthManager.hp != 49 || guest.healthManager.hp != 49) {
+                failures.Add($"Crossed strike arrived={arrived}, A={host.healthManager.hp}, B={guest.healthManager.hp}");
+            }
+        }
 
         void CheckInterruptedSetup() {
             OwnThreads.Clear();
@@ -70,6 +105,7 @@ internal static class ThreadStartupCheck {
                 actor.hasStarted = mode != "before-awake";
                 var path = "%startup-" + mode;
                 OwnCreatures.Summons[("Nest", path)] = actor.gameObject;
+                Strike(actor.healthManager);
                 room.SendStartup(member, actor.gameObject, "Nest", path);
                 if (mode is "ordinary" or "inactive") {
                     if (room.Sent.Count != 1) failures.Add($"Unrelated entry delayed: {mode}");
@@ -80,7 +116,6 @@ internal static class ThreadStartupCheck {
                 if (room.Sent.Count != 0) failures.Add($"{mode} sent raw HP before setup");
                 if (mode == "stale") member.Self.Movement.Enter(new() { OriginalOrder = 9 }, false);
                 if (mode == "removed") OwnCreatures.Summons.Remove(("Nest", path));
-                Strike(actor.healthManager);
                 actor.Start();
                 room.TickCreatureSteps();
                 room.TickCreatureSteps();

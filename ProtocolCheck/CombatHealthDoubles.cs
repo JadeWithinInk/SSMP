@@ -9,6 +9,7 @@ using UnityEngine;
 internal sealed class HealthManager {
     internal HealthManager() => gameObject.Health = this;
     internal int hp;
+    internal int initHp { get; set; }
     internal HealthManager? sendDamageTo;
     internal bool hasStarted;
     internal bool isDead;

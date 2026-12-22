@@ -285,13 +285,17 @@ internal partial class CoopSave {
         (ClientPlayerData Player, long Order, string Scene, string Place)> _threadEntries = new();
 
     private void SendCreatureEntry(ClientPlayerData player, GameObject creature, string scene, string place) {
+        var nativeHealth = false;
         if (OwnThreads.AwaitingSetup(creature) && !OwnCreatures.IsMarkedDead(creature) &&
-            creature.GetComponent<HealthManager>() is { isDead: false } && PendingDeathOf(creature) == null) {
-            _threadEntries[(creature, player.Id)] = (player, player.Movement.EntryOrder, scene, place);
-            return;
+            creature.GetComponent<HealthManager>() is { isDead: false } health && PendingDeathOf(creature) == null) {
+            nativeHealth = OwnLosses.HasOriginalHealth(health);
+            if (!nativeHealth) {
+                _threadEntries[(creature, player.Id)] = (player, player.Movement.EntryOrder, scene, place);
+                return;
+            }
         }
         if (_threadEntries.Count != 0) _threadEntries.Remove((creature, player.Id));
-        TellEntryCreature(player, creature, scene, place);
+        TellEntryCreature(player, creature, scene, place, nativeHealth);
     }
 
     private void SendThreadEntries() {

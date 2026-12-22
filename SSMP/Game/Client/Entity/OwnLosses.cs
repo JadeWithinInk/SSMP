@@ -130,6 +130,12 @@ internal static class OwnLosses {
         return kept.BeforeFirstLoss ?? health.hp;
     }
 
+    internal static bool HasOriginalHealth(HealthManager health) =>
+        health.hp > 0 && (health.hp == health.initHp || !health.hasStarted && health.initHp == 0) &&
+        OwnCreatures.DeathsOf(health.gameObject) == 0 &&
+        (!Keeps.TryGetValue(health, out var kept) ||
+         kept is { Sets: 0, Told: null, Early: null, ToStart: null, BeforeFirstLoss: null, Owed.Count: 0 });
+
     /// <summary>
     /// Takes in what a creature lost in another game, as it told, returning how much of it comes off here now: all of
     /// it, or none where the creature was given its health anew since, or where it has not started here yet, or this
