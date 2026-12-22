@@ -2290,6 +2290,8 @@ internal partial class CoopSave {
 
         // The rocks that a fight lets fall have no health, and never die (see OwnCreatures)
         var hasHealth = creature.TryGetComponent<HealthManager>(out var health);
+        if (hasHealth && update.PartCount == OwnToldPart && update.Values.Count > OwnHealthValue &&
+            update.Sequence < OwnCreatures.DeathsOf(creature)) return;
 
         // One that is not out here yet dies here as it comes out, and one of a wave of an arena once the wave called
         // it out here, which counts it then (see UpdateDeathsOwed): let go of, it came out alive later and fought on
@@ -2340,55 +2342,7 @@ internal partial class CoopSave {
                 return;
             }
 
-            // What it did there before a death that its state machines play, it does before it here
-            if (update.Key == 0) {
-                TakeStepsBeforeDeath(creature);
-            }
-
-            // Where it is here, turned as there, and it falls the way that it fell there (see below), also one whose
-            // state machines play its death, like the boss that falls, talks and leaps away after the fight: that the
-            // two games' went apart was that each fell its own way (USER 11-20 "感觉有位置不一致，比如说boss死的位置不一致", "可是我们两边boss向相
-            // 反的方向弹出去了"; USER 12-01 "但是11-20号那次不一致不是因为boss没有正确的朝着玩家命中它时候的方向倒吗"). One out of sight here, like a driller
-            // under the ground, dies where it died there, as its corpse comes out where it is, and one that lies dead,
-            // for a member who came in, where it lies
-            var dying = creature.transform;
-            var diedAt = new Vector3(update.Values[0], update.Values[1], dying.position.z);
             var lay = update.Key == OwnLyingDeadKey;
-            var isPut = lay || IsUnseen(creature);
-            var lookedAt = update.Part != ThrownThings.NoPlayer;
-            Logger.Info(
-                $"[Own creatures] '{place}' died in {player.Username}'s game, its death {update.Sequence} there, and " +
-                $"dies here too, where it {(isPut ? "did there" : "is here")}, " +
-                $"{Vector2.Distance(dying.position, diedAt):F1} away, with {health.hp} health here" + (lookedAt
-                    ? $", its death looking at the player {update.Values[4]:F1}, {update.Values[5]:F1} from it there"
-                    : "")
-            );
-            if (isPut) {
-                if (CombatSurvey.Enabled) {
-                    CombatMetrics.Sample("position_correction_units", new CombatMetrics.Location(creature.scene.name, "", "", ""),
-                        lay ? "entry_corpse" : "death", Vector2.Distance(dying.position, diedAt));
-                }
-                dying.position = diedAt;
-                dying.rotation = Quaternion.Euler(0f, 0f, update.Values[3]);
-            }
-
-            // Its death looks where that game's looked, at the player whose blow killed it there, where they stood from
-            // it as the blow landed, or at the player that it went after (see DeathLookHere), and falls the way it fell
-            // there
-            var scale = dying.localScale;
-            scale.x = update.Values[2];
-            dying.localScale = scale;
-            if (lookedAt) {
-                OwnCreatures.SeeTargetAtDeath(
-                    creature, dying.position + new Vector3(update.Values[4], update.Values[5], 0f)
-                );
-            }
-
-            // It has no health here either, as there, where the blow that killed it did not land here, or has not come
-            // yet: the health that it still had here was taken for health that it has again after a death that it comes
-            // back from at the first step of its death, and a blow of this game's player in it told a death of it once
-            // more (review of cfaf69f)
-            OwnLosses.ApplyDeath(health);
             if (!lay) {
                 OwnCreatures.AwardJournalKill(health);
             }
@@ -3037,6 +2991,54 @@ internal partial class CoopSave {
     private static bool IsLocalPlayersBlow(ClientPlayerData sceneHost, CoopSaveUpdate update) {
         return HeroController.SilentInstance is { } hero &&
                ThrownThings.FigureOf?.Invoke((ushort) update.Key, sceneHost.Id, update.TargetId) == hero.gameObject;
+    }
+
+    private void PrepareDeathPose(ClientPlayerData player, HealthManager health, CoopSaveUpdate update) {
+        var creature = health.gameObject;
+        var place = update.ObjectPath;
+        // What it did there before a death that its state machines play, it does before it here
+        if (update.Key == 0) {
+            TakeStepsBeforeDeath(creature);
+        }
+
+        // Where it is here, turned as there, and it falls the way that it fell there (see below), also one whose
+        // state machines play its death, like the boss that falls, talks and leaps away after the fight: that the
+        // two games' went apart was that each fell its own way (USER 11-20 "感觉有位置不一致，比如说boss死的位置不一致", "可是我们两边boss向相
+        // 反的方向弹出去了"; USER 12-01 "但是11-20号那次不一致不是因为boss没有正确的朝着玩家命中它时候的方向倒吗"). One out of sight here, like a driller
+        // under the ground, dies where it died there, as its corpse comes out where it is, and one that lies dead,
+        // for a member who came in, where it lies
+        var dying = creature.transform;
+        var diedAt = new Vector3(update.Values[0], update.Values[1], dying.position.z);
+        var lay = update.Key == OwnLyingDeadKey;
+        var isPut = lay || IsUnseen(creature);
+        var lookedAt = update.Part != ThrownThings.NoPlayer;
+        Logger.Info(
+            $"[Own creatures] '{place}' died in {player.Username}'s game, its death {update.Sequence} there, and " +
+            $"dies here too, where it {(isPut ? "did there" : "is here")}, " +
+            $"{Vector2.Distance(dying.position, diedAt):F1} away, with {health.hp} health here" + (lookedAt
+                ? $", its death looking at the player {update.Values[4]:F1}, {update.Values[5]:F1} from it there"
+                : "")
+        );
+        if (isPut) {
+            if (CombatSurvey.Enabled) {
+                CombatMetrics.Sample("position_correction_units", new CombatMetrics.Location(creature.scene.name, "", "", ""),
+                    lay ? "entry_corpse" : "death", Vector2.Distance(dying.position, diedAt));
+            }
+            dying.position = diedAt;
+            dying.rotation = Quaternion.Euler(0f, 0f, update.Values[3]);
+        }
+
+        // Its death looks where that game's looked, at the player whose blow killed it there, where they stood from
+        // it as the blow landed, or at the player that it went after (see DeathLookHere), and falls the way it fell
+        // there
+        var scale = dying.localScale;
+        scale.x = update.Values[2];
+        dying.localScale = scale;
+        if (lookedAt) {
+            OwnCreatures.SeeTargetAtDeath(
+                creature, dying.position + new Vector3(update.Values[4], update.Values[5], 0f)
+            );
+        }
     }
 
     /// <summary>

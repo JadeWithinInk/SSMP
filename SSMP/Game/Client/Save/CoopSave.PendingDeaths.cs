@@ -62,6 +62,7 @@ internal partial class CoopSave {
         if (health.isDead && (update.PartCount != 2 || !ComesBackFromDeath(creature))) return true;
         if (queued && ReplacesDeath(old.Word, update)) _deathsOwed.Remove(creature);
         if (_deathsOwed.TryAdd(creature, (player, update))) {
+            if (update.PartCount == 2) OwnLosses.WaitForDeath(health, update.Sequence);
             _wordsAsItComesOut.Remove(creature);
             var told = update.PartCount == 1 ? "is dead" : "died";
             Logger.Info(

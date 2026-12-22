@@ -47,6 +47,7 @@ internal static class CreatureReplaySnapshotCheck {
             ResetDuringEntry();
             NewDeathDuringRevival();
             DeathBeforeHealthStartup();
+            DeathCountAtEntry();
         } finally {
             OwnCreatures.Summons.Clear();
             OwnCreatures.ClearDeaths();
@@ -281,7 +282,7 @@ internal static class CreatureReplaySnapshotCheck {
 
     private static void DeathBeforeHealthStartup() {
         var failures = new List<string>();
-        foreach (var started in new[] { false, true }) {
+        foreach (var start in new[] { "before-entry", "before-death", "after-death" }) {
             foreach (var deathKey in new[] { 0UL, 2UL }) {
                 var save = new CoopSave(1);
                 var sender = new CoopSave(2);
@@ -291,6 +292,9 @@ internal static class CreatureReplaySnapshotCheck {
                 var death = Death(creature, "early-death", 2);
                 death.Sequence = 1;
                 death.Key = deathKey;
+                death.Part = ThrownThings.NoPlayer;
+                death.Values = deathKey == 0 ? [1, 2, 1, 0, 0, 0, 1, 0, 0, 1] : [1, 2, 1, 0, 0, 0];
+                health.hasStarted = start == "before-entry";
                 OwnLosses.TakeSet(health, 4, 50, null);
                 OwnLosses.TakeOff(health, 5, 5);
                 Expect(save.DeferDeath(sender, health, death), "The death did not wait for the arena wave.");
@@ -298,10 +302,9 @@ internal static class CreatureReplaySnapshotCheck {
                 var played = 0;
                 save.OnCreatureWord = (_, word) => {
                     if (!save.ReceiveDeath(sender, health, word)) return;
-                    OwnLosses.ApplyDeath(health);
                     played++;
                 };
-                health.hasStarted = started;
+                health.hasStarted = start != "after-death";
                 creature.WaitingForWave = false;
                 save.TickDeaths();
                 var atDeath = OwnLosses.SnapshotOf(health);
@@ -311,7 +314,7 @@ internal static class CreatureReplaySnapshotCheck {
                 OwnLosses.BeforeDamage(health);
                 OwnLosses.PutBack(health, 50);
                 if (played != 1 || health.hp != 0 || atDeath != (4, 0) || !OwnCreatures.IsMarkedDead(creature)) {
-                    failures.Add($"started={started}, key={deathKey}, plays={played}, snapshot={atDeath}, hp={health.hp}");
+                    failures.Add($"start={start}, key={deathKey}, plays={played}, snapshot={atDeath}, hp={health.hp}");
                 }
                 OwnCreatures.MarkAlive(creature);
                 health.hp = 80;
@@ -324,27 +327,59 @@ internal static class CreatureReplaySnapshotCheck {
         }
         var revived = new HealthManager { hp = 100, hasSpecialDeath = true };
         OwnLosses.TakeSet(revived, 4, 50, null);
-        OwnLosses.ApplyDeath(revived);
+        OwnLosses.ApplyDeath(revived, 1);
         OwnLosses.TakeSet(revived, 5, 80, "Refill");
         OwnLosses.TakeOff(revived, 7, 5);
         revived.hasStarted = true;
         OwnLosses.UpdateStarting();
         Expect(revived.hp == 73 && OwnLosses.SetsOf(revived) == 5, "Death discarded a later refill and its damage.");
-        var later = new HealthManager { hp = 100 };
-        OwnLosses.TakeSet(later, 5, 80, "Refill");
-        OwnLosses.ApplyDeath(later);
-        later.hasStarted = true;
-        OwnLosses.BeforeDamage(later);
-        Expect(later.hp == 80, "A pending native refill was treated as an entry snapshot.");
+        foreach (var refillFirst in new[] { true, false }) {
+            foreach (var running in new[] { false, true }) {
+                var room = new CoopSave(1);
+                var peer = new CoopSave(2);
+                var target = new HealthManager { hp = 100, hasStarted = running, hasSpecialDeath = true };
+                var creature = target.gameObject;
+                creature.WaitingForWave = true;
+                var word = Death(creature, "refill-order", 2);
+                word.Sequence = 1;
+                word.Values = [1, 2, 1, 0, 0, 0, 1, 0, 0, 1];
+                OwnLosses.TakeSet(target, 4, 50, null);
+                if (refillFirst) OwnLosses.TakeSet(target, 5, 80, "Refill");
+                room.DeferDeath(peer, target, word);
+                if (!refillFirst) OwnLosses.TakeSet(target, 5, 80, "Refill");
+                OwnLosses.TakeOff(target, 7, 5);
+                room.OnCreatureWord = (_, death) => room.ReceiveDeath(peer, target, death);
+                creature.WaitingForWave = false;
+                room.TickDeaths();
+                target.hasStarted = true;
+                OwnLosses.BeforeDamage(target);
+                OwnLosses.UpdateStarting();
+                if (target.hp != (refillFirst ? 0 : 73) || OwnLosses.SetsOf(target) != 5) {
+                    failures.Add($"refillFirst={refillFirst}, running={running}, hp={target.hp}");
+                }
+            }
+        }
         var reset = new HealthManager { hp = 100 };
         OwnLosses.TakeSet(reset, 4, 50, null);
-        OwnLosses.ApplyDeath(reset);
+        OwnLosses.ApplyDeath(reset, 1);
         OwnLosses.Clear();
         reset.hasStarted = true;
         reset.hp = 100;
         OwnLosses.UpdateStarting();
         Expect(OwnLosses.SnapshotOf(reset) == (0, 100), "Old corpse health survived a room reset.");
         Expect(failures.Count == 0, "A previous health snapshot undid a death: " + string.Join("; ", failures));
+    }
+
+    private static void DeathCountAtEntry() {
+        var target = new GameObject();
+        OwnCreatures.SetDeaths(target, 1);
+        Expect(OwnCreatures.TakeDeath(target, 2), "The next death must advance the life.");
+        OwnCreatures.SetDeaths(target, 1);
+        Expect(OwnCreatures.DeathsOf(target) == 2 && !OwnCreatures.TakeDeath(target, 2),
+            "An old entry snapshot allowed the second death to play twice.");
+        OwnCreatures.SetDeaths(target, 4);
+        Expect(OwnCreatures.DeathsOf(target) == 4 && OwnCreatures.TakeDeath(target, 5),
+            "An entrant could not catch up with a later life.");
     }
 
     private static void Expect(bool condition, string message) {

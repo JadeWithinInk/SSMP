@@ -69,6 +69,7 @@ internal static class OwnLosses {
         /// yet, or null (see <see cref="TakeSet"/>).
         /// </summary>
         public (ushort Sets, int To, string? Step)? ToStart;
+        public (ulong Number, ushort Sets)? DeferredDeath;
     }
 
     /// <summary>
@@ -163,9 +164,23 @@ internal static class OwnLosses {
         }
     }
 
-    internal static void ApplyDeath(HealthManager health) {
-        if (Keeps.TryGetValue(health, out var kept) && kept.ToStart is { Step: null } pending) {
-            TakeSet(health, pending.Sets, 0, null);
+    internal static void WaitForDeath(HealthManager health, ulong number) {
+        var kept = KeptOf(health);
+        kept.DeferredDeath = (number, kept.ToStart?.Sets ?? kept.Sets);
+    }
+
+    internal static void ApplyDeath(HealthManager health, ulong number) {
+        if (Keeps.TryGetValue(health, out var kept)) {
+            var phase = kept.ToStart?.Sets ?? kept.Sets;
+            var refilled = kept.DeferredDeath is { } waiting && waiting.Number == number &&
+                           unchecked((short) (phase - waiting.Sets)) > 0;
+            kept.DeferredDeath = null;
+            if (!refilled) {
+                TakeSet(health, phase, 0, null);
+            } else if (kept.ToStart == null) {
+                kept.ToStart = (phase, health.hp, kept.Late);
+                Starting.Add(health);
+            }
         }
         health.hp = 0;
     }

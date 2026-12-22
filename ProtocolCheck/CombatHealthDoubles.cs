@@ -76,6 +76,7 @@ namespace SSMP.Game.Client.Save {
     }
 
     internal partial class CoopSave {
+        private static void PrepareDeathPose(ClientPlayerData player, HealthManager health, CoopSaveUpdate update) { }
         internal bool ReceiveDeath(CoopSave sender, HealthManager health, CoopSaveUpdate update) =>
             TakeCreatureDeath(sender.Self, health, update, out _);
 
