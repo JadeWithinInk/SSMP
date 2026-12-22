@@ -130,14 +130,45 @@ internal partial class CoopSave {
         });
     }
 
+    internal static CoopSaveUpdate? EntryHealthOf(HealthManager health) {
+        var (sets, hp) = OwnLosses.SnapshotOf(health);
+        var pending = OwnLosses.PendingStepOf(health);
+        if (health.isDead && (pending == null || !OwnCreatures.IsMarkedDead(health.gameObject)) ||
+            !health.gameObject.activeInHierarchy && sets == 0) return null;
+        var word = WordOfHealth(health, OwnSetPart, sets, hp);
+        word.Sequence = OwnCreatures.DeathsOf(health.gameObject);
+        if (pending != null) word.Names = [pending];
+        return word;
+    }
+
+    /// <summary>
+    /// The word of the health of a creature that every game runs by itself (see <see cref="TellOfHealth"/>).
+    /// </summary>
+    private static CoopSaveUpdate WordOfHealth(HealthManager health, ushort part, ushort sets, int amount) {
+        var (scene, path) = OwnCreatures.PathOf(health.gameObject)!.Value;
+        return new CoopSaveUpdate {
+            Kind = CoopSaveUpdateKind.OwnCreature,
+            Scene = scene,
+            ObjectPath = path,
+            PartCount = part,
+            Key = sets,
+            Amounts = [amount]
+        };
+    }
+
     private static string StepName(string fsmName, string stateName) => $"{fsmName}/{stateName}";
 
     private static void TakeHealthSet(HealthManager health, CoopSaveUpdate update) {
         var step = update.StateName.Length > 0 ? StepName(update.FsmName, update.StateName) : null;
-        if (step == null && (OwnLosses.IsEarlierLife(health, update.Sequence) ||
-            (ushort) update.Key < OwnLosses.SnapshotOf(health).Sets)) return;
-        OwnLosses.TakeSet(health, (ushort) update.Key, update.Amounts[0], step,
-            update.Names is [var revival] ? revival : null);
+        var sets = (ushort) update.Key;
+        string? revival = null;
+        if (step == null) {
+            var phase = OwnLosses.SnapshotOf(health).Sets;
+            if (OwnLosses.IsEarlierLife(health, update.Sequence) || sets < phase) return;
+            if (update.Names is [var name]) revival = name;
+            else if (sets == phase) revival = OwnLosses.StepOf(health);
+        }
+        OwnLosses.TakeSet(health, sets, update.Amounts[0], step, revival);
     }
 
     private void TellPendingDeath(ClientPlayerData player, CoopSaveUpdate word) {
@@ -147,7 +178,7 @@ internal partial class CoopSave {
             SendLyingDead(player, word.Scene, word.ObjectPath, word.Sequence, word.Values[0], word.Values[1],
                 word.Values[2], word.Values[3]);
             if (_unmadeRevivals.TryGetValue((word.Scene, word.ObjectPath), out var waiting)) {
-                waiting[player.Id] = (player, player.LastRoomOrder);
+                waiting[player.Id] = (player, player.Movement.EntryOrder);
             }
         }
     }

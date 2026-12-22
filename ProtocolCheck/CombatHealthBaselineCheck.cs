@@ -534,11 +534,13 @@ internal static class CombatHealthBaselineCheck {
                 var hit = scenario == "redirect" ? path + "|Head" : path;
                 if (!host.KeepsSummonLoss("Nest", hit, 7, 5)) OwnLosses.OweToSummon("Nest", hit, 7, 5, false);
                 host.PromoteSummons();
+                entrant.Self.Movement.Enter(new() { OriginalOrder = 10 }, false);
                 host.SendUnmadeDeaths(entrant);
+                entrant.Self.LastRoomOrder = 10;
                 Expect(host.Sent.Dequeue() is { PartCount: 2, Sequence: 1, Key: 2 }, "Missing entry corpse.");
                 switch (scenario) {
                     case "left": entrant.Self.IsInLocalScene = false; break;
-                    case "back": entrant.Self.LastRoomOrder++; break;
+                    case "back": entrant.Self.Movement.Enter(new() { OriginalOrder = 12 }, false); break;
                     case "reused": host.Connect(new CoopSave(3)); break;
                     case "lost": host.Role(false); break;
                     case "reset": host.LeaveSummonRoom(); break;

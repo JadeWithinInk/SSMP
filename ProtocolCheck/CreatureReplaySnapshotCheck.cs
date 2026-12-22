@@ -49,6 +49,7 @@ internal static class CreatureReplaySnapshotCheck {
             DeathBeforeHealthStartup();
             DeferredLifeOrdering();
             TwoDeathsBeforeStartup();
+            EntryBeforeNativeRefill();
             DeathCountAtEntry();
         } finally {
             OwnCreatures.Summons.Clear();
@@ -534,6 +535,52 @@ internal static class CreatureReplaySnapshotCheck {
         OwnLosses.UpdateStarting();
         Expect(sent == 0 && OwnCreatures.DeathsOf(creature) == 2 && OwnLosses.SnapshotOf(health) == (6, 73),
             $"Two queued lives produced {OwnLosses.SnapshotOf(health)} and {sent} extra refills.");
+    }
+
+    private static void EntryBeforeNativeRefill() {
+        var failures = new List<string>();
+        foreach (var timing in new[] { "before", "after", "corpse", "alive", "consumed" }) {
+            var host = new HealthManager { hasStarted = true, hp = 50 };
+            var peer = new HealthManager { hasStarted = true, hp = 50 };
+            var client = new CoopSave(3);
+            var path = "%late-" + timing;
+            OwnCreatures.Summons[("Nest", path)] = host.gameObject;
+            var died = timing is "corpse" or "alive";
+            if (died) OwnLosses.WaitForDeath(host, 1);
+            OwnLosses.TakeSet(host, 5, 80, "Control/Refill");
+            OwnLosses.TakeOff(host, 7, 5);
+            if (died) {
+                OwnCreatures.TakeDeath(host.gameObject, 1);
+                OwnLosses.ApplyDeath(host, 1);
+                OwnLosses.UpdateStarting();
+                host.isDead = timing == "corpse";
+                OwnCreatures.TakeDeath(peer.gameObject, 1);
+                OwnLosses.ApplyDeath(peer, 1);
+            } else {
+                OwnLosses.TakeSet(peer, 5, 80, "Control/Refill");
+                OwnLosses.TakeOff(peer, 7, 5);
+            }
+            if (timing == "after") Refill(host, false);
+            if (timing == "consumed") Refill(peer, false);
+            var snapshot = CoopSave.EntryHealthOf(host);
+            if (snapshot == null) {
+                failures.Add($"{timing} no health");
+                continue;
+            }
+            OwnCreatures.Summons[("Nest", path)] = peer.gameObject;
+            client.ReceiveSummon(snapshot);
+            if (timing != "after") Refill(host, true);
+            Refill(peer, false);
+            if (host.hp != 73 || peer.hp != (timing == "consumed" ? 80 : 73)) {
+                failures.Add($"{timing} {host.hp}/{peer.hp}");
+            }
+        }
+        Expect(failures.Count == 0, string.Join(", ", failures));
+
+        static void Refill(HealthManager health, bool leads) {
+            health.hp = 80;
+            OwnLosses.SetAnew(health, "Control/Refill", leads);
+        }
     }
 
     private static void Expect(bool condition, string message) {

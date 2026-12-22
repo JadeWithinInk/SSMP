@@ -40,7 +40,7 @@ internal partial class CoopSave {
 
     private readonly Dictionary<(string Scene, string Place), List<SummonWord>> _summonWords = new();
     private readonly Dictionary<(string Scene, string Place),
-        Dictionary<ushort, (ClientPlayerData Player, long RoomOrder)>> _unmadeRevivals = new();
+        Dictionary<ushort, (ClientPlayerData Player, long EntryOrder)>> _unmadeRevivals = new();
 
     /// <summary>
     /// Keeps a word of the scene host's game of a summon, or of a part of one, that is not made here yet, as its maker
@@ -229,7 +229,7 @@ internal partial class CoopSave {
                 if (body != null && PendingDeathOf(body.gameObject) is { } death &&
                     IsLeavingOnDebugTrip?.Invoke() != true && IsSceneHost?.Invoke() == true) {
                     foreach (var (member, order) in recipients.Values) {
-                        if (member.IsInLocalScene && member.LastRoomOrder == order && _checkedMembers.Contains(member.Id) &&
+                        if (member.IsInLocalScene && member.Movement.EntryOrder == order && _checkedMembers.Contains(member.Id) &&
                             _playerData.TryGetValue(member.Id, out var current) && ReferenceEquals(current, member)) {
                             TellRevival(member, death, body);
                         }

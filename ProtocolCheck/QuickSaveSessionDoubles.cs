@@ -1,3 +1,5 @@
+extern alias production;
+
 using SSMP.Networking.Client;
 using SSMP.Networking.Packet.Data;
 
@@ -77,6 +79,7 @@ namespace SSMP.Networking.Packet.Data {
 
 namespace SSMP.Game.Client {
     internal sealed record ClientPlayerData(ushort Id, string SaveKey, string Room, string Username) {
+        internal production::SSMP.Game.Client.RemoteMovement Movement { get; } = new();
         internal long LastRoomOrder { get; set; }
         internal bool IsInLocalScene { get; set; } = true;
     }

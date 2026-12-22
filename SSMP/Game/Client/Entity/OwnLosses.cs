@@ -182,12 +182,17 @@ internal static class OwnLosses {
     internal static string? StepOf(HealthManager health) =>
         Keeps.TryGetValue(health, out var kept) ? kept.SetStep : null;
 
+    internal static string? PendingStepOf(HealthManager health) {
+        if (!Keeps.TryGetValue(health, out var kept)) return null;
+        var step = kept.ToStart is { } pending ? pending.Step : kept.Late;
+        return kept.Early?.Step == step ? null : step;
+    }
+
     internal static void ApplyDeath(HealthManager health, ulong number) {
         if (Keeps.TryGetValue(health, out var kept)) {
             if (HasLaterHealth(health, number)) {
                 var (phase, hp) = SnapshotOf(health);
-                var step = kept.ToStart is { } pending ? pending.Step : kept.Late;
-                if (kept.Early?.Step == step) step = null;
+                var step = PendingStepOf(health);
                 kept.Early = null;
                 kept.Late = null;
                 kept.Owed.RemoveAll(owed => owed.Sets <= phase);

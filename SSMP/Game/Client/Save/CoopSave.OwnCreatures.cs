@@ -2046,7 +2046,9 @@ internal partial class CoopSave {
                 Send(thread);
             }
 
-            if (health != null) {
+            var afterCorpse = health != null && OwnCreatures.IsMarkedDead(creature) && !HasHealthBack(health) &&
+                              OwnLosses.PendingStepOf(health) != null;
+            if (health != null && !afterCorpse) {
                 TellHealthTo(player, health);
             }
 
@@ -2076,6 +2078,7 @@ internal partial class CoopSave {
             // pool, where it lies as the room starts too
             if (health != null && OwnCreatures.IsMarkedDead(creature) && !HasHealthBack(health)) {
                 TellLyingDead(player, pair.Value.Scene, pair.Value.Place, creature);
+                if (afterCorpse) TellHealthTo(player, health);
                 continue;
             }
 

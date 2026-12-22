@@ -223,35 +223,14 @@ internal partial class CoopSave {
     /// anew here, which goes with every loss of it: of one that is not out here, if it was.
     /// </summary>
     private void TellHealthTo(ClientPlayerData player, HealthManager health) {
-        var (sets, hp) = OwnLosses.SnapshotOf(health);
-        if (health.isDead || !health.gameObject.activeInHierarchy && sets == 0) {
-            return;
-        }
-
-        var word = WordOfHealth(health, OwnSetPart, sets, hp);
-        word.Sequence = OwnCreatures.DeathsOf(health.gameObject);
+        if (EntryHealthOf(health) is not { } word) return;
         Logger.Info(
-            $"[Own creatures] {player.Username} is told that '{word.ObjectPath}' has {hp} health here, given " +
-            $"anew {sets} time(s)"
+            $"[Own creatures] {player.Username} is told that '{word.ObjectPath}' has {word.Amounts[0]} health here, " +
+            $"given anew {word.Key} time(s)"
         );
         word.TargetId = player.Id;
         Logging.SceneHandoffTrace.Health("client-snapshot", word, selected: [player.Id]);
         Send(word);
-    }
-
-    /// <summary>
-    /// The word of the health of a creature that every game runs by itself (see <see cref="TellOfHealth"/>).
-    /// </summary>
-    private static CoopSaveUpdate WordOfHealth(HealthManager health, ushort part, ushort sets, int amount) {
-        var (scene, path) = OwnCreatures.PathOf(health.gameObject)!.Value;
-        return new CoopSaveUpdate {
-            Kind = CoopSaveUpdateKind.OwnCreature,
-            Scene = scene,
-            ObjectPath = path,
-            PartCount = part,
-            Key = sets,
-            Amounts = [amount]
-        };
     }
 
     /// <summary>
