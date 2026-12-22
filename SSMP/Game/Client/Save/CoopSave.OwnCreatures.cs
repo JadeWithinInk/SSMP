@@ -92,14 +92,6 @@ internal partial class CoopSave {
     private const ushort OwnToldPart = 9;
 
     /// <summary>
-    /// The <see cref="CoopSaveUpdate.Key"/> of the word of a death of a creature that every game runs by itself that
-    /// tells a member who has just come in that it lies dead here (see TellLyingDead): it drops nothing there and is no
-    /// kill in the journal. That of one that died for good, not by a death of its own that its state machines play, is
-    /// 1, and 0 that of any other.
-    /// </summary>
-    private const ulong OwnLyingDeadKey = 2;
-
-    /// <summary>
     /// What an update of a creature that every game runs by itself is when it tells a step that a blow of another
     /// player than this game's set off here as the game took the blow, which every other game takes where its own
     /// creature is (see MovesAt), with that player in <see cref="CoopSaveUpdate.Key"/>, as a throw names a player
@@ -2039,13 +2031,14 @@ internal partial class CoopSave {
         // had one fewer of them than the others
         foreach (var pair in OwnCreatures.All) {
             var creature = pair.Key;
-            if (creature == null || creature.TryGetComponent<HealthManager>(out var health) && health.isDead &&
-                !(OwnCreatures.IsMarkedDead(creature) &&
-                  (OwnCreatures.PlaysEndInEachGame(creature) || ComesBackFromDeath(creature)))) {
-                Logger.Info($"[Own creatures] {player.Username} is told that '{pair.Value.Place}' is dead here");
+            if (creature == null) {
                 TellTakenAway(player, pair.Value.Scene, pair.Value.Place);
                 continue;
             }
+            var removed = creature.TryGetComponent<HealthManager>(out var health) && health.isDead &&
+                !(OwnCreatures.IsMarkedDead(creature) &&
+                  (OwnCreatures.PlaysEndInEachGame(creature) || ComesBackFromDeath(creature)));
+            if (TellEntryDeath(player, creature, pair.Value.Scene, pair.Value.Place, removed)) continue;
 
             // What the third act does to it, out or not, before its steps: the health that comes with them has what
             // the game doubles for one that turns already
@@ -2105,6 +2098,9 @@ internal partial class CoopSave {
         // The health of the parts with one of their own, and the parts that take their steps as their creatures do, of
         // those that are alive and out here
         foreach (var (part, creature) in OwnCreatures.AllParts()) {
+            if (creature != null && PendingDeathOf(creature) != null) continue;
+            if (part != null && PendingDeathOf(part) is { } pending &&
+                TellEntryDeath(player, part, pending.Scene, pending.ObjectPath, false)) continue;
             if (part != null && part.TryGetComponent<HealthManager>(out var partsHealth)) {
                 TellHealthTo(player, partsHealth);
             }
@@ -2132,20 +2128,6 @@ internal partial class CoopSave {
     }
 
     /// <summary>
-    /// Tells a member who has come into the room that a creature that every game runs by itself is not out here, dead
-    /// or gone, at which their game takes it away (see OnOwnCreature).
-    /// </summary>
-    private void TellTakenAway(ClientPlayerData player, string scene, string place) {
-        Send(new CoopSaveUpdate {
-            TargetId = player.Id,
-            Kind = CoopSaveUpdateKind.OwnCreature,
-            Scene = scene,
-            ObjectPath = place,
-            PartCount = 1
-        });
-    }
-
-    /// <summary>
     /// Tells a member who has come into the room of the death of a creature that every game runs by itself that lies
     /// dead here, of a death that it comes back from, where it lies, which their game plays as one that it was just
     /// told of, by its number here (see OnOwnCreature), but for what it drops and the kill in the journal, which are
@@ -2155,17 +2137,8 @@ internal partial class CoopSave {
         var lying = creature.transform;
         var at = lying.position;
         Logger.Info($"[Own creatures] {player.Username} is told that '{place}' lies dead here, and dies there too");
-        Send(new CoopSaveUpdate {
-            TargetId = player.Id,
-            Kind = CoopSaveUpdateKind.OwnCreature,
-            Scene = scene,
-            ObjectPath = place,
-            PartCount = 2,
-            Sequence = OwnCreatures.DeathsOf(creature),
-            Key = OwnLyingDeadKey,
-            Part = ThrownThings.NoPlayer,
-            Values = [at.x, at.y, lying.localScale.x, lying.eulerAngles.z, 0f, 0f]
-        });
+        SendLyingDead(player, scene, place, OwnCreatures.DeathsOf(creature), at.x, at.y, lying.localScale.x,
+            lying.eulerAngles.z);
     }
 
     /// <summary>
@@ -2324,21 +2297,7 @@ internal partial class CoopSave {
         // which the game keeps from harm until the capture takes them away, and whose death in the game lets go of
         // them only by halves, as it never comes then: they were left hidden, floating and unable to save, as the
         // partner killed it in their game, where it had caught nobody (review of 59f478f)
-        if (update.PartCount is 1 or 2 && hasHealth && !health.isDead &&
-            (!creature.activeInHierarchy || ArenaCoop.WaitsForItsWave(creature) || CagesLocalPlayer(creature))) {
-            if (_deathsOwed.TryAdd(creature, (player, update))) {
-                _wordsAsItComesOut.Remove(creature);
-                var told = update.PartCount == 1 ? "is dead" : "died";
-                Logger.Info(
-                    $"[Own creatures] '{place}' {told} in {player.Username}'s game, and " +
-                    (CagesLocalPlayer(creature)
-                        ? "has the local player in its cage here: it dies here if it lets go of them"
-                        : "is not out here yet: it dies here as it comes out")
-                );
-            }
-
-            return;
-        }
+        if (update.PartCount is 1 or 2 && hasHealth && KeepDeath(player, health, update)) return;
 
         // A creature that fights the room's creatures beside the players, or another that comes out so, like the flea
         // whose cage a member who came in later still has whole, is out where it is out in another game (see

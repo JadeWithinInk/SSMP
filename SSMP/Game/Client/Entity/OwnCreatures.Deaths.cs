@@ -62,7 +62,7 @@ internal static partial class OwnCreatures {
     /// (review of cfaf69f; the user's log of 11-21, 21:41:49).
     /// </summary>
     public static bool TakeDeath(GameObject creature, ulong number) {
-        if (Deaths.TryGetValue(creature, out var deaths) && deaths >= number) {
+        if (HasPlayedDeath(creature, number)) {
             return false;
         }
 
@@ -70,6 +70,9 @@ internal static partial class OwnCreatures {
         Dead.Add(creature);
         return true;
     }
+
+    internal static bool HasPlayedDeath(GameObject creature, ulong number) =>
+        Deaths.TryGetValue(creature, out var deaths) && deaths >= number;
 
     /// <summary>
     /// How many deaths of a creature that every game runs by itself this game played, which a member who comes into

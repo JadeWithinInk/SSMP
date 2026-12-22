@@ -2,10 +2,12 @@ using System.Collections.Generic;
 using SSMP.Game.Client.Entity;
 using SSMP.Networking.Packet.Data;
 using UnityEngine;
+using Logger = SSMP.Logging.Logger;
 
 namespace SSMP.Game.Client.Save;
 
 internal partial class CoopSave {
+    private const ulong OwnLyingDeadKey = 2;
     private ulong _creatureReplayGeneration;
 
     /// <summary>
@@ -38,6 +40,7 @@ internal partial class CoopSave {
         RevealRoomCreatureLooks();
         ResetCreatureReplay();
         _deathsOwed.Clear();
+        _diedOfBlows.Clear();
         ForgetSceneCreatures();
     }
 
@@ -46,6 +49,76 @@ internal partial class CoopSave {
     /// local player came in, while they were not out here, with the word of it (see <see cref="UpdateDeathsOwed"/>).
     /// </summary>
     private readonly Dictionary<GameObject, (ClientPlayerData Player, CoopSaveUpdate Word)> _deathsOwed = new();
+
+    private bool KeepDeath(ClientPlayerData player, HealthManager health, CoopSaveUpdate update) {
+        var creature = health.gameObject;
+        if (!health.isDead && creature.activeInHierarchy && !ArenaCoop.WaitsForItsWave(creature) &&
+            !CagesLocalPlayer(creature)) return false;
+        if (update.PartCount == 2) {
+            RememberFatalStrike(player, health, update);
+            if (OwnCreatures.HasPlayedDeath(creature, update.Sequence)) return true;
+        }
+        if (health.isDead) return true;
+        if (_deathsOwed.TryGetValue(creature, out var old) && old.Word.PartCount == 2 && update.PartCount == 2 &&
+            old.Word.Sequence < update.Sequence) _deathsOwed.Remove(creature);
+        if (_deathsOwed.TryAdd(creature, (player, update))) {
+            _wordsAsItComesOut.Remove(creature);
+            var told = update.PartCount == 1 ? "is dead" : "died";
+            Logger.Info(
+                $"[Own creatures] '{update.ObjectPath}' {told} in {player.Username}'s game, and " +
+                (CagesLocalPlayer(creature)
+                    ? "has the local player in its cage here: it dies here if it lets go of them"
+                    : "is not out here yet: it dies here as it comes out")
+            );
+        }
+        return true;
+    }
+
+    private CoopSaveUpdate? PendingDeathOf(GameObject creature) {
+        if (!_deathsOwed.TryGetValue(creature, out var pending)) return null;
+        var word = pending.Word;
+        if (word.PartCount == 2 && OwnCreatures.HasPlayedDeath(creature, word.Sequence)) return null;
+        return OwnCreatures.Find(word.Scene, word.ObjectPath) == creature ? word : null;
+    }
+
+    private bool TellEntryDeath(ClientPlayerData player, GameObject creature, string scene, string place, bool removed) {
+        if (!removed) {
+            if (PendingDeathOf(creature) is not { } word || word.Scene != scene || word.ObjectPath != place) return false;
+            if (word.PartCount == 2 && word.Key != 1) {
+                SendLyingDead(player, scene, place, word.Sequence, word.Values[0], word.Values[1], word.Values[2],
+                    word.Values[3]);
+                return true;
+            }
+        }
+        Logger.Info($"[Own creatures] {player.Username} is told that '{place}' is dead here");
+        TellTakenAway(player, scene, place);
+        return true;
+    }
+
+    private void SendLyingDead(ClientPlayerData player, string scene, string place, ulong number,
+        float x, float y, float facing, float rotation) {
+        Send(new CoopSaveUpdate {
+            TargetId = player.Id,
+            Kind = CoopSaveUpdateKind.OwnCreature,
+            Scene = scene,
+            ObjectPath = place,
+            PartCount = 2,
+            Sequence = number,
+            Key = OwnLyingDeadKey,
+            Part = ThrownThings.NoPlayer,
+            Values = [x, y, facing, rotation, 0f, 0f]
+        });
+    }
+
+    private void TellTakenAway(ClientPlayerData player, string scene, string place) {
+        Send(new CoopSaveUpdate {
+            TargetId = player.Id,
+            Kind = CoopSaveUpdateKind.OwnCreature,
+            Scene = scene,
+            ObjectPath = place,
+            PartCount = 1
+        });
+    }
 
     /// <summary>
     /// Has the creatures that died in another player's game while they were not out here die here as they come out,

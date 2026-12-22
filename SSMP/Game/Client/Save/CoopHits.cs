@@ -300,10 +300,9 @@ internal partial class CoopHits {
     public static bool ReplayFoundNoHealth { get; private set; }
 
     /// <summary>
-    /// Whether a creature that every game runs by itself died here already of a blow of another player, by their ID and
-    /// its number in their game, as their game told (see CoopSave.DiedOfBlow).
+    /// Whether the sender reported a fatal blow covering this hit (see CoopSave.DiedOfBlow).
     /// </summary>
-    public static Func<HealthManager, ushort, uint, bool>? DiedOfBlow { get; set; }
+    public static Func<HealthManager, ClientPlayerData, uint, bool, bool>? DiedOfBlow { get; set; }
 
     /// <summary>
     /// Whether the hit being replayed did not count on the thing that breaks in the partner's game, so it doesn't count
@@ -322,13 +321,15 @@ internal partial class CoopHits {
     /// The replays of the partner's hits and touches that wait for a thing that counts hits to wait for hits again, in
     /// the order that they came, with the object and when each came (see <see cref="HoldReplay"/>).
     /// </summary>
-    private readonly List<(CoopHitUpdate Update, GameObject Target, float Since)> _heldReplays = [];
+    private readonly List<HeldReplay> _heldReplays = [];
 
     /// <summary>
     /// The replays that waited, taken out of <see cref="_heldReplays"/> to be gone through while those that still wait
     /// go back into it (see <see cref="ReleaseHeldReplays"/>).
     /// </summary>
-    private readonly List<(CoopHitUpdate Update, GameObject Target, float Since)> _releasingReplays = [];
+    private readonly List<HeldReplay> _releasingReplays = [];
+
+    private readonly record struct HeldReplay(CoopHitUpdate Update, GameObject Target, float Since, ClientPlayerData? Sender);
 
     /// <summary>
     /// The test for a state that waits for hits, kept so that it is not made anew each time it is handed on.
@@ -478,8 +479,8 @@ internal partial class CoopHits {
     internal Func<string, string, int, ushort, bool, bool>? KeepsSummonLoss { private get; set; }
     internal Func<HealthManager, bool, Action, bool>? KeepsSummonHit { private get; set; }
 
-    private bool WaitForSummonHealth(HealthManager struck, CoopHitUpdate update, float? waited) =>
-        KeepsSummonHit?.Invoke(struck, update.ExtraDamage, () => ReplayHit(update, waited)) == true;
+    private bool WaitForSummonHealth(HealthManager struck, CoopHitUpdate update, ClientPlayerData sender, float? waited) =>
+        KeepsSummonHit?.Invoke(struck, update.ExtraDamage, () => ReplayHit(update, sender, waited)) == true;
 
     private static HealthManager NailHealth(HealthManager part) {
         var owner = OwnCreatures.OwningHealth(part);
@@ -842,7 +843,7 @@ internal partial class CoopHits {
             return;
         }
 
-        ReplayHit(update);
+        ReplayHit(update, member);
     }
 
     /// <summary>
@@ -850,9 +851,10 @@ internal partial class CoopHits {
     /// part that took it in their game.
     /// </summary>
     /// <param name="update">The hit.</param>
+    /// <param name="sender">The original connection, including while the hit waits for replay.</param>
     /// <param name="waited">For a replay that waited for its thing to wait for hits again, how long it waited, in
     /// seconds; null for one that has just come (see <see cref="HoldReplay"/>).</param>
-    private void ReplayHit(CoopHitUpdate update, float? waited = null) {
+    private void ReplayHit(CoopHitUpdate update, ClientPlayerData sender, float? waited = null) {
         var type = typeof(IHitResponder).Assembly.GetType(update.Responder);
         if (type == null || !typeof(IHitResponder).IsAssignableFrom(type)) {
             NotReplayed(update, "hit", "that kind of object is unknown here");
@@ -887,6 +889,14 @@ internal partial class CoopHits {
             return;
         }
 
+        if (component is HealthManager dead && !update.FromSceneHost &&
+            DiedOfBlow?.Invoke(dead, sender, update.Strike, update.ExtraDamage) == true) {
+            NotReplayed(update, "hit", "the creature died of it there, and as told here");
+            if (dead.isActiveAndEnabled) ReplayedStrike?.Invoke(component.gameObject, update.PlayerId, update.Strike);
+            FreezeForUnplayedCriticalHit(update);
+            return;
+        }
+
         // One that is not out here yet loses what it lost there all the same
         if (component is Behaviour { isActiveAndEnabled: false }) {
             if (component is HealthManager notOut && OwnCreatures.OwningHealth(notOut) != null) {
@@ -907,19 +917,10 @@ internal partial class CoopHits {
             return;
         }
 
-        // The blow that a creature died of there, whose death came before it and is played here
-        if (component is HealthManager dead && !update.FromSceneHost &&
-            DiedOfBlow?.Invoke(dead, update.PlayerId, update.Strike) == true) {
-            NotReplayed(update, "hit", "the creature died of it there, and as told here");
-            ReplayedStrike?.Invoke(component.gameObject, update.PlayerId, update.Strike);
-            FreezeForUnplayedCriticalHit(update);
-            return;
-        }
-
         if (update.Took != 0 && component is HealthManager active && OwnCreatures.IsSummonPlace(update.Path) &&
-            WaitForSummonHealth(active, update, waited)) return;
+            WaitForSummonHealth(active, update, sender, waited)) return;
 
-        if (waited == null && HoldReplay(update, target)) {
+        if (waited == null && HoldReplay(update, target, sender)) {
             return;
         }
 
@@ -970,7 +971,8 @@ internal partial class CoopHits {
         try {
             // An object that takes a hit only while the player is near goes by where the partner stood in their game
             SetReplayedRanges(target, source.Ranges);
-            var striker = _playerData.TryGetValue(update.PlayerId, out var partner) ? partner.PlayerObject : null;
+            var striker = _playerData.TryGetValue(update.PlayerId, out var partner) && ReferenceEquals(partner, sender)
+                ? partner.PlayerObject : null;
             using var loss = new Loss(component as HealthManager, update);
             Func<IHitResponder.HitResponse> strike = component is not HealthManager creature
                 ? () => responder.Hit(hit)
@@ -1052,12 +1054,12 @@ internal partial class CoopHits {
     /// them, and so does one on a creature that plays a move through here (see <see cref="WaitsForAMove"/>).
     /// </summary>
     /// <returns>Whether the replay waits.</returns>
-    private bool HoldReplay(CoopHitUpdate update, GameObject target) {
+    private bool HoldReplay(CoopHitUpdate update, GameObject target, ClientPlayerData? sender = null) {
         if (!IsHeld(target) && !IsBetweenHits(target) && WaitsForAMove?.Invoke(target) != true) {
             return false;
         }
 
-        _heldReplays.Add((update, target, Time.unscaledTime));
+        _heldReplays.Add(new HeldReplay(update, target, Time.unscaledTime, sender));
         return true;
     }
 
@@ -1134,7 +1136,7 @@ internal partial class CoopHits {
                 } else if (update.Kind == CoopHitKind.ObjectEvents) {
                     ReplayObjectEvents(update, waited);
                 } else {
-                    ReplayHit(update, waited);
+                    ReplayHit(update, held.Sender!, waited);
                 }
             }
         } finally {
@@ -3125,7 +3127,7 @@ internal partial class CoopHits {
         }
 
         if (waited == null && WaitsForAMove?.Invoke(target) == true) {
-            _heldReplays.Add((update, target, Time.unscaledTime));
+            _heldReplays.Add(new HeldReplay(update, target, Time.unscaledTime, null));
             return;
         }
 

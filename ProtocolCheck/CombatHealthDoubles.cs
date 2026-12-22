@@ -1,3 +1,5 @@
+extern alias production;
+
 using SSMP.Game.Client.Entity;
 using SSMP.Networking.Packet.Data;
 using UnityEngine;
@@ -7,6 +9,7 @@ internal sealed class HealthManager {
     internal int hp;
     internal HealthManager? sendDamageTo;
     internal bool hasStarted;
+    internal bool isDead;
     internal string name => "test creature";
     internal UnityEngine.GameObject gameObject { get; } = new();
 }
@@ -58,12 +61,22 @@ namespace SSMP.Game.Client.Entity {
 }
 
 namespace SSMP.Game.Client.Save {
+    internal static class ThrownThings {
+        internal const ushort NoPlayer = production::SSMP.Game.Client.Save.ThrownThings.NoPlayer;
+    }
+
     internal partial class CoopSave {
         internal bool ReceiveDeath(CoopSave sender, HealthManager health, CoopSaveUpdate update) =>
             TakeCreatureDeath(sender.Self, health, update, out _);
 
-        internal bool SkipStrike(CoopSave sender, HealthManager health, uint strike) =>
-            DiedOfBlow(health, sender.Self.Id, strike);
+        internal bool DeferDeath(CoopSave sender, HealthManager health, CoopSaveUpdate update) =>
+            KeepDeath(sender.Self, health, update);
+
+        internal bool SendEntryDeath(CoopSave receiver, GameObject creature, string scene, string place) =>
+            TellEntryDeath(receiver.Self, creature, scene, place, false);
+
+        internal bool SkipStrike(CoopSave sender, HealthManager health, uint strike, bool extra = false) =>
+            DiedOfBlow(health, sender.Self, strike, extra);
 
         internal const ushort OwnLossPart = 24, OwnSetPart = 25, OwnHealPart = 26;
         internal readonly List<ushort> TakenSummonWords = [];

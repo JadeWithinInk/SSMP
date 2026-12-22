@@ -213,7 +213,6 @@ internal partial class CoopSave {
         _ownSwitches.Clear();
         _comersBeforeCheck.Clear();
         _blowsAsThere.Clear();
-        _diedOfBlows.Clear();
         _tellsTaken.Clear();
         _ledMovesMet.Clear();
         _roomPicksTold.Clear();

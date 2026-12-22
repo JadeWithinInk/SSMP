@@ -70,6 +70,7 @@ namespace SSMP.Networking.Packet.Data {
         internal List<string> FlagNames = new();
         internal List<int> FlagValues = new();
         internal List<int> Amounts = new();
+        internal List<float> Values = new();
         internal byte[] Bytes = [];
     }
 }

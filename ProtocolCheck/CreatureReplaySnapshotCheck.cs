@@ -41,8 +41,11 @@ internal static class CreatureReplaySnapshotCheck {
             ResetDuringDeath(stayInRoom: false);
             ResetDuringDeath(stayInRoom: true);
             ReplacedCreature();
+            PendingLives();
+            PendingDeathSnapshots();
         } finally {
             OwnCreatures.Summons.Clear();
+            OwnCreatures.ClearDeaths();
         }
         Console.WriteLine("Creature replay snapshot passed: nested copy, replacement, handoff and pending deaths.");
     }
@@ -114,6 +117,92 @@ internal static class CreatureReplaySnapshotCheck {
         save.TickDeaths();
         OwnCreatures.Summons[("Nest", "reused")] = original;
         save.TickDeaths();
+    }
+
+    private static void PendingLives() {
+        var first = new CoopSave(1);
+        var second = new CoopSave(2);
+        var host = new CoopSave(3);
+        var newcomer = new CoopSave(4);
+        host.Connect(first);
+        host.Connect(second);
+        var failures = new List<string>();
+        foreach (var stale in new[] { true, false }) {
+            var health = new HealthManager();
+            var creature = health.gameObject;
+            var place = stale ? "old" : "new";
+            OwnCreatures.SetDeaths(creature, 1);
+            creature.WaitingForWave = true;
+            CoopSaveUpdate Word(ulong life, int strike) {
+                var word = Death(creature, place, 2);
+                word.Sequence = life;
+                word.Amounts = [strike, 11, 12];
+                word.Values = [3, 4, -1, 15, 12, 8, 2, 1, 1, 1];
+                return word;
+            }
+            host.DeferDeath(first, health, Word(stale ? 1UL : 2UL, 5));
+            host.OnBecomeSceneHost();
+            host.DeferDeath(second, health, Word(2, 17));
+            if (!host.SendEntryDeath(newcomer, creature, "Nest", place) || !host.Sent.TryDequeue(out var late) ||
+                late.TargetId != newcomer.Self.Id || late.PartCount != 2 || late.Key != 2 || late.Sequence != 2 ||
+                late.Part != ushort.MaxValue - 1 || late.Amounts.Count > 0 ||
+                !late.Values.SequenceEqual([3f, 4f, -1f, 15f, 0f, 0f])) {
+                failures.Add($"{place} no reward-free entry death");
+            }
+            var played = 0;
+            host.OnCreatureWord = (player, word) => {
+                if (word.Key != 0 || word.Amounts.Count != 3) failures.Add("Entry mutated a participant's death.");
+                if (host.ReceiveDeath(player == first.Self ? first : second, health, word)) played++;
+            };
+            creature.WaitingForWave = false;
+            host.TickDeaths();
+            host.TickDeaths();
+            if (played != 1 || OwnCreatures.DeathsOf(creature) != 2) failures.Add($"{place} lost death 2");
+            if (!host.SkipStrike(first, health, 5) || !host.SkipStrike(second, health, 17)) {
+                failures.Add($"{place} lost a queued lethal strike");
+            }
+            if (host.SendEntryDeath(newcomer, creature, "Nest", place)) failures.Add("Completed death still queued.");
+        }
+        Expect(failures.Count == 0, string.Join(", ", failures));
+    }
+
+    private static void PendingDeathSnapshots() {
+        var save = new CoopSave(1);
+        var sender = new CoopSave(2);
+        var late = new CoopSave(3);
+        save.Connect(sender);
+        foreach (var (part, key) in new[] { (1, 0), (2, 1), (2, 2) }) {
+            var health = new HealthManager();
+            var creature = health.gameObject;
+            creature.CagesPlayer = true;
+            var word = Death(creature, "cage", (ushort) part);
+            word.Key = (ulong) key;
+            word.Sequence = 3;
+            word.Values = [0, 0, -1, 90, 0, 0];
+            save.DeferDeath(sender, health, word);
+            save.OnBecomeSceneHost();
+            Expect(save.SendEntryDeath(late, creature, "Nest", "cage") && save.Sent.TryDequeue(out var snapshot) &&
+                snapshot.TargetId == 3 && (key == 2 ? snapshot.PartCount == 2 && snapshot.Key == 2 :
+                    snapshot.PartCount == 1), "A pending removal and a reviving corpse need different snapshots.");
+            save.LeaveSummonRoom();
+            Expect(!save.SendEntryDeath(late, creature, "Nest", "cage"), "An entry death crossed a room reset.");
+        }
+        var enemy = new HealthManager();
+        var body = enemy.gameObject;
+        body.WaitingForWave = true;
+        foreach (var number in new[] { 1, 2, 1 }) {
+            var word = Death(body, "wave", 2);
+            word.Sequence = (ulong) number;
+            word.Amounts = [number];
+            save.DeferDeath(sender, enemy, word);
+        }
+        body.WaitingForWave = false;
+        var seen = new List<ulong>();
+        save.OnCreatureWord = (_, word) => seen.Add(word.Sequence);
+        save.TickDeaths();
+        Expect(seen.SequenceEqual([2UL]), "A late notification displaced the newer pending death.");
+        save.LeaveSummonRoom();
+        Expect(!save.SkipStrike(sender, enemy, 2), "Fatal strike remembered across a scene change.");
     }
 
     private static void Expect(bool condition, string message) {

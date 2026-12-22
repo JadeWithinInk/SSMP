@@ -92,10 +92,20 @@ internal static class CombatHealthBaselineCheck {
             "Late simultaneous kill affected a revived or unrelated target.");
         Expect(receiver.ReceiveDeath(a, health, Death(2, 90)) && !receiver.ReceiveDeath(a, health, Death(1, 77)) &&
             receiver.SkipStrike(a, health, 90) && !receiver.SkipStrike(a, health, 91), "Stale death moved the strike cutoff.");
+        var part = new HealthManager { sendDamageTo = health };
+        var routed = receiver.SkipStrike(a, part, 90) && !receiver.SkipStrike(a, part, 90, extra: true) &&
+                     !receiver.SkipStrike(a, part, 89);
+        health.isDead = true;
+        Expect(receiver.DeferDeath(b, health, Death(2, 17)), "An already-dead object attempted to die again.");
+        health.isDead = false;
+        Expect(receiver.SkipStrike(b, health, 17) && !receiver.SkipStrike(b, health, 18),
+            "The other player's fatal strike reached a revived creature.");
         receiver.LosePeer(a);
         var replacement = new CoopSave(1);
         receiver.Connect(replacement);
         Expect(!receiver.SkipStrike(replacement, health, 1), "A different connection inherited an old fatal strike.");
+        var held = receiver.SkipStrike(a, health, 76);
+        Expect(held && routed, $"Held strike after disconnect guarded={held}, ordinary redirect guarded={routed}.");
         Expect(receiver.ReceiveDeath(replacement, health, Death(3, 2)) &&
             !receiver.ReceiveDeath(a, health, Death(2, 91)) && receiver.SkipStrike(replacement, health, 2) &&
             !receiver.SkipStrike(replacement, health, 3), "A queued old death replaced the new connection's cutoff.");
