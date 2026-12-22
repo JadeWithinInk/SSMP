@@ -56,7 +56,7 @@ namespace SSMP.Util {
 }
 
 namespace SSMP.Networking.Packet.Data {
-    internal enum CoopSaveUpdateKind { QuickSession, WishBoardAvailability, DepartureReadiness, OwnCreature }
+    internal enum CoopSaveUpdateKind { QuickSession, WishBoardAvailability, DepartureReadiness, OwnCreature, RescueLost }
     internal static class CoopTargets {
         internal const ushort Everyone = ushort.MaxValue;
     }
