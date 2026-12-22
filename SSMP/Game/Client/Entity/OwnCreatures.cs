@@ -458,7 +458,7 @@ internal static class OwnCreatures {
     /// <summary>
     /// What stands between the place of a summon and the path of an object of it under it.
     /// </summary>
-    private const char SummonPartStart = '|';
+    internal const char SummonPartStart = '|';
 
     /// <summary>
     /// What made a summon (see <see cref="TakeSummon"/>): the place of the creature that made it, or the path in its
@@ -897,9 +897,6 @@ internal static class OwnCreatures {
         var parts = TakeNamed(creature, type, place);
         Makers[creature] = made;
         SummonedBy[creature] = Owning(by) ?? by;
-        if (creature.TryGetComponent<HealthManager>(out var health)) {
-            OwnLosses.TakeOwedToSummon(health, place);
-        }
 
         Logger.Info(
             $"[Own creatures] '{place}' ({type}), which '{made.Place}' made here in '{made.State}' of '{made.Fsm}', " +
@@ -914,10 +911,12 @@ internal static class OwnCreatures {
     /// </summary>
     /// <returns>How many parts it has.</returns>
     private static int TakeNamed(GameObject creature, EntityType type, string place) {
-        return TakeAt(
+        var parts = TakeAt(
             creature, type, place,
             part => place + SummonPartStart + ScenePath.GetUnder(creature.transform, part.transform)
         );
+        OwnLosses.TakeOwedToSummon(creature.scene.name, place);
+        return parts;
     }
 
     /// <summary>

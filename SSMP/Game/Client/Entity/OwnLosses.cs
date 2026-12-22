@@ -84,7 +84,8 @@ internal static class OwnLosses {
     /// <summary>
     /// What summons that are not made here yet lost in other games, as they told, by their places.
     /// </summary>
-    private static readonly Dictionary<string, List<(ushort Sets, int Amount)>> OwedToSummons = new();
+    private static readonly Dictionary<(string Scene, string Root), List<(string Path, bool Extra, System.Action<HealthManager> Apply)>>
+        OwedToSummons = new();
 
     /// <summary>
     /// How many times a creature was given its health anew in the scene host's game, as this game knows.
@@ -160,11 +161,11 @@ internal static class OwnLosses {
         var kept = KeptOf(health);
         if (leads) {
             var given = health.hp;
+            if (kept.Told != null || kept.ToStart != null) kept.Told = given;
             kept.Sets = kept.ToStart?.Sets ?? kept.Sets;
             kept.ToStart = null;
             kept.Early = null;
             kept.Late = null;
-            kept.Told = null;
             kept.Sets++;
             kept.Lost = 0;
             TakeOwed(health, kept);
@@ -270,26 +271,33 @@ internal static class OwnLosses {
     /// Keeps what a summon that is not made here yet lost in another game, as it told, until it is (see
     /// <see cref="TakeOwedToSummon"/>).
     /// </summary>
-    public static void OweToSummon(string place, int amount, ushort sets) {
-        if (!OwedToSummons.TryGetValue(place, out var owed)) {
+    public static void OweToSummon(string scene, string place, int amount, ushort sets, bool extra,
+        System.Action<HealthManager>? apply = null) {
+        var separator = place.IndexOf(OwnCreatures.SummonPartStart);
+        var key = (scene, separator < 0 ? place : place[..separator]);
+        if (!OwedToSummons.TryGetValue(key, out var owed)) {
             owed = [];
-            OwedToSummons[place] = owed;
+            OwedToSummons[key] = owed;
         }
 
         Logger.Info($"[Own creatures] '{place}' lost {amount} in another game, which comes off once it is made here");
-        owed.Add((sets, amount));
+        owed.Add((place, extra, apply ?? (target => TakeOff(target, amount, sets))));
     }
 
     /// <summary>
     /// Has a summon that is made here now take what it lost in other games before (see <see cref="OweToSummon"/>).
     /// </summary>
-    public static void TakeOwedToSummon(HealthManager health, string place) {
-        if (OwedToSummons.Remove(place, out var owed)) {
-            foreach (var (sets, amount) in owed) {
-                TakeOff(health, amount, sets);
+    public static void TakeOwedToSummon(string scene, string place) {
+        if (OwedToSummons.Remove((scene, place), out var owed)) {
+            foreach (var (path, extra, apply) in owed) {
+                var health = OwnCreatures.FindPath(scene, path)?.GetComponent<HealthManager>();
+                if (health != null) apply(DamageTarget(health, extra));
             }
         }
     }
+
+    internal static HealthManager DamageTarget(HealthManager struck, bool extra) =>
+        !extra && struck.sendDamageTo != null ? struck.sendDamageTo : struck;
 
     /// <summary>
     /// Has a creature have the health that it has in the scene host's game, as the local player came into the room,

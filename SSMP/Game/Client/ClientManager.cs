@@ -444,6 +444,7 @@ internal class ClientManager {
         _coopHits.SampleNail = _coopSave.SampleNail;
         _coopHits.NailWound = _coopSave.OnNailWound;
         _coopHits.KeepsSummonLoss = _coopSave.KeepsSummonLoss;
+        _coopHits.KeepsSummonHit = _coopSave.KeepsSummonHit;
         _coopSave.SilkStrike = _coopHits.StrikeWithSilk;
         _coopSave.ParryStrike = _coopHits.StrikeWithParry;
         _coopHits.SilkDownstrike += _coopSave.OnSilkDownstrike;

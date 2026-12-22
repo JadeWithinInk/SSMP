@@ -14,9 +14,15 @@ internal static class CombatHealthBaselineCheck {
             SummonBeforeControlStarts(started: true);
             SummonBeforeControlStarts(started: false);
             SummonBehindEarlierWords();
+            ActiveSummonBehindSetup();
+            SummonReplayOrder();
+            SummonStartsInParts(false);
+            SummonStartsInParts(true);
             SummonPhaseChange();
             SummonBeforeCreation("%moth");
             SummonBeforeCreation("%moth|Head");
+            SummonWithoutSnapshot();
+            SummonRedirectBeforeCreation();
             LossBetweenStartAndUpdate();
             FirstLocalHit();
             HandoffBeforeFirstUpdate();
@@ -100,12 +106,142 @@ internal static class CombatHealthBaselineCheck {
                health.hp == 43, "A queued snapshot and hit did not follow the earlier steps.");
     }
 
+    private static void ActiveSummonBehindSetup() {
+        var failures = new List<string>();
+        foreach (var redirect in new[] { false, true }) {
+            var path = redirect ? "%part" : "%active";
+            var save = new CoopSave(1);
+            var health = new HealthManager { hp = 100, hasStarted = true };
+            var struck = redirect ? new HealthManager { sendDamageTo = health } : health;
+            var control = health.gameObject.AddMachine("Control");
+            OwnCreatures.Summons[("Nest", path)] = health.gameObject;
+            save.ReceiveSummon(new CoopSaveUpdate {
+                Scene = "Nest", ObjectPath = path, PartCount = OwnThreads.WordPart
+            });
+            save.ReceiveSummon(Snapshot(path, 50));
+            var callbacks = 0;
+            void Strike() {
+                callbacks++;
+                OwnLosses.BeforeDamage(health);
+                health.hp -= OwnLosses.Take(health, 7, 0);
+            }
+            save.ActiveSummonHit(struck, Strike);
+            var premature = callbacks;
+            control.Fsm.ActiveState = new FsmState("Idle");
+            save.TickSummons();
+            save.TickSummons();
+            OwnLosses.UpdateStarting();
+            if (premature != 0 || health.hp != 43 || callbacks != 1) {
+                failures.Add($"{path} hp={health.hp}, callbacks={callbacks}, early={premature}");
+            }
+            save.ActiveSummonHit(struck, Strike);
+            if (callbacks != 2 || health.hp != 36) failures.Add($"{path} failed immediate follow-up");
+        }
+
+        var host = new CoopSave(1);
+        var boss = new HealthManager { hp = 100, hasStarted = true };
+        var machine = boss.gameObject.AddMachine("Control");
+        OwnCreatures.Summons[("Nest", "%handoff")] = boss.gameObject;
+        host.ReceiveSummon(new CoopSaveUpdate {
+            Scene = "Nest", ObjectPath = "%handoff", PartCount = OwnThreads.WordPart
+        });
+        var snapshot = Snapshot("%handoff", 50);
+        snapshot.Key = 11;
+        host.ReceiveSummon(snapshot);
+        var phase = Snapshot("%handoff", 80);
+        phase.Key = 12;
+        phase.StateName = "HealToMax";
+        host.ReceiveSummon(phase);
+        var handoffHit = 0;
+        host.ActiveSummonHit(boss, () => {
+            handoffHit = boss.hp;
+            boss.hp -= OwnLosses.Take(boss, 7, 12);
+        });
+        host.PromoteSummons();
+        if (handoffHit != 80 || boss.hp != 73 || OwnLosses.SetsOf(boss) != 12) {
+            failures.Add($"pending phase hp={boss.hp}/{OwnLosses.SetsOf(boss)} at hit {handoffHit}");
+        }
+        boss.hp = 120;
+        OwnLosses.SetAnew(boss, "phase 3", true);
+        OwnLosses.TakeOff(boss, 4, 13);
+        machine.Fsm.ActiveState = new FsmState("Idle");
+        host.TickSummons();
+        OwnLosses.PutBack(boss, 50);
+        if (boss.hp != 116 || OwnLosses.SetsOf(boss) != 13) {
+            failures.Add($"handoff hp={boss.hp}/{OwnLosses.SetsOf(boss)}");
+        }
+        var variant = new UnityEngine.GameObject();
+        variant.AddMachine("Control").Fsm.ActiveState = new FsmState("Idle");
+        OwnCreatures.Summons[("Nest", "%variant")] = variant;
+        host.ReceiveSummon(Snapshot("%variant", 50));
+        host.ReceiveSummon(new CoopSaveUpdate { Scene = "Nest", ObjectPath = "%variant", StateName = "Move" });
+        host.TickSummons();
+        if (!host.TakenSummonWords.Contains((ushort) 0)) failures.Add("Missing health blocked an active FSM");
+        Expect(failures.Count == 0, string.Join("; ", failures));
+    }
+
+    private static void SummonReplayOrder() {
+        var save = new CoopSave(1);
+        var health = new HealthManager { hp = 100, hasStarted = true };
+        var control = health.gameObject.AddMachine("Control");
+        const string path = "%order";
+        OwnCreatures.Summons[("Nest", path)] = health.gameObject;
+        save.ReceiveSummon(new CoopSaveUpdate {
+            Scene = "Nest", ObjectPath = path, PartCount = OwnThreads.WordPart
+        });
+        save.ReceiveSummon(Snapshot(path, 50));
+        var phase = Snapshot(path, 80);
+        phase.Key = 1;
+        phase.StateName = "Phase 2";
+        save.ReceiveSummon(phase);
+        var before = 0;
+        var leaked = false;
+        save.ActiveSummonHit(health, () => {
+            before = health.hp;
+            health.hp -= OwnLosses.Take(health, 7, 1);
+            save.LeaveSummonRoom();
+        });
+        save.ActiveSummonHit(health, () => leaked = true);
+        save.ReceiveSummon(Snapshot(path, 90));
+        control.Fsm.ActiveState = new FsmState("Idle");
+        save.TickSummons();
+        Expect(before == 80 && health.hp == 73 && !leaked,
+            $"A hit ran before its phase or after exit: before={before}, hp={health.hp}, leaked={leaked}.");
+    }
+
+    private static void SummonStartsInParts(bool promote) {
+        const string path = "%staged";
+        var save = new CoopSave(1);
+        var health = new HealthManager { hp = 100, hasStarted = true };
+        var control = health.gameObject.AddMachine("Control");
+        var attack = health.gameObject.AddMachine("Attack");
+        OwnCreatures.Summons[("Nest", path)] = health.gameObject;
+        save.ReceiveSummon(new CoopSaveUpdate {
+            Scene = "Nest", ObjectPath = path, PartCount = OwnThreads.WordPart
+        });
+        save.ReceiveSummon(Snapshot(path, 50));
+        void Move(string state) => save.ReceiveSummon(new CoopSaveUpdate {
+            Scene = "Nest", ObjectPath = path, FsmName = "Attack", StateName = state
+        });
+        var order = "";
+        Move("Aim");
+        save.ActiveSummonHit(health, () => order += "1");
+        control.Fsm.ActiveState = new FsmState("Idle");
+        save.TickSummons();
+        Move("Fire");
+        save.ActiveSummonHit(health, () => order += "2");
+        if (promote) save.PromoteSummons();
+        attack.Fsm.ActiveState = new FsmState("Ready");
+        save.TickSummons();
+        Expect(order == "12", $"A partially resumed summon played hits in order {order}, promote={promote}.");
+    }
+
     private static void SummonBeforeCreation(string path) {
         var save = new CoopSave(1);
         var health = new HealthManager { hp = 100 };
         if (!path.Contains('|')) {
             health.gameObject.AddMachine("Control");
-            OwnLosses.OweToSummon(path, 3, 0);
+            OwnLosses.OweToSummon("Nest", path, 3, 0, false);
         }
         save.ReceiveSummon(Snapshot(path, 70));
         Expect(save.KeepsSummonLoss("Nest", path, 9, 0), "The missing summon lost its first hit.");
@@ -119,9 +255,7 @@ internal static class CombatHealthBaselineCheck {
         save.TickSummons();
         Expect(save.TakenSummonWords.Count == 0, "A summon without a health component took its snapshot.");
         OwnCreatures.Summons[("Nest", path)] = health.gameObject;
-        if (!path.Contains('|')) {
-            OwnLosses.TakeOwedToSummon(health, path);
-        }
+        OwnLosses.TakeOwedToSummon("Nest", path.Split('|')[0]);
         save.TickSummons();
         health.hasStarted = true;
         OwnLosses.UpdateStarting();
@@ -129,6 +263,61 @@ internal static class CombatHealthBaselineCheck {
         Expect(health.hp == 43, $"Queued snapshots and losses on {path}: expected 43, got {health.hp}.");
         OwnLosses.TakeSet(health, 1, 80, "phase 2");
         Expect(health.hp == 75, "The summon did not keep its next phase's hit.");
+    }
+
+    private static void SummonWithoutSnapshot() {
+        var other = new HealthManager { hp = 70, hasStarted = true };
+        var main = new HealthManager { hp = 70, hasStarted = true };
+        var part = new HealthManager { hp = 50, hasStarted = true };
+        const string path = "%other";
+        OwnLosses.OweToSummon("Nest", path, 4, 0, false);
+        OwnLosses.OweToSummon("Nest", path + "|Head", 7, 0, false);
+        OwnCreatures.Summons[("Cave", path)] = other.gameObject;
+        OwnLosses.TakeOwedToSummon("Cave", path);
+        OwnCreatures.Summons[("Nest", path)] = main.gameObject;
+        OwnCreatures.Summons[("Nest", path + "|Head")] = part.gameObject;
+        OwnLosses.TakeOwedToSummon("Nest", path);
+        OwnLosses.TakeOwedToSummon("Nest", path);
+        Expect(other.hp == 70 && main.hp == 66 && part.hp == 43,
+            $"Pre-spawn losses went to the wrong object: other={other.hp}, owner={main.hp}, head={part.hp}.");
+        part.sendDamageTo = main;
+        OwnLosses.OweToSummon("Nest", path + "|Head", 3, 0, false);
+        OwnLosses.OweToSummon("Nest", path + "|Head", 6, 0, true);
+        OwnLosses.TakeOwedToSummon("Nest", path);
+        Expect(main.hp == 63 && part.hp == 37, "Only an ordinary hit follows the part's damage target.");
+    }
+
+    private static void SummonRedirectBeforeCreation() {
+        var failures = new List<string>();
+        foreach (var partSnapshot in new[] { true, false }) {
+            foreach (var hitFirst in new[] { true, false }) {
+                var save = new CoopSave(1);
+                var path = $"%redirect-{partSnapshot}-{hitFirst}";
+                var head = path + "|Head";
+                void Hit(int amount, bool extra) {
+                    if (!save.KeepsSummonLoss("Nest", head, amount, 0, extra)) {
+                        OwnLosses.OweToSummon("Nest", head, amount, 0, extra);
+                    }
+                }
+                if (partSnapshot) save.ReceiveSummon(Snapshot(head, 60));
+                if (hitFirst) Hit(7, false);
+                save.ReceiveSummon(Snapshot(path, 50));
+                if (!hitFirst) Hit(7, false);
+                Hit(3, true);
+                var body = new HealthManager { hp = 100 };
+                var part = new HealthManager { hp = 60, sendDamageTo = body };
+                OwnCreatures.Summons[("Nest", path)] = body.gameObject;
+                OwnCreatures.Summons[("Nest", head)] = part.gameObject;
+                OwnLosses.TakeOwedToSummon("Nest", path);
+                save.TickSummons();
+                body.hasStarted = part.hasStarted = true;
+                OwnLosses.UpdateStarting();
+                if (body.hp != (hitFirst ? 50 : 43) || part.hp != 57) {
+                    failures.Add($"{path}: body={body.hp}, part={part.hp}");
+                }
+            }
+        }
+        Expect(failures.Count == 0, string.Join("; ", failures));
     }
 
     private static void LossBetweenStartAndUpdate() {

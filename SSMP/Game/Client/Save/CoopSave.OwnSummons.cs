@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using SSMP.Game.Client.Entity;
@@ -34,7 +35,7 @@ internal partial class CoopSave {
     private const ushort OwnMadePart = 18;
 
     private sealed record SummonWord(ClientPlayerData Player, CoopSaveUpdate Word) {
-        public List<(int Amount, ushort Sets)>? Losses;
+        public List<Action<HealthManager>>? Losses;
     }
 
     private readonly Dictionary<(string Scene, string Place), List<SummonWord>> _summonWords = new();
@@ -71,22 +72,63 @@ internal partial class CoopSave {
         return true;
     }
 
-    internal bool KeepsSummonLoss(string scene, string place, int amount, ushort sets) {
-        if (amount == 0 || !_summonWords.TryGetValue((scene, place), out var words) ||
-            words.FindLast(pending => IsSummonSnapshot(pending.Word)) is not { } snapshot) {
-            return false;
+    internal bool KeepsSummonLoss(string scene, string place, int amount, ushort sets, bool extra = false) {
+        if (amount == 0 || _summonWords.Count == 0) return false;
+        var separator = place.IndexOf(OwnCreatures.SummonPartStart);
+        if (!extra && separator >= 0 && OwnCreatures.FindPath(scene, place) == null) {
+            return KeepUnresolvedPart(scene, place, place[..separator], amount, sets);
         }
-
-        (snapshot.Losses ??= []).Add((amount, sets));
+        if (AfterSnapshot(scene, place) is not { } tail) return false;
+        (tail.Losses ??= []).Add(health => OwnLosses.TakeOff(health, amount, sets));
         return true;
     }
+
+    private bool KeepUnresolvedPart(string scene, string path, string root, int amount, ushort sets) {
+        var anchors = new Dictionary<string, SummonWord>();
+        foreach (var key in _summonWords.Keys) {
+            if (key.Scene == scene && (key.Place == root || key.Place.StartsWith(root + OwnCreatures.SummonPartStart,
+                    StringComparison.Ordinal)) && AfterSnapshot(scene, key.Place) is { } tail) {
+                anchors[key.Place] = tail;
+            }
+        }
+        if (anchors.Count == 0) return false;
+
+        OwnLosses.OweToSummon(scene, path, amount, sets, false, health => {
+            if (OwnCreatures.PathOf(health.gameObject) is { } at && at.Scene == scene &&
+                anchors.TryGetValue(at.Path, out var tail) && _summonWords.TryGetValue(at, out var words) &&
+                words.Contains(tail)) {
+                (tail.Losses ??= []).Add(target => OwnLosses.TakeOff(target, amount, sets));
+            } else {
+                OwnLosses.TakeOff(health, amount, sets);
+            }
+        });
+        return true;
+    }
+
+    internal bool KeepsSummonHit(HealthManager struck, bool extra, Action replay) {
+        if (_summonWords.Count == 0) return false;
+        var health = OwnLosses.DamageTarget(struck, extra);
+        if (OwnCreatures.PathOf(health.gameObject) is not { } at ||
+            AfterSnapshot(at.Scene, at.Path) is not { } tail) return false;
+        (tail.Losses ??= []).Add(target => {
+            if (target == health && struck != null) replay();
+        });
+        return true;
+    }
+
+    private SummonWord? AfterSnapshot(string scene, string place) =>
+        _summonWords.TryGetValue((scene, place), out var words) &&
+        words.Exists(item => item.Losses != null || IsSummonSnapshot(item.Word))
+            ? words[^1] : null;
 
     private static bool IsSummonSnapshot(CoopSaveUpdate update) =>
         update.PartCount == OwnSetPart && update.FsmName.Length == 0 && update.StateName.Length == 0;
 
     private static bool CanTakeSummonWord(CoopSaveUpdate update) {
         if (IsSummonSnapshot(update)) {
-            return OwnCreatures.FindPath(update.Scene, update.ObjectPath)?.GetComponent<HealthManager>() != null;
+            var target = OwnCreatures.FindPath(update.Scene, update.ObjectPath);
+            return target != null && (target.GetComponent<HealthManager>() != null ||
+                target.GetComponent<PlayMakerFSM>()?.Fsm?.ActiveState != null);
         }
 
         if (OwnCreatures.Find(update.Scene, update.ObjectPath) is not { } thing) {
@@ -99,6 +141,35 @@ internal partial class CoopSave {
         return machine == null || machine.Fsm?.ActiveState != null;
     }
 
+    private void InheritSummonHealth() {
+        var generation = _creatureReplayGeneration;
+        foreach (var key in _summonWords.Keys.ToList()) {
+            if (generation != _creatureReplayGeneration) return;
+            if (!_summonWords.TryGetValue(key, out var words) ||
+                OwnCreatures.FindPath(key.Scene, key.Place)?.GetComponent<HealthManager>() is not { } health) continue;
+            var remaining = words.Where(item => !IsHealth(item))
+                .Select(item => item.Losses == null ? item : item with { Losses = null }).ToList();
+            if (remaining.Count == 0) _summonWords.Remove(key);
+            else _summonWords[key] = remaining;
+            foreach (var item in words) {
+                if (generation != _creatureReplayGeneration || health == null) break;
+                if (IsHealth(item)) TakeWordOfHealth(item.Player, item.Word);
+                ApplySummonLosses(item, health, generation);
+            }
+        }
+
+        static bool IsHealth(SummonWord item) => item.Word.PartCount is OwnLossPart or OwnSetPart or OwnHealPart;
+    }
+
+    private void ApplySummonLosses(SummonWord word, HealthManager health, ulong generation) {
+        if (word.Losses is not { } losses) return;
+        word.Losses = null;
+        foreach (var apply in losses) {
+            if (generation != _creatureReplayGeneration || health == null) break;
+            apply(health);
+        }
+    }
+
     /// <summary>
     /// Takes the words of the scene host's game that waited for summons, as they came, of each that is made and has
     /// started here (see <see cref="KeepsSummonWord"/>).
@@ -108,9 +179,10 @@ internal partial class CoopSave {
             return;
         }
 
+        var generation = _creatureReplayGeneration;
         foreach (var key in _summonWords.Keys.ToList()) {
-            var words = _summonWords[key];
-            if (!CanTakeSummonWord(words[0].Word)) {
+            if (generation != _creatureReplayGeneration) return;
+            if (!_summonWords.TryGetValue(key, out var words) || !CanTakeSummonWord(words[0].Word)) {
                 continue;
             }
 
@@ -119,17 +191,17 @@ internal partial class CoopSave {
                 $"[Own creatures] '{key.Place}' is ready to resume {words.Count} queued word(s)"
             );
             foreach (var pending in words) {
+                if (generation != _creatureReplayGeneration) return;
                 OnOwnCreature(pending.Player, pending.Word);
+                if (generation != _creatureReplayGeneration) return;
                 if (pending.Losses == null) {
                     continue;
                 }
 
-                if (_summonWords.TryGetValue(key, out var waiting)) {
+                if (_summonWords.TryGetValue(key, out var waiting) && waiting[^1].Word == pending.Word) {
                     waiting[^1].Losses = pending.Losses;
                 } else if (OwnCreatures.FindPath(key.Scene, key.Place)?.GetComponent<HealthManager>() is { } health) {
-                    foreach (var (amount, sets) in pending.Losses) {
-                        OwnLosses.TakeOff(health, amount, sets);
-                    }
+                    ApplySummonLosses(pending, health, generation);
                 }
             }
         }
