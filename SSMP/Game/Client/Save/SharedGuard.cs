@@ -44,6 +44,12 @@ internal readonly record struct GuardLease(GuardOffer Offer, float Until, bool S
 
 internal readonly record struct GuardNotice(GuardLease Lease, ushort? HitSide);
 
+internal readonly record struct EnemyHit(object Source, bool Body = false, bool ShadowDashing = false,
+    bool Evading = false, bool WhipLashing = false, int DownspikeSteps = 0, bool NoBounceCooldown = false) {
+    internal bool Avoided => ShadowDashing || Evading && !Body || WhipLashing && Body ||
+        DownspikeSteps > 0 && !NoBounceCooldown;
+}
+
 internal struct GuardTarget {
     internal ushort? Peer { get; private set; }
     private float _distance;

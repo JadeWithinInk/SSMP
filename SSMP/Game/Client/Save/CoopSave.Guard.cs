@@ -221,15 +221,18 @@ internal partial class CoopSave {
         }
     }
 
-    private static bool Guardable(HeroController hero, GameObject source, DamageHero hit) {
+    private static EnemyHit ReadEnemyHit(HeroController hero, GameObject source, DamageHero hit) {
         var state = hero.cState;
-        var body = source.layer == (int) PhysLayers.ENEMIES;
-        if (!hit.isActiveAndEnabled || MeleeEnemy(hit) == null ||
-            !hero.CanTakeDamage() || hero.damageMode != DamageMode.FULL_DAMAGE || hero.IsParrying() ||
-            state.shadowDashing || state.evading && !body || state.whipLashing && body ||
-            state.downspikeInvulnerabilitySteps > 0 && !hit.noBounceCooldown || hero.WillDoBellBindHit()) return false;
-        return true;
+        return new(hit, source.layer == (int) PhysLayers.ENEMIES, state.shadowDashing, state.evading,
+            state.whipLashing, state.downspikeInvulnerabilitySteps, hit.noBounceCooldown);
     }
+
+    private static bool CanHurtHero(HeroController hero) => hero.CanTakeDamage() &&
+        hero.damageMode == DamageMode.FULL_DAMAGE && !hero.IsParrying() && !hero.WillDoBellBindHit();
+
+    private static bool Guardable(HeroController hero, GameObject source, DamageHero hit) =>
+        hit.isActiveAndEnabled && MeleeEnemy(hit) != null && CanHurtHero(hero) &&
+        !ReadEnemyHit(hero, source, hit).Avoided;
 
     private bool TryGuardDamage(HeroController hero, GameObject source, int amount, HazardType hazard,
         DamagePropertyFlags flags, CollisionSide side) {
