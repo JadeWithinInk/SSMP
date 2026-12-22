@@ -11,6 +11,7 @@ internal static class CreatureLifecycleCheck {
         CheckResyncBeforeTransfer();
         CheckLinkGapAndReconnect();
         CreatureHandoffCheck.Run();
+        LedRecoveryCheck.Run();
         Console.WriteLine("Creature lifecycle passed: role handover, held FSMs, delayed roster, short gap and fresh connection.");
     }
 

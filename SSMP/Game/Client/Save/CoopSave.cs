@@ -957,6 +957,7 @@ internal partial class CoopSave {
         _extractStates.Clear();
         _heroMovesKeptOff.Clear();
         _ledMoves.Clear();
+        _silkExits.Clear();
         _freesOwed.Clear();
         _ownTries.Clear();
 

@@ -366,7 +366,6 @@ namespace SSMP.Game.Client.Save {
 
     internal partial class CoopSave {
         private const ushort OwnToldPart = 9, OwnStruckPart = 10;
-        private readonly Dictionary<Fsm, (ushort Leader, ulong Number)> _ledMoves = [];
         private readonly Dictionary<Fsm, OwnLeap> _ownLeaps = [];
         private readonly HashSet<ushort> _membersWhoLeftRoom = [];
         internal bool LeadsSilk(PlayMakerFSM machine) => _ownLeaps.ContainsKey(machine.Fsm);
@@ -383,7 +382,8 @@ namespace SSMP.Game.Client.Save {
 
         internal (ushort Leader, ulong Number) FollowSilkStep(PlayMakerFSM machine, CoopSaveUpdate step) {
             WouldFollow(machine, step);
-            return _ledMoves[machine.Fsm];
+            var move = _ledMoves[machine.Fsm];
+            return (move.Leader, move.Number);
         }
 
         internal bool WouldFollow(PlayMakerFSM machine, CoopSaveUpdate step) {
@@ -395,8 +395,6 @@ namespace SSMP.Game.Client.Save {
         }
         private static HashSet<FsmState> MoveOf(Fsm fsm, FsmState first) =>
             first.Name == "Tick" ? [first] : [.. fsm.States];
-        private void FollowLedMove(Fsm fsm, HashSet<FsmState> states, object? move, ushort leader, ulong number) =>
-            _ledMoves[fsm] = (leader, number);
         private static void MeetLedMove(Fsm fsm, ushort leader, ulong number) { }
         internal void Protect(Fsm fsm, FsmState state) => KeepOut(fsm, state);
         internal void PlaySilk(Fsm fsm, FsmState state, CoopSaveUpdate step) =>

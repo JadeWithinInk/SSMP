@@ -113,7 +113,7 @@ internal partial class CoopSave {
         }
 
         var number = ++_silkLooks;
-        FollowLedMove(fsm, MoveOf(fsm, toState), null, leader, number);
+        FollowLedMove(fsm, MoveOf(fsm, toState), null, leader, number, silkLook: true);
         MeetLedMove(fsm, leader, number);
         if (!_keptOut.ContainsKey(fsm)) {
             KeepOut(fsm, toState);
@@ -173,7 +173,7 @@ internal partial class CoopSave {
 
         var leader = number > 0 ? step.Part : host;
         var follows = _playerData.ContainsKey(leader) && !_membersWhoLeftRoom.Contains(leader);
-        if (follows) FollowLedMove(fsm, states, null, leader, number);
+        if (follows) FollowLedMove(fsm, states, null, leader, number, silkLook: true);
         var remote = step.Part != ThrownThings.NoPlayer && step.TargetId != CoopTargets.Everyone &&
                      step.Part != step.TargetId;
         if (!atLocalPlayer && (looked != null || remote) && !_keptOut.ContainsKey(fsm)) {
