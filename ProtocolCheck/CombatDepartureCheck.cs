@@ -12,12 +12,12 @@ internal static partial class CoopEventOrderCheck {
     private static void CheckCombatDeparture() {
         foreach (var (udp, limit) in new[] { (true, 0), (false, 0), (false, DirectLimit) }) {
             foreach (var departure in new[] { "leave", "disconnect" }) {
-                Check($"hit forward {departure}", "hit " + departure);
-                Check($"hit {departure}", "hit " + departure);
                 Check($"hit split {departure}", "hit " + departure);
-                Check($"loss {departure}", "loss " + departure);
-                Check($"loss forward {departure}", "loss " + departure);
-                Check($"{departure} hit", departure == "leave" ? "leave hit" : "disconnect");
+                foreach (var health in new[] { "hit", "loss", "set", "snapshot", "heal" }) {
+                    Check($"{health} {departure}", $"{health} {departure}");
+                    Check($"{health} forward {departure}", $"{health} {departure}");
+                    Check($"{departure} {health}", departure == "leave" ? $"leave {health}" : "disconnect");
+                }
             }
             Check("hit leave enter hit", "hit leave enter hit");
             Check("leave hit enter hit", "leave hit enter hit");
@@ -28,14 +28,19 @@ internal static partial class CoopEventOrderCheck {
         }
         CheckUnrelatedDeparture();
         CheckFinalCombatUpdate();
+        ForwardCombatAtDeparture(true, 0, "set split hit split disconnect", "set hit disconnect", loseFirst: true);
+        ForwardCombatAtDeparture(true, 0, "hit disconnect", "hit disconnect", loseFirst: true);
+        CheckUdpDisconnectReplayLimit();
     }
 
-    private static void ForwardCombatAtDeparture(bool udp, int limit, string steps, string expected) {
+    private static void ForwardCombatAtDeparture(
+        bool udp, int limit, string steps, string expected, bool loseFirst = false
+    ) {
         var room = new HandoffRoom(udp);
         using var a = room.Add("a", "arena", true);
         using var b = room.Add("b", "arena");
         using var c = room.Add("c", "arena");
-        var up = new CapturingTransport(udp) { ActiveDatagramLimit = limit };
+        var up = new CapturingTransport(udp) { ActiveDatagramLimit = limit, HandlesFragmentation = udp };
         var sender = new ClientUpdateManager { Transport = up, SupportsRoomTargets = true };
         ((CapturingTransport) b.TransportClient).ActiveDatagramLimit = limit;
         ((CapturingTransport) c.TransportClient).ActiveDatagramLimit = limit;
@@ -49,10 +54,22 @@ internal static partial class CoopEventOrderCheck {
                     }, targets);
                     break;
                 case "loss":
+                case "set":
+                case "heal":
                     sender.SetCoopSaveUpdate(new CoopSaveUpdate {
-                        Kind = CoopSaveUpdateKind.OwnCreature, PartCount = 24, Scene = "arena",
-                        ObjectPath = "boss", Amounts = [3]
+                        Kind = CoopSaveUpdateKind.OwnCreature, Scene = "arena", ObjectPath = "boss", Key = 3,
+                        PartCount = step switch { "loss" => 24, "set" => 25, _ => 26 },
+                        Amounts = [step switch { "loss" => 3, "set" => 90, _ => 2 }],
+                        FsmName = step == "set" ? "Control" : "", StateName = step == "set" ? "Refill" : ""
                     }, targets);
+                    break;
+                case "snapshot":
+                    foreach (var target in targets) {
+                        sender.SetCoopSaveUpdate(new CoopSaveUpdate {
+                            Kind = CoopSaveUpdateKind.OwnCreature, Scene = "arena", ObjectPath = "boss", Key = 3,
+                            PartCount = 25, Amounts = [90], TargetId = target
+                        });
+                    }
                     break;
                 case "leave":
                     sender.SetLeftScene("arena");
@@ -74,14 +91,28 @@ internal static partial class CoopEventOrderCheck {
                     throw new ArgumentException(step);
             }
         }
-        Deliver();
+        Deliver(loseFirst);
+        Require(!loseFirst || !room.Players.ContainsKey(a.Id),
+            $"UDP disconnect blocked behind a lost first frame: {steps}.");
         var first = ReadPeer(b);
         var second = ReadPeer(c);
         Require(first == expected && second == expected,
             $"UDP={udp}, direct={limit}, {steps}: expected {expected}, B={first}, C={second}.");
 
-        void Deliver() {
-            Flush(sender);
+        void Deliver(bool stop = false) {
+            if (stop) {
+                var sent = up.Frames.Count;
+                SetField(sender, "_isUpdating", true);
+                sender.StopUpdates();
+                Require(Read<ServerUpdatePacket, ServerUpdatePacketId>(up.Frames[0]).Single().ReliableNumber == 1,
+                    "Expected to lose the first numbered frame.");
+                for (var i = 1; i < sent; i++) {
+                    room.Deliver(a, up.Frames[i], () => throw new InvalidOperationException("Bypassed the missing frame."));
+                }
+                up.Frames.RemoveRange(0, Math.Max(1, sent));
+            } else {
+                Flush(sender);
+            }
             foreach (var bytes in OvertakeAndDuplicate(up.Frames)) room.Deliver(a, bytes);
             up.Frames.Clear();
         }
@@ -95,9 +126,17 @@ internal static partial class CoopEventOrderCheck {
             packets.RegisterClientUpdatePacketHandler<CoopHitUpdate>(ClientUpdatePacketId.CoopHitUpdate,
                 hit => seen.Add(hit.PlayerId == a.Id && hit.TargetId == peer.Id &&
                     hit.Strike == nextStrike++ && hit is { Kind: CoopHitKind.Object, Took: 3 } ? "hit" : "?"));
-            packets.RegisterClientUpdatePacketHandler<CoopSaveUpdate>(ClientUpdatePacketId.CoopSaveUpdate,
-                save => seen.Add(save.PlayerId == a.Id && save.TargetId == peer.Id &&
-                    save is { Kind: CoopSaveUpdateKind.OwnCreature, PartCount: 24, Amounts: [3] } ? "loss" : "?"));
+            packets.RegisterClientUpdatePacketHandler<CoopSaveUpdate>(ClientUpdatePacketId.CoopSaveUpdate, save => {
+                Require(save.PlayerId == a.Id && save.TargetId == peer.Id &&
+                        save is { Kind: CoopSaveUpdateKind.OwnCreature, Key: 3 }, "Incorrect health route or life.");
+                seen.Add(save switch {
+                    { PartCount: 24, Amounts: [3] } => "loss",
+                    { PartCount: 25, Amounts: [90], FsmName: "Control", StateName: "Refill" } => "set",
+                    { PartCount: 25, Amounts: [90], FsmName: "", StateName: "" } => "snapshot",
+                    { PartCount: 26, Amounts: [2] } => "heal",
+                    _ => "?"
+                });
+            });
             packets.RegisterClientUpdatePacketHandler<ClientPlayerLeaveScene>(ClientUpdatePacketId.PlayerLeaveScene,
                 leave => seen.Add(leave.Id == a.Id ? "leave" : "?"));
             packets.RegisterClientUpdatePacketHandler<ClientPlayerEnterScene>(ClientUpdatePacketId.PlayerEnterScene,
@@ -106,6 +145,49 @@ internal static partial class CoopEventOrderCheck {
                 left => seen.Add(left.Id == a.Id ? "disconnect" : "?"));
             room.DispatchReplies(peer, packets, dispatcher);
             return string.Join(" ", seen);
+        }
+    }
+
+    private static void CheckUdpDisconnectReplayLimit() {
+        var wire = new CapturingTransport(true) { HandlesFragmentation = true };
+        var sender = new ClientUpdateManager { Transport = wire };
+        var replies = new CapturingTransport(true);
+        var receiver = new ServerUpdateManager { TransportClient = replies };
+        sender.SetCoopHitUpdate(new CoopHitUpdate { Strike = 1 });
+        Flush(sender);
+        var first = Read<ServerUpdatePacket, ServerUpdatePacketId>(wire.Frames.Single()).Single();
+        receiver.OnReceivePacket<ServerUpdatePacket, ServerUpdatePacketId>(first);
+        receiver.TakeInOrder<ServerUpdatePacket, ServerUpdatePacketId>(first);
+        Flush(receiver);
+        sender.TakeInOrder<ClientUpdatePacket, ClientUpdatePacketId>(
+            Read<ClientUpdatePacket, ClientUpdatePacketId>(replies.Frames.Single()).Single());
+
+        wire.Frames.Clear();
+        for (uint strike = 2; strike <= 4; strike++) {
+            sender.SetCoopHitUpdate(new CoopHitUpdate { Strike = strike, Hit = new byte[60000] });
+            Flush(sender);
+        }
+        var received = new List<int>();
+        foreach (var frame in wire.Frames.Skip(1).SelectMany(Read<ServerUpdatePacket, ServerUpdatePacketId>)) {
+            Deliver(frame);
+        }
+        Require(received.Count == 0, "Later hits should wait for the lost second frame.");
+        wire.Frames.Clear();
+        sender.SetPlayerDisconnect();
+        SetField(sender, "_isUpdating", true);
+        sender.StopUpdates();
+        var sent = wire.Frames.SelectMany(Read<ServerUpdatePacket, ServerUpdatePacketId>).ToList();
+        Require(sent.Select(p => (int) p.ReliableNumber).SequenceEqual([2, 3, 5]) &&
+                sent[^1].GetPacketData().ContainsKey(ServerUpdatePacketId.PlayerDisconnect),
+            "Disconnect should replay only the oldest unacknowledged frames within two maximum frame lengths.");
+        foreach (var frame in sent) Deliver(frame);
+        Require(received.SequenceEqual([2, 3, 4, 5]), "The bounded replay should release held hits once before disconnect.");
+
+        void Deliver(ServerUpdatePacket frame) {
+            receiver.OnReceivePacket<ServerUpdatePacket, ServerUpdatePacketId>(frame);
+            foreach (var ready in receiver.TakeInOrder<ServerUpdatePacket, ServerUpdatePacketId>(frame)) {
+                received.Add(ready.ReliableNumber);
+            }
         }
     }
 

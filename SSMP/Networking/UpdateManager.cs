@@ -302,6 +302,7 @@ internal abstract class UpdateManager<TOutgoing, TPacketId>
     /// and still belong to the same run of numbers (see <see cref="ReliableNumbering"/>).
     /// </summary>
     private const int MostKeptToSendAgain = 8192;
+    private const int DisconnectReplayBytes = 2 * UpdatePacket<TPacketId>.MaxFrameLength;
 
     /// <summary>
     /// How long, in milliseconds, packets with reliable data that arrived before one sent earlier are held for it while
@@ -1206,7 +1207,7 @@ internal abstract class UpdateManager<TOutgoing, TPacketId>
             }
         }
 
-        SendNumbered(rawPacket.ToArray(), packetToSend.ReliableHeaderAt, numbered, realtime);
+        SendNumbered(rawPacket.ToArray(), packetToSend, numbered, realtime);
         return true;
     }
 
@@ -1217,16 +1218,18 @@ internal abstract class UpdateManager<TOutgoing, TPacketId>
     /// other.
     /// </summary>
     /// <param name="raw">The packet as it is sent.</param>
-    /// <param name="headerAt">Where its numbering goes.</param>
+    /// <param name="packet">The update that was serialized.</param>
     /// <param name="reliable">Whether it carries reliable data.</param>
     /// <param name="realtime">Whether to send this independent movement frame before pending replays.</param>
-    private void SendNumbered(byte[] raw, int headerAt, bool reliable, bool realtime) {
+    private void SendNumbered(byte[] raw, TOutgoing packet, bool reliable, bool realtime) {
         // Held for all of it, so that what goes again and what goes now reach the transport in the order of their
         // numbers, whichever thread sends
         lock (_transportSendLock) {
             try {
                 if (!realtime) {
-                    SendAgainIfAsked();
+                    var disconnect = RequiresReliability && packet is ServerUpdatePacket upload &&
+                                     upload.SendingData.ContainsKey(ServerUpdatePacketId.PlayerDisconnect);
+                    SendAgainIfAsked(disconnect);
                 }
             } catch {
                 lock (_reliableLock) {
@@ -1234,7 +1237,7 @@ internal abstract class UpdateManager<TOutgoing, TPacketId>
                 }
                 throw;
             } finally {
-                StampAndKeep(raw, headerAt, reliable);
+                StampAndKeep(raw, packet.ReliableHeaderAt, reliable);
             }
 
             SendWhole(raw, reliable);
@@ -1330,7 +1333,7 @@ internal abstract class UpdateManager<TOutgoing, TPacketId>
     /// as many in one message as the transport carries: each message waits for the lock of Steam's networking, which
     /// is slow while a link is being made.
     /// </summary>
-    private void SendAgainIfAsked() {
+    private void SendAgainIfAsked(bool disconnect = false) {
         List<KeptReliable>? again = null;
         string why;
         NumberingFlags flags;
@@ -1340,17 +1343,19 @@ internal abstract class UpdateManager<TOutgoing, TPacketId>
                 return;
             }
 
-            var all = _sendAgainNow != null;
-            why = _sendAgainNow ?? (_sendAgainAsked
-                ? "the other side asked for them"
-                : "their acknowledgement timed out");
+            var all = disconnect || _sendAgainNow != null;
+            why = _sendAgainNow ?? (disconnect ? "the UDP client is disconnecting" :
+                _sendAgainAsked ? "the other side asked for them" : "their acknowledgement timed out");
             _sendAgainNow = null;
             _sendAgainAsked = false;
 
             var now = DateTime.UtcNow;
             var udpTimeout = RequiresReliability ? _rttTracker?.RetransmitTimeout(CurrentSendRate) : null;
+            var remaining = disconnect ? DisconnectReplayBytes : int.MaxValue;
             foreach (var kept in _keptToSendAgain) {
                 if (all || kept.DueAgain(now, udpTimeout)) {
+                    if (kept.Raw.Length > remaining) break;
+                    remaining -= kept.Raw.Length;
                     kept.SentAgain(now);
                     (again ??= []).Add(kept);
                 }
