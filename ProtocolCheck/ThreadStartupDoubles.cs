@@ -1,0 +1,89 @@
+using SSMP.Game.Client.Entity;
+using UnityEngine;
+
+internal sealed class BlackThreadState : MonoBehaviour {
+    internal readonly HealthManager healthManager = new() { hp = 28, hasStarted = true };
+    internal GameObject gameObject => healthManager.gameObject;
+    internal readonly PlayMakerFSM singFsm;
+    internal bool hasStarted => true;
+    internal bool isBlackThreadWorld = true;
+    internal bool force, Roll, isThreaded, hasChosenAttack;
+    internal bool willBeThreaded => false;
+    internal bool startAlreadyBlackThreadedOnEnable => false;
+    internal bool IsVisiblyThreaded => false;
+    internal bool useCustomHPMultiplier;
+    internal float customHPMultiplier;
+    internal BlackThreadAttack? chosenAttack;
+    internal BlackThreadAttack[] attacks => [];
+    internal object? becomeThreadedRoutine => null;
+    internal object? waitRangeRoutine { get; set; }
+
+    internal BlackThreadState() {
+        gameObject.Thread = this;
+        singFsm = gameObject.AddMachine("Sing");
+        isActiveAndEnabled = false;
+    }
+
+    internal void Start() {
+        isActiveAndEnabled = true;
+        OwnThreads.OnSwitchedOn(this);
+        SetupThreaded(true);
+    }
+
+    internal void SetupThreaded(bool first) {
+        if (!OwnThreads.SetUp(this, first, NativeSetup)) {
+            throw new InvalidOperationException("The test creature was not registered.");
+        }
+    }
+
+    private static void NativeSetup(BlackThreadState state, bool first) {
+        if (!state.isBlackThreadWorld || state.isThreaded) return;
+        var creature = state.gameObject;
+        var saved = SceneData.instance.PersistentBools.TryGetValue(creature.scene.name, creature.name + "_BlackThread",
+            out var value);
+        state.isThreaded = state.force || (saved ? value.Value : state.Roll);
+        if (first && state.isThreaded) {
+            var multiplier = state.useCustomHPMultiplier ? state.customHPMultiplier : 2f;
+            state.healthManager.hp = (int) MathF.Floor(state.healthManager.hp * multiplier);
+        }
+    }
+
+    internal void StartCoroutine(object routine) => throw new NotSupportedException();
+    internal void StopCoroutine(object routine) => throw new NotSupportedException();
+    internal object WaitForActive() => throw new NotSupportedException();
+    internal void SetBlackThreadAmount(float amount) => throw new NotSupportedException();
+    internal void StartAttackTest() => throw new NotSupportedException();
+    internal void BecomeThreaded() => throw new NotSupportedException();
+    internal void BecomeThreadedNoSing() => throw new NotSupportedException();
+    internal void SetAttackQueued(bool queued) => throw new NotSupportedException();
+}
+
+internal sealed class BlackThreadAttack;
+
+internal static class BlackThreadCore {
+    internal static bool IsAnyActive => false;
+}
+
+namespace GlobalSettings {
+    internal static class Effects {
+        internal static BlackThreadAttack[] BlackThreadAttacksDefault => [];
+    }
+}
+
+internal struct PersistentItemData<T> {
+    internal string SceneName, ID;
+    internal T Value;
+    internal bool IsSemiPersistent;
+}
+
+internal sealed class SceneData {
+    internal static SceneData instance = new();
+    internal readonly Bools PersistentBools = new();
+
+    internal sealed class Bools {
+        private readonly Dictionary<(string, string), PersistentItemData<bool>> _values = [];
+        internal bool TryGetValue(string scene, string id, out PersistentItemData<bool> value) =>
+            _values.TryGetValue((scene, id), out value);
+        internal void SetValue(PersistentItemData<bool> value) => _values[(value.SceneName, value.ID)] = value;
+    }
+}

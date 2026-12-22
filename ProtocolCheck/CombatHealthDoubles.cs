@@ -13,13 +13,14 @@ internal sealed class HealthManager {
     internal bool hasStarted;
     internal bool isDead;
     internal bool hasSpecialDeath;
-    internal string name => "test creature";
-    internal UnityEngine.GameObject gameObject { get; } = new();
+    internal string name => gameObject.name;
+    internal UnityEngine.GameObject gameObject { get; } = new() { TestName = "test creature" };
 }
 
 namespace UnityEngine {
     internal sealed partial class GameObject {
         internal HealthManager? Health { get; set; }
+        internal BlackThreadState? Thread { get; set; }
         internal bool WaitingForWave { get; set; }
         internal bool CagesPlayer { get; set; }
         internal bool Revives { get; set; }
@@ -38,6 +39,7 @@ namespace SSMP.Game.Client {
 
 namespace SSMP.Game.Client.Entity {
     internal static partial class OwnCreatures {
+        internal static bool Has(GameObject creature) => creature.Thread != null;
         private static void ForgetDeathLook(GameObject creature) { }
         internal static void ClearDeaths() {
             Dead.Clear();
@@ -58,12 +60,6 @@ namespace SSMP.Game.Client.Entity {
             }
             return null;
         }
-    }
-
-    internal static class OwnThreads {
-        internal const ushort WordPart = 3;
-        internal const int SetupWord = 0;
-        internal static void TookHealth(UnityEngine.GameObject creature) { }
     }
 }
 
