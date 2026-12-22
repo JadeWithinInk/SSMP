@@ -2,7 +2,6 @@ extern alias production;
 
 using System.Collections.Concurrent;
 using System.Reflection;
-using System.Runtime.CompilerServices;
 using production::SSMP.Game.Client.Entity;
 using production::SSMP.Game.Server;
 using production::SSMP.Game.Settings;
@@ -12,6 +11,7 @@ using production::SSMP.Networking.Packet;
 using production::SSMP.Networking.Packet.Data;
 using production::SSMP.Networking.Packet.Update;
 using production::SSMP.Networking.Server;
+using production::SSMP.Util;
 
 namespace ProtocolCheck;
 
@@ -19,6 +19,12 @@ internal static partial class CoopEventOrderCheck {
     public static void RunSceneHandoff() {
         CheckRepeatedSceneEntries();
         CheckConnectionAndEntryOrder();
+        foreach (var legacy in new[] { false, true }) {
+            foreach (var reason in Enum.GetValues<DisconnectCause>()) {
+                CheckDisconnect(legacy, reason, host: true);
+                CheckDisconnect(legacy, reason, host: false);
+            }
+        }
         CheckOverlappingVisits();
         CheckSceneHandoff(permanentDeath: false);
         CheckSceneHandoff(permanentDeath: true);
@@ -36,7 +42,107 @@ internal static partial class CoopEventOrderCheck {
                 }
             }
         }
-        Console.WriteLine("Scene handoff passed: departures, re-entry, reordered transitions, permanent death and role dispatch.");
+        Console.WriteLine("Scene handoff passed: disconnects, timeouts, reconnects, departures, re-entry, " +
+                          "reordered transitions, permanent death and role dispatch.");
+    }
+
+    private enum DisconnectCause { Disconnect, Timeout, Reconnect }
+
+    private static void CheckDisconnect(bool legacy, DisconnectCause reason, bool host) {
+        var room = new HandoffRoom(legacy);
+        using var departing = room.Add("guest", "arena", host);
+        using var peer = room.Add("peer", "arena", !host);
+        using var observer = room.Add("observer", "arena");
+        using var elsewhere = room.Add("elsewhere", "bench", true);
+        using var replacement = reason == DisconnectCause.Reconnect ? room.AddLink("guest") : null;
+        var players = room.Players;
+        var old = players[departing.Id];
+        var held = (ConcurrentDictionary<ushort, byte>) FindField(room.Server, "_heldUpTold").GetValue(room.Server)!;
+        held[departing.Id] = 0;
+        var context = $"{reason}, UDP={legacy}, host={host}";
+
+        var first = players.First(p => p.Key == peer.Id || p.Key == observer.Id).Key == peer.Id ? peer : observer;
+        var second = first == peer ? observer : peer;
+        FlushDuringBroadcast(first.UpdateManager, second.UpdateManager, Disconnect);
+
+        Require(!players.ContainsKey(departing.Id) && !held.ContainsKey(departing.Id) &&
+                room.Network.GetUpdateManagerForClient(departing.Id) == null && !old.IsSceneHost && old.CurrentScene == "",
+            $"Stale player or link after {context}.");
+        Require(players[peer.Id].IsSceneHost != players[observer.Id].IsSceneHost &&
+                (host || players[peer.Id].IsSceneHost) && players[elsewhere.Id].IsSceneHost,
+            $"Incorrect scene ownership after {context}.");
+        CheckRecipient(first);
+        CheckRecipient(second);
+        CheckRecipient(elsewhere);
+
+        void Disconnect() {
+            const BindingFlags Flags = BindingFlags.Instance | BindingFlags.NonPublic;
+            if (replacement != null) {
+                var result = new ServerInfo();
+                var info = new ClientInfo { Username = "guest", AuthKey = "guest", HandshakeVersion = ModVersion.HandshakeVersion };
+                typeof(ServerManager).GetMethod("OnConnectionRequest", Flags)!.Invoke(room.Server, [replacement, info, result]);
+                Require(result.ConnectionResult == ServerConnectionResult.Accepted && players.ContainsKey(replacement.Id),
+                    $"Reconnect failed to replace the old player ({context}).");
+            } else if (reason == DisconnectCause.Timeout) {
+                typeof(NetServer).GetMethod("HandleClientTimeout", Flags)!.Invoke(room.Network, [departing]);
+            } else {
+                var wire = new CapturingTransport(legacy);
+                var sender = new ClientUpdateManager { Transport = wire };
+                sender.SetPlayerDisconnect();
+                Flush(sender);
+                room.Deliver(departing, wire.Frames.Single());
+            }
+        }
+
+        void CheckRecipient(NetServerClient target) {
+            var dispatcher = new PendingDispatcher();
+            var packets = new PacketManager(dispatcher);
+            var left = new List<ClientPlayerDisconnect>();
+            var joined = new List<PlayerConnect>();
+            var rooms = new List<ClientPlayerRoom>();
+            var roles = new List<HostTransfer>();
+            var departures = 0;
+            packets.RegisterClientUpdatePacketHandler<ClientPlayerDisconnect>(ClientUpdatePacketId.PlayerDisconnect, left.Add);
+            packets.RegisterClientUpdatePacketHandler<PlayerConnect>(ClientUpdatePacketId.PlayerConnect, joined.Add);
+            packets.RegisterClientUpdatePacketHandler<ClientPlayerRoom>(ClientUpdatePacketId.PlayerRoom, rooms.Add);
+            packets.RegisterClientUpdatePacketHandler<HostTransfer>(ClientUpdatePacketId.SceneHostTransfer, roles.Add);
+            packets.RegisterClientUpdatePacketHandler(ClientUpdatePacketId.PlayerLeaveScene, () => departures++);
+            Flush(target.UpdateManager);
+            room.DispatchReplies(target, packets, dispatcher);
+            var recipient = players[target.Id];
+            Require(left is [{ Username: "guest" } one] && one.Id == departing.Id &&
+                    one.TimedOut == (reason == DisconnectCause.Timeout),
+                $"{recipient.Username} received {left.Count} disconnects ({context}), expected one with the correct reason.");
+            Require(departures == 0 && rooms is [{ SceneName: "" } roomUpdate] && roomUpdate.Id == departing.Id,
+                $"Incorrect room clearing for {recipient.Username} ({context}).");
+            Require(replacement == null ? joined.Count == 0 : joined is [{ Username: "guest" } join] && join.Id == replacement.Id,
+                $"Incorrect replacement notification for {recipient.Username} ({context}).");
+            Require(host && target != elsewhere
+                    ? roles is [{ SceneName: "arena" } role] && role.Demote != recipient.IsSceneHost
+                    : roles.Count == 0,
+                $"Incorrect handoff for {recipient.Username} ({context}).");
+        }
+    }
+
+    private static void FlushDuringBroadcast(ServerUpdateManager first, ServerUpdateManager second, Action disconnect) {
+        const BindingFlags Flags = BindingFlags.Instance | BindingFlags.NonPublic;
+        var type = typeof(ServerUpdateManager).BaseType!;
+        var gate = type.GetProperty("Lock", Flags)!;
+        var firstLock = gate.GetValue(first)!;
+        var pending = (ClientUpdatePacket) type.GetProperty("CurrentUpdatePacket", Flags)!.GetValue(first)!;
+        Task broadcast;
+        bool queued;
+        lock (gate.GetValue(second)!) {
+            broadcast = Task.Run(disconnect);
+            queued = SpinWait.SpinUntil(() => {
+                lock (firstLock) {
+                    return pending.SendingData.ContainsKey(ClientUpdatePacketId.PlayerDisconnect);
+                }
+            }, TimeSpan.FromSeconds(3));
+            if (queued) Flush(first);
+        }
+        broadcast.GetAwaiter().GetResult();
+        Require(queued, "The first peer did not get a disconnect before the second peer was released.");
     }
 
     private static void CheckOverlappingVisits() {
@@ -180,26 +286,31 @@ internal static partial class CoopEventOrderCheck {
         private readonly PacketManager _packets = new();
         private readonly ConcurrentDictionary<ushort, NetServerClient> _links;
         private readonly bool _legacy;
-        internal readonly ConcurrentDictionary<ushort, ServerPlayerData> Players = new();
+        internal readonly ConcurrentDictionary<ushort, ServerPlayerData> Players;
+        internal readonly HandoffServer Server;
+        internal readonly NetServer Network;
 
         internal HandoffRoom(bool legacy) {
             _legacy = legacy;
-            var network = new NetServer(_packets);
-            _links = (ConcurrentDictionary<ushort, NetServerClient>) FindField(network, "_clientsById").GetValue(network)!;
-            // Install only the live packet handlers, without loading server config or opening a socket.
-            var manager = (HandoffServer) RuntimeHelpers.GetUninitializedObject(typeof(HandoffServer));
-            InitializeBossParty(manager);
-            SetField(manager, "_playerData", Players);
-            SetField(manager, "_netServer", network);
-            SetField(manager, "_packetManager", _packets);
+            Network = new NetServer(_packets);
+            _links = (ConcurrentDictionary<ushort, NetServerClient>) FindField(Network, "_clientsById").GetValue(Network)!;
+            Server = new HandoffServer(Network, _packets);
+            Server.Initialize();
+            Players = (ConcurrentDictionary<ushort, ServerPlayerData>) FindField(Server, "_playerData").GetValue(Server)!;
             typeof(ServerManager).GetMethod("RegisterPacketHandlers", BindingFlags.Instance | BindingFlags.NonPublic)!
-                .Invoke(manager, null);
+                .Invoke(Server, null);
+        }
+
+        internal NetServerClient AddLink(string name) {
+            var link = new NetServerClient(new CapturingTransport(_legacy) { Identity = name }, _packets);
+            _links[link.Id] = link;
+            return link;
         }
 
         internal NetServerClient Add(string name, string scene, bool host = false) {
-            var link = new NetServerClient(new CapturingTransport(_legacy), _packets);
-            _links[link.Id] = link;
-            Players[link.Id] = new ServerPlayerData(link.Id, name, name, "") {
+            var link = AddLink(name);
+            link.IsRegistered = true;
+            Players[link.Id] = new ServerPlayerData(link.Id, name, name, name) {
                 CurrentScene = scene, RoomsEntered = 1, IsSceneHost = host
             };
             return link;

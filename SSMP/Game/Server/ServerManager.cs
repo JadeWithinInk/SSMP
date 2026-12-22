@@ -572,8 +572,7 @@ internal abstract partial class ServerManager {
     /// </summary>
     /// <param name="id">The ID of the player that left the scene.</param>
     /// <param name="disconnected">Whether the player disconnected from the server.</param>
-    /// <param name="timeout">Whether the disconnect was due to connection timeout.</param>
-    private void HandlePlayerLeaveScene(ushort id, bool disconnected, bool timeout = false) {
+    private void HandlePlayerLeaveScene(ushort id, bool disconnected) {
         if (!_playerData.TryGetValue(id, out var playerData)) {
             Logger.Warn($"Handling player leave scene (dc: {disconnected}) for ID {id}, but player is not in mapping");
             return;
@@ -593,8 +592,6 @@ internal abstract partial class ServerManager {
         playerData.CurrentScene = "";
         SendPlayerRoom(id, "");
 
-        var username = playerData.Username;
-
         var scenePlayers = new List<ServerPlayerData>();
         foreach (var (otherId, otherPlayer) in _playerData) {
             if (otherId != id && otherPlayer.CurrentScene == room) {
@@ -609,13 +606,10 @@ internal abstract partial class ServerManager {
         }
 
         var scene = SceneOf(room);
-        foreach (var otherPlayer in scenePlayers) {
-            Logger.Info($"Sending leave scene packet to {otherPlayer.Id}");
-            var updateManager = _netServer.GetUpdateManagerForClient(otherPlayer.Id);
-            if (disconnected) {
-                updateManager?.AddPlayerDisconnectData(id, username, timeout);
-            } else {
-                updateManager?.AddPlayerLeaveSceneData(id, scene);
+        if (!disconnected) {
+            foreach (var otherPlayer in scenePlayers) {
+                Logger.Info($"Sending leave scene packet to {otherPlayer.Id}");
+                _netServer.GetUpdateManagerForClient(otherPlayer.Id)?.AddPlayerLeaveSceneData(id, scene);
             }
         }
 
@@ -812,7 +806,7 @@ internal abstract partial class ServerManager {
         // is look the player up, so it found nothing, said so and gave up - on every disconnect there has ever been.
         // What it gave up on was handing the scene host to whoever is left, and telling the other player that this one
         // has left the room.
-        HandlePlayerLeaveScene(id, true, timeout);
+        HandlePlayerLeaveScene(id, true);
 
         try {
             PlayerDisconnectEvent?.Invoke(playerData);
