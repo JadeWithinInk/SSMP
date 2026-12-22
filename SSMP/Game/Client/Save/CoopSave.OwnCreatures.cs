@@ -92,14 +92,6 @@ internal partial class CoopSave {
     private const ushort OwnToldPart = 9;
 
     /// <summary>
-    /// The <see cref="CoopSaveUpdate.Key"/> of the word of a death of a creature that every game runs by itself that
-    /// tells a member who has just come in that it lies dead here (see TellLyingDead): it drops nothing there and is no
-    /// kill in the journal. That of one that died for good, not by a death of its own that its state machines play, is
-    /// 1, and 0 that of any other.
-    /// </summary>
-    private const ulong OwnLyingDeadKey = 2;
-
-    /// <summary>
     /// What an update of a creature that every game runs by itself is when it tells a step that a blow of another
     /// player than this game's set off here as the game took the blow, which every other game takes where its own
     /// creature is (see MovesAt), with that player in <see cref="CoopSaveUpdate.Key"/>, as a throw names a player
@@ -168,14 +160,6 @@ internal partial class CoopSave {
     /// their game, or null for none.
     /// </summary>
     private (ushort Striker, uint Strike)? _dyingOfBlow;
-
-    /// <summary>
-    /// The blow of another player, by their ID and its number in their game, that each creature whose state machines
-    /// play its death died of there, as their game told, and died of here as told: the blow comes after the word of the
-    /// death, and kills it no second time, nor do the blows of theirs before it that waited here (see
-    /// <see cref="DiedOfBlow"/>).
-    /// </summary>
-    private readonly Dictionary<HealthManager, (ushort Striker, uint Strike)> _diedOfBlows = new();
 
     /// <summary>
     /// The creatures that every game runs by itself that the game has die now (HealthManager.Die), with, for one whose
@@ -1010,7 +994,7 @@ internal partial class CoopSave {
                 setOffByStrike ? true : hitWay);
         }
 
-        if (dies && CoopHits.ReplayFoundNoHealth &&
+        if (dies && CoopHits.EmptyBeforeReplay is { } empty && ReferenceEquals(DyingOf(creature), empty) &&
             Array.IndexOf(self.GlobalTransitions, self.LastTransition) >= 0) {
             if (CombatSurvey.Enabled) SurveyDecision("suppressed", null);
             MachineSwitchToStateField?.SetValue(self, null);
@@ -1536,6 +1520,8 @@ internal partial class CoopSave {
         // the blow that killed it came as it had sunk back under the water, and bit there at the next landing
         var own = !self.isDead && OwnCreatures.RollsUnderPlace(self.gameObject);
         var tells = own && !_dyingAsTold;
+        if (tells && RepeatsSpecialDeath(self, CoopHits.EmptyBeforeReplay, overrideSpecialDeath) &&
+            HutongGames.PlayMaker.FsmExecutionStack.ExecutingFsm == null) return;
 
         // A death at a blow of another player that is played here, or by what it lost in the scene host's game, is the
         // scene host's game's to tell, but for one that a state machine outside the creature deals as it hears of the
@@ -1615,15 +1601,6 @@ internal partial class CoopSave {
     /// </summary>
     private bool IsStepOfDeath(Fsm fsm, GameObject creature) {
         return _dying.Count > 0 && DyingOf(creature) != null && (_dyingAsTold || HandedInDeath(fsm));
-    }
-
-    /// <summary>
-    /// Whether a blow of another player is the one that a creature died of there, as their game told, and died of here
-    /// as told, or one of theirs before it: the maestro's little automatons died three times over here, at the step of
-    /// their death, at the word of it and at the blow (the user's log of 11-29, 20:31:47.023).
-    /// </summary>
-    private bool DiedOfBlow(HealthManager health, ushort striker, uint strike) {
-        return _diedOfBlows.TryGetValue(health, out var blow) && blow.Striker == striker && strike <= blow.Strike;
     }
 
     /// <summary>
@@ -2020,7 +1997,7 @@ internal partial class CoopSave {
     /// </summary>
     /// <param name="player">The member.</param>
     private void SendOwnCreaturesTo(ClientPlayerData player) {
-        if (OwnCreatures.Count == 0 || !_checkedMembers.Contains(player.Id) || IsSceneHost?.Invoke() != true) {
+        if (!_checkedMembers.Contains(player.Id) || IsSceneHost?.Invoke() != true) {
             return;
         }
 
@@ -2031,6 +2008,9 @@ internal partial class CoopSave {
             );
             return;
         }
+
+        TellUnmadeDeaths(player);
+        if (OwnCreatures.Count == 0) return;
 
         // Whether the creature of a walk here sees a player, which this game tells as it changes (see
         // CoopSave.OwnWalks), is told again at its next look, to the member as to the others in the room
@@ -2056,13 +2036,14 @@ internal partial class CoopSave {
         // had one fewer of them than the others
         foreach (var pair in OwnCreatures.All) {
             var creature = pair.Key;
-            if (creature == null || creature.TryGetComponent<HealthManager>(out var health) && health.isDead &&
-                !(OwnCreatures.IsMarkedDead(creature) &&
-                  (OwnCreatures.PlaysEndInEachGame(creature) || ComesBackFromDeath(creature)))) {
-                Logger.Info($"[Own creatures] {player.Username} is told that '{pair.Value.Place}' is dead here");
+            if (creature == null) {
                 TellTakenAway(player, pair.Value.Scene, pair.Value.Place);
                 continue;
             }
+            var removed = creature.TryGetComponent<HealthManager>(out var health) && health.isDead &&
+                !(OwnCreatures.IsMarkedDead(creature) &&
+                  (OwnCreatures.PlaysEndInEachGame(creature) || ComesBackFromDeath(creature)));
+            if (TellEntryDeath(player, creature, pair.Value.Scene, pair.Value.Place, removed)) continue;
 
             // What the third act does to it, out or not, before its steps: the health that comes with them has what
             // the game doubles for one that turns already
@@ -2122,6 +2103,9 @@ internal partial class CoopSave {
         // The health of the parts with one of their own, and the parts that take their steps as their creatures do, of
         // those that are alive and out here
         foreach (var (part, creature) in OwnCreatures.AllParts()) {
+            if (creature != null && PendingDeathOf(creature) != null) continue;
+            if (part != null && PendingDeathOf(part) is { } pending &&
+                TellEntryDeath(player, part, pending.Scene, pending.ObjectPath, false)) continue;
             if (part != null && part.TryGetComponent<HealthManager>(out var partsHealth)) {
                 TellHealthTo(player, partsHealth);
             }
@@ -2149,20 +2133,6 @@ internal partial class CoopSave {
     }
 
     /// <summary>
-    /// Tells a member who has come into the room that a creature that every game runs by itself is not out here, dead
-    /// or gone, at which their game takes it away (see OnOwnCreature).
-    /// </summary>
-    private void TellTakenAway(ClientPlayerData player, string scene, string place) {
-        Send(new CoopSaveUpdate {
-            TargetId = player.Id,
-            Kind = CoopSaveUpdateKind.OwnCreature,
-            Scene = scene,
-            ObjectPath = place,
-            PartCount = 1
-        });
-    }
-
-    /// <summary>
     /// Tells a member who has come into the room of the death of a creature that every game runs by itself that lies
     /// dead here, of a death that it comes back from, where it lies, which their game plays as one that it was just
     /// told of, by its number here (see OnOwnCreature), but for what it drops and the kill in the journal, which are
@@ -2172,17 +2142,8 @@ internal partial class CoopSave {
         var lying = creature.transform;
         var at = lying.position;
         Logger.Info($"[Own creatures] {player.Username} is told that '{place}' lies dead here, and dies there too");
-        Send(new CoopSaveUpdate {
-            TargetId = player.Id,
-            Kind = CoopSaveUpdateKind.OwnCreature,
-            Scene = scene,
-            ObjectPath = place,
-            PartCount = 2,
-            Sequence = OwnCreatures.DeathsOf(creature),
-            Key = OwnLyingDeadKey,
-            Part = ThrownThings.NoPlayer,
-            Values = [at.x, at.y, lying.localScale.x, lying.eulerAngles.z, 0f, 0f]
-        });
+        SendLyingDead(player, scene, place, OwnCreatures.DeathsOf(creature), at.x, at.y, lying.localScale.x,
+            lying.eulerAngles.z);
     }
 
     /// <summary>
@@ -2341,21 +2302,7 @@ internal partial class CoopSave {
         // which the game keeps from harm until the capture takes them away, and whose death in the game lets go of
         // them only by halves, as it never comes then: they were left hidden, floating and unable to save, as the
         // partner killed it in their game, where it had caught nobody (review of 59f478f)
-        if (update.PartCount is 1 or 2 && hasHealth && !health.isDead &&
-            (!creature.activeInHierarchy || ArenaCoop.WaitsForItsWave(creature) || CagesLocalPlayer(creature))) {
-            if (_deathsOwed.TryAdd(creature, (player, update))) {
-                _wordsAsItComesOut.Remove(creature);
-                var told = update.PartCount == 1 ? "is dead" : "died";
-                Logger.Info(
-                    $"[Own creatures] '{place}' {told} in {player.Username}'s game, and " +
-                    (CagesLocalPlayer(creature)
-                        ? "has the local player in its cage here: it dies here if it lets go of them"
-                        : "is not out here yet: it dies here as it comes out")
-                );
-            }
-
-            return;
-        }
+        if (update.PartCount is 1 or 2 && hasHealth && KeepDeath(player, health, update)) return;
 
         // A creature that fights the room's creatures beside the players, or another that comes out so, like the flea
         // whose cage a member who came in later still has whole, is out where it is out in another game (see
@@ -2387,8 +2334,9 @@ internal partial class CoopSave {
         // Died there just now: it dies here too, as the game has a creature die, though the blow that killed it there
         // did not here, or has not come yet
         if (update.PartCount == 2) {
-            ForgetAwaitedBlows(creature);
-            if (!OwnCreatures.TakeDeath(creature, update.Sequence)) {
+            if (!hasHealth) return;
+            if (ClearsBlowWait(health, update.Sequence)) ForgetAwaitedBlows(creature);
+            if (!TakeCreatureDeath(player, health, update, out var fatalStrike)) {
                 Logger.Info(
                     $"[Own creatures] '{place}' died in {player.Username}'s game, its death {update.Sequence} there, " +
                     $"which it played here already, of {OwnCreatures.DeathsOf(creature)} here"
@@ -2475,9 +2423,8 @@ internal partial class CoopSave {
                     SharedDice.SetRollCounts(creature, update.Amounts.GetRange(1, update.Amounts.Count - 1));
                 }
 
-                if (update.Amounts[0] > 0) {
-                    _dyingOfBlow = (player.Id, (uint) update.Amounts[0]);
-                    _diedOfBlows[health] = (player.Id, (uint) update.Amounts[0]);
+                if (fatalStrike != 0) {
+                    _dyingOfBlow = (player.Id, fatalStrike);
                 }
             }
 

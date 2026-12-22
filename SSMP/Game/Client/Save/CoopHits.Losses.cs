@@ -93,15 +93,17 @@ internal partial class CoopHits {
 
             // What it took there that took nothing here, as the creature kept it off itself, or is dead here and is
             // given its health anew later
-            if (Told is { Took: > 0 } && !Taken) {
+            try {
+                if (Told is not { Took: > 0 } || Taken) return;
                 if (Struck.isDead) {
                     OwnLosses.TakeOff(Struck, Told.Took, Told.Sets);
                 } else {
+                    using var replay = new ReplayHealth(Struck);
                     Struck.ApplyExtraDamage(0);
                 }
+            } finally {
+                _loss = _within;
             }
-
-            _loss = _within;
         }
     }
 

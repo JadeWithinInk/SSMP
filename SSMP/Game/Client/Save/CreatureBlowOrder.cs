@@ -3,7 +3,9 @@ using System.Collections.Generic;
 
 namespace SSMP.Game.Client.Save;
 
-internal readonly record struct CreatureBlow(ushort Striker, ulong Number);
+internal readonly record struct CreatureBlow(ushort Striker, ulong Number) {
+    internal static uint NextStrike(uint last) => last == uint.MaxValue ? 1 : last + 1;
+}
 
 internal sealed class AppliedCreatureBlows<TMachine> where TMachine : notnull {
     private readonly Dictionary<(TMachine Machine, ushort Striker), ulong> _latest = new();

@@ -173,10 +173,7 @@ internal partial class CoopSave {
     /// </summary>
     private const double LinkHeldUpAfter = 0.5;
 
-    private ulong _creatureReplayGeneration;
-
-    private void ResetCreatureReplay() {
-        _creatureReplayGeneration++;
+    private void ClearCreatureSteps() {
         ChildPicks.Clear();
         VineChoices.Clear();
         foreach (var held in _heldStill.Values) {
@@ -203,24 +200,19 @@ internal partial class CoopSave {
         _awaitedBlows.Clear();
         _diagAwaitedSince.Clear();
         _stepsBeforeBlow.Clear();
-        _deathsOwed.Clear();
-        _wordsAsItComesOut.Clear();
         _earlyCatches.Clear();
         _earlyHits.Clear();
         _earlyLedSteps.Clear();
         ForgetOwnFollows();
     }
 
-    private void ResetCreatureScene() {
-        RevealRoomCreatureLooks();
-        ResetCreatureReplay();
+    private void ForgetSceneCreatures() {
         _ownSteps.Clear();
         _ownWays.Clear();
         _statesBehind.Clear();
         _ownSwitches.Clear();
         _comersBeforeCheck.Clear();
         _blowsAsThere.Clear();
-        _diedOfBlows.Clear();
         _tellsTaken.Clear();
         _ledMovesMet.Clear();
         _roomPicksTold.Clear();
@@ -270,41 +262,6 @@ internal partial class CoopSave {
             UpdateOwnCreatureHolds();
         } catch (Exception e) {
             LogInteractionError(e);
-        }
-    }
-
-    /// <summary>
-    /// The creatures that every game runs by itself which died in another player's game, or were dead there as the
-    /// local player came in, while they were not out here, with the word of it (see <see cref="UpdateDeathsOwed"/>).
-    /// </summary>
-    private readonly Dictionary<GameObject, (ClientPlayerData Player, CoopSaveUpdate Word)> _deathsOwed = new();
-
-    /// <summary>
-    /// Has the creatures that died in another player's game while they were not out here die here as they come out,
-    /// and those whose cage had the local player as they let go of them, by the word that told of it (see
-    /// <see cref="OnOwnCreature"/>).
-    /// </summary>
-    private void UpdateDeathsOwed() {
-        if (_deathsOwed.Count == 0) {
-            return;
-        }
-
-        using var pending = CreatureReplaySnapshot.Copy(_deathsOwed);
-        foreach (var pair in pending.Items) {
-            var creature = pair.Key;
-            if (creature != null &&
-                (!creature.activeInHierarchy || ArenaCoop.WaitsForItsWave(creature) || CagesLocalPlayer(creature))) {
-                continue;
-            }
-
-            if (!CreatureReplaySnapshot.IsCurrent(_deathsOwed, pair)) {
-                continue;
-            }
-
-            _deathsOwed.Remove(creature!);
-            if (creature != null) {
-                OnOwnCreature(pair.Value.Player, pair.Value.Word);
-            }
         }
     }
 

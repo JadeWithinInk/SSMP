@@ -9,6 +9,9 @@ internal static class CombatHealthBaselineCheck {
     internal static void Run() {
         try {
             SimultaneousLethalLosses();
+            ConcurrentDeaths();
+            DeathBoundaries();
+            CrossedNonlethalStrike();
             HalfHealthOnJoin(started: true);
             HalfHealthOnJoin(started: false);
             SummonBeforeControlStarts(started: true);
@@ -25,14 +28,127 @@ internal static class CombatHealthBaselineCheck {
             SummonRedirectBeforeCreation();
             SummonSetupBeforeLocalHit();
             HandoffBeforeSummonStart();
+            PendingSummonDeath();
             LossBetweenStartAndUpdate();
             FirstLocalHit();
             HandoffBeforeFirstUpdate();
         } finally {
             OwnCreatures.Summons.Clear();
+            OwnCreatures.ClearDeaths();
             OwnLosses.Clear();
         }
-        Console.WriteLine("Combat health baseline passed: concurrent lethal losses, summon entry order, spawn and phase changes.");
+        Console.WriteLine("Combat health baseline passed: concurrent fatal strikes, death order, summon entry and phase changes.");
+    }
+
+    private static CoopSaveUpdate Death(ulong life, uint strike) => new() {
+        Kind = CoopSaveUpdateKind.OwnCreature, PartCount = 2, Sequence = life, Amounts = [unchecked((int) strike)]
+    };
+
+    private static void ConcurrentDeaths() {
+        var receiver = new CoopSave(3);
+        var a = new CoopSave(1);
+        var b = new CoopSave(2);
+        receiver.Connect(a);
+        receiver.Connect(b);
+        var failures = new List<string>();
+        foreach (var localKill in new[] { false, true }) {
+            foreach (var order in new[] { "AaBb", "ABab", "ABba", "BbAa", "BAba", "BAab" }) {
+                var health = new HealthManager { hasStarted = true, hp = 1 };
+                if (localKill) {
+                    OwnCreatures.MarkDead(health.gameObject);
+                    OwnCreatures.CountDeath(health.gameObject);
+                    health.hp = 0;
+                }
+                var played = localKill ? 1 : 0;
+                foreach (var step in order) {
+                    var sender = step is 'A' or 'a' ? a : b;
+                    var strike = sender == a ? 77u : 4u;
+                    if (char.IsUpper(step)) {
+                        if (receiver.ReceiveDeath(sender, health, Death(1, strike))) {
+                            health.hp = 0;
+                            played++;
+                        }
+                    } else if (!receiver.SkipStrike(sender, health, strike)) {
+                        failures.Add($"{order} local={localKill} replayed {step}");
+                    }
+                }
+                Expect(played == 1 && OwnCreatures.DeathsOf(health.gameObject) == 1, "The same death played twice.");
+            }
+        }
+        Expect(failures.Count == 0, string.Join(", ", failures));
+    }
+
+    private static void CrossedNonlethalStrike() {
+        var health = new HealthManager { hp = 3, hasStarted = true, hasSpecialDeath = true };
+        var creature = health.gameObject;
+        OwnLosses.Lose(health, 3);
+        health.hp -= 3;
+        Expect(!CoopSave.RepeatsSpecialDeath(health, health, false), "The first special death must still run.");
+        OwnCreatures.MarkDead(creature);
+        var number = OwnCreatures.CountDeath(creature);
+        var empty = health.hp <= 0 ? health : null;
+        health.hp -= OwnLosses.Take(health, 1, OwnLosses.SetsOf(health));
+        Expect(health.hp == -1 && CoopSave.RepeatsSpecialDeath(health, empty, false) &&
+            CoopSave.ClearsBlowWait(health, number), "A nonlethal remote hit restarted a local special death.");
+        Expect(!CoopSave.RepeatsSpecialDeath(health, empty, true) &&
+            !CoopSave.RepeatsSpecialDeath(health, new HealthManager(), false) &&
+            !CoopSave.RepeatsSpecialDeath(health, null, false), "A scripted or unrelated death was suppressed.");
+        health.hp = 3;
+        OwnCreatures.MarkAlive(creature);
+        Expect(!CoopSave.ClearsBlowWait(health, number) && CoopSave.ClearsBlowWait(health, number + 1) &&
+            !CoopSave.RepeatsSpecialDeath(health, empty, false), "A past death affected a later life.");
+    }
+
+    private static void DeathBoundaries() {
+        var receiver = new CoopSave(3);
+        var a = new CoopSave(1);
+        var b = new CoopSave(2);
+        receiver.Connect(a);
+        receiver.Connect(b);
+        var health = new HealthManager();
+        Expect(receiver.ReceiveDeath(a, health, Death(1, 77)), "First reported death was skipped.");
+        OwnCreatures.MarkAlive(health.gameObject);
+        Expect(!receiver.ReceiveDeath(b, health, Death(1, 4)) && !OwnCreatures.IsMarkedDead(health.gameObject) &&
+            receiver.SkipStrike(b, health, 4) && receiver.SkipStrike(a, health, 76) &&
+            !receiver.SkipStrike(a, health, 78) && !receiver.SkipStrike(b, health, 5) &&
+            !receiver.SkipStrike(b, new HealthManager(), 4) && !receiver.SkipStrike(a, health, 0),
+            "Late simultaneous kill affected a revived or unrelated target.");
+        Expect(receiver.ReceiveDeath(a, health, Death(2, 90)) && !receiver.ReceiveDeath(a, health, Death(1, 77)) &&
+            receiver.SkipStrike(a, health, 90) && !receiver.SkipStrike(a, health, 91), "Stale death moved the strike cutoff.");
+        var part = new HealthManager { sendDamageTo = health };
+        var routed = receiver.SkipStrike(a, part, 90) && !receiver.SkipStrike(a, part, 90, extra: true) &&
+                     !receiver.SkipStrike(a, part, 89);
+        health.isDead = true;
+        Expect(receiver.DeferDeath(b, health, Death(2, 17)), "An already-dead object attempted to die again.");
+        health.isDead = false;
+        Expect(receiver.SkipStrike(b, health, 17) && !receiver.SkipStrike(b, health, 18),
+            "The other player's fatal strike reached a revived creature.");
+        receiver.LosePeer(a);
+        var replacement = new CoopSave(1);
+        receiver.Connect(replacement);
+        Expect(!receiver.SkipStrike(replacement, health, 1), "A different connection inherited an old fatal strike.");
+        var held = receiver.SkipStrike(a, health, 76);
+        Expect(held && routed, $"Held strike after disconnect guarded={held}, ordinary redirect guarded={routed}.");
+        Expect(receiver.ReceiveDeath(replacement, health, Death(3, 2)) &&
+            !receiver.ReceiveDeath(a, health, Death(2, 91)) && receiver.SkipStrike(replacement, health, 2) &&
+            !receiver.SkipStrike(replacement, health, 3), "A queued old death replaced the new connection's cutoff.");
+        var joined = new HealthManager();
+        OwnCreatures.SetDeaths(joined.gameObject, 5);
+        var corpse = Death(5, 0);
+        corpse.Key = 2;
+        corpse.Amounts.Clear();
+        Expect(!receiver.ReceiveDeath(b, joined, corpse) && !receiver.SkipStrike(b, joined, 1),
+            "A late corpse snapshot consumed a strike.");
+        Expect(receiver.ReceiveDeath(b, joined, Death(6, 0)) && !receiver.SkipStrike(b, joined, 1),
+            "An environmental death consumed a strike.");
+        foreach (var number in new[] { 0x80000000u, uint.MaxValue }) {
+            var target = new HealthManager();
+            var next = CreatureBlow.NextStrike(number);
+            Expect(receiver.ReceiveDeath(b, target, Death(1, number)) && receiver.SkipStrike(b, target, number) &&
+                next != 0 && !receiver.SkipStrike(b, target, next), "Signed storage lost a fatal strike.");
+            Expect(receiver.ReceiveDeath(b, target, Death(2, next)) && receiver.SkipStrike(b, target, number) &&
+                receiver.SkipStrike(b, target, next), "Strike numbering failed to advance across a boundary.");
+        }
     }
 
     private static CoopSaveUpdate Snapshot(string path, int hp) => new() {
@@ -352,6 +468,44 @@ internal static class CombatHealthBaselineCheck {
             }
         }
         Expect(failures.Count == 0, string.Join("; ", failures));
+    }
+
+    private static void PendingSummonDeath() {
+        var failures = new List<string>();
+        foreach (var path in new[] { "%sleeping", "%not-made", "%sleeping|Shield" }) {
+            var save = new CoopSave(1);
+            var sender = new CoopSave(2);
+            var late = new CoopSave(3);
+            var present = path != "%not-made";
+            var health = new HealthManager();
+            var control = health.gameObject.AddMachine("Control");
+            if (present) OwnCreatures.Summons[("Nest", path)] = health.gameObject;
+            var word = Death(1, 77);
+            word.Scene = "Nest";
+            word.ObjectPath = path;
+            word.Values = [1, 2, 3, 4, 5, 6];
+            Expect(save.DeferSummon(sender, word), "Unstarted summon played a death.");
+            var guarded = save.SkipStrike(sender, present ? health : null, 77, path: path);
+            save.PromoteSummons();
+            if (!present) {
+                save.SendUnmadeDeaths(late);
+                OwnCreatures.Summons[("Nest", path)] = health.gameObject;
+            } else {
+                save.SendEntryDeath(late, health.gameObject, "Nest", path);
+            }
+            if (!guarded || !save.Sent.TryDequeue(out var update) || update.Key != 2 || update.Sequence != 1 ||
+                update.ObjectPath != path || update.TargetId != late.Self.Id) failures.Add($"{path} missing snapshot");
+            var part = new HealthManager { sendDamageTo = health };
+            if (!save.SkipStrike(sender, part, 77, path: path + "|Arm") ||
+                save.SkipStrike(sender, part, 77, extra: true, path: path + "|Arm")) failures.Add($"{path} redirect");
+            Expect(!save.SkipStrike(sender, health, 78, path: path) && !save.SkipStrike(late, health, 77, path: path),
+                "An unrelated summon hit was suppressed.");
+            control.Fsm.ActiveState = new FsmState("Idle");
+            save.TickSummons();
+            save.TickSummons();
+            Expect(save.TakenSummonWords.SequenceEqual([(ushort) 2]), "The summon must receive its queued death once.");
+        }
+        Expect(failures.Count == 0, string.Join(", ", failures));
     }
 
     private static void HandoffBeforeSummonStart() {
