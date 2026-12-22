@@ -6,6 +6,7 @@ using System.IO;
 using System.Linq;
 using System.Text;
 using SSMP.Game.Client.Entity;
+using SSMP.Logging;
 using SSMP.Networking.Client;
 using SSMP.Networking.Packet.Data;
 using SSMP.Util;
@@ -145,6 +146,7 @@ internal class CoopAttackCheck {
     /// The things that came up in a look, which are written down after it.
     /// </summary>
     private readonly List<DamageHero> _cameUp = [];
+    private readonly List<(DamageHero Attack, string Source)> _opened = [];
 
     /// <summary>
     /// When the current room was entered.
@@ -324,6 +326,7 @@ internal class CoopAttackCheck {
     /// </summary>
     private void ForgetRoom() {
         _watches.Clear();
+        _opened.Clear();
         _sceneEnteredAt = Time.unscaledTime;
         _failed = false;
     }
@@ -447,6 +450,8 @@ internal class CoopAttackCheck {
     /// </summary>
     private void Look(float now) {
         _stopwatch.Restart();
+        _opened.Clear();
+        var survey = CombatSurvey.Enabled;
         foreach (var pair in DamageHero._damageHeroes) {
             var damager = pair.Value;
             if (damager == null) {
@@ -467,8 +472,12 @@ internal class CoopAttackCheck {
             if (on && !watch.On &&
                 (watch.OffAt < 0f || now - watch.OffAt >= FlickerTime || IsSpawned(damager, watch))) {
                 _cameUp.Add(damager);
-            } else if (!on && watch.On) {
-                watch.OffAt = now;
+                watch.Gate = null;
+            } else {
+                if (!on && watch.On) watch.OffAt = now;
+                if (survey && (on || watch.On) && watch.Gate is { } gate && gate.Opened(damager, on)) {
+                    _opened.Add((damager, gate.Source));
+                }
             }
 
             watch.On = on;
@@ -480,6 +489,11 @@ internal class CoopAttackCheck {
         }
 
         _cameUp.Clear();
+        foreach (var (attack, source) in _opened) {
+            if (attack == null) continue;
+            Logger.Info($"[CombatFlow] damage-gate-sample scene='{_visitScene}' source='{source}' " +
+                $"instance={attack.GetInstanceID()} frame={Time.frameCount} t={now:F3} damage={attack.damageDealt}");
+        }
 
         // The game takes destroyed ones off its list itself; these are the ones it left
         foreach (var damager in _gone) {
@@ -551,8 +565,14 @@ internal class CoopAttackCheck {
         _here.Add(appearance);
         _unsent.Add(appearance);
         _visitCount++;
+        var survey = CombatSurvey.Enabled;
+        var instance = survey ? $" instance={damager.GetInstanceID()}" : "";
         Logger.Info($"[CombatFlow] damage-source-on scene='{_visitScene}' source='{pairKey}' " +
-            $"frame={Time.frameCount} t={now:F3} damage={damager.damageDealt} position={appearance.Place}");
+            $"frame={Time.frameCount} t={now:F3} damage={damager.damageDealt} position={appearance.Place}{instance}");
+        if (survey) {
+            var gate = _watches[damager].Gate = new DamageGate(pairKey);
+            if (gate.Opened(damager, true)) _opened.Add((damager, pairKey));
+        }
     }
 
     /// <summary>
@@ -1254,6 +1274,7 @@ internal class CoopAttackCheck {
         /// Whether it was on.
         /// </summary>
         public bool On;
+        public DamageGate? Gate;
 
         /// <summary>
         /// When it last went off, or less than 0 if it did not since it was first seen.

@@ -14,7 +14,35 @@ namespace ProtocolCheck {
             if (CombatSurvey.Enabled || Paths.BepInExRootPath != root) {
                 throw new InvalidOperationException("A completed survey must release the recording directory and disable sampling.");
             }
-            Console.WriteLine("Combat survey passed: RunFSM isolation, dormant templates, CSV escaping and cleanup.");
+            CheckDamageGate();
+            Console.WriteLine("Combat survey passed: RunFSM isolation, dormant templates, CSV escaping, cleanup and damage gates.");
+        }
+
+        private static void CheckDamageGate() {
+            var gate = new DamageGate("Clam");
+            var attack = new DamageHero { CanCauseDamage = true };
+            if (DamageGate.Bind<object>() != null || gate.Opened(attack, true)) {
+                throw new InvalidOperationException("Missing game interfaces and parry-only attacks have no damage sample.");
+            }
+            attack.damageDealt = 1;
+            attack.collider = null;
+            if (gate.Opened(attack, true)) {
+                throw new InvalidOperationException("An enabled source without a collider is inconclusive.");
+            }
+            attack.collider = new Collider2D();
+            attack.CanCauseDamage = false;
+            if (gate.Opened(attack, true)) {
+                throw new InvalidOperationException("A positive attack can still be cooling down.");
+            }
+            attack.CanCauseDamage = true;
+            if (!gate.Opened(attack, true) || gate.Opened(attack, true) || gate.Opened(attack, false) ||
+                !gate.Opened(attack, true)) {
+                throw new InvalidOperationException("Report a single sample per observed opening.");
+            }
+            attack.CanCauseDamage = false;
+            if (gate.Opened(attack, true)) throw new InvalidOperationException("Cooldown must close an open gate.");
+            attack.CanCauseDamage = true;
+            if (!gate.Opened(attack, true)) throw new InvalidOperationException("A cooldown can end without reactivation.");
         }
 
         private static void CheckRecording() {
@@ -114,6 +142,12 @@ namespace ProtocolCheck {
             return lines.Skip(1).Select(line => columns.Zip(line.Split(',')).ToDictionary()).ToList();
         }
     }
+}
+
+internal sealed class DamageHero {
+    internal int damageDealt;
+    internal Collider2D? collider = new();
+    internal bool CanCauseDamage { get; set; }
 }
 
 namespace BepInEx {

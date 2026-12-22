@@ -56,6 +56,7 @@
 
 ### 回归用例
 
+- 用 `--combat-survey` 核对同组件的嵌套 `RunFSM` 和原版伤害条件，用 `--delayed-spawn` 核对乱序、截断和跨房攻击配对。`damage-gate-sample` 记录帧末条件，首次可伤仍需物理碰撞证据。诊断时钟的去重和缺批处理不得改变拼刀、护盾及组合技使用的时钟。
 - 用 `--creature-step-targets` 与 `--fsm-roll-counts` 核对竹节虫后退和歌唱朝圣者待机的随机冷却。入场前的计数与实际抽取增量分别放在 `Amounts` 和 `WishValues`。实测时分别在同态和异态进房后换主，观察下一轮是否多抽或漏抽相邻的等待。
 - 用 `--boss-party` 核对控制器切换中漏收的 `BATTLE START` 和 `JUDGE DEFEATED`，用 `--scene-handoff` 核对原参战者恢复席位后先收到开战、再收到本场胜利确认。让已有击败记录的 A 先回房，B 发出胜利后 C 再起身，核对 A 的确认与大厅放行。
 - 用 `--boss-party` 核对 F9 和钢魂回档时的等候名单、失败退出、同名场景重进与重新开战。等候者离开时，在队伍锁外关闭连接，发送线程超时也会进入离场处理。用 `--coop-event-order` 和 `--scene-handoff` 核对开房失败重试、首包和单次离线通知。
