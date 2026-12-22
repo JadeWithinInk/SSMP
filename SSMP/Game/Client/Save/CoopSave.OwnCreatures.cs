@@ -89,7 +89,7 @@ internal partial class CoopSave {
     /// What an update of a creature that every game runs by itself is when it tells a member who has just come in
     /// which state it is in here (see TellOwnState), which their own takes as it comes, wherever it is.
     /// </summary>
-    private const ushort OwnToldPart = 9;
+    internal const ushort OwnToldPart = 9;
 
     /// <summary>
     /// What an update of a creature that every game runs by itself is when it tells a step that a blow of another
@@ -137,7 +137,7 @@ internal partial class CoopSave {
     /// Where in the values of an update of a creature that every game runs by itself its health is, which a member who
     /// has just come into the room is told with it (see TellOwnState).
     /// </summary>
-    private const int OwnHealthValue = 11;
+    internal const int OwnHealthValue = 11;
 
     /// <summary>
     /// The most steps that a state machine takes through the states between on its way into a step of the scene host's
@@ -2235,6 +2235,7 @@ internal partial class CoopSave {
         if (health != null) {
             update.Values.Add(OwnLosses.SnapshotOf(health).Hp);
             update.Sequence = OwnCreatures.DeathsOf(thing);
+            Logging.SceneHandoffTrace.Health("client-snapshot", update, selected: [player.Id]);
         }
 
         Logger.Info(
@@ -2717,7 +2718,9 @@ internal partial class CoopSave {
 
         // The health that it has there, for a member who has just come in
         if (update.Values.Count > OwnHealthValue && hasHealth) {
+            Logging.SceneHandoffTrace.Health("client-before-state", update, result: $"hp={health.hp} localSets={OwnLosses.SetsOf(health)}");
             OwnLosses.PutBack(health, (int) update.Values[OwnHealthValue]);
+            Logging.SceneHandoffTrace.Health("client-after-state", update, result: $"hp={health.hp} localSets={OwnLosses.SetsOf(health)}");
 
             // And the deaths that it came back from there, from which the next is counted here as there: a death of
             // it by the blow of this game's player was told by a number that the scene host's game played already
@@ -2969,6 +2972,7 @@ internal partial class CoopSave {
         // calls out
         if (hasHealth && update.Values.Count > OwnHealthValue) {
             OwnLosses.PutBack(health, (int) update.Values[OwnHealthValue]);
+            Logging.SceneHandoffTrace.Health("client-after-entry", update, result: $"hp={health.hp} localSets={OwnLosses.SetsOf(health)}");
         }
 
         // A state between that does its part over a while finishes into the step after this, as the step of the scene

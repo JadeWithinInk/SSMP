@@ -869,6 +869,7 @@ internal partial class CoopHits {
     private void ReplayHit(CoopHitUpdate update, ClientPlayerData sender, float? waited = null) {
         var type = typeof(IHitResponder).Assembly.GetType(update.Responder);
         if (type == null || !typeof(IHitResponder).IsAssignableFrom(type)) {
+            Logging.SceneHandoffTrace.Health("client-unknown-responder", update);
             NotReplayed(update, "hit", "that kind of object is unknown here");
             return;
         }
@@ -889,6 +890,8 @@ internal partial class CoopHits {
                     }
                     Logging.SceneHandoffTrace.Health("client-wait-summon", update);
                 }
+            } else {
+                Logging.SceneHandoffTrace.Health("client-missing-target", update);
             }
 
             NotReplayed(update, "hit", "the object is not here");
@@ -898,6 +901,7 @@ internal partial class CoopHits {
 
         var components = target.GetComponents(type);
         if (update.Index >= components.Length) {
+            Logging.SceneHandoffTrace.Health("client-missing-index", update);
             NotReplayed(update, "hit", $"the object has only {components.Length} parts of that kind here");
             return;
         }
@@ -921,7 +925,11 @@ internal partial class CoopHits {
                 var health = OwnLosses.DamageTarget(notOut, update.ExtraDamage);
                 if (OwnCreatures.PathOf(health.gameObject) is not { } at ||
                     KeepsSummonLoss?.Invoke(at.Scene, at.Path, update.Took, update.Sets, update.ExtraDamage) != true) {
+                    Logging.SceneHandoffTrace.HitHealth("client-inactive-before", update, health);
                     OwnLosses.TakeOff(health, update.Took, update.Sets);
+                    Logging.SceneHandoffTrace.HitHealth("client-inactive-after", update, health);
+                } else {
+                    Logging.SceneHandoffTrace.HitHealth("client-wait-snapshot", update, health);
                 }
             }
 
@@ -947,6 +955,7 @@ internal partial class CoopHits {
         }
 
         if (!TryReadHit(update.Hit, out var hit, out var source)) {
+            Logging.SceneHandoffTrace.Health("client-unreadable", update);
             Logger.Warn($"Could not read a hit of the partner on {update.Path}");
             return;
         }
@@ -1013,6 +1022,7 @@ internal partial class CoopHits {
                 )
             ), source.HitName);
         } catch (Exception e) {
+            Logging.SceneHandoffTrace.Health("client-replay-failed", update);
             Logger.Warn($"Could not replay a hit of the partner on {update.Path}:\n{e}");
             NoteTraffic(update.Scene, update.Path, $"got a hit on {update.Responder}, whose replay failed");
             return;
@@ -1136,6 +1146,7 @@ internal partial class CoopHits {
                     _ => "hit"
                 };
                 if (held.Target == null) {
+                    Logging.SceneHandoffTrace.Health("client-expired-target", update);
                     NoteTraffic(
                         update.Scene, update.Path,
                         $"got a {what} through {update.Responder}, not replayed: the object went away while it waited"
@@ -3243,6 +3254,7 @@ internal partial class CoopHits {
     /// <returns>The update, or null if no member is in the scene or the object can't be found by others.</returns>
     private CoopHitUpdate? CreateUpdate(Component component, HitInstance hit) {
         if (!IsAnyMemberInRoom()) {
+            Logging.SceneHandoffTrace.NoMembers(component);
             return null;
         }
 

@@ -23,20 +23,25 @@
 
 ## 三人房的血量消息
 
-用 `dotnet run -c Release --project ProtocolCheck -p:TraceSceneHandoff=true -- --scene-handoff` 核对诊断日志。常规版同一专项核对相同的收包结果和日志静默。两种传输模式都通过真实的更新管理器、服务端处理器与客机派发队列，在内存中检查同房名单变化、单发、逐人兼容发送、无效和重复目标、Boss 等候、重复投递以及上下行读档隔离。离线用例只到客机回调入口。
+用 `dotnet run -c Release --project ProtocolCheck -p:TraceSceneHandoff=true -- --scene-handoff` 核对诊断日志。常规版同一专项核对相同的收包结果和日志静默。两种传输模式都通过真实的更新管理器、服务端处理器与客机派发队列，在内存中检查同房名单变化、单发、逐人兼容发送、无效和重复目标、Boss 等候、重复投递以及上下行读档隔离。还会让两名发送者各自发出顺序号 1，交换到达次序，分别核对第三人列入或未列入命中名单时收到的消息。离线派发用例只到客机回调入口。
 
 实机用同一诊断版，分别保留三端和服务端的会话日志。先让 A、B 同房，C 在房外。让 B 命中同一只怪物，C 进房前后各打一次。再让场景主机 A 离场，接任者和旁观者继续攻击。另取一次转阶段重设血量、一次环境损血和一次自愈。记录每人的数字 ID、进出房与任命时刻，分别标明直连或中继。只摘录 `[Scene handoff] health` 行，分享前检查其他日志中的个人信息。
 
 | 位置 | 核对内容 |
 | --- | --- |
-| `client-selected` / `client-snapshot` | 同房筛选出的 `selected` 名单，或进房快照的单一目标。此时尚未赋序。空名单不会发包。 |
+| `client-no-members` / `client-selected` / `client-snapshot` | 前者记录能定位到共享敌人、但在创建消息前就发现无人同房的尝试。另两项记录同房筛选出的 `selected` 名单或进房快照的单一目标。此时尚未赋序。空名单不会发包，尝试不保证最终造成伤害。 |
 | `client-enqueued` | 本机实际排入的副本和 `order`。多人名单见 `room`。单发或逐人兼容发送见 `target`，后者每人各有一个顺序号。 |
 | `server-route` | `source` 是连接对应的发送者，`serverSceneHost` 是此时登记的角色。`resolved` 是从原始地址筛出的目标。服务端剔除自身、无效和重复成员，不会重新计算同房名单。单独的 `target=65535` 表示全员，名单中的 65535 会被剔除。 |
 | `server-queued` / `server-no-manager` | 逐人看 `recipient`。前者表示该人的发送队列已收下副本，后者表示没有可用管理器，可能已断开或在等候 Boss。入队不能证明到达、回放或扣血。 |
-| `client-dispatched` | 通过读档和处理器有效性检查，准备调用本机处理器。再查 `client-ignored-member`、`client-missing-health` 或 `client-wait-*`，分别核对成员资格、血量组件和等待房间、召唤物、快照或回放的情况。 |
-| `client-hit-result` | 普通损血计算路径上，`accepted` 是本次交给原生伤害计算的数值。若为零，对照 `sets`、`localSets`、`started` 检查旧阶段、未来阶段或尚未启动。其他路径可能直接暂存或转伤。 |
+| `client-dispatched` | 通过读档和处理器有效性检查，准备调用接收端处理器。广播的 `target` 仍可能是 65535，须按服务端的 `recipient` 和本端日志归属判断。 |
+| `client-ignored-member` / `client-missing-*` / `client-wait-*` | 检查成员资格、对象或部件缺失、等待房间、召唤物、快照或回放。`client-skip-fatal` 表示当前命中已被死亡记录覆盖。另查解码失败、目标已销毁和回放异常。 |
+| `client-hit-result` / `client-hit-end` | 前者的 `accepted` 是交给原生计算的数值，`hp` 是该步扣除前的读数。若为零，对照 `sets`、`localSets`、`started` 检查旧阶段、未来阶段或尚未启动。后者在退出损血处理时采样。两次读数之间还可能发生转阶段或其他回调。 |
+| `client-inactive-*` / `client-dead-*` / `client-fallback` | 前两组分别记录未启用和死亡分支直接记账前后的读数。最后一项表示原始回放未结算，尝试经额外伤害补扣。 |
 | `client-before-word` / `client-after-word` | 收到血量消息后，比较本机处理前后的 `hp`、`localSets` 和启动状态。若出现 `removed`，处理后已无法读取对象。 |
+| `client-before-state` / `client-after-state` / `client-after-entry` | 进房状态带有血量时，分别记录第一次恢复前后及走完入场步骤后再次恢复的读数。已匹配本机状态的分支可能提前返回。 |
 
-在同一次连接、同次进房内，用发送者、`order`、场景、对象路径、血量阶段 `sets` 和数值 `amount` 对齐。命中仅跟踪 `Took != 0`，附带现有 `strike` 和额外伤害标志 `extra`。`strike` 可以为零，`order` 会回绕，跨发送者无法据此排序。无需给消息另加编号。
+在同一次连接、同次进房内，用发送者、`order`、场景、对象路径、血量阶段 `sets` 和数值 `amount` 对齐。命中只跟踪 `Kind=Object` 且 `Took != 0` 的消息，排除拼刀顿帧使用的毫秒数。用 `object` 和 `index` 定位受击部件，`healthObject` 定位实际承伤对象，`instance` 只供本机对照。分别检查普通攻击转伤和 `extra=True` 的部件额外伤害。`strike` 可以为零，`order` 会回绕，跨发送者无法据此排序。
 
-`part=24` 是单独上报的损血，`26` 是治疗量，`25` 给出血量值。25 的 FSM 和状态均空时标为 `origin=snapshot`，结合发送端 `client-snapshot` 确认进房快照。有动作信息时标为 `origin=action` 并列出 FSM 和状态。检查部件转伤、快照覆盖和延迟结算时，对照同一端的 `[Own creatures]` 记录与实机血量。若只有入队、等待或计算结果，无法确定最后扣血的样本记为未定。
+`part=24` 是单独上报的损血，`26` 是治疗量，`25` 给出血量值。25 的 FSM 和状态均空时标为 `origin=snapshot`，结合发送端 `client-snapshot` 确认进房快照。有动作信息时标为 `origin=action` 并列出 FSM 和状态。`part=9` 是另一路入场状态，`reportedHp` 是附带血量，`life` 为此前已播放的死亡次数，不能用作血量阶段。
+
+核对第三人是否重复扣血时，先确认发出快照的 A 是否已处理 B 的命中，再核对 B 的命中是否确实发给 C、是否在 C 被过滤、结算或挂起。最后逐端对照 `[Own creatures]` 和实机血量。一次血量变化可能包含数笔暂存伤害，不能把净变化都归给最后一条消息。只有入队、没有后续读数或来源无法划分的样本记为未定。

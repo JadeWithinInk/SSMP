@@ -207,6 +207,7 @@ internal partial class CoopSave {
         string stateName = ""
     ) {
         if (!IsMemberInRoom()) {
+            Logging.SceneHandoffTrace.NoMembers(health, part);
             return;
         }
 

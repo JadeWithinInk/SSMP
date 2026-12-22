@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using SSMP.Game.Client.Entity;
 using SSMP.Game.Client.Save;
 using SSMP.Networking.Packet;
 using SSMP.Networking.Packet.Data;
@@ -7,17 +8,51 @@ namespace SSMP.Logging;
 
 internal static class SceneHandoffTrace {
     [System.Diagnostics.Conditional("SSMP_TRACE_SCENE_HANDOFF")]
+    internal static void NoMembers(UnityEngine.Component component, ushort? part = null) {
+        if (component is not HealthManager health || health == null ||
+            OwnCreatures.PathOf(health.gameObject) is not { } at) return;
+        var kind = part.HasValue ? $"part={part}" : $"attempt strike={CoopHits.LocalStrikeNumber}";
+        Logger.Info($"[Scene handoff] health client-no-members source=local selected=[] {kind} " +
+                    $"scene='{at.Scene}' object='{at.Path}'");
+    }
+
+    [System.Diagnostics.Conditional("SSMP_TRACE_SCENE_HANDOFF")]
+    internal static void HitHealth(string stage, CoopHitUpdate hit, HealthManager? health, int? accepted = null) {
+        if (!IsHealth(hit)) return;
+        var state = health == null ? "removed" :
+            $"healthObject='{OwnCreatures.PathOf(health.gameObject)?.Path ?? "?"}' instance={health.GetInstanceID()} " +
+            $"hp={health.hp} localSets={OwnLosses.SetsOf(health)} started={health.hasStarted}";
+        Health(stage, hit, result: accepted.HasValue ? $"accepted={accepted} {state}" : state);
+    }
+
+    internal static bool IsHealth(IPacketData data) => data is CoopHitUpdate { Kind: CoopHitKind.Object, Took: not 0 }
+        or CoopSaveUpdate { Kind: CoopSaveUpdateKind.OwnCreature,
+            PartCount: CoopSave.OwnLossPart or CoopSave.OwnSetPart or CoopSave.OwnHealPart }
+        or CoopSaveUpdate { Kind: CoopSaveUpdateKind.OwnCreature, PartCount: CoopSave.OwnToldPart,
+            Values.Count: > CoopSave.OwnHealthValue };
+
+    [System.Diagnostics.Conditional("SSMP_TRACE_SCENE_HANDOFF")]
+    internal static void Queued(List<IPacketData>? updates) {
+        if (updates == null) return;
+        foreach (var update in updates) Health("client-enqueued", update, local: true);
+    }
+
+    [System.Diagnostics.Conditional("SSMP_TRACE_SCENE_HANDOFF")]
     internal static void Health(string stage, IPacketData data, bool local = false, ushort[]? selected = null,
         List<ushort>? resolved = null, bool? host = null, ushort? recipient = null, string? result = null) {
-        if (data is not CoopEvent update) return;
+        if (data is not CoopEvent update || !IsHealth(update)) return;
         string fields;
         switch (update) {
-            case CoopHitUpdate { Took: not 0 } hit:
-                fields = $"hit scene='{hit.Scene}' object='{hit.Path}' sets={hit.Sets} amount={hit.Took} " +
-                         $"strike={hit.Strike} extra={hit.ExtraDamage}";
+            case CoopHitUpdate hit:
+                fields = $"hit scene='{hit.Scene}' object='{hit.Path}' index={hit.Index} sets={hit.Sets} " +
+                         $"amount={hit.Took} strike={hit.Strike} extra={hit.ExtraDamage} relay={hit.FromSceneHost}";
                 break;
-            case CoopSaveUpdate { Kind: CoopSaveUpdateKind.OwnCreature,
-                PartCount: CoopSave.OwnLossPart or CoopSave.OwnSetPart or CoopSave.OwnHealPart } word:
+            case CoopSaveUpdate { PartCount: CoopSave.OwnToldPart } state:
+                fields = $"part={state.PartCount} scene='{state.Scene}' object='{state.ObjectPath}' " +
+                         $"origin=state life={state.Sequence} reportedHp={(int) state.Values[CoopSave.OwnHealthValue]} " +
+                         $"fsm='{state.FsmName}' state='{state.StateName}'";
+                break;
+            case CoopSaveUpdate word:
                 var amount = word.Amounts is [var value] ? value.ToString() : "invalid";
                 fields = $"part={word.PartCount} scene='{word.Scene}' object='{word.ObjectPath}' sets={word.Key} amount={amount}";
                 if (word.PartCount == CoopSave.OwnSetPart) {
