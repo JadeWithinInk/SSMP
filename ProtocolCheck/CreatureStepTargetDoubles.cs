@@ -27,6 +27,7 @@ namespace HutongGames.PlayMaker {
         }
         public string Name => name;
         public bool IsInitialized { get; set; } = true;
+        public bool IsSequence { get; set; }
         public bool ActionsLoaded { get; set; } = true;
         public ActionData ActionData => new(actions);
         public void CopyActionData(FsmState source) => actions = source.ActionData.Serialized;
@@ -55,6 +56,7 @@ internal sealed class TimeLimitSet(FsmFloat limit, FsmFloat delay) : FsmStateAct
 internal sealed class TimeLimitSetV2(FsmFloat limit, FsmFloat delay) : FsmStateAction {
     public FsmFloat StoreValue = limit, TimeDelay = delay;
     public FsmBool CanSet = new("In Alert Range");
+    public bool EveryFrame;
 }
 
 internal sealed class TimeLimitSetRandom(FsmFloat limit, FsmFloat min, FsmFloat max) : FsmStateAction {
@@ -63,11 +65,13 @@ internal sealed class TimeLimitSetRandom(FsmFloat limit, FsmFloat min, FsmFloat 
 
 internal sealed class TimeLimitCheck(FsmFloat limit) : FsmStateAction {
     public FsmFloat storedValue = limit;
+    public bool EveryFrame;
 }
 
 internal sealed class TimeLimitCheckV2(FsmFloat limit) : FsmStateAction {
     public FsmFloat StoredValue = limit;
     public FsmBool StoreBool = new("Can Attack");
+    public bool EveryFrame;
 }
 
 internal sealed class TimeLimitRandomBool : FsmStateAction {

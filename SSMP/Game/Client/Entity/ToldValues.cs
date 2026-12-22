@@ -143,7 +143,10 @@ internal sealed partial class ToldValues {
     /// </summary>
     /// <param name="fsm">The FSM.</param>
     /// <param name="only">The names of the variables to set, or null for all.</param>
-    public void ApplyTo(HutongGames.PlayMaker.Fsm fsm, ICollection<string>? only = null) {
+    /// <param name="restoredLimits">Deadlines actually restored for a snapshot entry.</param>
+    public void ApplyTo(
+        HutongGames.PlayMaker.Fsm fsm, ICollection<string>? only = null, ISet<string>? restoredLimits = null
+    ) {
         var variables = fsm.Variables;
         foreach (var (name, value) in _values) {
             if (only != null && !only.Contains(name)) {
@@ -154,6 +157,7 @@ internal sealed partial class ToldValues {
                 case TimeLimit limit when float.IsFinite(limit.Seconds) && variables.FindFsmFloat(name) is { } variable &&
                                           TimeLimit.UsesClock(fsm, name):
                     variable.Value = limit.At(Time.time);
+                    restoredLimits?.Add(name);
                     break;
                 case float number when variables.FindFsmFloat(name) is { } variable && !TimeLimit.UsesClock(fsm, name):
                     variable.Value = number;
