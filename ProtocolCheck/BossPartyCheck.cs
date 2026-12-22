@@ -297,6 +297,27 @@ internal static partial class CoopEventOrderCheck {
         replay.Retry(8, 3, Apply);
         replay.Receive(snapshot, 8, Apply);
         Require(!replay.HasPending && applied.Count == 1, "An earlier visit replayed its camera into a new fight.");
+
+        CheckBossEventReplay("BATTLE START", "JUDGE DEFEATED");
+        CheckBossEventReplay("JUDGE DEFEATED", "BATTLE START");
+    }
+
+    private static void CheckBossEventReplay(string early, string other) {
+        var missed = new HashSet<string>();
+        var taken = new List<string>();
+        Require(BossIntroReplay.RememberMissed(early, null, missed),
+            $"The local controller must remember {early} before it can take it.");
+        Require(BossIntroReplay.RememberMissed(early, taken, missed) && missed.SetEquals([early]),
+            $"A cumulative replay must schedule {early} even when the local boss already sent it.");
+        Require(BossIntroReplay.RememberMissed(other, taken, missed) &&
+                BossIntroReplay.RememberTaken(early, taken, missed) && missed.SetEquals([other]),
+            $"Taking {early} naturally must retire just that event.");
+        Require(!BossIntroReplay.RememberMissed(early, taken, missed) &&
+                !BossIntroReplay.RememberTaken(early, taken, missed) && missed.SetEquals([other]) &&
+                BossIntroReplay.RememberMissed(other, taken, missed),
+            "Repeated local and remote events must leave only the outstanding transition eligible.");
+        Require(BossIntroReplay.RememberTaken(other, taken, missed) && missed.Count == 0 &&
+                taken.SequenceEqual([early, other]), "Only the first consumption of each event should be shared.");
     }
 
     private static void CheckBossLobby(bool legacy, bool mixedProgress = false, bool priorArenaWin = false) {

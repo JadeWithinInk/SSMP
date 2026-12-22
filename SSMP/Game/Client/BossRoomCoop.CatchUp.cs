@@ -2,6 +2,7 @@ using System.Collections.Generic;
 using System.Linq;
 using HutongGames.PlayMaker;
 using HutongGames.PlayMaker.Actions;
+using SSMP.Game.Client.Save;
 using SSMP.Networking.Packet.Data;
 using SSMP.Util;
 using UnityEngine;
@@ -132,9 +133,10 @@ internal partial class BossRoomCoop {
             return;
         }
 
+        _bossEventsTaken.TryGetValue(self, out var taken);
         var missed = GetMissedBossEvents(self);
-        missed.Add(eventName);
-        if (!_pushedCatchUps.Contains(self) && !_catchUpEnds.ContainsKey(self)) {
+        if (BossIntroReplay.RememberMissed(eventName, taken, missed) &&
+            !_pushedCatchUps.Contains(self) && !_catchUpEnds.ContainsKey(self)) {
             PlanCatchUpPush(self, state, missed);
         }
     }
@@ -148,11 +150,10 @@ internal partial class BossRoomCoop {
             _bossEventsTaken[fsm] = taken;
         }
 
-        if (!taken.Contains(eventName)) {
-            taken.Add(eventName);
-            if (GetBossRoom(fsm) is { } room && _partyStarts.ContainsKey(GetRoomPath(room))) {
-                ShareBossEvents(fsm, taken);
-            }
+        _missedBossEvents.TryGetValue(fsm, out var missed);
+        if (BossIntroReplay.RememberTaken(eventName, taken, missed) &&
+            GetBossRoom(fsm) is { } room && _partyStarts.ContainsKey(GetRoomPath(room))) {
+            ShareBossEvents(fsm, taken);
         }
     }
 
@@ -496,7 +497,7 @@ internal partial class BossRoomCoop {
         }
 
         foreach (var transition in toState.Transitions ?? []) {
-            if (transition.EventName is not { Length: > 0 } eventName || !missed.Remove(eventName)) {
+            if (transition.EventName is not { Length: > 0 } eventName || !missed.Contains(eventName)) {
                 continue;
             }
 
@@ -545,7 +546,7 @@ internal partial class BossRoomCoop {
             Kind = BossRoomUpdateKind.BossEvents, TargetId = id, Visit = ClientManager.RoomsEntered,
             Fight = room != null && _partyStarts.TryGetValue(GetRoomPath(room), out var fight) ? fight : 0,
             SceneName = UnityEngine.SceneManagement.SceneManager.GetActiveScene().name,
-            Path = ScenePath.Get(fsm.GameObject.transform), FsmName = fsm.Name,
+            Path = ScenePath.Get(fsm.GameObject.transform), FsmName = MachineKeys.Of(fsm),
             EventName = string.Join(BossEventSeparator.ToString(), events)
         });
     }
@@ -565,15 +566,15 @@ internal partial class BossRoomCoop {
 
         _bossEventsTaken.TryGetValue(fsm, out var taken);
         var missed = GetMissedBossEvents(fsm);
-        var isNew = false;
+        var needsReplay = false;
         foreach (var eventName in update.EventName.Split(BossEventSeparator)) {
-            if (eventName.Length > 0 && eventName != FinishedEventName && taken?.Contains(eventName) != true &&
-                missed.Add(eventName)) {
-                isNew = true;
+            if (eventName.Length > 0 && eventName != FinishedEventName &&
+                BossIntroReplay.RememberMissed(eventName, taken, missed)) {
+                needsReplay = true;
             }
         }
 
-        if (!isNew) {
+        if (!needsReplay || !_lateCatchUps.Add(fsm)) {
             return true;
         }
 
@@ -581,7 +582,6 @@ internal partial class BossRoomCoop {
             $"'{GetPath(fsm)}' is told what its boss said in this fight before the local player came in: " +
             string.Join(", ", missed)
         );
-        _lateCatchUps.Add(fsm);
         return true;
     }
 
