@@ -54,6 +54,9 @@ internal partial class CoopHits {
         /// For a blow of another player, the word of it.
         /// </summary>
         public readonly CoopHitUpdate? Told;
+#if SSMP_TRACE_SCENE_HANDOFF
+        public HealthManager? Measured;
+#endif
 
         /// <summary>
         /// Whether the creature lost something by it here yet.
@@ -88,6 +91,9 @@ internal partial class CoopHits {
 
         public void Dispose() {
             if (Struck == null) {
+#if SSMP_TRACE_SCENE_HANDOFF
+                if (Told != null && Taken) Logging.SceneHandoffTrace.HitHealth("client-hit-end", Told, Measured);
+#endif
                 return;
             }
 
@@ -96,13 +102,19 @@ internal partial class CoopHits {
             try {
                 if (Told is not { Took: > 0 } || Taken) return;
                 if (Struck.isDead) {
+                    Logging.SceneHandoffTrace.HitHealth("client-dead-before", Told, Struck);
                     OwnLosses.TakeOff(Struck, Told.Took, Told.Sets);
+                    Logging.SceneHandoffTrace.HitHealth("client-dead-after", Told, Struck);
                 } else {
+                    Logging.SceneHandoffTrace.HitHealth("client-fallback", Told, Struck);
                     using var replay = new ReplayHealth(Struck);
                     Struck.ApplyExtraDamage(0);
                 }
             } finally {
                 _loss = _within;
+#if SSMP_TRACE_SCENE_HANDOFF
+                if (Told != null && Taken) Logging.SceneHandoffTrace.HitHealth("client-hit-end", Told, Measured);
+#endif
             }
         }
     }
@@ -258,8 +270,13 @@ internal partial class CoopHits {
                 }
 
                 loss.Taken = true;
+#if SSMP_TRACE_SCENE_HANDOFF
+                loss.Measured = health;
+#endif
                 _lossNote = $"as told, {told.Took} of the health given anew {told.Sets} time(s)";
-                return OwnLosses.Take(health, told.Took, told.Sets);
+                var taken = OwnLosses.Take(health, told.Took, told.Sets);
+                Logging.SceneHandoffTrace.HitHealth("client-hit-result", told, health, taken);
+                return taken;
             }
 
             if (!loss.Taken) {
@@ -273,6 +290,7 @@ internal partial class CoopHits {
         }
 
         if (!IsAnyMemberInRoom()) {
+            Logging.SceneHandoffTrace.NoMembers(health, localLoss: amount, tagTick: _soloTagTarget == struck);
             return amount;
         }
 

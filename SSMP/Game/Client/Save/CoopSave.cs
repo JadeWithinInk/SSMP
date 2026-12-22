@@ -1293,6 +1293,7 @@ internal partial class CoopSave {
             }
 
             _updatesOutOfRoom.Add(update);
+            Logging.SceneHandoffTrace.Health("client-wait-room", update);
             return;
         }
 
@@ -1332,6 +1333,7 @@ internal partial class CoopSave {
     /// </summary>
     private void TakeUpdate(CoopSaveUpdate update) {
         if (!_playerData.TryGetValue(update.PlayerId, out var player)) {
+            Logging.SceneHandoffTrace.Health("client-ignored-member", update);
             return;
         }
 
@@ -2635,6 +2637,7 @@ internal partial class CoopSave {
         }
 
         var members = CoopRoomMembers.Snapshot(_checkedMembers, _playerData);
+        Logging.SceneHandoffTrace.Health("client-selected", update, selected: members);
         if (members.Length > 0) {
             Send(update, members);
         }

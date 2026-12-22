@@ -1156,8 +1156,12 @@ internal abstract partial class ServerManager {
         }
 
         update.PlayerId = id;
-        foreach (var target in GetCoopTargets(id, update.TargetId, update.RoomTargets)) {
-            _netServer.GetUpdateManagerForClient(target)?.AddCoopSaveUpdateData(update, target);
+        var targets = GetCoopTargets(id, update.TargetId, update.RoomTargets);
+        SceneHandoffTrace.Health("server-route", update, resolved: targets, host: playerData.IsSceneHost);
+        foreach (var target in targets) {
+            var manager = _netServer.GetUpdateManagerForClient(target);
+            manager?.AddCoopSaveUpdateData(update, target);
+            SceneHandoffTrace.Health(manager == null ? "server-no-manager" : "server-queued", update, recipient: target);
         }
     }
 
@@ -1182,14 +1186,18 @@ internal abstract partial class ServerManager {
     /// <param name="id">The ID of the player.</param>
     /// <param name="update">The CoopHitUpdate packet data.</param>
     private void OnCoopHitUpdate(ushort id, CoopHitUpdate update) {
-        if (!_playerData.ContainsKey(id)) {
+        if (!_playerData.TryGetValue(id, out var playerData)) {
             Logger.Warn($"Received CoopHitUpdate data, but player with ID {id} is not in mapping");
             return;
         }
 
         update.PlayerId = id;
-        foreach (var target in GetCoopTargets(id, update.TargetId, update.RoomTargets)) {
-            _netServer.GetUpdateManagerForClient(target)?.AddCoopHitUpdateData(update, target);
+        var targets = GetCoopTargets(id, update.TargetId, update.RoomTargets);
+        SceneHandoffTrace.Health("server-route", update, resolved: targets, host: playerData.IsSceneHost);
+        foreach (var target in targets) {
+            var manager = _netServer.GetUpdateManagerForClient(target);
+            manager?.AddCoopHitUpdateData(update, target);
+            SceneHandoffTrace.Health(manager == null ? "server-no-manager" : "server-queued", update, recipient: target);
         }
     }
 

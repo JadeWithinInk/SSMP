@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using System.Linq;
 using SSMP.Animation;
 using SSMP.Internals;
@@ -350,12 +351,16 @@ internal class ClientUpdateManager : UpdateManager<ServerUpdatePacket, ServerUpd
     /// <param name="update">The update of the two-player save.</param>
     /// <param name="roomTargets">The room membership snapshot, or null for ordinary delivery.</param>
     public void SetCoopSaveUpdate(CoopSaveUpdate update, ushort[]? roomTargets = null) {
+        List<IPacketData>? traced = null;
         lock (Lock) {
             if (RestoringQuickWorld && update.Kind != CoopSaveUpdateKind.QuickSession) {
                 return;
             }
-            CoopSaveUpdatesSet += QueueCoopEvent(ServerUpdatePacketId.CoopSaveUpdate, update, roomTargets);
+            var count = QueueCoopEvent(ServerUpdatePacketId.CoopSaveUpdate, update, roomTargets);
+            CoopSaveUpdatesSet += count;
+            CaptureHealth(ServerUpdatePacketId.CoopSaveUpdate, update, count, ref traced);
         }
+        Logging.SceneHandoffTrace.Queued(traced);
         Logging.SceneHandoffTrace.Enqueued(update, roomTargets);
     }
 
@@ -389,12 +394,23 @@ internal class ClientUpdateManager : UpdateManager<ServerUpdatePacket, ServerUpd
     /// <param name="update">The hit.</param>
     /// <param name="roomTargets">The room membership snapshot, or null for ordinary delivery.</param>
     public void SetCoopHitUpdate(CoopHitUpdate update, ushort[]? roomTargets = null) {
+        List<IPacketData>? traced = null;
         lock (Lock) {
             if (RestoringQuickWorld) {
                 return;
             }
-            QueueCoopEvent(ServerUpdatePacketId.CoopHitUpdate, update, roomTargets);
+            var count = QueueCoopEvent(ServerUpdatePacketId.CoopHitUpdate, update, roomTargets);
+            CaptureHealth(ServerUpdatePacketId.CoopHitUpdate, update, count, ref traced);
         }
+        Logging.SceneHandoffTrace.Queued(traced);
+    }
+
+    [System.Diagnostics.Conditional("SSMP_TRACE_SCENE_HANDOFF")]
+    private void CaptureHealth<T>(ServerUpdatePacketId id, T update, int count, ref List<IPacketData>? traced)
+        where T : CoopEvent, new() {
+        if (count == 0 || !Logging.SceneHandoffTrace.IsHealth(update)) return;
+        var items = GetOrCreateCollection<T>(id).DataInstances;
+        traced = items.GetRange(items.Count - count, count);
     }
 
     private int QueueCoopEvent<T>(ServerUpdatePacketId id, T update, ushort[]? roomTargets) where T : CoopEvent, new() {

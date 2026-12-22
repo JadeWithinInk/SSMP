@@ -22,6 +22,11 @@ internal static partial class CoopEventOrderCheck {
         CheckRepeatedSceneEntries();
         CheckConnectionAndEntryOrder();
         foreach (var legacy in new[] { false, true }) {
+            CheckHealthDelivery(legacy);
+            foreach (var included in new[] { false, true }) {
+                CheckHealthSources(legacy, included, hitFirst: true);
+                CheckHealthSources(legacy, included, hitFirst: false);
+            }
             CheckRescueGeneration(legacy, stale: true);
             CheckRescueGeneration(legacy, stale: true, standingPeer: true);
             CheckRescueGeneration(legacy, stale: false);
@@ -53,7 +58,7 @@ internal static partial class CoopEventOrderCheck {
             }
         }
         Console.WriteLine("Scene handoff passed: disconnects, timeouts, reconnects, departures, re-entry, " +
-                          "reordered transitions, permanent death and role dispatch.");
+                          "reordered transitions, permanent death, role dispatch and health delivery.");
     }
 
     private static void CheckOldConnectionTimeout() {
