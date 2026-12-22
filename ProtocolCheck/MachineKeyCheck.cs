@@ -89,6 +89,9 @@ namespace UnityEngine {
 internal sealed record FsmTemplate(Fsm fsm);
 
 internal sealed class PlayMakerFSM {
+    internal static PlayMakerFSM? FindFsmOnGameObject(GameObject actor, string name) =>
+        actor.Machines.Find(machine => machine.FsmName == name);
+    internal string ActiveStateName => Fsm.ActiveStateName;
     private readonly GameObject _owner;
 
     internal PlayMakerFSM(GameObject owner, string name) {

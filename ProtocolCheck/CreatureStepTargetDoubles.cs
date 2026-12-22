@@ -28,6 +28,7 @@ namespace HutongGames.PlayMaker {
     }
 
     internal sealed class FsmState(string name, params FsmStateAction[] actions) {
+        internal float RealStartTime { get; set; }
         public FsmState(Fsm fsm) : this("copy") {
             IsInitialized = fsm != null;
         }

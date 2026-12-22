@@ -13,6 +13,8 @@ internal sealed class HealthManager {
     internal HealthManager? sendDamageTo;
     internal bool hasStarted;
     internal bool isDead;
+    internal bool isActiveAndEnabled { get; set; } = true;
+    internal Transform transform => gameObject.transform;
     internal bool hasSpecialDeath;
     internal string name => gameObject.name;
     internal UnityEngine.GameObject gameObject { get; } = new() { TestName = "test creature" };
@@ -29,6 +31,7 @@ namespace UnityEngine {
 
     internal static class Mathf {
         internal static int Max(int a, int b) => Math.Max(a, b);
+        internal static float Max(float a, float b) => Math.Max(a, b);
     }
 }
 
@@ -40,7 +43,7 @@ namespace SSMP.Game.Client {
 
 namespace SSMP.Game.Client.Entity {
     internal static partial class OwnCreatures {
-        internal static bool Has(GameObject creature) => creature.Thread != null;
+        internal static bool Has(GameObject creature) => creature.Thread != null || creature.HitstopTarget;
         private static void ForgetDeathLook(GameObject creature) { }
         internal static void ClearDeaths() {
             Dead.Clear();
@@ -66,6 +69,7 @@ namespace SSMP.Game.Client.Entity {
 
 namespace SSMP.Game.Client.Save {
     internal static class ThrownThings {
+        internal static bool IsThrown(GameObject creature) => creature.Thrown;
         internal const ushort NoPlayer = production::SSMP.Game.Client.Save.ThrownThings.NoPlayer;
         internal const ushort ThrowersPlayer = production::SSMP.Game.Client.Save.ThrownThings.ThrowersPlayer;
         internal static Func<GameObject?, ushort>? CodeOf { get; set; }

@@ -16,6 +16,7 @@ namespace SSMP.Game.Client {
 }
 
 internal sealed class HeroController(GameObject hero) {
+    public PlayMakerFSM? silkSpecialFSM { get; set; }
     public static HeroController? instance { get; set; }
     public static HeroController? SilentInstance => instance;
     public GameObject gameObject => hero;
@@ -31,7 +32,8 @@ namespace UnityEngine {
     internal sealed partial class GameObject {
         internal string? TestName { get; init; }
         public string name => TestName ?? throw new NotSupportedException();
-        public Transform transform { get; } = new();
+        private Transform? _transform;
+        public Transform transform => _transform ??= new Transform(this);
         public bool activeInHierarchy => true;
         public T[] GetComponents<T>() => [];
         public T? GetComponent<T>() where T : class => typeof(T) == typeof(PlayMakerFSM) ? Machines.FirstOrDefault() as T
@@ -39,7 +41,7 @@ namespace UnityEngine {
         public bool CompareTag(string tag) => throw new NotSupportedException();
     }
 
-    internal sealed class Transform {
+    internal sealed class Transform(GameObject owner) {
         public Vector3 position => throw new NotSupportedException();
         public Transform? parent { get; set; }
         public bool IsChildOf(Transform ancestor) {
@@ -50,7 +52,8 @@ namespace UnityEngine {
             }
             return false;
         }
-        public GameObject gameObject => throw new NotSupportedException();
+        public GameObject gameObject => owner;
+        internal bool TryGetComponent<T>(out T result) where T : class => owner.TryGetComponent(out result);
     }
 
     internal struct Vector3 {

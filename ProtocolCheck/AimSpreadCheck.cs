@@ -71,9 +71,13 @@ namespace UnityEngine {
     }
 
     internal sealed partial class GameObject {
+        internal GameObject? CreatureOwner { get; set; }
+        internal DamageHero? DamageSource { get; set; }
         internal Rigidbody2D? AimBody;
         public bool TryGetComponent<T>(out T result) where T : class {
             result = (typeof(T) == typeof(HealthManager) ? Health as T
+                : typeof(T) == typeof(DamageHero) ? DamageSource as T
+                : typeof(T) == typeof(FireballProjectile) ? Fireball as T
                 : typeof(T) == typeof(BlackThreadState) ? Thread as T : AimBody as T)!;
             return result != null;
         }

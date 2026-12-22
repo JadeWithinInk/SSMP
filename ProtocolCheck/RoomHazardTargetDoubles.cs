@@ -19,7 +19,7 @@ namespace SSMP.Game.Client.Entity {
         internal static Func<bool?>? SceneRole { get; set; }
         internal static GameObject? TargetStood { get; set; }
         internal static (GameObject Creature, GameObject There)? TargetThere { get; set; }
-        internal static GameObject Owning(GameObject creature) => creature;
+        internal static GameObject Owning(GameObject creature) => creature.CreatureOwner ?? creature;
     }
 }
 

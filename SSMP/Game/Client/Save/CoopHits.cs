@@ -1480,17 +1480,7 @@ internal partial class CoopHits {
             $"freeze timing: down={rampDownTime:F3} wait={waitTime:F3} up={rampUpTime:F3} speed={targetSpeed:F2} " +
             $"halved={_halveNextFreezeMoment}"
         );
-        if (_halveNextFreezeMoment) {
-            _halveNextFreezeMoment = false;
-            rampDownTime /= 2f;
-            waitTime /= 2f;
-            rampUpTime /= 2f;
-        }
-
-        if (_localMoment is { } moment) {
-            _localMoment = null;
-            SendCreatureHitstop(moment, rampDownTime, waitTime, rampUpTime, targetSpeed);
-        }
+        ApplyLocalHitstop(ref rampDownTime, ref waitTime, ref rampUpTime, targetSpeed);
 
         return orig(self, rampDownTime, waitTime, rampUpTime, targetSpeed, onFinish);
     }
@@ -1613,36 +1603,6 @@ internal partial class CoopHits {
                 $"[Strikes] {scene}: the {what} of the local player stands the game still ({type}), as told to the room"
             );
         }
-    }
-
-    /// <summary>
-    /// Stands this game still for a clash or a parry of the player of another member in this room as their game stood
-    /// still for it (see <see cref="TellFreeze"/>), from when the word comes, for as long as there.
-    /// </summary>
-    private void FreezeAsTold(CoopHitUpdate update) {
-        var type = (FreezeMomentTypes) update.Index;
-        if (update.Scene != SceneManager.GetActiveScene().name || !Enum.IsDefined(typeof(FreezeMomentTypes), type)) {
-            return;
-        }
-
-        if (update.Responder == CreatureMoment) {
-            if (_localClashHitstop()) {
-                ReceiveCreatureHitstop(update);
-            }
-            return;
-        }
-
-        if (_localClashHitstop()) {
-            Diag.Log($"freeze from player {update.PlayerId}'s {update.Responder} left out: {type}");
-            return;
-        }
-
-        Logger.Info(
-            $"[Strikes] {update.Scene}: the {update.Responder} of player {update.PlayerId} stands this game still " +
-            $"too ({type})"
-        );
-        Diag.Log($"freeze from player {update.PlayerId}'s {update.Responder}: {type} hero='{Diag.HeroClip()}'");
-        global::GameManager.instance.FreezeMoment(type, null);
     }
 
     /// <summary>
@@ -2435,7 +2395,7 @@ internal partial class CoopHits {
     /// Hook for a state machine changing state, which writes down the state it was in the first time it changes
     /// during a hit or touch of the local player's attack (see <see cref="AnswersAttack"/>).
     /// </summary>
-    private void OnSwitchState(Action<Fsm, FsmState> orig, Fsm self, FsmState toState) {
+    private void SwitchDuringHit(Action<Fsm, FsmState> orig, Fsm self, FsmState toState) {
         ReleaseBeforeCreatureStep(self);
         if (_watchingStates && !_statesBefore.ContainsKey(self)) {
             _statesBefore[self] = self.ActiveState;
@@ -2738,14 +2698,7 @@ internal partial class CoopHits {
     /// to go to the partner.
     /// </summary>
     private void OnFsmSendEvent(Action<PlayMakerFSM, string> orig, PlayMakerFSM self, string eventName) {
-        if (eventName == "PARRIED" && !_isReplaying && !_isMakingRemoteHit && !TakesAnothersBlow &&
-            _parryAttack != null && _parryAttack.TryGetComponent<DamageHero>(out var source) &&
-            HeroController.SilentInstance is { } defender && self == defender.silkSpecialFSM &&
-            self.ActiveStateName == "Parry Stance") {
-            orig(self, eventName);
-            if (self.ActiveStateName == ParryClashState) SuccessfulStitch?.Invoke(source);
-            return;
-        }
+        if (TrySendStitch(orig, self, eventName)) return;
         if (eventName == "NAIL CLASH" && !_isReplaying && !_isMakingRemoteHit && !TakesAnothersBlow &&
             !_grabWonClash && _clashAttack != null && HeroController.SilentInstance is { } hero &&
             hero != null && self == hero.sprintFSM) {

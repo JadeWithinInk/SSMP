@@ -30,6 +30,8 @@ internal sealed class GameMap {
 }
 
 internal sealed class GameManager {
+    internal int RoomFreezes { get; set; }
+    internal void FreezeMoment(GlobalEnums.FreezeMomentTypes type, Action? onFinish) => RoomFreezes++;
     internal static GameManager UnsafeInstance => instance;
     internal readonly GameMap gameMap = new();
     internal string sceneName => "DifferentScene";
