@@ -14,10 +14,18 @@ internal sealed class HealthManager {
 namespace UnityEngine {
     internal sealed partial class GameObject {
         internal HealthManager? Health { get; set; }
+        internal bool WaitingForWave { get; set; }
+        internal bool CagesPlayer { get; set; }
     }
 
     internal static class Mathf {
         internal static int Max(int a, int b) => Math.Max(a, b);
+    }
+}
+
+namespace SSMP.Game.Client {
+    internal static class ArenaCoop {
+        internal static bool WaitsForItsWave(GameObject creature) => creature.WaitingForWave;
     }
 }
 
@@ -65,14 +73,28 @@ namespace SSMP.Game.Client.Save {
         internal void ActiveSummonHit(HealthManager struck, System.Action strike) {
             if (!KeepsSummonHit(struck, false, strike)) strike();
         }
-        internal void PromoteSummons() => InheritSummonHealth();
-        private ulong _creatureReplayGeneration;
-        internal void LeaveSummonRoom() {
-            _creatureReplayGeneration++;
-            _summonWords.Clear();
-        }
+        internal void PromoteSummons() => OnBecomeSceneHost();
+        internal void LeaveSummonRoom() => ResetCreatureScene();
+        internal void TickDeaths() => UpdateDeathsOwed();
+        internal Action<ClientPlayerData, CoopSaveUpdate>? OnCreatureWord;
+        internal void QueueDeath(GameObject creature, ClientPlayerData sender, CoopSaveUpdate word) =>
+            _deathsOwed.Add(creature, (sender, word));
+        internal void QueueCreatureStep(GameObject creature, ClientPlayerData sender) =>
+            _wordsAsItComesOut.Add(creature, [(sender, new CoopSaveUpdate())]);
+        internal bool HasCreatureSteps => _wordsAsItComesOut.Count != 0;
+        private bool CagesLocalPlayer(GameObject creature) => creature.CagesPlayer;
+        private void ClearCreatureSteps() { }
+        private void ForgetSceneCreatures() => _summonWords.Clear();
+        private void RevealRoomCreatureLooks() { }
+        private void ForgetPartLooks(bool finishLocally) { }
+        private void TellEarlyComers() { }
 
         private void OnOwnCreature(ClientPlayerData player, CoopSaveUpdate update) {
+            if (OnCreatureWord is { } take) {
+                take(player, update);
+                return;
+            }
+
             if (KeepsSummonWord(player, update)) {
                 return;
             }

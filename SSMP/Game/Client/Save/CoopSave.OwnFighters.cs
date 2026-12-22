@@ -104,14 +104,6 @@ internal partial class CoopSave {
     }
 
     /// <summary>
-    /// The words of other games for each creature that came out here at one of them, or that its wave or the room has
-    /// let out there and not here yet (see <see cref="ComesOutAsThere"/>), and for its parts, in the order they came,
-    /// taken once it is out and its state machines run.
-    /// </summary>
-    private readonly Dictionary<GameObject, List<(ClientPlayerData Player, CoopSaveUpdate Word)>> _wordsAsItComesOut =
-        new();
-
-    /// <summary>
     /// The creatures that came out here at a word of another game (see <see cref="ComesOutAsThere"/>), each once in a
     /// stay in the room: one that the room switches off again stays so.
     /// </summary>
@@ -281,18 +273,6 @@ internal partial class CoopSave {
     private static bool HasNotRun(GameObject creature) {
         return !creature.activeInHierarchy &&
                Array.TrueForAll(creature.GetComponents<PlayMakerFSM>(), machine => !machine.Fsm.Started);
-    }
-
-    /// <summary>
-    /// Lets go of the words for the creatures that are not out here yet, as this game runs the room now, in which they
-    /// come out by themselves: the last words of a game that had left long before were played over them (review of
-    /// 3ca6e9e).
-    /// </summary>
-    public void OnBecomeSceneHost() {
-        ForgetPartLooks(finishLocally: true);
-        ResetCreatureReplay();
-        InheritSummonHealth();
-        TellEarlyComers();
     }
 
     /// <summary>
