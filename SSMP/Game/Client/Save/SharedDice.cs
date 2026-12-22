@@ -1408,12 +1408,7 @@ internal static partial class SharedDice {
     /// which starts the path of a part of a thrown thing (see ThrownThings.Find). Null for any other action.
     /// </summary>
     public static string? NextOwnThrowKey(FsmStateAction action) {
-        return NextOwnThrow(action) is { } thrown
-            ? "o." + thrown.Name.ToString("x8", CultureInfo.InvariantCulture) + "." +
-              thrown.Roller.ToString("x8", CultureInfo.InvariantCulture) + "." +
-              thrown.Counts.ToString("x8", CultureInfo.InvariantCulture) + "." +
-              thrown.Times.ToString(CultureInfo.InvariantCulture)
-            : null;
+        return OwnThrowSource(action)?.NextKey();
     }
 
     /// <summary>
@@ -1424,20 +1419,19 @@ internal static partial class SharedDice {
     /// out, as its state was left before it updated, would put off. Null for any other action.
     /// </summary>
     public static int? NextOwnRunSeed(FsmStateAction action) {
-        return NextOwnThrow(action) is { } thrown
+        return OwnThrowSource(action) is { } thrown
             ? ThrownThings.Seed(
                 thrown.Name.ToString("x8", CultureInfo.InvariantCulture), thrown.Roller,
-                unchecked((int) StableHash.Add(thrown.Counts, (uint) thrown.Times))
+                unchecked((int) StableHash.Add(thrown.Counts, (uint) thrown.NextIndex()))
             )
             : null;
     }
 
     /// <summary>
-    /// Counts a throw of an action of a creature that every game runs by itself, or of a part of it (see
-    /// <see cref="NextOwnThrowKey"/>): the hash of the name it rolls under, the number of the action, the hash of its
-    /// roll counts, and how many times the action threw at them before. Null for any other action.
+    /// Captures the action and its current roll counts. A pooled projectile takes its index on activation,
+    /// since creating a missing pool can enter Spawn twice for one projectile.
     /// </summary>
-    private static (uint Name, int Roller, uint Counts, int Times)? NextOwnThrow(FsmStateAction action) {
+    public static ThrownThings.ThrowSource? OwnThrowSource(FsmStateAction action) {
         if (Entity.OwnCreatures.Count == 0 || action.Fsm?.FsmComponent is not { } fsm || fsm == null ||
             !Entity.OwnCreatures.RollsUnderPlace(fsm.gameObject) ||
             !NamedRollers.TryGetValue(fsm.gameObject, out var named)) {
@@ -1455,9 +1449,7 @@ internal static partial class SharedDice {
         }
 
         var roller = Identify(action, fsm);
-        thrown.Throws.TryGetValue(roller, out var times);
-        thrown.Throws[roller] = times + 1;
-        return (StableHash.Add(StableHash.Start, named.Name), roller, counts, times);
+        return new ThrownThings.ThrowSource(StableHash.Add(StableHash.Start, named.Name), roller, counts, thrown.Throws);
     }
 
     /// <summary>

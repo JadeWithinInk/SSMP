@@ -1,6 +1,7 @@
 using SSMP.Game.Client.Save;
 using SSMP.Networking.Packet.Data;
 using UnityEngine;
+using Random = System.Random;
 
 namespace ProtocolCheck;
 

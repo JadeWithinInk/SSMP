@@ -567,6 +567,14 @@ internal class CoopAttackCheck {
         _visitCount++;
         var survey = CombatSurvey.Enabled;
         var instance = survey ? $" instance={damager.GetInstanceID()}" : "";
+        if (survey && ThrownThings.TryGetMark(damager.gameObject, out var mark) &&
+            mark.gameObject.TryGetComponent<EnemyBullet>(out var bullet)) {
+            var root = mark.transform.localScale;
+            var speed = bullet.body != null ? bullet.body.linearVelocity.magnitude : float.NaN;
+            instance += FormattableString.Invariant(
+                $" bulletScale={bullet.scale:R} rootX={root.x:R} rootY={root.y:R} speed={speed:R}"
+            );
+        }
         Logger.Info($"[CombatFlow] damage-source-on scene='{_visitScene}' source='{pairKey}' " +
             $"frame={Time.frameCount} t={now:F3} damage={damager.damageDealt} position={appearance.Place}{instance}");
         if (survey) {

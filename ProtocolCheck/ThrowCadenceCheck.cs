@@ -65,10 +65,6 @@ namespace HutongGames.PlayMaker.Actions {
 }
 
 namespace SSMP.Game.Client.Save {
-    internal static partial class ThrownThings {
-        internal sealed record Series(string Key, GameObject? Target);
-    }
-
     internal static partial class SharedDice {
         internal static int? NextSeedByName(FsmStateAction action) =>
             action is TestThrow { Shared: true, Room: true } t ? ++t.Seeds : null;

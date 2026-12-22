@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Globalization;
 using SSMP.Game.Client.Entity;
 using SSMP.Util;
 using UnityEngine;
@@ -36,7 +35,7 @@ namespace SSMP.Game.Client.Save;
 /// first, a word on the network late (USER 12-01 "很多不一定要精准到一定要挪到当时房主的角度之类的程度，比如说受击，比如说怪扔出去的东西砸
 /// 到人之类的"; "着重于演出的，就并不需要卡的这么死").
 /// </summary>
-internal static class ThrownThings {
+internal static partial class ThrownThings {
     /// <summary>
     /// What a throw says of the player it goes after when that is the player of the game that threw it.
     /// </summary>
@@ -62,11 +61,6 @@ internal static class ThrownThings {
     /// The thrown things with a name, by their keys.
     /// </summary>
     private static readonly Dictionary<string, ThrownMark> ByKey = new();
-
-    /// <summary>
-    /// The names that the next things coming out of the pool are given, or null.
-    /// </summary>
-    private static Pending? _pending;
 
     /// <summary>
     /// The named things that were switched off in the frame that they were named in, which keep their names if they are
@@ -208,27 +202,6 @@ internal static class ThrownThings {
     }
 
     /// <summary>
-    /// Has what an action of a creature that every game runs by itself throws as it starts named alike in every game,
-    /// each game naming its own throw, with no word between them (see SharedDice.NextOwnThrowKey): a player that one
-    /// of them hurts or strikes is told to the others by the name.
-    /// </summary>
-    /// <param name="key">The name of the thing (see SharedDice.NextOwnThrowKey).</param>
-    /// <param name="prefab">What it throws.</param>
-    /// <param name="target">The player the creature goes after.</param>
-    /// <returns>What stops the naming once the thing is out.</returns>
-    public static IDisposable ExpectOwnThrow(string key, GameObject prefab, GameObject? target) {
-        var named = false;
-        return Begin(new Pending(prefab, target, () => {
-            if (named) {
-                return null;
-            }
-
-            named = true;
-            return $"{key}/{prefab.name}";
-        }));
-    }
-
-    /// <summary>
     /// Has what a named thrown thing throws in turn named after it, which every game does alike.
     /// </summary>
     /// <param name="parent">The mark of the thing that throws.</param>
@@ -239,42 +212,19 @@ internal static class ThrownThings {
     }
 
     /// <summary>
-    /// Has what a machine of the room throws in a round of the scene host's named after the round, which every game
-    /// does alike: the fireballs of a room lantern. It goes after no one in particular until the scene host's game
-    /// picks a player for it (CoopHits.Chasers).
-    /// </summary>
-    /// <param name="round">The round.</param>
-    /// <param name="prefab">What it throws.</param>
-    /// <returns>What stops the naming once the throw is over.</returns>
-    public static IDisposable ExpectRoundThrow(RoundThrows round, GameObject prefab) {
-        return Begin(new Pending(prefab, null, () => round.NextKey(prefab.name)));
-    }
-
-    /// <summary>
-    /// Has the next thing of a prefab that comes out of the pool named with the next name of a run.
-    /// </summary>
-    /// <param name="series">The names of the run.</param>
-    /// <param name="prefab">What the run throws.</param>
-    /// <returns>What stops the naming once the thing is out.</returns>
-    public static IDisposable ExpectSeries(Series series, GameObject prefab) {
-        return Begin(new Pending(prefab, series.Target, series.NextKey));
-    }
-
-    /// <summary>
     /// Gives a thing that is coming out of the pool the name waiting for it, before it is switched on and its state
     /// machines begin - and roll.
     /// </summary>
     /// <param name="gameObject">The thing.</param>
-    public static void OnActivating(GameObject gameObject) {
+    public static ThrownMark? OnActivating(GameObject gameObject) {
         // One that went back into the pool in the frame that it was named in, and comes out again in it
         if (SwitchedOff.Count > 0 && gameObject != null && gameObject.TryGetComponent<ThrownMark>(out var back) &&
             SwitchedOff.Remove(back)) {
             Forget(back);
         }
 
-        if (_pending is not { } pending || gameObject == null || !pending.Matches(gameObject) ||
-            pending.NextKey() is not { } key) {
-            return;
+        if (gameObject == null || TakeName(gameObject, out var aimedAt) is not { } key) {
+            return null;
         }
 
         var mark = gameObject.GetComponent<ThrownMark>();
@@ -288,13 +238,14 @@ internal static class ThrownThings {
             Forget(other);
         }
 
-        var target = PlayerTargetRegistry.CanRetargetTo(pending.Target) ? pending.Target : null;
+        var target = PlayerTargetRegistry.CanRetargetTo(aimedAt) ? aimedAt : null;
         mark.Begin(key, target, target != null ? OwnCreatures.TargetSeen?.Place : null);
         ByKey[key] = mark;
         GamePatcher.AimThrownAt(mark.Owners, target);
         if (mark.LooksWhere != null) {
             _lookedWhereIn = Time.frameCount;
         }
+        return mark;
     }
 
     /// <summary>
@@ -412,99 +363,6 @@ internal static class ThrownThings {
             hash = StableHash.Add(hash, (uint) roller);
             hash = StableHash.Add(hash, (uint) times);
             return (int) hash;
-        }
-    }
-
-    /// <summary>
-    /// Has names wait for the next things that come out of the pool, until what is returned is disposed of.
-    /// </summary>
-    private static IDisposable Begin(Pending pending) {
-        var last = _pending;
-        _pending = pending;
-        return new Ending(() => _pending = last);
-    }
-
-    /// <summary>
-    /// The names of what an action of a creature throws on a clock in a run of its state: a spray of spit, a cloud of
-    /// bubbles, bombs along a charge. Each game names the things in the order the action throws them, which the dice
-    /// that the games share for the run keep the same (see <see cref="TimedThrows"/>).
-    /// </summary>
-    /// <param name="name">The name of the run, the same in every game.</param>
-    /// <param name="target">The player here that the things go after, or null for no one.</param>
-    public sealed class Series(string name, GameObject? target) {
-        public readonly GameObject? Target = target;
-
-        /// <summary>
-        /// How many things the run named so far.
-        /// </summary>
-        private int _count;
-
-        /// <summary>
-        /// The name of the next thing the run throws.
-        /// </summary>
-        public string NextKey() {
-            return name + "." + (_count++).ToString(CultureInfo.InvariantCulture);
-        }
-    }
-
-    /// <summary>
-    /// The names of what a machine of the room throws in one round of the scene host's (see
-    /// <see cref="ExpectRoundThrow"/>): the number of the host's word for the round, then what it is and how many of
-    /// those it threw before in the round. With no '|' in them, which starts the path of a part (see
-    /// <see cref="Find"/>).
-    /// </summary>
-    /// <param name="sequence">The number of the scene host's word for the round.</param>
-    public sealed class RoundThrows(ulong sequence) {
-        private readonly string _keyStart = "m." + sequence.ToString("x", CultureInfo.InvariantCulture);
-
-        /// <summary>
-        /// How many of each kind of thing it threw in the round, by name.
-        /// </summary>
-        private readonly Dictionary<string, int> _thrown = new();
-
-        /// <summary>
-        /// The name of the next thing of a kind that the machine throws in the round.
-        /// </summary>
-        public string NextKey(string prefabName) {
-            _thrown.TryGetValue(prefabName, out var times);
-            _thrown[prefabName] = times + 1;
-            return $"{_keyStart}/{prefabName}#{times}";
-        }
-    }
-
-    /// <summary>
-    /// Names that wait for the things of one prefab that come out of the pool next.
-    /// </summary>
-    private sealed class Pending(GameObject prefab, GameObject? target, Func<string?> nextKey) {
-        private readonly string _prefabName = prefab.name;
-        public readonly GameObject? Target = target;
-
-        /// <summary>
-        /// Whether a thing coming out of the pool is one of the prefab, rather than something else that comes out of it
-        /// meanwhile. The pool makes its things as copies of the prefab, named after it.
-        /// </summary>
-        public bool Matches(GameObject gameObject) {
-            var name = gameObject.name;
-            return name == _prefabName || name.StartsWith(_prefabName + "(Clone)", StringComparison.Ordinal);
-        }
-
-        /// <summary>
-        /// The next name, or null if there are no more.
-        /// </summary>
-        public string? NextKey() {
-            return nextKey();
-        }
-    }
-
-    /// <summary>
-    /// Does something once it is disposed of.
-    /// </summary>
-    private sealed class Ending(Action end) : IDisposable {
-        private Action? _end = end;
-
-        public void Dispose() {
-            _end?.Invoke();
-            _end = null;
         }
     }
 }
