@@ -50,6 +50,7 @@
         <Compile Include="../SSMP/Game/Client/Entity/Action/FsmReader.RoomValues.cs" Link="FsmReader.RoomValues.cs"/>
         <Compile Include="../SSMP/Game/Client/Save/CreatureReplaySnapshot.cs" Link="CreatureReplaySnapshot.cs"/>
         <Compile Include="../SSMP/Game/Client/Save/CoopSave.CreatureHandoff.cs" Link="CoopSave.CreatureHandoff.cs"/>
+        <Compile Include="../SSMP/Game/Client/Save/CoopSave.WindUp.cs" Link="CoopSave.WindUp.cs"/>
         <Compile Include="../SSMP/Game/Client/Save/CoopSave.CatchProtection.cs" Link="CoopSave.CatchProtection.cs"/>
         <Compile Include="../SSMP/Game/Client/Save/CoopSave.LedRecovery.cs" Link="CoopSave.LedRecovery.cs"/>
         <Compile Include="../SSMP/Game/Client/Save/CoopSave.OwnSilkLooks.cs" Link="CoopSave.OwnSilkLooks.cs"/>
