@@ -83,8 +83,14 @@ internal static class CreatureMotionCheck {
         Require(CreatureMotion.SupersededTravel([(2, leadIn), (1, laterCharge), (1, following)],
                 leadIn, 3f, _ => true).SetEquals([laterCharge]),
             "A new sender's own destination still confirms its completed charge.");
-        Require(CreatureMotion.SupersededTravel([(2, leadIn), (1, laterCharge), (2, following)],
-                leadIn, 3f, _ => true).Count == 0,
+        var unrelated = Step("Turn", "Recover", 44f);
+        unrelated.PlayerId = 1;
+        var returned = following.Copy();
+        returned.PlayerId = 2;
+        Require(CreatureMotion.SupersededTravel([(2, earlier), (2, returned)], earlier, 3f, _ => true)
+                .SetEquals([earlier]) &&
+            CreatureMotion.SupersededTravel([(2, earlier), (1, unrelated), (2, returned)],
+                earlier, 3f, _ => true).Count == 0,
             "Returning to an earlier sender must not reconnect two movement fragments.");
         CheckCatchReplay();
         CheckFlight();
