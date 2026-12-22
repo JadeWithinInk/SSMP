@@ -795,21 +795,24 @@ internal abstract partial class ServerManager {
     private void ProcessPlayerDisconnect(ushort id, NetServerClient? expired = null) {
         var timeout = expired != null;
         bool waiting;
+        object? token;
         ServerPlayerData? playerData;
         ServerUpdateManager[] recipients = [];
         lock (_bossParty) {
-            if (expired != null && _waitingForBoss.TryGetValue(id, out var joining) && joining.Client != expired) return;
-            waiting = _waitingForBoss.Remove(id);
+            waiting = _waitingForBoss.TryGetValue(id, out var joining);
+            if (expired != null && joining != null && joining.Client != expired) return;
+            if (waiting) _waitingForBoss.Remove(id);
             _playerData.TryGetValue(id, out playerData);
+            token = joining?.Client.ConnectionToken ?? playerData?.ConnectionToken;
             if (!waiting && expired != null && playerData?.ConnectionToken != expired.ConnectionToken) return;
             if (!waiting && playerData != null) {
-                if (!timeout && playerData.Disconnecting) return;
+                if (playerData.Disconnecting) return;
                 playerData.Disconnecting = true;
                 recipients = _playerData.Keys.Where(otherId => otherId != id)
                     .Select(_netServer.GetUpdateManagerForClient).OfType<ServerUpdateManager>().ToArray();
             }
         }
-        if (!timeout && !_netServer.OnClientDisconnect(id)) return;
+        if (!timeout && !_netServer.OnClientDisconnect(id, token)) timeout = true;
 
         if (waiting || playerData == null || !_playerData.TryGetValue(id, out var current) || current != playerData) {
             return;

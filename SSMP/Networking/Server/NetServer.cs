@@ -548,13 +548,15 @@ internal class NetServer {
     /// Callback method for when a client disconnects from the server.
     /// </summary>
     /// <param name="id">The ID of the client.</param>
-    public bool OnClientDisconnect(ushort id) {
+    /// <param name="connectionToken">The connection that started leaving, if known.</param>
+    public bool OnClientDisconnect(ushort id, object? connectionToken = null) {
         var transport = _transportServer;
         if (!_clientsById.TryGetValue(id, out var client)) {
-            Logger.Warn($"Handling disconnect from ID {id}, but there's no matching client");
+            if (connectionToken == null) Logger.Warn($"Handling disconnect from ID {id}, but there's no matching client");
             return false;
         }
 
+        if (connectionToken != null && client.ConnectionToken != connectionToken) return false;
         if (!DetachClient(client)) return false;
         CloseClient(client, transport);
         Logger.Info($"Client {id} disconnected");

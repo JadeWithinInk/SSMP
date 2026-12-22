@@ -20,6 +20,7 @@ internal static partial class CoopEventOrderCheck {
         CheckOldConnectionTimeout();
         CheckReopenDuringBroadcast();
         CheckJoinDuringDisconnect();
+        CheckRejoinWhileTimeoutDispatches();
         CheckRepeatedSceneEntries();
         CheckConnectionAndEntryOrder();
         foreach (var legacy in new[] { false, true }) {
@@ -81,6 +82,8 @@ internal static partial class CoopEventOrderCheck {
         NetServerClient.ResetIds();
         using var current = room.Add("current", "arena", true);
         Require(current.Id == previous.Id, "Reopening a lobby must reuse the first player ID in this check.");
+        Require(!room.Network.OnClientDisconnect(previous.Id, previous.ConnectionToken) && room.Network.IsCurrent(current),
+            "A pending close detached the new owner of the ID.");
         var timeouts = 0;
         room.Network.ClientTimeoutEvent += _ => timeouts++;
         var timeout = typeof(NetServer).GetMethod("HandleClientTimeout", BindingFlags.Instance | BindingFlags.NonPublic)!;
@@ -337,6 +340,34 @@ internal static partial class CoopEventOrderCheck {
     }
 
     private enum DisconnectCause { Disconnect, Timeout, Reconnect }
+
+    private static void CheckRejoinWhileTimeoutDispatches() {
+        const BindingFlags Flags = BindingFlags.Instance | BindingFlags.NonPublic;
+        foreach (var legacy in new[] { false, true }) {
+            var room = new HandoffRoom(legacy);
+            using var old = room.Add("runner", "arena", true);
+            using var observer = room.Add("peer", "arena");
+            using var replacement = room.AddLink("runner");
+            Require(typeof(NetServer).GetMethod("DetachClient", Flags)!.Invoke(room.Network, [old]) is true,
+                "Timeout did not detach the previous connection.");
+            var joined = room.Join(replacement);
+            Require(joined.ConnectionResult == ServerConnectionResult.Accepted &&
+                    joined.PlayerInfos.All(player => player.Id != old.Id), "The stale connection blocked a rejoin.");
+            typeof(ServerManager).GetMethod("OnClientTimeout", Flags)!.Invoke(room.Server, [old]);
+            Require(!room.Players.ContainsKey(old.Id) && room.Players[observer.Id].IsSceneHost &&
+                    room.Network.IsCurrent(replacement), "Timeout cleanup lost the successor or new connection.");
+            foreach (var link in new[] { observer, replacement }) {
+                var dispatcher = new PendingDispatcher();
+                var packets = new PacketManager(dispatcher);
+                var left = new List<ClientPlayerDisconnect>();
+                packets.RegisterClientUpdatePacketHandler<ClientPlayerDisconnect>(ClientUpdatePacketId.PlayerDisconnect, left.Add);
+                Flush(link.UpdateManager);
+                room.DispatchReplies(link, packets, dispatcher);
+                Require(link == observer ? left is [{ TimedOut: true } gone] && gone.Id == old.Id : left.Count == 0,
+                    $"Unexpected previous departure count {left.Count} for {link.Id}, new={replacement.Id}, UDP={legacy}.");
+            }
+        }
+    }
 
     private static void CheckJoinDuringDisconnect() {
         var errors = new List<string>();
