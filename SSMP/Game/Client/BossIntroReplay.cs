@@ -19,7 +19,9 @@ internal sealed class BossIntroReplay {
         return true;
     }
 
-    internal static bool RememberTaken(string eventName, List<string> taken, HashSet<string>? missed) {
+    internal static bool RememberTaken(string eventName, List<string> taken, HashSet<string>? missed,
+        bool active = true, bool switching = false) {
+        if (!active || switching) return false;
         missed?.Remove(eventName);
         if (taken.Contains(eventName)) {
             return false;

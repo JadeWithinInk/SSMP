@@ -155,6 +155,31 @@ internal static partial class CoopEventOrderCheck {
                 room.DispatchReplies(c, packets, dispatch);
                 if (wins is not [{ Kind: BossRoomUpdateKind.PartyFinished, SceneName: scene, Visit: 1, VariableName: "victory" }])
                     errors.Add("missing victory");
+                Send(b, client => client.SetCoopSaveUpdate(new CoopSaveUpdate {
+                    Kind = CoopSaveUpdateKind.RescueStoodUp, Key = 7, TargetId = a.Id
+                }));
+                Send(c, client => client.SetCoopSaveUpdate(new CoopSaveUpdate {
+                    Kind = CoopSaveUpdateKind.RescueStoodUp, Key = 107, TargetId = a.Id
+                }));
+                wins.Clear();
+                Flush(a.UpdateManager);
+                room.DispatchReplies(a, packets, dispatch);
+                Require(wins is [
+                        { Kind: BossRoomUpdateKind.PartyStarted, SceneName: scene, Visit: 2, Path: "Boss Scene" },
+                        { Kind: BossRoomUpdateKind.PartyFinished, SceneName: scene, Visit: 2, Path: "Boss Scene", VariableName: "victory" }
+                    ] && wins.All(word => word.Fight == fight),
+                    $"A returning participant missed the prior victory: {string.Join(",", wins.Select(word => word.Kind))}.");
+                Require(production::SSMP.Game.Client.BossPartyCompletion.Confirm(2, fight, ["victory"],
+                    wins[1].Visit, wins[1].Fight, wins[1].VariableName, false) ==
+                    production::SSMP.Game.Client.BossWinConfirmation.Finish, "A recorded victory could not be confirmed.");
+                Send(c, client => client.SetBossRoomUpdate(new BossRoomUpdate {
+                    Kind = BossRoomUpdateKind.PartyFinished, SceneName = scene, Visit = 1, Fight = fight, Path = "Boss Scene"
+                }));
+                Require(party.Waiting, "The returning player was credited before acknowledging victory.");
+                Send(a, client => client.SetBossRoomUpdate(new BossRoomUpdate {
+                    Kind = BossRoomUpdateKind.PartyFinished, SceneName = scene, Visit = 2, Fight = fight, Path = "Boss Scene"
+                }));
+                Require(!party.Waiting, "The returning party finished but the lobby remained closed.");
                 continue;
             }
             Send(b, client => client.SetCoopSaveUpdate(new CoopSaveUpdate {

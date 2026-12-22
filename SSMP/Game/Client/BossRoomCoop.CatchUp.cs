@@ -151,7 +151,7 @@ internal partial class BossRoomCoop {
         }
 
         _missedBossEvents.TryGetValue(fsm, out var missed);
-        if (BossIntroReplay.RememberTaken(eventName, taken, missed) &&
+        if (BossIntroReplay.RememberTaken(eventName, taken, missed, fsm.Active, fsm.IsSwitchingState) &&
             GetBossRoom(fsm) is { } room && _partyStarts.ContainsKey(GetRoomPath(room))) {
             ShareBossEvents(fsm, taken);
         }
@@ -258,7 +258,7 @@ internal partial class BossRoomCoop {
                 continue;
             }
 
-            if (fsm.ActiveState is not { } state || fsm.IsSwitchingState) {
+            if (fsm.ActiveState is not { } state || !fsm.Active || fsm.IsSwitchingState) {
                 continue;
             }
 
@@ -492,7 +492,7 @@ internal partial class BossRoomCoop {
         }
 
         // A state that its own actions already sent on would drop the event, so it is kept for the state it goes to
-        if (self.ActiveState != toState || self.IsSwitchingState) {
+        if (self.ActiveState != toState || !self.Active || self.IsSwitchingState) {
             return;
         }
 
