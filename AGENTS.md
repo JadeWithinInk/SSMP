@@ -56,6 +56,7 @@
 
 ### 回归用例
 
+- 领招者离场用 `--creature-lifecycle` 核对原生读丝事件。整台 FSM 的 `Finished` 和单个状态已经发出 `FINISHED` 是两个条件。复测先到的 `NO SILK` 与掉线后才到的 `FINISHED`，分别让 `Control` 和 `Silk Suck` 先更新。不能重进 `Tick`，也不能把来自兄弟状态机的信号改成本机自发事件。
 - 用 `--creature-lifecycle` 核对直接抓取与关联状态机先后解除保护。侍女在 `Silk Suck.Tick` 才执行 `TakeSilk`，`Spin End` 发送停止事件。测试时让目标在 `Range In` 后、首次 `Tick` 前断开，旁观者另做被本机真正抓住的对照。已转向队友的字段和原本禁用的动作要分别核对。
 - 用 `--creature-lifecycle` 核对接任时的停用、结束、切换、重启和侍女读丝目标，用 `--creature-motion` 核对抓取后多来源回放。三人实测 `Song_04` 时让旁观者在 `Spin Wind Down` 期间收到另一只侍女的步骤，检查收招跟随者与实际扣丝者。按每条消息的发送者和收件人解释目标，名单中找不到的队友可能已掉线。
 - 三人损血取证用 `-p:TraceSceneHandoff=true -- --scene-handoff` 核对发送者、收件人和实际派发，另用常规版核对日志静默。拼刀顿帧也会写 `Took`，统计损血须限定 `CoopHitKind.Object`。进房时同时检查血量快照 25 和状态 9 的血量写回。详见 [交接与血量记录](ProtocolCheck/SceneHandoff.md)。
