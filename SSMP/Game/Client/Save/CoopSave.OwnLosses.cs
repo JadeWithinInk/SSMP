@@ -229,6 +229,7 @@ internal partial class CoopSave {
         }
 
         var word = WordOfHealth(health, OwnSetPart, sets, hp);
+        word.Sequence = OwnCreatures.DeathsOf(health.gameObject);
         Logger.Info(
             $"[Own creatures] {player.Username} is told that '{word.ObjectPath}' has {hp} health here, given " +
             $"anew {sets} time(s)"

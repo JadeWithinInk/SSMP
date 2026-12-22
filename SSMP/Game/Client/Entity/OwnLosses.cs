@@ -173,7 +173,11 @@ internal static class OwnLosses {
 
     internal static bool HasLaterHealth(HealthManager health, ulong death) =>
         Keeps.TryGetValue(health, out var kept) && kept.DeferredDeath is { } waiting &&
-        waiting.Number >= death && unchecked((short) ((kept.ToStart?.Sets ?? kept.Sets) - waiting.Sets)) > 0;
+        waiting.Number == death && unchecked((short) ((kept.ToStart?.Sets ?? kept.Sets) - waiting.Sets)) > 0;
+
+    internal static bool IsEarlierLife(HealthManager health, ulong number) =>
+        number < OwnCreatures.DeathsOf(health.gameObject) ||
+        Keeps.TryGetValue(health, out var kept) && kept.DeferredDeath?.Number > number;
 
     internal static string? StepOf(HealthManager health) =>
         Keeps.TryGetValue(health, out var kept) ? kept.SetStep : null;
@@ -262,9 +266,11 @@ internal static class OwnLosses {
         // What came before the word of a member who comes in is in it
         if (step == null) {
             kept.Owed.RemoveAll(owed => owed.Sets <= sets);
-            step = revival;
+            if (kept.Sets != sets || kept.SetStep != revival || kept.Late != null || kept.ToStart != null) {
+                step = revival;
+            }
         }
-        kept.SetStep = step;
+        kept.SetStep = step ?? revival;
 
         if (health.hasStarted) {
             kept.ToStart = null;

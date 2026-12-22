@@ -2291,7 +2291,7 @@ internal partial class CoopSave {
         // The rocks that a fight lets fall have no health, and never die (see OwnCreatures)
         var hasHealth = creature.TryGetComponent<HealthManager>(out var health);
         if (hasHealth && update.PartCount == OwnToldPart && update.Values.Count > OwnHealthValue &&
-            update.Sequence < OwnCreatures.DeathsOf(creature)) return;
+            OwnLosses.IsEarlierLife(health, update.Sequence)) return;
 
         // One that is not out here yet dies here as it comes out, and one of a wave of an arena once the wave called
         // it out here, which counts it then (see UpdateDeathsOwed): let go of, it came out alive later and fought on
