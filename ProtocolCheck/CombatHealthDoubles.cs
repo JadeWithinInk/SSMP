@@ -6,7 +6,7 @@ using SSMP.Game.Client.Entity;
 using SSMP.Networking.Packet.Data;
 using UnityEngine;
 
-internal sealed class HealthManager {
+internal sealed partial class HealthManager {
     internal HealthManager() => gameObject.Health = this;
     internal int hp;
     internal int initHp { get; set; }

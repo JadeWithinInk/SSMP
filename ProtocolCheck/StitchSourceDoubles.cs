@@ -31,6 +31,8 @@ internal sealed class FireballProjectile;
 namespace UnityEngine {
     internal sealed partial class GameObject {
         internal bool HitstopTarget { get; set; }
+        internal bool Personal { get; set; }
+        internal bool Untracked { get; set; }
         internal bool Frozen { get; set; }
         internal bool Tween { get; set; }
         internal int layer { get; set; }
@@ -42,7 +44,7 @@ namespace UnityEngine {
 namespace SSMP.Game.Client.Entity {
     internal static partial class OwnCreatures {
         internal static Func<GameObject, int>? VisitOf => _ => 1;
-        internal static GameObject? OwningHealth(HealthManager health) => health.gameObject;
+        internal static GameObject? OwningHealth(HealthManager health) => health.gameObject.Untracked ? null : health.gameObject;
         internal static bool FightsCreatures(GameObject creature) => false;
     }
 }
@@ -63,7 +65,7 @@ namespace SSMP.Game.Client.Save {
     using Fsm = HutongGames.PlayMaker.Fsm;
 
     internal static class PersonalPlaces {
-        internal static bool Contains(GameObject creature) => false;
+        internal static bool Contains(GameObject creature) => creature.Personal;
     }
 
     internal partial class CoopHits {

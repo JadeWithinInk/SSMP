@@ -35,6 +35,7 @@ internal static class CombatHealthBaselineCheck {
             FirstLocalHit();
             HandoffBeforeFirstUpdate();
             ThreadStartupCheck.Run();
+            RapidHitCheck.Run();
         } finally {
             OwnCreatures.Summons.Clear();
             OwnCreatures.ClearDeaths();
