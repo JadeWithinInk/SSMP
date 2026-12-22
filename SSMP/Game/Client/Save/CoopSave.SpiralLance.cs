@@ -75,8 +75,11 @@ internal partial class CoopSave {
     private void ShowLanceContact(ComboEffect fx, ComboShow show, int previousSteps, float latency) {
         var state = show.Lance;
         if (state.Pass is { } spot && latency < .225f) fx.View.LanceHit(ComboVector(spot), latency);
-        if (state.Steps != 4 || previousSteps == 4 || latency + state.Age - state.Pulse > .12f ||
-            Time.time < _nextImpactShake) return;
+        if (state.Steps != 4 || previousSteps == 4 || latency + state.Age - state.Pulse > .12f) return;
+        var origin = ComboVector(SpiralLance.Origin(show.A, show.B));
+        var direction = (ComboVector(show.D) - origin).normalized;
+        SilkComboView.PlayLanceBreak(origin + direction * state.Pin);
+        if (Time.time < _nextImpactShake) return;
         _nextImpactShake = Time.time + .15f;
         try {
             var shake = GameCameras.SilentInstance?.cameraShakeFSM;

@@ -1044,6 +1044,21 @@ internal static class SilkComboCheck {
         var second = first.Strike(.25f, 12f);
         var third = second.Strike(.30f, 12f);
         var fourth = third.Strike(.35f, 12f);
+        Require(state.PlaybackStartAge(0f) == 0f && state.PlaybackStartAge(.005f) == -.005f &&
+            first.PlaybackStartAge(.1f) == first.Age + .1f, "Lance playback shifted the host or a drill in progress.");
+        foreach (var lag in new[] { .05f, .1f, .2f, .3f }) {
+            var initial = state.PlaybackStartAge(lag);
+            var contact = state.Strike(.2075f, 11.9224f);
+            var before = SpiralLance.Sample(initial + .20583f, 19.82f, state);
+            Require(before.Tip <= contact.Pin, $"A {lag}s late launch crossed its drill target before confirmation.");
+            foreach (var stage in new[] { first, second, third, fourth }) {
+                var displayed = MathF.Max(stage.Age, initial + stage.Pulse + .015f);
+                Require(displayed - stage.Pulse < .048f, "A drill blade expired before the first confirmed frame.");
+            }
+            Require((state with { Locked = false }).PlaybackStartAge(lag) == lag &&
+                fourth.PlaybackStartAge(lag) == fourth.Age + lag,
+                "An empty throw or an in-flight snapshot replayed the entire launch.");
+        }
         Require(first.Steps == 1 && !first.Due(.249f) && first.Due(.25f) && first.Strike(.21f, 11) == first &&
             fourth.Steps == 4 && !fourth.Drilling && fourth.Strike(.5f, 11) == fourth &&
             !third.Follows(fourth) && fourth.Follows(first) && !first.Follows(second),

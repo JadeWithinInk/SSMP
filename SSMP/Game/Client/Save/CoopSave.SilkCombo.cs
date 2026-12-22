@@ -286,8 +286,8 @@ internal partial class CoopSave {
             if (Time.time - started >= show.Duration) return;
         }
         if (show.Form == ComboForm.Lance && show.Phase == ComboPhase.Live) {
-            started -= show.Lance.Age;
-            if (Time.time - started >= show.Duration) return;
+            if (latency + show.Lance.Age >= show.Duration) return;
+            started = Time.time - show.Lance.PlaybackStartAge(latency);
         }
         if (show.Form == ComboForm.RuneSurge && show.Phase == ComboPhase.Live) {
             started -= show.C.X;

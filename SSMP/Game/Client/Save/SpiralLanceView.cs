@@ -8,6 +8,18 @@ namespace SSMP.Game.Client.Save;
 internal sealed partial class SilkComboView {
     private SpiralLanceView? _lance;
 
+    internal static void PlayLanceBreak(Vector2 contact) {
+        try {
+            var sound = GlobalSettings.Effects.NailClashParrySound;
+            if (sound.Clip == null) return;
+            sound.PitchMin = sound.PitchMax = .92f;
+            sound.Volume *= .46f;
+            sound.SpawnAndPlayOneShot(contact);
+        } catch (System.Exception error) {
+            SSMP.Logging.Logger.Warn($"Lance breakthrough sound unavailable: {error.Message}");
+        }
+    }
+
     internal void LanceHit(Vector2 point, float elapsed) {
         if (_failed || elapsed >= SpiralLanceView.HitLife) return;
         _lance ??= new SpiralLanceView(this);
