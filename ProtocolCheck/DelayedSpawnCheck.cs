@@ -81,11 +81,12 @@ namespace ProtocolCheck {
         }
 
         private static void CheckAttackBatches() {
-            var game = new AttackCheck.MemberGame(17);
+            var game = new AttackCheck.MemberGame();
             var visit = new AttackCheck.BatchCoverage();
-            if (!game.Take(1, .1f, 20) || game.Take(1, -.2f, 300) ||
-                game.ClockReadings.Count != 1 || game.Offset != .1f || game.RoundTrip != 20) {
-                throw new InvalidOperationException("A repeated batch must not qualify or move the shared clock.");
+            if (!game.Take(17, 1, 0, .1f, 20) || game.Take(17, 1, 0, .2f, 300) ||
+                game.Diagnostic.Ready || game.Diagnostic.Offset != .1f || game.Diagnostic.RoundTrip != 20 ||
+                !game.Combat.Ready || game.Combat.RoundTrip != 300) {
+                throw new InvalidOperationException("Diagnostic duplicates cannot change combat's arrival sampling.");
             }
 
             visit.Record(0, 1, 0);
@@ -96,8 +97,15 @@ namespace ProtocolCheck {
                 throw new InvalidOperationException("Leave local attacks near a missing batch available for pairing.");
             }
 
-            if (!game.Take(3, .2f, 40) || !game.Take(2, 1.2f, 30) || game.Take(2, 2, 90) ||
-                game.RoundTrip != 40 || game.Offset != .1f) {
+            if (!game.Take(17, 3, 2, .2f, 40) || !game.MissingBefore(3, 1.9f, .62f, 0) ||
+                !game.MissingBefore(3, 2.4f, .62f, 0) || game.MissingBefore(3, 2.8f, .62f, 0) ||
+                !game.MissingBefore(3, 2.4f, .62f, 2.1f) || game.MissingBefore(3, 2.4f, .62f, 2.11f) ||
+                game.MissingBefore(1, .45f, .62f, 0)) {
+                throw new InvalidOperationException("Batch 3 must not claim a candidate still available to batch 2.");
+            }
+            if (!game.Take(17, 2, 1, 1.2f, 30) || game.Take(17, 2, 1, 2, 90) ||
+                game.MissingBefore(3, 1.9f, .62f, 0) || game.Diagnostic.RoundTrip != 40 ||
+                game.Combat.RoundTrip != 90 || game.Diagnostic.Offset != .1f) {
                 throw new InvalidOperationException("A late batch counts once without replacing the newest RTT.");
             }
             visit.Record(1, 2, 0);
@@ -109,20 +117,34 @@ namespace ProtocolCheck {
             next.Record(2, 3, 0);
             next.Record(0, 1, 0);
             next.Record(1, 2, 1);
-            if (next.Covers(1.5f, .6f) || next.Covers(.5f, .6f) || next.Dropped != 1 || game.Take(3, 0, 0)) {
+            if (next.Covers(1.5f, .6f) || next.Covers(.5f, .6f) || next.Dropped != 1 || game.Take(17, 3, 2, 0, 0)) {
                 throw new InvalidOperationException("A new visit has fresh coverage, but cannot replay old batches.");
             }
 
             game.Names[1] = "Spike";
-            if (!game.ChangeRun(18) || game.Names.Count != 0 || !game.Take(1, 2, 50) || game.ChangeRun(17) ||
-                game.RunId != 18 || game.Offset != 2 || game.ClockReadings.Count != 1) {
+            if (!game.Take(18, 1, 0, 2, 50) || game.Names.Count != 0 || game.Take(17, 4, 3, 0, 10) ||
+                game.Diagnostic.RunId != 18 || game.Diagnostic.Offset != 2 || game.Diagnostic.Ready ||
+                game.Combat.RunId != 17 || game.Combat.Ready) {
                 throw new InvalidOperationException("A new run restarts the sequence and clock only once.");
             }
-            var wrap = new AttackCheck.MemberGame(19);
-            if (!wrap.Take(uint.MaxValue - 1, .2f, 20) || !wrap.Take(0, .3f, 30) ||
-                !wrap.Take(uint.MaxValue, .4f, 40) || wrap.Take(uint.MaxValue, 0, 0) ||
-                wrap.Take(uint.MaxValue - 63, 0, 0) || wrap.RoundTrip != 30 || wrap.Offset != .2f) {
+            var wrap = new AttackCheck.MemberGame();
+            if (!wrap.Take(19, uint.MaxValue - 1, 0, .2f, 20) || !wrap.Take(19, 0, 2, .3f, 30) ||
+                !wrap.MissingBefore(0, 2.4f, .62f, 0) || !wrap.Take(19, uint.MaxValue, 1, .4f, 40) ||
+                wrap.MissingBefore(0, 2.4f, .62f, 0) || wrap.Take(19, uint.MaxValue, 1, 0, 0) ||
+                wrap.Take(19, uint.MaxValue - 63, 0, 0, 0) || wrap.Diagnostic.RoundTrip != 30 ||
+                wrap.Diagnostic.Offset != .2f) {
                 throw new InvalidOperationException("Sequence wrap must preserve the recent batches and the clock.");
+            }
+            var late = new AttackCheck.MemberGame();
+            late.Take(20, 1, 0, 2.3f, 10);
+            if (late.Diagnostic.Ready) {
+                throw new InvalidOperationException("A single delayed arrival must not settle the new visit.");
+            }
+            late.Take(20, 4, 3, .3f, 10);
+            if (!late.Diagnostic.Ready || !late.Diagnostic.BeforeVisit(.95f, 3) ||
+                late.Diagnostic.BeforeVisit(2.7f, 3) || AttackCheck.WindowKept(2.7f, .62f, 22.3f) ||
+                !AttackCheck.WindowKept(2.625f, .625f, 22)) {
+                throw new InvalidOperationException("Recheck the visit and retention boundaries before reporting.");
             }
             if (!AttackCheck.LagSummary(0, 0).Contains("unknown") || AttackCheck.LagSummary(0, 0).Contains("0 ms") ||
                 !AttackCheck.LagSummary(1, 0).Contains("0 ms")) {

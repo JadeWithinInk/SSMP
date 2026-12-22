@@ -186,6 +186,7 @@ internal class CoopAttackCheck {
     /// The things that came up here, in the order they came up.
     /// </summary>
     private readonly List<Appearance> _here = [];
+    private readonly HashSet<Appearance> _deferred = [];
 
     /// <summary>
     /// The things that came up here since the last word.
@@ -226,11 +227,11 @@ internal class CoopAttackCheck {
     internal uint RunId => _runId;
 
     internal float? ClashClockOffset(ushort player, uint run) {
-        if (!_memberGames.TryGetValue(player, out var game) || game.RunId != run || game.ClockReadings.Count < 2) {
+        if (!_memberGames.TryGetValue(player, out var game) || game.Combat.RunId != run || !game.Combat.Ready) {
             return null;
         }
-        var roundTrip = (_netClient.UpdateManager.AverageRtt + game.RoundTrip) / 1000f;
-        return roundTrip > 0f && roundTrip <= MaxRoundTrip ? game.Offset - roundTrip * 0.5f : null;
+        var roundTrip = (_netClient.UpdateManager.AverageRtt + game.Combat.RoundTrip) / 1000f;
+        return roundTrip > 0f && roundTrip <= MaxRoundTrip ? game.Combat.Offset - roundTrip * 0.5f : null;
     }
 
     /// <summary>
@@ -774,17 +775,16 @@ internal class CoopAttackCheck {
             var roundTrip = reader.ReadUInt16();
 
             if (!_memberGames.TryGetValue(update.PlayerId, out var game)) {
-                _memberGames[update.PlayerId] = game = new MemberGame(runId);
-            } else if (game.RunId != runId) {
-                if (!game.ChangeRun(runId)) {
-                    return;
-                }
-                _partners.Remove(update.PlayerId);
-                _otherScenes.Remove(update.PlayerId);
+                _memberGames[update.PlayerId] = game = new MemberGame();
             }
 
-            if (!game.Take(seq, Time.unscaledTime - sentAt, roundTrip)) {
+            var previousRun = game.Diagnostic.RunId;
+            if (!game.Take(runId, seq, start, Time.unscaledTime - sentAt, roundTrip)) {
                 return;
+            }
+            if (previousRun != runId) {
+                _partners.Remove(update.PlayerId);
+                _otherScenes.Remove(update.PlayerId);
             }
 
             var names = reader.ReadUInt16();
@@ -793,7 +793,7 @@ internal class CoopAttackCheck {
                 game.Names[hash] = reader.ReadString();
             }
 
-            if (_visitScene == null || sentAt + game.Offset < _visitStart) {
+            if (_visitScene == null || sentAt + game.Diagnostic.Offset < _visitStart) {
                 return;
             }
 
@@ -807,12 +807,16 @@ internal class CoopAttackCheck {
             }
 
             var count = reader.ReadUInt16();
+            var insert = partner.Theirs.Count;
+            while (insert > 0 && partner.Theirs[insert - 1].Time > start) {
+                insert--;
+            }
             for (var i = 0; i < count; i++) {
                 var pairHash = reader.ReadUInt32();
                 var nameHash = reader.ReadUInt32();
                 var time = start + reader.ReadUInt16() / 1000f;
                 var place = new Vector2(FromShort(reader.ReadInt16()), FromShort(reader.ReadInt16()));
-                partner.Theirs.Add(new TheirAppearance(pairHash, nameHash, time, place));
+                partner.Theirs.Insert(insert++, new TheirAppearance(pairHash, nameHash, time, place, seq));
                 partner.Count++;
             }
             partner.Coverage.Record(start, sentAt, dropped);
@@ -845,7 +849,7 @@ internal class CoopAttackCheck {
     /// back, which is nothing for the game that runs it.
     /// </summary>
     private float WindowWith(Partner partner) {
-        var roundTrip = (_netClient.UpdateManager.AverageRtt + partner.Game.RoundTrip) / 1000f;
+        var roundTrip = (_netClient.UpdateManager.AverageRtt + partner.Game.Diagnostic.RoundTrip) / 1000f;
         return BaseWindow + Mathf.Min(roundTrip, MaxRoundTrip);
     }
 
@@ -855,15 +859,25 @@ internal class CoopAttackCheck {
     /// have it is written to the log.
     /// </summary>
     private void Judge(float now) {
+        _here.RemoveAll(ours => ours.Time < now - KeepTime);
         foreach (var pair in _partners) {
             var partner = pair.Value;
+            partner.Theirs.RemoveAll(theirs => {
+                if (!theirs.Done && partner.Game.Diagnostic.BeforeVisit(theirs.Time, _visitStart)) {
+                    partner.Count--;
+                    return true;
+                }
+                return theirs.Time + partner.Offset < now - KeepTime;
+            });
+            if (!partner.Game.Diagnostic.Ready) {
+                continue;
+            }
             var window = WindowWith(partner);
+            _deferred.Clear();
             JudgeTheirs(pair.Key, partner, now, window);
             JudgeOurs(pair.Key, partner, now, window);
-            partner.Theirs.RemoveAll(theirs => theirs.Done && theirs.Time + partner.Offset < now - KeepTime);
         }
-
-        _here.RemoveAll(ours => ours.Time < now - KeepTime);
+        _deferred.Clear();
     }
 
     /// <summary>
@@ -879,13 +893,13 @@ internal class CoopAttackCheck {
 
             var at = theirs.Time + partner.Offset;
             if (now < at + window + JudgeInterval) {
-                continue;
+                break;
             }
 
-            theirs.Done = true;
             var expected = at + partner.Lag;
             Appearance? found = null;
             var nearest = float.MaxValue;
+            var waiting = false;
             for (var i = FirstHereFrom(at - window); i < _here.Count; i++) {
                 var ours = _here[i];
                 if (ours.Time > at + window) {
@@ -893,6 +907,17 @@ internal class CoopAttackCheck {
                 }
 
                 if (ours.PairHash != theirs.PairHash || ours.IsDoneFor(id)) continue;
+                if (found == null && !waiting) {
+                    waiting = theirs.DeferredFrom < now - KeepTime || _deferred.Contains(ours) ||
+                              partner.Game.MissingBefore(theirs.Batch, ours.Time, window, _visitStart);
+                    if (waiting) {
+                        theirs.DeferredFrom = System.Math.Min(theirs.DeferredFrom, ours.Time);
+                    }
+                }
+                if (waiting) {
+                    _deferred.Add(ours);
+                    continue;
+                }
                 var score = DelayedSpawn.PairScore(_visitScene, ours.Name, System.Math.Abs(ours.Time - expected),
                     ours.Place.x - theirs.Place.x, PlaceTolerance);
                 if (score < nearest) {
@@ -901,6 +926,10 @@ internal class CoopAttackCheck {
                 }
             }
 
+            if (waiting) {
+                continue;
+            }
+            theirs.Done = true;
             if (found != null) {
                 found.SetDoneFor(id);
                 partner.Matched++;
@@ -913,7 +942,7 @@ internal class CoopAttackCheck {
                 continue;
             }
 
-            if (at >= _visitStart + window && at - window >= now - KeepTime && !IsInGap(_ownGaps, at, window) &&
+            if (at >= _visitStart + window && WindowKept(at, window, now) && !IsInGap(_ownGaps, at, window) &&
                 !(_dropped > 0 && at >= _batchStart - window)) {
                 OnOnlyThere(id, partner, theirs, at);
             }
@@ -953,12 +982,15 @@ internal class CoopAttackCheck {
                 break;
             }
 
-            if (partner.Coverage.Covers(ours.Time, window, partner.Offset)) {
+            if (WindowKept(ours.Time, window, now) && !_deferred.Contains(ours) &&
+                partner.Coverage.Covers(ours.Time, window, partner.Offset)) {
                 ours.SetDoneFor(id);
                 OnOnlyHere(id, partner, ours);
             }
         }
     }
+
+    internal static bool WindowKept(float at, float window, float now) => at - window >= now - KeepTime;
 
     /// <summary>
     /// Whether a time falls in one of the times that a game's words did not cover in full, by that game's clock.
@@ -1310,7 +1342,10 @@ internal class CoopAttackCheck {
     /// <summary>
     /// A thing that came up in the game of a member.
     /// </summary>
-    private sealed class TheirAppearance(uint pairHash, uint nameHash, float time, Vector2 place) : ISeen {
+    private sealed class TheirAppearance(uint pairHash, uint nameHash, float time, Vector2 place, uint batch) : ISeen {
+        public uint Batch { get; } = batch;
+        public float DeferredFrom { get; set; } = float.MaxValue;
+
         /// <inheritdoc />
         public uint PairHash { get; } = pairHash;
 
@@ -1344,28 +1379,10 @@ internal class CoopAttackCheck {
         public float Farthest;
     }
 
-    /// <summary>
-    /// What is known of the game of a member beyond a visit, for as long as that run of it lasts.
-    /// </summary>
-    internal sealed class MemberGame(uint runId) {
-        private readonly HashSet<uint> _retiredRuns = [];
-        private uint _latest;
-        private ulong _seen;
-
-        /// <summary>
-        /// The number that the run of the member's game puts on its words.
-        /// </summary>
-        public uint RunId { get; private set; } = runId;
-
-        /// <summary>
-        /// The text of its names, by their hashes.
-        /// </summary>
-        public Dictionary<uint, string> Names { get; } = new();
-
-        /// <summary>
-        /// The last readings of what the clock of this game is ahead of the member's by, with the time on the way.
-        /// </summary>
-        public Queue<float> ClockReadings { get; } = new();
+    internal sealed class MemberClock {
+        private readonly Queue<float> _readings = new();
+        public bool Ready => _readings.Count >= 2;
+        public uint RunId { get; private set; }
 
         /// <summary>
         /// What the clock of this game is ahead of the member's by, as a word took the least time on the way.
@@ -1377,38 +1394,72 @@ internal class CoopAttackCheck {
         /// </summary>
         public int RoundTrip { get; private set; }
 
-        public bool ChangeRun(uint run) {
-            if (run == RunId || _retiredRuns.Contains(run)) {
-                return false;
-            }
-            _retiredRuns.Add(RunId);
-            RunId = run;
-            Names.Clear();
-            ClockReadings.Clear();
-            _seen = 0;
-            return true;
-        }
+        public bool BeforeVisit(float time, float visitStart) => Ready && time + Offset < visitStart;
 
-        public bool Take(uint seq, float reading, int roundTrip) {
-            const int width = sizeof(ulong) * 8;
-            var advance = _seen == 0 ? width : unchecked((int) (seq - _latest));
+        public void Sample(uint run, float reading, int roundTrip) {
+            if (RunId != run) {
+                RunId = run;
+                _readings.Clear();
+            }
+            RoundTrip = roundTrip;
+            _readings.Enqueue(reading);
+            if (_readings.Count > ClockReadings) {
+                _readings.Dequeue();
+            }
+            Offset = _readings.Min();
+        }
+    }
+
+    internal sealed class MemberGame {
+        private const int Width = sizeof(ulong) * 8;
+        private readonly HashSet<uint> _retiredRuns = [];
+        private readonly float[] _starts = new float[Width];
+        private uint _latest;
+        private ulong _seen;
+
+        public MemberClock Combat { get; } = new();
+        public MemberClock Diagnostic { get; } = new();
+        public Dictionary<uint, string> Names { get; } = new();
+
+        public bool Take(uint run, uint seq, float start, float reading, int roundTrip) {
+            Combat.Sample(run, reading, roundTrip);
+            if (_seen != 0 && Diagnostic.RunId != run) {
+                if (_retiredRuns.Contains(run)) {
+                    return false;
+                }
+                _retiredRuns.Add(Diagnostic.RunId);
+                Names.Clear();
+                _seen = 0;
+            }
+            var advance = _seen == 0 ? Width : unchecked((int) (seq - _latest));
             if (advance > 0) {
-                _seen = (advance < width ? _seen << advance : 0) | 1;
+                _seen = (advance < Width ? _seen << advance : 0) | 1;
                 _latest = seq;
-                RoundTrip = roundTrip;
             } else {
-                if (advance <= -width || (_seen & (1UL << -advance)) != 0) {
+                if (advance <= -Width || (_seen & (1UL << -advance)) != 0) {
                     return false;
                 }
                 _seen |= 1UL << -advance;
+                roundTrip = Diagnostic.RoundTrip;
             }
 
-            ClockReadings.Enqueue(reading);
-            if (ClockReadings.Count > CoopAttackCheck.ClockReadings) {
-                ClockReadings.Dequeue();
-            }
-            Offset = ClockReadings.Min();
+            _starts[seq % Width] = start;
+            Diagnostic.Sample(run, reading, roundTrip);
             return true;
+        }
+
+        public bool MissingBefore(uint batch, float here, float window, float visitStart) {
+            for (var age = unchecked(_latest - batch); age < Width; age++, batch--) {
+                var history = _seen >> (int) age;
+                if ((history & 1) == 0) {
+                    return batch != 0 || history != 0;
+                }
+                var start = _starts[batch % Width] + Diagnostic.Offset;
+                if (start < visitStart || start + window < here) {
+                    break;
+                }
+            }
+            return false;
         }
     }
 
@@ -1461,7 +1512,7 @@ internal class CoopAttackCheck {
         /// <summary>
         /// What the clock of this game is ahead of the member's by.
         /// </summary>
-        public float Offset => Game.Offset;
+        public float Offset => Game.Diagnostic.Offset;
 
         public BatchCoverage Coverage { get; } = new();
 
