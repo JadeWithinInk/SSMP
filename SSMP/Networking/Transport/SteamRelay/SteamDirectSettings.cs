@@ -12,10 +12,12 @@ internal static class SteamDirectSettings {
 
     internal static bool AcceptDirect => _acceptDirect.Value;
 
+    internal static int? Port => _port.Value is > 0 and <= 65535 ? _port.Value : null;
+
     internal static int? HostPort {
         get {
             if (!_offerDirect.Value) return null;
-            if (_port.Value is > 0 and <= 65535) return _port.Value;
+            if (Port is { } port) return port;
             Logger.Warn("Steam UDP: invalid UDP port; using Steam relay");
             return null;
         }
@@ -26,7 +28,7 @@ internal static class SteamDirectSettings {
             "Steam Direct", "OfferDirect", true, "Discover a public UDP endpoint and offer direct play when hosting a Steam room."
         );
         _port = config.Bind(
-            "Steam Direct", "UdpPort", 26960, "UDP listening port for Steam rooms. Forward this port to this computer if needed."
+            "Steam Direct", "UdpPort", 26960, "UDP listening port for Steam rooms, also tried first when joining one. Forward this port to this computer if needed."
         );
         _acceptDirect = config.Bind(
             "Steam Direct", "AcceptDirect", true, "Try an encrypted direct UDP path when joining a Steam room."

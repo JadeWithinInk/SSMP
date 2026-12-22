@@ -72,6 +72,8 @@ internal static class Program {
         ("--steam-direct-health", SteamDirectHealthCheck.Run),
         ("--steam-direct-protocol", SteamDirectProtocolCheck.Run),
         ("--steam-direct-candidates", SteamDirectCandidatesCheck.Run),
+        ("--room-clocks", RoomClockCheck.Run),
+        ("--steam-direct-punch", SteamDirectPunchCheck.Run),
         ("--steam-direct-retry", SteamDirectRetryCheck.Run),
         ("--udp-ack-window", ReceivedSequenceWindowCheck.Run),
         ("--sequence-history", SequenceHistoryCheck.Run),

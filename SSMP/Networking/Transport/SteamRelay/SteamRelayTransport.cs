@@ -146,7 +146,7 @@ internal sealed class SteamRelayTransport : IReliableTransport, ISessionStateTra
             _loopbackChannel.RegisterClient(this);
         } else {
             if (SteamDirectSettings.AcceptDirect) {
-                _direct = new SteamDirectGuest(steamId, ReceiveDirectGame);
+                _direct = new SteamDirectGuest(steamId, ReceiveDirectGame, SteamDirectSettings.Port);
             }
 
             // A game that this one hosted until a moment ago may have left the session with them open for its last

@@ -1840,7 +1840,10 @@ internal partial class CoopSave {
         var fought = FoughtBy(fsm);
         var worked = fsm.ActiveState is { } state
             ? ToldValues.Of(
-                fsm, WorkedWith(state).Concat(setOnIt ?? []).Concat(fought).Distinct(), fought,
+                fsm,
+                WorkedWith(state).Concat(ToldValues.PlayerPicksUsedIn(fsm, state, PicksByPlayer))
+                    .Concat(setOnIt ?? []).Concat(fought).Distinct(),
+                fought,
                 waitedFor ? PiecesPutBy(state, machine.gameObject) : null
             )
             : ToldValues.None;
@@ -2864,7 +2867,8 @@ internal partial class CoopSave {
 
             var leftThere = update.PartnerKey.Length > 0 ? update.PartnerKey : update.LeftThere;
             if (ToldValues.InheritedTargetsAt(fsm, leftThere, update.StateName,
-                    newest && update.PartCount != OwnToldPart, LooksAtPlayersAtTimes) is { Count: > 0 } targets) {
+                    newest && update.PartCount != OwnToldPart, LooksAtPlayersAtTimes, PicksByPlayer)
+                is { Count: > 0 } targets) {
                 using var reader = new BinaryReader(new MemoryStream(update.Bytes));
                 ToldValues.Read(reader).ApplyTo(fsm, targets);
             }
@@ -4101,6 +4105,12 @@ internal partial class CoopSave {
     /// </summary>
     private static bool LooksAtPlayersAtTimes(FsmStateAction action) =>
         action.State is { } state && LooksAtPlayersIn(state, action);
+
+    /// <summary>
+    /// Whether an action picks the thing in a range that is nearest to a player (see ToldValues.PlayerPicksUsedIn).
+    /// </summary>
+    private static bool PicksByPlayer(FsmStateAction action) =>
+        action.GetType().Name == FightPickActionType && GamePatcher.LooksAtAPlayerByMake(action);
 
     private static bool LooksAtPlayersIn(FsmState state, FsmStateAction action) {
         var looks = Entity.Action.ActionRegistry.TargetedWherePlayerActionTypes.Contains(action.GetType().Name) &&
