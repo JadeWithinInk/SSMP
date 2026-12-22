@@ -1,8 +1,6 @@
 using System;
 using System.Collections.Generic;
-using System.Globalization;
 using System.Reflection;
-using System.Runtime.CompilerServices;
 using HutongGames.PlayMaker;
 using HutongGames.PlayMaker.Actions;
 using Mono.Cecil;
@@ -24,7 +22,7 @@ namespace SSMP.Game.Client.Save;
 /// thrown. So the games throw the same things the same way, named alike (see <see cref="ThrownThings"/>). What a
 /// machine of the room throws in a round of the scene host's is named after the round.
 /// </summary>
-internal static class TimedThrows {
+internal static partial class TimedThrows {
     /// <summary>
     /// The kinds of actions that throw or spawn things on a clock while their state lasts.
     /// </summary>
@@ -39,16 +37,6 @@ internal static class TimedThrows {
     /// The hooks on the updates of those actions, kept for as long as the game runs.
     /// </summary>
     private static readonly List<IDisposable> Hooks = [];
-
-    /// <summary>
-    /// The runs of those actions that roll from a seed, by action.
-    /// </summary>
-    private static readonly ConditionalWeakTable<FsmStateAction, Run> Runs = new();
-
-    /// <summary>
-    /// The action whose update runs now, whose rolls and spawns belong to its run.
-    /// </summary>
-    private static FsmStateAction? _action;
 
     /// <summary>
     /// Hooks the updates of the actions that throw on a clock: what they roll comes from the seed of their run, and
@@ -120,52 +108,6 @@ internal static class TimedThrows {
     }
 
     /// <summary>
-    /// Hook for the update of an action that throws on a clock, which has its rolls and spawns go to its run.
-    /// </summary>
-    private static void OnUpdate(Action<FsmStateAction> orig, FsmStateAction self) {
-        GiveRun(self);
-        var last = _action;
-        _action = self;
-        try {
-            orig(self);
-        } finally {
-            _action = last;
-        }
-    }
-
-    /// <summary>
-    /// Gives an action of something that rolls the same in every game a run of its own for each visit of its state, as
-    /// it first updates in it, which rolls from a seed that every game makes alike (see SharedDice.NextSeedByName and
-    /// SharedDice.NextOwnRunSeed). Each game threw the rocks that the fields of the boss at the end of the second act
-    /// let fall with its own dice, and they came down up to 30 units apart in the two games (the user's log of 11-21,
-    /// 21:51:23 to 21:51:34).
-    /// </summary>
-    private static void GiveRun(FsmStateAction action) {
-        var visit = action.State.RealStartTime;
-        if (Runs.TryGetValue(action, out var run) && run.Visit.Equals(visit)) {
-            return;
-        }
-
-        if (SharedDice.NextSeedByName(action) is { } seed) {
-            Runs.Remove(action);
-            Runs.Add(action, new Run(seed, null, visit));
-            return;
-        }
-
-        // A creature that every game runs by itself, or a part of it, names what it throws after the run, each game
-        // its own
-        if (SharedDice.NextOwnRunSeed(action) is { } ownSeed) {
-            var creature = Entity.OwnCreatures.Owning(action.Fsm.GameObject);
-            var names = new ThrownThings.Series(
-                "o." + ownSeed.ToString("x8", CultureInfo.InvariantCulture),
-                creature != null ? GamePatcher.TargetOf(creature) : null
-            );
-            Runs.Remove(action);
-            Runs.Add(action, new Run(ownSeed, names, visit));
-        }
-    }
-
-    /// <summary>
     /// A roll of the action whose update runs now, with the dice of its run, or with the game's own dice if it has
     /// none.
     /// </summary>
@@ -230,7 +172,7 @@ internal static class TimedThrows {
     /// A run of an action that throws on a clock, from its state's beginning to its end: the dice it rolls with, the
     /// names of what it throws, or null if it throws nothing that is named, and when the visit of the state began.
     /// </summary>
-    private sealed class Run(int seed, ThrownThings.Series? names, float visit) {
+    private sealed partial class Run(int seed, ThrownThings.Series? names, float visit) {
         /// <summary>
         /// The dice of the run, as they are after its rolls so far.
         /// </summary>

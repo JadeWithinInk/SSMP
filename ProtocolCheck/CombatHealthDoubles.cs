@@ -68,7 +68,7 @@ namespace SSMP.Game.Client.Entity {
 }
 
 namespace SSMP.Game.Client.Save {
-    internal static class ThrownThings {
+    internal static partial class ThrownThings {
         internal static bool IsThrown(GameObject creature) => creature.Thrown;
         internal const ushort NoPlayer = production::SSMP.Game.Client.Save.ThrownThings.NoPlayer;
         internal const ushort ThrowersPlayer = production::SSMP.Game.Client.Save.ThrownThings.ThrowersPlayer;

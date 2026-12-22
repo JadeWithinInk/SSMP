@@ -55,7 +55,7 @@ namespace SSMP.Game.Client.Save {
     internal static class CreatureMotion {
         internal static bool IsStand(string state) => Motion.IsStand(state);
     }
-    internal static class SharedDice {
+    internal static partial class SharedDice {
         internal static List<int> RollCounts(GameObject creature) => creature.RunRolls;
         internal static bool SameRollsOf(Fsm fsm, List<int> here, List<int> there) =>
             production::SSMP.Game.Client.Save.FsmRollCounts.SameOwned([5], here, there);
