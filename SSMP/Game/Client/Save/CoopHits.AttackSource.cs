@@ -5,7 +5,9 @@ using UnityEngine;
 namespace SSMP.Game.Client.Save;
 
 internal partial class CoopHits {
-    private static bool OnDoDamage(
+    internal Action<DamageEnemies, GameObject>? TrackNail { private get; set; }
+
+    private bool OnDoDamage(
         Func<DamageEnemies, GameObject, bool, bool> orig,
         DamageEnemies self,
         GameObject target,
@@ -20,6 +22,7 @@ internal partial class CoopHits {
             return DoRemoteDamage(orig, self, target, isFirstHit, hero);
         }
 
+        TrackNail?.Invoke(self, target);
         if (self.started || self.sourceIsHero || !self.transform.IsChildOf(hero.transform)) {
             return orig(self, target, isFirstHit);
         }

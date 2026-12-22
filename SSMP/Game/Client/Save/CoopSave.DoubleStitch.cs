@@ -9,7 +9,8 @@ using Point = System.Numerics.Vector2;
 namespace SSMP.Game.Client.Save;
 
 internal partial class CoopSave {
-    private readonly record struct PaleBlade(DamageEnemies Blade, Rigidbody2D Body, ulong Serial, int Index, float Until);
+    private readonly record struct PaleBlade(DamageEnemies Blade, Rigidbody2D Body, ulong Serial, int Index, float Until,
+        NailApproach Approach = default);
     private readonly List<PaleBlade> _paleBlades = [];
     private readonly NailInbox<HealthManager> _nailInbox = new();
 
@@ -36,19 +37,39 @@ internal partial class CoopSave {
         PublishCombo(input with { Nails = found }, link);
     }
 
+    internal void TrackNail(DamageEnemies attack, GameObject target) {
+        if (_paleBlades.Count == 0 || target == null) return;
+        try {
+            for (var i = 0; i < _paleBlades.Count; i++) {
+                var nail = _paleBlades[i];
+                if (nail.Blade != attack || nail.Body == null || Time.unscaledTime > nail.Until) continue;
+                var direction = nail.Body.linearVelocity.normalized;
+                if (direction.sqrMagnitude >= .99f && target.GetComponentInParent<HealthManager>() is { } part) {
+                    _paleBlades[i] = nail with {
+                        Approach = new(part.GetInstanceID(), Time.frameCount, ComboPoint(direction))
+                    };
+                }
+                return;
+            }
+        } catch (Exception error) {
+            ComboFailure(error);
+        }
+    }
+
     internal NailContact? SampleNail(DamageEnemies attack, HealthManager part) {
         if (_paleBlades.Count == 0) return null;
         try {
             foreach (var nail in _paleBlades) {
                 if (nail.Blade != attack || nail.Body == null || Time.unscaledTime > nail.Until || !ComboReady) continue;
-                var flight = nail.Body.linearVelocity.normalized;
-                if (flight.sqrMagnitude < .99f) return null;
+                var flight = nail.Approach.Resolve(part.GetInstanceID(), Time.frameCount,
+                    ComboPoint(nail.Body.linearVelocity.normalized));
+                if (!(flight.LengthSquared() >= .99f)) return null;
                 var bounds = attack.TryGetComponent<Collider2D>(out var blade) && blade.isActiveAndEnabled
                     ? blade.bounds : new UnityEngine.Bounds(nail.Body.position, Vector3.zero);
                 var target = NailTarget(part, bounds.center, bounds.extents.magnitude + DoubleStitch.Radius);
                 if (!LiveTarget(target)) return null;
                 return new(GuardClock.RunId, nail.Serial, CoopHits.LocalStrikeNumber, nail.Index,
-                    ComboPoint(target.Point), ComboPoint(flight));
+                    ComboPoint(target.Point), flight);
             }
         } catch (Exception error) {
             ComboFailure(error);

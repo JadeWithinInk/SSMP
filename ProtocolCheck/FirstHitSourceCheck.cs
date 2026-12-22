@@ -18,7 +18,7 @@ namespace SSMP.Game.Client.Save {
     internal partial class CoopHits {
         internal static bool UsedRemotePath { get; private set; }
 
-        internal static bool RunDamageHook(Func<DamageEnemies, GameObject, bool, bool> orig, DamageEnemies attack,
+        internal bool RunDamageHook(Func<DamageEnemies, GameObject, bool, bool> orig, DamageEnemies attack,
             GameObject target, bool first) {
             UsedRemotePath = false;
             return OnDoDamage(orig, attack, target, first);
@@ -44,10 +44,18 @@ namespace ProtocolCheck {
             var weapon = new GameObject();
             weapon.transform.parent = player.transform;
             HeroController.instance = new HeroController(player);
+            var hits = new CoopHits();
 
             void Hit(bool expectHero, bool remote = false, bool first = true) {
                 var calls = 0;
-                var result = CoopHits.RunDamageHook((damager, victim, firstHit) => {
+                var tracked = 0;
+                hits.TrackNail = (source, part) => {
+                    if (source != attack || part != target || calls != 0) {
+                        throw new InvalidOperationException("The nail approach was sampled too late or on a different hit.");
+                    }
+                    tracked++;
+                };
+                var result = hits.RunDamageHook((damager, victim, firstHit) => {
                     calls++;
                     if (damager != attack || victim != target || firstHit != first || damager.sourceIsHero != expectHero) {
                         throw new InvalidOperationException($"Wrong damage callback inputs: first={firstHit}, " +
@@ -57,6 +65,9 @@ namespace ProtocolCheck {
                 }, attack, target, first);
                 if (calls != 1 || result != !first || CoopHits.UsedRemotePath != remote) {
                     throw new InvalidOperationException("Damage must visit the correct original handler exactly once");
+                }
+                if (tracked != (remote || HeroController.instance == null ? 0 : 1)) {
+                    throw new InvalidOperationException("Nail tracking missed a local hit or used a remote copy.");
                 }
             }
 
@@ -68,7 +79,8 @@ namespace ProtocolCheck {
                 attack.transform.parent = weapon.transform;
                 var failure = new InvalidOperationException();
                 try {
-                    CoopHits.RunDamageHook((_, _, _) => throw failure, attack, target, true);
+                    hits.TrackNail = null;
+                    hits.RunDamageHook((_, _, _) => throw failure, attack, target, true);
                     throw new InvalidOperationException("Damage callback failure was swallowed");
                 } catch (InvalidOperationException e) when (e == failure) {
                     if (attack.sourceIsHero) {

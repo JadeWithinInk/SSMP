@@ -39,6 +39,13 @@ internal static class SilkComboCheck {
     }
 
     private static void DoubleStitchChecks() {
+        var flight = new NailApproach(41, 110, Vector2.UnitX);
+        Require(flight.Resolve(41, 110, default) == Vector2.UnitX &&
+            flight.Resolve(41, 110, -Vector2.UnitX) == -Vector2.UnitX &&
+            flight.Resolve(42, 110, default) == default &&
+            flight.Resolve(41, 111, default) == default &&
+            default(NailApproach).Resolve(41, 110, default) == default,
+            "A buffered nail forgot its approach or borrowed one from another frame or target.");
         var cast = Cast(ComboAction.Silk, -3);
         var packet = cast.Packet(42, "Hall", 3);
         packet.StateName = "Pale Nails";
