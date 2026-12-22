@@ -23,7 +23,7 @@ internal partial class CoopSave {
     /// there by no player's blow, living on: how much in <see cref="CoopSaveUpdate.Amounts"/>, and how many times it
     /// had been given its health anew in <see cref="CoopSaveUpdate.Key"/>.
     /// </summary>
-    private const ushort OwnLossPart = 24;
+    internal const ushort OwnLossPart = 24;
 
     /// <summary>
     /// What an update of a creature that every game runs by itself is when the scene host's game tells that a step of a
@@ -32,7 +32,7 @@ internal partial class CoopSave {
     /// <see cref="CoopSaveUpdate.StateName"/>, or none, as a member who has come into the room is told of it (see
     /// <see cref="TellHealthTo"/>).
     /// </summary>
-    private const ushort OwnSetPart = 25;
+    internal const ushort OwnSetPart = 25;
 
     /// <summary>
     /// What an update of a creature that every game runs by itself is when the scene host's game tells that it healed
@@ -40,7 +40,7 @@ internal partial class CoopSave {
     /// less than they heal by as it fills them up, and how many times it had been given its health anew in
     /// <see cref="CoopSaveUpdate.Key"/>.
     /// </summary>
-    private const ushort OwnHealPart = 26;
+    internal const ushort OwnHealPart = 26;
 
     /// <summary>
     /// Whether what a creature lost in the scene host's game, as that told, comes off it here now.
@@ -240,6 +240,7 @@ internal partial class CoopSave {
             $"anew {sets} time(s)"
         );
         word.TargetId = player.Id;
+        Logging.SceneHandoffTrace.Health("client-snapshot", word, selected: [player.Id]);
         Send(word);
     }
 
@@ -266,6 +267,7 @@ internal partial class CoopSave {
         var place = update.ObjectPath;
         var found = OwnCreatures.FindPath(update.Scene, place);
         if (found == null || !found.TryGetComponent<HealthManager>(out var health)) {
+            Logging.SceneHandoffTrace.Health("client-missing-health", update);
             Logger.Info(
                 $"[Own creatures] {player.Username}'s game told of the health of '{place}', which is not here"
             );
@@ -274,6 +276,8 @@ internal partial class CoopSave {
 
         var sets = (ushort) update.Key;
         var amount = update.Amounts[0];
+        Logging.SceneHandoffTrace.Health("client-before-word", update,
+            result: $"hp={health.hp} localSets={OwnLosses.SetsOf(health)} started={health.hasStarted}");
         switch (update.PartCount) {
             case OwnLossPart:
                 TakeOwnLoss(player, health, amount, sets);
@@ -286,6 +290,8 @@ internal partial class CoopSave {
                 TakeOwnHeal(player, health, amount, sets);
                 break;
         }
+        Logging.SceneHandoffTrace.Health("client-after-word", update, result: health == null ? "removed" :
+            $"hp={health.hp} localSets={OwnLosses.SetsOf(health)} started={health.hasStarted}");
     }
 
     /// <summary>

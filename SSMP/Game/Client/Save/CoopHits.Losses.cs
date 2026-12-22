@@ -259,7 +259,10 @@ internal partial class CoopHits {
 
                 loss.Taken = true;
                 _lossNote = $"as told, {told.Took} of the health given anew {told.Sets} time(s)";
-                return OwnLosses.Take(health, told.Took, told.Sets);
+                var taken = OwnLosses.Take(health, told.Took, told.Sets);
+                Logging.SceneHandoffTrace.Health("client-hit-result", told,
+                    result: $"accepted={taken} localSets={OwnLosses.SetsOf(health)} started={health.hasStarted}");
+                return taken;
             }
 
             if (!loss.Taken) {

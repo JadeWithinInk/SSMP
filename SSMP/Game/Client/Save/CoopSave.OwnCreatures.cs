@@ -2270,6 +2270,7 @@ internal partial class CoopSave {
 
         // A summon that is not made or started here yet waits for it (see CoopSave.OwnSummons)
         if (OwnCreatures.IsSummonPlace(place) && KeepsSummonWord(player, update)) {
+            Logging.SceneHandoffTrace.Health("client-wait-summon", update);
             return;
         }
 

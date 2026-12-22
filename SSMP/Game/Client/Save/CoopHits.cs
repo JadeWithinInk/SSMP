@@ -547,6 +547,7 @@ internal partial class CoopHits {
     /// <returns>Whether anyone was there to send it to.</returns>
     private bool SendToRoomMembers(CoopHitUpdate update, ushort? except = null) {
         var members = CoopRoomMembers.Snapshot(_getMembers(), _playerData, except);
+        Logging.SceneHandoffTrace.Health("client-selected", update, selected: members);
         if (members.Length == 0) {
             return false;
         }
@@ -801,6 +802,7 @@ internal partial class CoopHits {
     public void OnCoopHitUpdate(CoopHitUpdate update) {
         if (!_getMembers().Contains(update.PlayerId) || !_playerData.TryGetValue(update.PlayerId, out var member) ||
             !member.IsInLocalScene) {
+            Logging.SceneHandoffTrace.Health("client-ignored-member", update);
             return;
         }
 
@@ -878,9 +880,15 @@ internal partial class CoopHits {
         var target = FindPlace(update);
         if (target == null) {
             // What a summon lost there before it is made here it loses here too
-            if (update.Took != 0 && OwnCreatures.IsSummonPlace(update.Path) && DiedOfBlow?.Invoke(null, sender, update) != true &&
-                KeepsSummonLoss?.Invoke(update.Scene, update.Path, update.Took, update.Sets, update.ExtraDamage) != true) {
-                OwnLosses.OweToSummon(update.Scene, update.Path, update.Took, update.Sets, update.ExtraDamage);
+            if (update.Took != 0 && OwnCreatures.IsSummonPlace(update.Path)) {
+                if (DiedOfBlow?.Invoke(null, sender, update) == true) {
+                    Logging.SceneHandoffTrace.Health("client-skip-fatal", update);
+                } else {
+                    if (KeepsSummonLoss?.Invoke(update.Scene, update.Path, update.Took, update.Sets, update.ExtraDamage) != true) {
+                        OwnLosses.OweToSummon(update.Scene, update.Path, update.Took, update.Sets, update.ExtraDamage);
+                    }
+                    Logging.SceneHandoffTrace.Health("client-wait-summon", update);
+                }
             }
 
             NotReplayed(update, "hit", "the object is not here");
@@ -900,6 +908,7 @@ internal partial class CoopHits {
         }
 
         if (component is HealthManager dead && DiedOfBlow?.Invoke(dead, sender, update) == true) {
+            Logging.SceneHandoffTrace.Health("client-skip-fatal", update);
             NotReplayed(update, "hit", "the creature died of it there, and as told here");
             if (dead.isActiveAndEnabled) ReplayedStrike?.Invoke(component.gameObject, update.PlayerId, update.Strike);
             FreezeForUnplayedCriticalHit(update);
@@ -927,9 +936,13 @@ internal partial class CoopHits {
         }
 
         if (update.Took != 0 && component is HealthManager active && OwnCreatures.IsSummonPlace(update.Path) &&
-            WaitForSummonHealth(active, update, sender, waited)) return;
+            WaitForSummonHealth(active, update, sender, waited)) {
+            Logging.SceneHandoffTrace.Health("client-wait-snapshot", update);
+            return;
+        }
 
         if (waited == null && HoldReplay(update, target, sender)) {
+            Logging.SceneHandoffTrace.Health("client-wait-replay", update);
             return;
         }
 

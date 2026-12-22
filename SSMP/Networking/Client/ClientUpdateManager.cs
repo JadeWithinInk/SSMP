@@ -406,6 +406,7 @@ internal class ClientUpdateManager : UpdateManager<ServerUpdatePacket, ServerUpd
         if (roomTargets == null) {
             update.Order = unchecked(++_coopOrder);
             collection.Add(update);
+            Logging.SceneHandoffTrace.Health("client-enqueued", update, local: true);
             return 1;
         }
 
@@ -413,6 +414,7 @@ internal class ClientUpdateManager : UpdateManager<ServerUpdatePacket, ServerUpd
             var routed = update.AddressedTo(roomTargets[0], roomTargets);
             routed.Order = unchecked(++_coopOrder);
             collection.Add(routed);
+            Logging.SceneHandoffTrace.Health("client-enqueued", routed, local: true);
             return 1;
         }
 
@@ -420,6 +422,7 @@ internal class ClientUpdateManager : UpdateManager<ServerUpdatePacket, ServerUpd
             var routed = update.AddressedTo(target);
             routed.Order = unchecked(++_coopOrder);
             collection.Add(routed);
+            Logging.SceneHandoffTrace.Health("client-enqueued", routed, local: true);
         }
         return roomTargets.Length;
     }

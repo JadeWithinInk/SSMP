@@ -22,6 +22,7 @@ internal static partial class CoopEventOrderCheck {
         CheckRepeatedSceneEntries();
         CheckConnectionAndEntryOrder();
         foreach (var legacy in new[] { false, true }) {
+            CheckHealthDelivery(legacy);
             CheckRescueGeneration(legacy, stale: true);
             CheckRescueGeneration(legacy, stale: true, standingPeer: true);
             CheckRescueGeneration(legacy, stale: false);

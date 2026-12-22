@@ -46,7 +46,10 @@ internal class PacketManager(IPacketHandlerRegistryDispatcher? clientDispatcher 
     /// Calls a client's handler with the data that arrived, made once (see PacketHandlerRegistry.Execute).
     /// </summary>
     private static readonly Action<ClientPacketHandler, ushort, IPacketData> InvokeClientHandler =
-        (handler, _, data) => handler(data);
+        (handler, _, data) => {
+            SceneHandoffTrace.Health("client-dispatched", data);
+            handler(data);
+        };
 
     /// <summary>
     /// Calls a server's handler with the ID of the client that sent the data and the data, made once.

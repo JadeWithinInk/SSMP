@@ -1,5 +1,9 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
+    <PropertyGroup Condition="'$(TraceSceneHandoff)' == 'true'">
+        <DefineConstants>$(DefineConstants);SSMP_TRACE_SCENE_HANDOFF</DefineConstants>
+    </PropertyGroup>
+
     <ItemGroup>
         <ProjectReference Include="../SSMP/SSMP.csproj" Aliases="production" AdditionalProperties="LangVersion=preview"/>
         <PackageReference Include="Newtonsoft.Json" Version="13.0.3"/>
