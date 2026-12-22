@@ -23,6 +23,7 @@ internal static partial class CoopEventOrderCheck {
         CheckServerStartup();
         CheckTimeoutDuringHandshake();
         CheckSemiPersistentReset();
+        CheckCombatDeparture();
         foreach (var legacy in new[] { false, true }) {
             ForwardHitHitDeath(legacy, splitAtSource: false);
             ForwardHitHitDeath(legacy, splitAtSource: true);
@@ -577,7 +578,7 @@ internal static partial class CoopEventOrderCheck {
     }
 
     internal static void Flush(object manager) => manager.GetType().BaseType!
-        .GetMethod("CreateAndSendPacket", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(manager, null);
+        .GetMethod("CreateAndSendPacket", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(manager, [false]);
 
     internal static void SetField(object target, string name, object value) => FindField(target, name).SetValue(target, value);
 

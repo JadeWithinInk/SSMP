@@ -829,12 +829,21 @@ internal abstract class UpdateManager<TOutgoing, TPacketId>
         return new TOutgoing { QuickEpoch = QuickEpoch.Value, ReliableDataSet = _reliableDataSet };
     }
 
-    protected void QueueOrderedPacket(TPacketId id, IPacketData data) {
-        if (CurrentUpdatePacket.HasPayload) {
-            var limit = ActiveDatagramLimit;
-            _directQueue.Schedule(CurrentUpdatePacket, limit > 0 ? limit : UpdatePacket<TPacketId>.MaxFrameLength);
-            CurrentUpdatePacket = NextPacket();
+    private void QueueCurrentPacket() {
+        var limit = ActiveDatagramLimit;
+        _directQueue.Schedule(CurrentUpdatePacket, limit > 0 ? limit : UpdatePacket<TPacketId>.MaxFrameLength);
+        CurrentUpdatePacket = NextPacket();
+    }
+
+    protected void QueuePendingCombat(ushort? playerId = null) {
+        if (DirectUpdateQueue<TOutgoing, TPacketId>.HasCombat(CurrentUpdatePacket, playerId)) {
+            QueueCurrentPacket();
+            RequestPromptSend();
         }
+    }
+
+    protected void QueueOrderedPacket(TPacketId id, IPacketData data) {
+        if (CurrentUpdatePacket.HasPayload) QueueCurrentPacket();
 
         var packet = new TOutgoing { QuickEpoch = QuickEpoch.Value, OrderedWithCoopEvents = true };
         packet.SetSendingPacketData(id, data);
@@ -981,7 +990,7 @@ internal abstract class UpdateManager<TOutgoing, TPacketId>
         Logger.Debug("Stopping UDP updates, sending last packet");
         // TODO: Split "flush final packet" from teardown so disconnect/shutdown does not depend on a synchronous
         // TODO: transport write on the caller thread.
-        CreateAndSendPacket();
+        CreateAndSendPacket(final: true);
         _sendThread = null;
         _cancellationTokenSource?.Dispose();
         _cancellationTokenSource = null;
@@ -1057,7 +1066,7 @@ internal abstract class UpdateManager<TOutgoing, TPacketId>
     /// sequence-based retransmission for the other packets.
     /// Automatically fragments packets that exceed MTU size.
     /// </summary>
-    private void CreateAndSendPacket() {
+    private void CreateAndSendPacket(bool final = false) {
         if (_pendingSplit != null) {
             SendSplit(_pendingSplit);
         }
@@ -1076,7 +1085,8 @@ internal abstract class UpdateManager<TOutgoing, TPacketId>
             if (limit > 0) {
                 _directQueue.Schedule(current, limit);
                 var movement = _directQueue.MovementCount;
-                count = System.Math.Min(_directQueue.Count, movement + DirectUpdateQueue<TOutgoing, TPacketId>.FramesPerTurn);
+                count = final ? _directQueue.Count :
+                    System.Math.Min(_directQueue.Count, movement + DirectUpdateQueue<TOutgoing, TPacketId>.FramesPerTurn);
                 if (_directQueue.Count > count) RequestPromptSend();
             } else if (_directQueue.Count > 0) {
                 if (current.HasPayload) {
