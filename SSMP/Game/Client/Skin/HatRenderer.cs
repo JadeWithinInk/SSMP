@@ -42,10 +42,10 @@ internal static class HatRenderer {
         }
 
         var cell = texture.width / 2;
-        Add(CourierHat.Meituan, right ? 383 : 258, 509, 382f);
-        Add(CourierHat.Eleme, right ? 398 : 196, 502, 371f);
-        Add(CourierHat.JD, right ? 360 : 290, 483, 370f);
-        Add(CourierHat.SF, right ? 352 : 231, 475, 405f);
+        Add(CourierHat.Meituan, right ? 383 : 258, 524, 382f);
+        Add(CourierHat.Eleme, right ? 398 : 196, 522, 371f);
+        Add(CourierHat.JD, right ? 360 : 290, 495, 370f);
+        Add(CourierHat.SF, right ? 352 : 231, 491, 405f);
         return Hats[side, index];
 
         void Add(CourierHat style, int x, int y, float density) {
