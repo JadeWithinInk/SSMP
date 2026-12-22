@@ -12,6 +12,7 @@ internal sealed class HealthManager {
     internal HealthManager? sendDamageTo;
     internal bool hasStarted;
     internal bool isDead;
+    internal bool hasSpecialDeath;
     internal string name => "test creature";
     internal UnityEngine.GameObject gameObject { get; } = new();
 }

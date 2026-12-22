@@ -8,6 +8,14 @@ namespace SSMP.Game.Client.Save;
 internal partial class CoopSave {
     private readonly ConditionalWeakTable<ClientPlayerData, Dictionary<HealthManager, uint>> _diedOfBlows = new();
 
+    internal static bool RepeatsSpecialDeath(HealthManager health, HealthManager? emptyBeforeReplay, bool forced) =>
+        ReferenceEquals(health, emptyBeforeReplay) && !forced && health.hasSpecialDeath && health.hp <= 0 &&
+        OwnCreatures.IsMarkedDead(health.gameObject);
+
+    internal static bool ClearsBlowWait(HealthManager health, ulong number) =>
+        !OwnCreatures.HasPlayedDeath(health.gameObject, number) ||
+        OwnCreatures.DeathsOf(health.gameObject) == number && OwnCreatures.IsMarkedDead(health.gameObject);
+
     private bool TakeCreatureDeath(ClientPlayerData player, HealthManager health, CoopSaveUpdate update, out uint strike) {
         strike = RememberFatalStrike(player, health, update);
         return OwnCreatures.TakeDeath(health.gameObject, update.Sequence);

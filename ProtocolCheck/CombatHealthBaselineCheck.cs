@@ -11,6 +11,7 @@ internal static class CombatHealthBaselineCheck {
             SimultaneousLethalLosses();
             ConcurrentDeaths();
             DeathBoundaries();
+            CrossedNonlethalStrike();
             HalfHealthOnJoin(started: true);
             HalfHealthOnJoin(started: false);
             SummonBeforeControlStarts(started: true);
@@ -75,6 +76,27 @@ internal static class CombatHealthBaselineCheck {
             }
         }
         Expect(failures.Count == 0, string.Join(", ", failures));
+    }
+
+    private static void CrossedNonlethalStrike() {
+        var health = new HealthManager { hp = 3, hasStarted = true, hasSpecialDeath = true };
+        var creature = health.gameObject;
+        OwnLosses.Lose(health, 3);
+        health.hp -= 3;
+        Expect(!CoopSave.RepeatsSpecialDeath(health, health, false), "The first special death must still run.");
+        OwnCreatures.MarkDead(creature);
+        var number = OwnCreatures.CountDeath(creature);
+        var empty = health.hp <= 0 ? health : null;
+        health.hp -= OwnLosses.Take(health, 1, OwnLosses.SetsOf(health));
+        Expect(health.hp == -1 && CoopSave.RepeatsSpecialDeath(health, empty, false) &&
+            CoopSave.ClearsBlowWait(health, number), "A nonlethal remote hit restarted a local special death.");
+        Expect(!CoopSave.RepeatsSpecialDeath(health, empty, true) &&
+            !CoopSave.RepeatsSpecialDeath(health, new HealthManager(), false) &&
+            !CoopSave.RepeatsSpecialDeath(health, null, false), "A scripted or unrelated death was suppressed.");
+        health.hp = 3;
+        OwnCreatures.MarkAlive(creature);
+        Expect(!CoopSave.ClearsBlowWait(health, number) && CoopSave.ClearsBlowWait(health, number + 1) &&
+            !CoopSave.RepeatsSpecialDeath(health, empty, false), "A past death affected a later life.");
     }
 
     private static void DeathBoundaries() {

@@ -52,15 +52,17 @@ internal partial class CoopSave {
 
     private bool KeepDeath(ClientPlayerData player, HealthManager health, CoopSaveUpdate update) {
         var creature = health.gameObject;
-        if (!health.isDead && creature.activeInHierarchy && !ArenaCoop.WaitsForItsWave(creature) &&
+        var queued = _deathsOwed.TryGetValue(creature, out var old);
+        if (!queued && !health.isDead && creature.activeInHierarchy && !ArenaCoop.WaitsForItsWave(creature) &&
             !CagesLocalPlayer(creature)) return false;
         if (update.PartCount == 2) {
             RememberFatalStrike(player, health, update);
             if (OwnCreatures.HasPlayedDeath(creature, update.Sequence)) return true;
         }
         if (health.isDead && (update.PartCount != 2 || !ComesBackFromDeath(creature))) return true;
-        if (_deathsOwed.TryGetValue(creature, out var old) && old.Word.PartCount == 2 && update.PartCount == 2 &&
-            old.Word.Sequence < update.Sequence) _deathsOwed.Remove(creature);
+        if (queued && old.Word.PartCount == 2 && update.PartCount == 2 &&
+            (old.Word.Sequence < update.Sequence || old.Word.Sequence == update.Sequence &&
+                old.Word.Key == OwnLyingDeadKey && update.Key != OwnLyingDeadKey)) _deathsOwed.Remove(creature);
         if (_deathsOwed.TryAdd(creature, (player, update))) {
             _wordsAsItComesOut.Remove(creature);
             var told = update.PartCount == 1 ? "is dead" : "died";

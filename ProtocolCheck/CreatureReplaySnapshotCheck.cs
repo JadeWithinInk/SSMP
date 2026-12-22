@@ -43,6 +43,7 @@ internal static class CreatureReplaySnapshotCheck {
             ReplacedCreature();
             PendingLives();
             PendingDeathSnapshots();
+            WaveOpensBetweenDeaths();
             ResetDuringEntry();
             NewDeathDuringRevival();
         } finally {
@@ -205,6 +206,28 @@ internal static class CreatureReplaySnapshotCheck {
         Expect(seen.SequenceEqual([2UL]), "A late notification displaced the newer pending death.");
         save.LeaveSummonRoom();
         Expect(!save.SkipStrike(sender, enemy, 2), "Fatal strike remembered across a scene change.");
+    }
+
+    private static void WaveOpensBetweenDeaths() {
+        var save = new CoopSave(3);
+        var first = new CoopSave(1);
+        var second = new CoopSave(2);
+        var health = new HealthManager();
+        var creature = health.gameObject;
+        creature.WaitingForWave = true;
+        var next = Death(creature, "wave-opens", 2);
+        next.Sequence = 2;
+        next.Amounts = [47];
+        save.DeferDeath(first, health, next);
+        creature.WaitingForWave = false;
+        var old = Death(creature, "wave-opens", 2);
+        old.Sequence = 1;
+        old.Amounts = [36];
+        Expect(save.DeferDeath(second, health, old) && save.SkipStrike(second, health, 36),
+            "An older death bypassed the queue the moment the wave opened.");
+        save.OnCreatureWord = (_, word) => save.ReceiveDeath(first, health, word);
+        save.TickDeaths();
+        Expect(OwnCreatures.DeathsOf(creature) == 2, "The pending life did not resume.");
     }
 
     private static void ResetDuringEntry() {

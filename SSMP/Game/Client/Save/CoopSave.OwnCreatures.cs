@@ -994,7 +994,7 @@ internal partial class CoopSave {
                 setOffByStrike ? true : hitWay);
         }
 
-        if (dies && CoopHits.ReplayFoundNoHealth &&
+        if (dies && CoopHits.EmptyBeforeReplay != null &&
             Array.IndexOf(self.GlobalTransitions, self.LastTransition) >= 0) {
             if (CombatSurvey.Enabled) SurveyDecision("suppressed", null);
             MachineSwitchToStateField?.SetValue(self, null);
@@ -1520,6 +1520,8 @@ internal partial class CoopSave {
         // the blow that killed it came as it had sunk back under the water, and bit there at the next landing
         var own = !self.isDead && OwnCreatures.RollsUnderPlace(self.gameObject);
         var tells = own && !_dyingAsTold;
+        if (tells && RepeatsSpecialDeath(self, CoopHits.EmptyBeforeReplay, overrideSpecialDeath) &&
+            HutongGames.PlayMaker.FsmExecutionStack.ExecutingFsm == null) return;
 
         // A death at a blow of another player that is played here, or by what it lost in the scene host's game, is the
         // scene host's game's to tell, but for one that a state machine outside the creature deals as it hears of the
@@ -2329,7 +2331,8 @@ internal partial class CoopSave {
         // Died there just now: it dies here too, as the game has a creature die, though the blow that killed it there
         // did not here, or has not come yet
         if (update.PartCount == 2) {
-            ForgetAwaitedBlows(creature);
+            if (!hasHealth) return;
+            if (ClearsBlowWait(health, update.Sequence)) ForgetAwaitedBlows(creature);
             if (!TakeCreatureDeath(player, health, update, out var fatalStrike)) {
                 Logger.Info(
                     $"[Own creatures] '{place}' died in {player.Username}'s game, its death {update.Sequence} there, " +

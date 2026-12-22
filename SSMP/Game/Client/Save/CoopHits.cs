@@ -297,7 +297,7 @@ internal partial class CoopHits {
     /// Whether the blow of another player that is played here now found its creature with no health left, as its state
     /// machines play its death here already, which the blow does not begin anew (see CoopSave.OnOwnCreatureStep).
     /// </summary>
-    public static bool ReplayFoundNoHealth { get; private set; }
+    public static HealthManager? EmptyBeforeReplay { get; private set; }
 
     /// <summary>
     /// Whether the sender reported a fatal blow covering this hit (see CoopSave.DiedOfBlow).
@@ -2012,11 +2012,12 @@ internal partial class CoopHits {
             creature.SetImmuneToNailAttacks(false);
         }
 
-        ReplayFoundNoHealth = creature.hp <= 0;
+        var previous = EmptyBeforeReplay;
+        EmptyBeforeReplay = creature.hp <= 0 ? creature : null;
         try {
             creature.TakeDamage(hit);
         } finally {
-            ReplayFoundNoHealth = false;
+            EmptyBeforeReplay = previous;
             if (guarded) {
                 creature.SetImmuneToNailAttacks(true);
             }
@@ -2078,13 +2079,14 @@ internal partial class CoopHits {
             return IHitResponder.Response.None;
         }
 
-        ReplayFoundNoHealth = creature.hp <= 0;
+        var previous = EmptyBeforeReplay;
+        EmptyBeforeReplay = creature.hp <= 0 ? creature : null;
         try {
             if (tag.Length == 0 || !PlayTick(creature, tag)) {
                 creature.ApplyExtraDamage(hit);
             }
         } finally {
-            ReplayFoundNoHealth = false;
+            EmptyBeforeReplay = previous;
         }
 
         return IHitResponder.Response.DamageEnemy;
