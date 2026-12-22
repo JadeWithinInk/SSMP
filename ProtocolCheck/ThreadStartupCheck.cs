@@ -259,7 +259,9 @@ internal static class ThreadStartupCheck {
                 if (mode is not ("before-word" or "wait")) OwnThreads.Take(guest.gameObject, setup, "A");
                 if (mode == "direct") Strike(health);
                 else OwnLosses.TakeOff(health, mode switch {
-                    "clamped" => 1200, "more-than-base" => 35, _ => 7
+                    "clamped" => 1200,
+                    "more-than-base" => 35,
+                    _ => 7
                 }, (ushort) (mode == "phase" ? 1 : 0));
                 if (mode == "death") OwnLosses.ApplyDeath(health, 1);
                 if (mode == "heal") OwnLosses.TakeOff(health, -3, 0);
