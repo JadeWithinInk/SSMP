@@ -38,6 +38,7 @@ internal static class CreatureStepTargetCheck {
     public static void Run() {
         CheckRoomActions();
         CheckPickedRing();
+        CheckTimeLimits();
         var pick = new FsmState("Pick",
             Copy("Too early", "Nearest"), new Find("Nearest"), Copy("Platform", "Nearest"), Copy("Floor", "Platform"),
             Copy("Explicit", "Floor"), Copy("Reused", "Floor"), new Find("Reused", byPlayer: false),
@@ -78,7 +79,8 @@ internal static class CreatureStepTargetCheck {
         Expect(ToldValues.InheritedTargetsAt(fsm, "Recover", "Slam", true, LooksAtPlayer, PicksByPlayer) == null,
             "A step out of a different state must not supply inherited fields");
         CheckHistory();
-        Console.WriteLine("Creature step targets passed: inherited floor, picked ring, local reselection, repeated slams and ordering.");
+        Console.WriteLine("Creature step targets passed: deadlines, inherited floor, picked ring, local reselection, " +
+                          "repeated slams and ordering.");
 
         void Receive(int number, int rolls, int hostFloor) {
             if (!history.TryRecord("host", "arena", "boss", "control", number, "Slam", number, out _)) {
@@ -99,6 +101,38 @@ internal static class CreatureStepTargetCheck {
                 guestFloor = hostFloor;
             }
         }
+    }
+
+    private static void CheckTimeLimits() {
+        const string attack = "Attack Cooldown Time", retreat = "Next Run Back Time", alert = "Aggro Timer";
+        var actions = new FsmState("Alert",
+            new TimeLimitSet(new("Limit"), new("Delay")),
+            new TimeLimitSetV2(new(attack), new("Time Delay")),
+            new TimeLimitSetRandom(new(retreat), new("Min"), new("Max")),
+            new TimeLimitCheck(new("Check Only")), new TimeLimitCheckV2(new(alert)),
+            new TimeLimitSet(new("Disabled"), new("Delay")) { Enabled = false },
+            new TimeLimitCheck(new("Constant", false)), new TimeLimitRandomBool(), new OtherTimer(new("Other")));
+        var template = new FsmState("Template", new TimeLimitCheck(new("Later"))) {
+            IsInitialized = false, ActionsLoaded = false
+        };
+        var fsm = new Fsm { States = [actions, template] };
+        Expect(!TimeLimit.UsesClock(fsm, attack), "An uninitialized FSM must be left alone.");
+        fsm.Initialized = true;
+        Expect(!TimeLimit.UsesClock(fsm, "Later"), "Do not force a template to load.");
+        template.IsInitialized = template.ActionsLoaded = true;
+        foreach (var name in new[] { attack, retreat, alert, "Limit", "Check Only", "Later" }) {
+            Expect(TimeLimit.UsesClock(fsm, name), $"Missing deadline {name}.");
+        }
+        foreach (var name in new[] { "Delay", "Time Delay", "Min", "Max", "Disabled", "Constant", "Other",
+                     "In Alert Range", "Can Attack", "Random Bool" }) {
+            Expect(!TimeLimit.UsesClock(fsm, name), $"Unexpected deadline {name}.");
+        }
+        Expect(!TimeLimit.UsesClock(new Fsm { Initialized = true, States = [new FsmState("Idle")] }, alert),
+            "Variable names are local to one machine.");
+        Expect(TimeLimit.Capture(401f, 400f).At(10f) == 11f && TimeLimit.Capture(13f, 10f).At(400f) == 403f,
+            "Preserve the delay across both clock offsets.");
+        Expect(TimeLimit.Capture(39f, 40f).At(5f) == 0f && TimeLimit.Capture(0f, 400f).At(5f) == 0f,
+            "Expired and unset deadlines must stay expired even on the preceding physics tick.");
     }
 
     private static void CheckPickedRing() {
