@@ -78,7 +78,72 @@ internal static class HostSyncCheck {
         CheckUpgradeSources(rules);
         CheckPouchAlternatives(rules);
         CheckPrison(rules);
+        CheckFleaCaravan(rules);
         Console.WriteLine("Bay and permanent host save sync passed.");
+    }
+
+    private static void CheckFleaCaravan(CoopHostSyncData rules) {
+        var host = JObject.Parse("""
+            {"playerData":{"CaravanTroupeLocation":1,"QuestCompletionData":{"savedData":[
+              {"Name":"Save the Fleas Pre","Data":{"IsAccepted":true,"IsCompleted":false,
+                "WasEverCompleted":false,"CompletedCount":0,"HasBeenSeen":false}},
+              {"Name":"Save the Fleas","Data":{"IsAccepted":false,"IsCompleted":false}}
+            ]}}}
+            """);
+        var guest = JObject.Parse("""
+            {"playerData":{"QuestCompletionData":{"savedData":[
+              {"Name":"Save the Fleas Pre","Data":{"IsAccepted":true,"HasBeenSeen":true}}
+            ]}}}
+            """);
+        var world = host["playerData"]!;
+        var wishes = world["QuestCompletionData"]!["savedData"]!;
+        var pre = wishes[0]!["Data"]!;
+        foreach (var location in new[] { 1, 2, 3 }) {
+            world["CaravanTroupeLocation"] = location;
+            var result = CoopHostSync.Merge(host, guest, rules, out var report)!;
+            var data = result["playerData"]!;
+            var log = data["QuestCompletionData"]!["savedData"]!;
+            var state = log[0]!["Data"]!;
+            if ((bool?) state["IsCompleted"] != true || (bool?) state["WasEverCompleted"] != true ||
+                (bool?) state["IsAccepted"] != true || (bool?) state["HasBeenSeen"] != true ||
+                (int?) state["CompletedCount"] != 0 || !JToken.DeepEquals(log[1], wishes[1]) ||
+                (bool?) pre["IsCompleted"] != false || report.Rewards != 0) {
+                throw new Exception($"Caravan location {location} did not close only the pending leader wish.");
+            }
+
+            if (!JToken.DeepEquals(result, CoopHostSync.Merge(host, result, rules, out var again)) ||
+                again.Wishes != 0 || again.Rewards != 0) {
+                throw new Exception("Rejoining repeated a caravan wish change or reward.");
+            }
+
+            guest = result;
+        }
+
+        foreach (var (location, accepted) in new[] { (0, true), (1, false), (-1, true), (99, true) }) {
+            world["CaravanTroupeLocation"] = location;
+            pre["IsAccepted"] = accepted;
+            var result = CoopHostSync.Merge(host, guest, rules, out _)!;
+            var state = result["playerData"]!["QuestCompletionData"]!["savedData"]![0]!["Data"]!;
+            if ((bool?) state["IsCompleted"] != false || (bool?) state["WasEverCompleted"] != false ||
+                (bool?) state["IsAccepted"] != accepted) {
+                throw new Exception("A rollback, unknown location or unaccepted leader wish granted progress.");
+            }
+        }
+
+        world["CaravanTroupeLocation"] = 1;
+        pre["IsCompleted"] = true;
+        pre["WasEverCompleted"] = true;
+        pre["CompletedCount"] = 1;
+        var done = CoopHostSync.Merge(host, host, rules, out _)!;
+        if (!JToken.DeepEquals(wishes, done["playerData"]!["QuestCompletionData"]!["savedData"])) {
+            throw new Exception("Travel changed an already completed leader wish.");
+        }
+
+        wishes[0]!.Remove();
+        var skipped = CoopHostSync.Merge(host, guest, rules, out _)!;
+        if (!JToken.DeepEquals(wishes, skipped["playerData"]!["QuestCompletionData"]!["savedData"])) {
+            throw new Exception("Travel added a skipped leader wish.");
+        }
     }
 
     private static int Amount(JToken data, string name) =>

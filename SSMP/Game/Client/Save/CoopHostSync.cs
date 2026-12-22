@@ -255,6 +255,12 @@ internal sealed class CoopHostSyncReport {
 /// saves outside the game too.
 /// </summary>
 internal static class CoopHostSync {
+    internal const string FleaLeaderWish = "Save the Fleas Pre";
+    internal const string CaravanLocation = "CaravanTroupeLocation";
+
+    internal static bool ShouldFinishFleaLeaderWish(int location, bool accepted, bool completed) =>
+        accepted && !completed && location is 1 or 2 or 3;
+
     /// <summary>
     /// The masks that a new save starts with, and the shards that make one more (HeroController.AddToMaxHealth counts
     /// shards as (maxHealthBase - 5) * 4 of 20).
@@ -674,6 +680,13 @@ internal static class CoopHostSync {
 
                 mergedEntries.TryGetValue(pair.Key, out var mine);
                 var next = (JObject) pair.Value.DeepClone();
+                if (pair.Key == FleaLeaderWish && next["Data"] is JObject leader &&
+                    ShouldFinishFleaLeaderWish(Int(_host, CaravanLocation), Bool(leader, "IsAccepted"),
+                        Bool(leader, "IsCompleted"))) {
+                    leader["IsCompleted"] = true;
+                    leader["WasEverCompleted"] = true;
+                }
+
                 if (next["Data"] is JObject state && (state.ContainsKey("HasBeenSeen") ||
                     mine?["Data"]?["HasBeenSeen"] != null)) {
                     state["HasBeenSeen"] = Bool(mine?["Data"], "HasBeenSeen");
