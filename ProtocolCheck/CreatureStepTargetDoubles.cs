@@ -3,6 +3,7 @@ using HutongGames.PlayMaker;
 namespace HutongGames.PlayMaker {
     internal class FsmStateAction {
         public bool Enabled { get; set; } = true;
+        public bool Finished { get; set; }
         public Fsm? Fsm { get; set; }
         public FsmState State { get; set; } = null!;
     }

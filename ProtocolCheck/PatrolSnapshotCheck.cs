@@ -89,7 +89,9 @@ namespace HutongGames.PlayMaker {
         public bool Value { get; set; }
     }
 
-    internal sealed record FsmEvent(string Name);
+    internal sealed record FsmEvent(string Name) {
+        public static FsmEvent Finished { get; } = new("FINISHED");
+    }
 }
 
 namespace HutongGames.PlayMaker.Actions {
