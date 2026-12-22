@@ -45,6 +45,12 @@ internal static class OwnLosses {
         /// What it lost since it was given its health there last.
         /// </summary>
         public int Lost;
+        public int? BeforeFirstLoss;
+
+        public void RecordLoss(HealthManager health, int amount) {
+            if (amount != 0) BeforeFirstLoss ??= health.hp;
+            Lost += amount;
+        }
 
         /// <summary>
         /// In a game that follows the scene host's, the step that gave it its health anew here last, whose word has not
@@ -114,7 +120,14 @@ internal static class OwnLosses {
     /// Notes what a creature loses that this game works out.
     /// </summary>
     public static void Lose(HealthManager health, int amount) {
-        KeptOf(health).Lost += amount;
+        KeptOf(health).RecordLoss(health, amount);
+    }
+
+    internal static int? BeforeFirstThreading(HealthManager health) {
+        if (health.isDead || health.hp <= LeastHealth || OwnCreatures.IsMarkedDead(health.gameObject)) return null;
+        if (!Keeps.TryGetValue(health, out var kept)) return health.hp;
+        if (kept.Told != null || kept.Sets != 0 || kept.Early != null || kept.ToStart != null) return null;
+        return kept.BeforeFirstLoss ?? health.hp;
     }
 
     /// <summary>
@@ -128,7 +141,7 @@ internal static class OwnLosses {
     public static int Take(HealthManager health, int amount, ushort sets) {
         var kept = KeptOf(health);
         if (sets == kept.Sets && health.hasStarted && kept.ToStart == null) {
-            kept.Lost += amount;
+            kept.RecordLoss(health, amount);
             return amount;
         }
 
@@ -414,7 +427,7 @@ internal static class OwnLosses {
     private static void TakeOwed(HealthManager health, Kept kept) {
         foreach (var (sets, amount) in kept.Owed) {
             if (sets == kept.Sets) {
-                kept.Lost += amount;
+                kept.RecordLoss(health, amount);
                 health.hp = Mathf.Max(health.hp - amount, LeastHealth);
             }
         }

@@ -107,13 +107,11 @@ internal static class OwnThreads {
             thread.Turned = false;
         }
 
-        if (!Rolls(state)) {
-            orig(state, isFirst);
-            AfterSetUp(state, thread, role);
-            return true;
-        }
-
-        if (role == null || role == false && !thread.Known) {
+        var rolls = Rolls(state);
+        var health = state.healthManager;
+        var before = thread.Waits ? thread.HealthBefore :
+            isFirst ? OwnLosses.BeforeFirstThreading(health) : health.hp;
+        if (rolls && (role == null || role == false && !thread.Known)) {
             if (thread.Waits) {
                 thread.WaitsFirst |= isFirst;
                 return true;
@@ -121,7 +119,7 @@ internal static class OwnThreads {
 
             thread.Waits = true;
             thread.WaitsFirst = isFirst;
-            thread.HealthBefore = state.healthManager.hp;
+            thread.HealthBefore = before;
             Logger.Info(
                 $"[Own creatures] '{OwnCreatures.PlaceOf(state.gameObject)}' waits to set up its third-act state " +
                 (role == null ? "until it is settled whose game is the scene host's" : "until the scene host's says")
@@ -132,30 +130,24 @@ internal static class OwnThreads {
         // The blows that it took as it waited came off the health that it starts with, which the game doubles for one
         // that turns, as they did in the scene host's game, which waited less or not at all. The health of the scene
         // host's creature, if it was told meanwhile, is the creature's as it is
-        var health = state.healthManager;
-        var waited = thread.Waits;
-        var told = waited && thread.HealthTold;
+        var told = (thread.Waits || isFirst) && thread.HealthTold;
         var hp = health.hp;
-        if (waited) {
-            thread.Waits = false;
-            thread.HealthTold = false;
-            isFirst |= thread.WaitsFirst;
-            if (!told) {
-                health.hp = thread.HealthBefore;
-            }
-        }
+        isFirst |= thread.Waits && thread.WaitsFirst;
+        thread.Waits = false;
+        thread.HealthTold = false;
 
         // The game's own setup takes what the save keeps rather than rolling, and the save keeps it until the player
         // rests, so that this game starts it the same way if it runs the room later
-        if (role == false) {
+        if (rolls && role == false) {
             SaveThreaded(state.gameObject, thread.Threaded);
         }
 
+        if (before is { } initial && !told) health.hp = initial;
         orig(state, isFirst);
-        if (told) {
+        if (told || before == null) {
             health.hp = hp;
-        } else if (waited) {
-            health.hp -= thread.HealthBefore - hp;
+        } else {
+            health.hp -= before.Value - hp;
         }
 
         AfterSetUp(state, thread, role);
@@ -493,9 +485,9 @@ internal static class OwnThreads {
     /// that waits here then leaves as it is.
     /// </summary>
     public static void TookHealth(GameObject creature) {
-        if (Threads.Count > 0 && creature.TryGetComponent<BlackThreadState>(out var state) &&
-            Threads.TryGetValue(state, out var thread) && thread.Waits) {
-            thread.HealthTold = true;
+        if (creature.TryGetComponent<BlackThreadState>(out var state) &&
+            (!state.didStart || Threads.TryGetValue(state, out var thread) && thread.Waits)) {
+            ThreadOf(state).HealthTold = true;
         }
     }
 
@@ -657,7 +649,7 @@ internal static class OwnThreads {
         /// <summary>
         /// Its health as it began to wait, and whether it took the health of the scene host's creature meanwhile.
         /// </summary>
-        public int HealthBefore;
+        public int? HealthBefore;
 
         /// <inheritdoc cref="HealthBefore"/>
         public bool HealthTold;

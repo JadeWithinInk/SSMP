@@ -6,6 +6,7 @@ internal sealed class BlackThreadState : MonoBehaviour {
     internal GameObject gameObject => healthManager.gameObject;
     internal readonly PlayMakerFSM singFsm;
     internal bool hasStarted => true;
+    internal bool didStart { get; private set; }
     internal bool isBlackThreadWorld = true;
     internal bool force, Roll, isThreaded, hasChosenAttack;
     internal bool willBeThreaded => false;
@@ -27,6 +28,7 @@ internal sealed class BlackThreadState : MonoBehaviour {
     internal void Start() {
         isActiveAndEnabled = true;
         OwnThreads.OnSwitchedOn(this);
+        didStart = true;
         SetupThreaded(true);
     }
 
@@ -42,7 +44,7 @@ internal sealed class BlackThreadState : MonoBehaviour {
         var saved = SceneData.instance.PersistentBools.TryGetValue(creature.scene.name, creature.name + "_BlackThread",
             out var value);
         state.isThreaded = state.force || (saved ? value.Value : state.Roll);
-        if (first && state.isThreaded) {
+        if (state.isThreaded) {
             var multiplier = state.useCustomHPMultiplier ? state.customHPMultiplier : 2f;
             state.healthManager.hp = (int) MathF.Floor(state.healthManager.hp * multiplier);
         }
