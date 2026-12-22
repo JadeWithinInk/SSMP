@@ -28,6 +28,7 @@ internal static class CombatHealthBaselineCheck {
             SummonRedirectBeforeCreation();
             SummonSetupBeforeLocalHit();
             HandoffBeforeSummonStart();
+            HandoffWithoutInitialSet();
             PendingSummonDeath();
             LossBetweenStartAndUpdate();
             FirstLocalHit();
@@ -532,6 +533,51 @@ internal static class CombatHealthBaselineCheck {
         health.hp = 80;
         OwnLosses.SetAnew(health, "Phase 2", true);
         Expect(OwnLosses.SnapshotOf(health) == (12, 72), "Forwarding consumed a later phase's loss.");
+    }
+
+    private static void HandoffWithoutInitialSet() {
+        var failures = new List<string>();
+        foreach (var redirect in new[] { false, true }) {
+            var save = new CoopSave(2);
+            var path = redirect ? "%handoff-redirect" : "%handoff-direct";
+            var struck = redirect ? path + "|Head" : path;
+            Expect(!save.KeepsSummonLoss("Nest", struck, 7, 0), "A missing snapshot captured a hit.");
+            OwnLosses.OweToSummon("Nest", struck, 7, 0, false);
+            var body = new HealthManager { hp = 100 };
+            var part = redirect ? new HealthManager { hp = 60, sendDamageTo = body } : body;
+            OwnCreatures.Summons[("Nest", path)] = body.gameObject;
+            if (redirect) OwnCreatures.Summons[("Nest", struck)] = part.gameObject;
+            OwnLosses.TakeOwedToSummon("Nest", path);
+            OwnLosses.TakeOff(body, 8, 1);
+            save.PromoteSummons();
+            var sent = OwnLosses.SnapshotOf(body);
+            Expect(OwnLosses.SnapshotOf(body) == sent && body.hp == 100 &&
+                (!redirect || OwnLosses.SnapshotOf(part) == (0, 60)), "Forwarding changed the summon or its part.");
+            var entrant = new HealthManager { hp = 120, hasStarted = true };
+            OwnLosses.TakeSet(entrant, sent.Sets, sent.Hp, null);
+            body.hasStarted = true;
+            if (redirect) OwnLosses.BeforeDamage(body);
+            else OwnLosses.UpdateStarting();
+            var started = body.hp;
+            OwnLosses.UpdateStarting();
+            if (sent != (0, 93) || entrant.hp != 93 || started != 93 || OwnLosses.SnapshotOf(body) != sent) {
+                failures.Add($"{path} sent={sent}, entrant={entrant.hp}, started={started}, updated={body.hp}");
+            }
+            body.hp = 80;
+            OwnLosses.SetAnew(body, "Phase 2", true);
+            Expect(body.hp == 72 && OwnLosses.SnapshotOf(body) == (1, 72), "The next phase lost its hit.");
+        }
+
+        var healed = new HealthManager { hp = 100 };
+        OwnLosses.TakeOff(healed, 1200, 0);
+        OwnLosses.TakeOff(healed, -4, 0);
+        healed.hasStarted = true;
+        var snapshot = OwnLosses.SnapshotOf(healed);
+        OwnLosses.BeforeDamage(healed);
+        if (snapshot != (0, -996) || healed.hp != -996) {
+            failures.Add($"healing after the health floor sent={snapshot}, started={healed.hp}");
+        }
+        Expect(failures.Count == 0, string.Join("; ", failures));
     }
 
     private static void LossBetweenStartAndUpdate() {

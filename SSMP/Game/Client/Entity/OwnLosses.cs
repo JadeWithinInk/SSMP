@@ -96,12 +96,13 @@ internal static class OwnLosses {
 
     internal static (ushort Sets, int Hp) SnapshotOf(HealthManager health) {
         if (!Keeps.TryGetValue(health, out var kept)) return (0, health.hp);
-        if (kept.ToStart is not { } pending) return (kept.Sets, health.hp);
-        var hp = HealthAfterSet(health.hp, kept, pending.To, pending.Step);
+        var (phase, hp) = kept.ToStart is { } pending
+            ? (pending.Sets, HealthAfterSet(health.hp, kept, pending.To, pending.Step))
+            : (kept.Sets, health.hp);
         foreach (var (sets, amount) in kept.Owed) {
-            if (sets == pending.Sets) hp = Mathf.Max(hp - amount, LeastHealth);
+            if (sets == phase) hp = Mathf.Max(hp - amount, LeastHealth);
         }
-        return (pending.Sets, hp);
+        return (phase, hp);
     }
 
     private static int HealthAfterSet(int had, Kept kept, int to, string? step) =>
