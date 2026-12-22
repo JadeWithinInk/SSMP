@@ -159,7 +159,8 @@ internal class PacketManager(IPacketHandlerRegistryDispatcher? clientDispatcher 
             ClientUpdatePacketId.CoopSaveUpdate,
             ClientUpdatePacketId.CoopHitUpdate,
             groupByPlayerId: true,
-            (Registry: _clientUpdateRegistry, Packet: packet, Fence: fence, Reentries: FindSceneReentries(packetData)),
+            (Registry: _clientUpdateRegistry, Packet: packet, Fence: fence, Reentries: FindSceneReentries(packetData),
+             Departures: packetData.GetValueOrDefault(ClientUpdatePacketId.PlayerLeaveScene) as RawPacketDataCollection),
             static (state, id, data) => {
                 if (data is ClientPlayerEnterScene entry &&
                     state.Reentries?.TryGetValue(entry.Id, out var entering) == true && entering.Entry == entry) {
@@ -178,6 +179,7 @@ internal class PacketManager(IPacketHandlerRegistryDispatcher? clientDispatcher 
                 } else if (data is IOrderedStateUpdate ordered) {
                     data = state.Packet.LatestOrderedState(id, ordered);
                     if (data is ClientPlayerAlreadyInScene roster) {
+                        roster.Departures = state.Departures;
                         foreach (var member in roster.PlayerEnterSceneList) {
                             member.OriginalOrder = roster.OriginalOrder;
                         }

@@ -18,6 +18,8 @@ namespace ProtocolCheck;
 internal static partial class CoopEventOrderCheck {
     public static void RunSceneHandoff() {
         CheckRepeatedSceneEntries();
+        CheckConnectionAndEntryOrder();
+        CheckOverlappingVisits();
         CheckSceneHandoff(permanentDeath: false);
         CheckSceneHandoff(permanentDeath: true);
         CheckSplitReentry();
@@ -35,6 +37,68 @@ internal static partial class CoopEventOrderCheck {
             }
         }
         Console.WriteLine("Scene handoff passed: departures, re-entry, reordered transitions, permanent death and role dispatch.");
+    }
+
+    private static void CheckOverlappingVisits() {
+        var room = new HandoffRoom(true);
+        using var first = room.Add("first", "arena", true);
+        using var other = room.Add("other", "");
+        var a = new CapturingTransport(true);
+        var b = new CapturingTransport(true);
+        var firstClient = new ClientUpdateManager { Transport = a };
+        var otherClient = new ClientUpdateManager { Transport = b };
+        otherClient.SetEnterSceneData("arena", new(1, 2), false, 0, 2);
+        Flush(otherClient);
+        room.Deliver(other, b.Frames[^1]);
+        firstClient.SetLeftScene("arena");
+        Flush(firstClient);
+        room.Deliver(first, a.Frames[^1]);
+        otherClient.SetLeftScene("arena");
+        Flush(otherClient);
+        room.Deliver(other, b.Frames[^1]);
+        firstClient.SetEnterSceneData("arena", new(2, 1), false, 0, 2);
+        Flush(firstClient);
+        room.Deliver(first, a.Frames[^1]);
+        Flush(first.UpdateManager);
+        var dispatcher = new PendingDispatcher();
+        var packets = new PacketManager(dispatcher);
+        var seen = new List<string>();
+        packets.RegisterClientUpdatePacketHandler<ClientPlayerEnterScene>(ClientUpdatePacketId.PlayerEnterScene,
+            _ => seen.Add("stale entry"));
+        packets.RegisterClientUpdatePacketHandler<ClientPlayerAlreadyInScene>(ClientUpdatePacketId.PlayerAlreadyInScene,
+            roster => seen.Add($"roster {roster.PlayerEnterSceneList.Count}"));
+        packets.RegisterClientUpdatePacketHandler<ClientPlayerRoom>(ClientUpdatePacketId.PlayerRoom,
+            update => seen.Add($"room '{update.SceneName}'"));
+        room.DispatchReplies(first, packets, dispatcher);
+        Require(seen.SequenceEqual(["roster 0", "room ''"]),
+            $"The previous visit leaked into re-entry: {string.Join(", ", seen)}.");
+    }
+
+    private static void CheckConnectionAndEntryOrder() {
+        foreach (var legacy in new[] { false, true }) {
+            var wire = new CapturingTransport(legacy);
+            var server = new ServerUpdateManager { Transport = wire };
+            var client = new ClientUpdateManager { Transport = new CapturingTransport(legacy) };
+            var dispatcher = new PendingDispatcher();
+            var packets = new PacketManager(dispatcher);
+            var seen = new List<string>();
+            packets.RegisterClientUpdatePacketHandler<PlayerConnect>(ClientUpdatePacketId.PlayerConnect,
+                player => seen.Add($"connect {player.Id}"));
+            packets.RegisterClientUpdatePacketHandler<ClientPlayerEnterScene>(ClientUpdatePacketId.PlayerEnterScene,
+                entry => seen.Add($"enter {entry.Id}"));
+            packets.RegisterClientUpdatePacketHandler<ClientPlayerDisconnect>(ClientUpdatePacketId.PlayerDisconnect,
+                player => seen.Add($"disconnect {player.Id}"));
+            server.AddPlayerConnectData(12, "peer", "key");
+            Flush(server);
+            server.AddPlayerEnterSceneData(12, "arena", new(1, 2), false, 0);
+            Flush(server);
+            server.AddPlayerDisconnectData(12, "peer");
+            Flush(server);
+            foreach (var frame in OvertakeAndDuplicate(wire.Frames)) Receive(client, packets, frame);
+            dispatcher.Drain();
+            Require(seen.SequenceEqual(["connect 12", "enter 12", "disconnect 12"]),
+                $"Room membership out of order (UDP={legacy}): {string.Join(", ", seen)}.");
+        }
     }
 
     private static void CheckPendingRole(bool transferAfterEntry) {

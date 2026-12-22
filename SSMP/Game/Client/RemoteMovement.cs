@@ -11,11 +11,16 @@ internal sealed class RemoteMovement {
     internal Vector2 Position { get; private set; } = Vector2.Zero;
     internal bool Scale { get; private set; }
 
-    internal void Enter(ClientPlayerEnterScene entry) {
-        if (entry.OriginalOrder < _entryOrder) return;
+    internal bool MissingFrom(ushort id, ClientPlayerAlreadyInScene roster) =>
+        _entryOrder < roster.OriginalOrder && roster.PlayerEnterSceneList.Count < byte.MaxValue &&
+        !roster.PlayerEnterSceneList.Exists(entry => entry.Id == id) && !roster.Leaves(id);
+
+    internal bool Enter(ClientPlayerEnterScene entry, bool present) {
+        if (entry.OriginalOrder < _entryOrder || present && entry.OriginalOrder == _entryOrder) return false;
         _entryOrder = entry.OriginalOrder;
         if (_entryOrder > _positionOrder) Position = entry.Position;
         if (_entryOrder > _scaleOrder) Scale = entry.Scale;
+        return true;
     }
 
     internal PlayerUpdateType Apply(PlayerUpdate update) {

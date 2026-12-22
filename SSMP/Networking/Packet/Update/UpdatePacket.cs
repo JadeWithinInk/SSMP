@@ -29,6 +29,8 @@ internal abstract class UpdatePacket<TPacketId> : BasePacket<TPacketId> where TP
         get {
             foreach (var data in NormalPacketData.Values) {
                 if (data is ServerPlayerEnterScene or ServerPlayerLeaveScene or ClientPlayerAlreadyInScene or HostTransfer or
+                    PacketDataCollection<PlayerConnect> { DataInstances.Count: > 0 } or
+                    PacketDataCollection<ClientPlayerDisconnect> { DataInstances.Count: > 0 } or
                     PacketDataCollection<ClientPlayerEnterScene> { DataInstances.Count: > 0 } or
                     PacketDataCollection<ClientPlayerLeaveScene> { DataInstances.Count: > 0 } or
                     PacketDataCollection<ClientPlayerRoom> { DataInstances.Count: > 0 } or

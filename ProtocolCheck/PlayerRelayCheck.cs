@@ -19,6 +19,7 @@ internal static class PlayerRelayCheck {
     public static void Run() {
         foreach (var legacy in new[] { true, false }) {
             CheckPlayerSettings(legacy);
+            CheckReentryRoster(legacy);
             foreach (var start in new ushort[] { 100, ushort.MaxValue }) {
                 CheckMovement(legacy, start);
             }
@@ -104,6 +105,51 @@ internal static class PlayerRelayCheck {
         Require(reconnected.Accepted == PlayerUpdateType.None, "A repeated frame zero was taken as unstamped.");
     }
 
+    private static void CheckReentryRoster(bool legacy) {
+        var link = new Downlink(legacy, 90);
+        var previous = link.Send(server => server.AddPlayerAlreadyInSceneData([
+            new ClientPlayerEnterScene { Id = 12, SceneName = "arena", Position = new(1, 0) }
+        ], false, "arena"));
+        var away = link.Send(server => server.AddPlayerRoomData(12, "", PlayerUpdateType.None));
+        var current = link.Send(server => server.AddPlayerAlreadyInSceneData([], true, "arena"));
+        link.Receive(previous);
+        Require(link.Present, "The original roster did not place the peer.");
+        link.Receive(away);
+        link.Receive(current);
+        Require(!link.Present, "The new roster kept a peer that left during our absence.");
+        link.Receive(link.Send(server => {
+            server.AddPlayerAlreadyInSceneData([], true, "arena");
+            server.AddPlayerEnterSceneData(12, "arena", new(2, 0), true, 1);
+        }));
+        Require(link.Present && link.Player.Position.X == 2, "A same-frame arrival was removed by the roster.");
+        link.Receive(link.Send(server => {
+            server.AddPlayerLeaveSceneData(12, "arena");
+            server.AddPlayerAlreadyInSceneData([], true, "arena");
+        }));
+        Require(!link.Present && link.Departures == 2,
+            $"The roster and an explicit leave counted a departure twice ({link.Departures}).");
+        link.Receive(link.Send(server => {
+            server.AddPlayerEnterSceneData(12, "arena", new(3, 0), true, 1);
+            server.AddPlayerAlreadyInSceneData([
+                new ClientPlayerEnterScene { Id = 12, SceneName = "arena", Position = new(3, 0), Scale = true }
+            ], true, "arena");
+        }));
+        Require(link.Arrivals == 3, "A same-frame entry and roster spawned the same peer twice.");
+        link.Receive(link.Send(server => {
+            server.AddPlayerAlreadyInSceneData([
+                new ClientPlayerEnterScene { Id = 12, SceneName = "arena", Position = new(3, 0) }
+            ], true, "arena");
+            server.AddPlayerLeaveSceneData(12, "arena");
+            server.AddPlayerEnterSceneData(12, "arena", new(4, 0), false, 1);
+            server.AddPlayerRoomData(12, "arena", PlayerUpdateType.None);
+        }));
+        Require(link.Present && link.Player.Position.X == 4 && link.Arrivals == 4 && link.Departures == 3,
+            $"A stale roster produced {link.Arrivals} arrivals and {link.Departures} departures during re-entry.");
+        var full = new ClientPlayerAlreadyInScene { OriginalOrder = 100 };
+        for (var i = 0; i < byte.MaxValue; i++) full.PlayerEnterSceneList.Add(new ClientPlayerEnterScene { Id = 13 });
+        Require(!link.Player.MissingFrom(12, full), "A truncated roster cannot prove that a peer left.");
+    }
+
     private static void CheckEntryMovement(bool roster) {
         var link = new Downlink(true, 50);
         void Enter(ServerUpdateManager server) {
@@ -122,13 +168,17 @@ internal static class PlayerRelayCheck {
         Require(link.Player.Position.X == 8 && link.Player.Scale && link.Accepted == PlayerUpdateType.None,
             $"Movement from the previous room crossed the entry baseline (roster={roster}).");
 
-        var missing = Read<ClientUpdatePacket, ClientUpdatePacketId>(link.Send(Enter)).Single();
+        var original = link.Send(Enter);
+        var missing = Read<ClientUpdatePacket, ClientUpdatePacketId>(original).Single();
         var ahead = link.Send(server => server.QueuePlayerUpdate(12,
             new PlayerUpdate { Position = new(9, 0) }, PlayerUpdateType.Position));
         link.Receive(link.Send(server => server.ResendReliableData(missing)));
         link.Receive(ahead);
         Require(link.Player.Position.X == 9 && link.Player.Scale,
             "A resent entry took its carrier's order and suppressed a later position.");
+        link.Receive(original);
+        Require(link.Player.Position.X == 9 && link.Player.Scale,
+            "The late numbered entry undid movement already accepted after its resend.");
 
         var delayed = link.Send(Enter);
         link.Receive(link.Send(server => server.QueuePlayerUpdate(12, new PlayerUpdate(), PlayerUpdateType.Scale)));
@@ -150,6 +200,9 @@ internal static class PlayerRelayCheck {
         private readonly PacketManager _packets = new(ServerPacketHandlerRegistryDispatcher.Instance);
         internal RemoteMovement Player { get; } = new();
         internal RemoteMovement Other { get; } = new();
+        internal bool Present { get; private set; }
+        internal int Departures { get; private set; }
+        internal int Arrivals { get; private set; }
         internal PlayerUpdate? Last { get; private set; }
         internal PlayerUpdateType Accepted { get; private set; }
         internal List<string> Hits { get; } = [];
@@ -171,10 +224,27 @@ internal static class PlayerRelayCheck {
             });
             _packets.RegisterClientUpdatePacketHandler<CoopHitUpdate>(ClientUpdatePacketId.CoopHitUpdate,
                 hit => Hits.Add(hit.Path));
-            _packets.RegisterClientUpdatePacketHandler<ClientPlayerEnterScene>(ClientUpdatePacketId.PlayerEnterScene,
-                Player.Enter);
+            _packets.RegisterClientUpdatePacketHandler<ClientPlayerEnterScene>(ClientUpdatePacketId.PlayerEnterScene, Enter);
             _packets.RegisterClientUpdatePacketHandler<ClientPlayerAlreadyInScene>(
-                ClientUpdatePacketId.PlayerAlreadyInScene, roster => Player.Enter(roster.PlayerEnterSceneList.Single()));
+                ClientUpdatePacketId.PlayerAlreadyInScene, roster => {
+                    foreach (var entry in roster.PlayerEnterSceneList) {
+                        if (!roster.Leaves(entry.Id)) Enter(entry);
+                    }
+                    if (Present && Player.MissingFrom(12, roster)) Leave();
+                });
+            _packets.RegisterClientUpdatePacketHandler<ClientPlayerLeaveScene>(ClientUpdatePacketId.PlayerLeaveScene,
+                _ => Leave());
+
+            void Leave() {
+                Present = false;
+                Departures++;
+            }
+
+            void Enter(ClientPlayerEnterScene entry) {
+                if (!Player.Enter(entry, Present)) return;
+                Present = true;
+                Arrivals++;
+            }
         }
 
         internal byte[] Send(Action<ServerUpdateManager> write) {

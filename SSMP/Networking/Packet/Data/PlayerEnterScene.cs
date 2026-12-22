@@ -67,6 +67,11 @@ internal class ClientPlayerEnterScene : GenericClientData {
 /// Packet data for the client player already in scene data.
 /// </summary>
 internal class ClientPlayerAlreadyInScene : IOrderedStateUpdate {
+    internal RawPacketDataCollection? Departures { get; set; }
+
+    internal bool Leaves(ushort id) => Departures?.DataInstances.Exists(data =>
+        data is ClientPlayerLeaveScene leave && leave.Id == id && leave.SceneName == SceneName) == true;
+
     /// <inheritdoc />
     public bool IsReliable => true;
 

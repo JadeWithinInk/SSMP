@@ -1317,6 +1317,7 @@ internal class ClientManager {
 
         var connection = _connectionGeneration;
         foreach (var playerEnterScene in alreadyInScene.PlayerEnterSceneList) {
+            if (alreadyInScene.Leaves(playerEnterScene.Id)) continue;
             try {
                 OnPlayerEnterScene(playerEnterScene);
             } catch (Exception e) {
@@ -1326,6 +1327,12 @@ internal class ClientManager {
             if (connection != _connectionGeneration || scene != SceneManager.GetActiveScene()) {
                 return false;
             }
+        }
+
+        foreach (var peer in _playerData.Values.ToArray()) {
+            if (!peer.IsInLocalScene || !peer.Movement.MissingFrom(peer.Id, alreadyInScene)) continue;
+            OnPlayerLeaveScene(new ClientPlayerLeaveScene { Id = peer.Id, SceneName = scene.name });
+            if (connection != _connectionGeneration || scene != SceneManager.GetActiveScene()) return false;
         }
 
         ApplySceneRole(alreadyInScene.SceneHost, alreadyInScene.OriginalOrder);
@@ -1455,11 +1462,11 @@ internal class ClientManager {
             return;
         }
 
+        if (!playerData.Movement.Enter(enterSceneData, playerData.IsInLocalScene)) return;
         Logger.Info($"Player {id} entered scene");
 
         playerData.IsInLocalScene = true;
 
-        playerData.Movement.Enter(enterSceneData);
         _playerManager.SpawnPlayer(playerData, playerData.Movement.Position, playerData.Movement.Scale);
         _animationManager.UpdatePlayerAnimation(
             id,
