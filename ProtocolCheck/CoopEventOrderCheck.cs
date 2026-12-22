@@ -22,6 +22,7 @@ internal static partial class CoopEventOrderCheck {
             ForwardHitHitDeath(legacy, splitAtSource: false);
             ForwardHitHitDeath(legacy, splitAtSource: true);
             CheckLinkStatus(legacy);
+            CheckBattleOrder(legacy);
         }
         CheckConnectionUpdates();
         CheckRoomDelivery();
@@ -38,6 +39,45 @@ internal static partial class CoopEventOrderCheck {
 
         Console.WriteLine("Co-op event order passed: both dispatchers, hit-hit-death across packets, " +
                           "sender identity, wrap, Steam duplicates, legacy UDP retransmission and search compaction.");
+    }
+
+    private static void CheckBattleOrder(bool legacy) {
+        var up = new CapturingTransport(legacy);
+        var down = new CapturingTransport(legacy);
+        var client = new ClientUpdateManager { Transport = up };
+        var server = new ServerUpdateManager { Transport = down };
+        var dispatcher = new PendingDispatcher();
+        var handlers = new PacketManager(dispatcher);
+        var sent = new List<short>();
+        var seen = new List<BossRoomUpdateKind>();
+        handlers.RegisterServerUpdatePacketHandler<BattleSceneUpdate>(ServerUpdatePacketId.BattleSceneUpdate,
+            (_, update) => sent.Add(update.Enemies));
+        handlers.RegisterClientUpdatePacketHandler<BossRoomUpdate>(ClientUpdatePacketId.BossRoomUpdate,
+            update => seen.Add(update.Kind));
+
+        foreach (short remaining in new short[] { 3, 2 }) {
+            client.SetBattleSceneUpdate(new BattleSceneUpdate {
+                SceneName = "arena", Status = BattleSceneStatus.Running, Wave = 1, Enemies = remaining
+            });
+            Flush(client);
+        }
+        BossRoomUpdateKind[] phases = [BossRoomUpdateKind.PartyStarted, BossRoomUpdateKind.PartyFinished];
+        foreach (var phase in phases) {
+            server.AddBossRoomUpdateData(new BossRoomUpdate { Kind = phase, Visit = 1, Fight = 2 });
+            Flush(server);
+        }
+        foreach (var wire in OvertakeAndDuplicate(up.Frames)) {
+            foreach (var frame in Read<ServerUpdatePacket, ServerUpdatePacketId>(wire)) {
+                server.OnReceivePacket<ServerUpdatePacket, ServerUpdatePacketId>(frame);
+                foreach (var ready in server.TakeInOrder<ServerUpdatePacket, ServerUpdatePacketId>(frame)) {
+                    handlers.HandleServerUpdatePacket(Sender, ready, server.QuickEpoch);
+                }
+            }
+        }
+        foreach (var wire in OvertakeAndDuplicate(down.Frames)) Receive(client, handlers, wire);
+        dispatcher.Drain();
+        Require(sent.SequenceEqual<short>([3, 2]) && seen.SequenceEqual(phases),
+            $"Reordered battle events (UDP={legacy}): enemies [{string.Join(",", sent)}], party [{string.Join(",", seen)}].");
     }
 
     private static void CheckReservedFields() {
