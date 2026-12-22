@@ -46,9 +46,11 @@ internal static class CreatureReplaySnapshotCheck {
             WaveOpensBetweenDeaths();
             ResetDuringEntry();
             NewDeathDuringRevival();
+            DeathBeforeHealthStartup();
         } finally {
             OwnCreatures.Summons.Clear();
             OwnCreatures.ClearDeaths();
+            OwnLosses.Clear();
         }
         Console.WriteLine("Creature replay snapshot passed: nested copy, replacement, handoff and pending deaths.");
     }
@@ -275,6 +277,74 @@ internal static class CreatureReplaySnapshotCheck {
         OwnCreatures.MarkAlive(creature);
         save.TickDeaths();
         Expect(calls == 1 && OwnCreatures.DeathsOf(creature) == 2, "A second death was lost during revival.");
+    }
+
+    private static void DeathBeforeHealthStartup() {
+        var failures = new List<string>();
+        foreach (var started in new[] { false, true }) {
+            foreach (var deathKey in new[] { 0UL, 2UL }) {
+                var save = new CoopSave(1);
+                var sender = new CoopSave(2);
+                var health = new HealthManager { hp = 100, hasSpecialDeath = true };
+                var creature = health.gameObject;
+                creature.WaitingForWave = true;
+                var death = Death(creature, "early-death", 2);
+                death.Sequence = 1;
+                death.Key = deathKey;
+                OwnLosses.TakeSet(health, 4, 50, null);
+                OwnLosses.TakeOff(health, 5, 5);
+                Expect(save.DeferDeath(sender, health, death), "The death did not wait for the arena wave.");
+                save.OnBecomeSceneHost();
+                var played = 0;
+                save.OnCreatureWord = (_, word) => {
+                    if (!save.ReceiveDeath(sender, health, word)) return;
+                    OwnLosses.ApplyDeath(health);
+                    played++;
+                };
+                health.hasStarted = started;
+                creature.WaitingForWave = false;
+                save.TickDeaths();
+                var atDeath = OwnLosses.SnapshotOf(health);
+                Expect(atDeath == OwnLosses.SnapshotOf(health), "Repeated corpse snapshots consumed queued health.");
+                health.hasStarted = true;
+                OwnLosses.UpdateStarting();
+                OwnLosses.BeforeDamage(health);
+                OwnLosses.PutBack(health, 50);
+                if (played != 1 || health.hp != 0 || atDeath != (4, 0) || !OwnCreatures.IsMarkedDead(creature)) {
+                    failures.Add($"started={started}, key={deathKey}, plays={played}, snapshot={atDeath}, hp={health.hp}");
+                }
+                OwnCreatures.MarkAlive(creature);
+                health.hp = 80;
+                var sent = OwnLosses.SetAnew(health, "Revive", true);
+                Expect(sent == 80 && health.hp == 75 && OwnLosses.SetsOf(health) == 5,
+                    "A valid revival must preserve the next phase's damage.");
+                Expect(!save.ReceiveDeath(sender, health, death) && health.hp == 75,
+                    "An old death was applied again after revival.");
+            }
+        }
+        var revived = new HealthManager { hp = 100, hasSpecialDeath = true };
+        OwnLosses.TakeSet(revived, 4, 50, null);
+        OwnLosses.ApplyDeath(revived);
+        OwnLosses.TakeSet(revived, 5, 80, "Refill");
+        OwnLosses.TakeOff(revived, 7, 5);
+        revived.hasStarted = true;
+        OwnLosses.UpdateStarting();
+        Expect(revived.hp == 73 && OwnLosses.SetsOf(revived) == 5, "Death discarded a later refill and its damage.");
+        var later = new HealthManager { hp = 100 };
+        OwnLosses.TakeSet(later, 5, 80, "Refill");
+        OwnLosses.ApplyDeath(later);
+        later.hasStarted = true;
+        OwnLosses.BeforeDamage(later);
+        Expect(later.hp == 80, "A pending native refill was treated as an entry snapshot.");
+        var reset = new HealthManager { hp = 100 };
+        OwnLosses.TakeSet(reset, 4, 50, null);
+        OwnLosses.ApplyDeath(reset);
+        OwnLosses.Clear();
+        reset.hasStarted = true;
+        reset.hp = 100;
+        OwnLosses.UpdateStarting();
+        Expect(OwnLosses.SnapshotOf(reset) == (0, 100), "Old corpse health survived a room reset.");
+        Expect(failures.Count == 0, "A previous health snapshot undid a death: " + string.Join("; ", failures));
     }
 
     private static void Expect(bool condition, string message) {

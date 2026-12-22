@@ -163,6 +163,13 @@ internal static class OwnLosses {
         }
     }
 
+    internal static void ApplyDeath(HealthManager health) {
+        if (Keeps.TryGetValue(health, out var kept) && kept.ToStart is { Step: null } pending) {
+            TakeSet(health, pending.Sets, 0, null);
+        }
+        health.hp = 0;
+    }
+
     /// <summary>
     /// Notes that the game gave a creature its health anew here. Where the word of that came before, it has what that
     /// told, but for what it lost since. In the scene host's game, how much it was given, which the others are to be

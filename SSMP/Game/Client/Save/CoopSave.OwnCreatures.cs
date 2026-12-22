@@ -2388,7 +2388,7 @@ internal partial class CoopSave {
             // yet: the health that it still had here was taken for health that it has again after a death that it comes
             // back from at the first step of its death, and a blow of this game's player in it told a death of it once
             // more (review of cfaf69f)
-            health.hp = 0;
+            OwnLosses.ApplyDeath(health);
             if (!lay) {
                 OwnCreatures.AwardJournalKill(health);
             }
