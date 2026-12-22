@@ -102,7 +102,8 @@ internal static partial class CoopEventOrderCheck {
         try {
             FlushDuringBroadcast(first.UpdateManager, (first == one ? two : one).UpdateManager,
                 () => typeof(NetServer).GetMethod("HandleClientTimeout", BindingFlags.Instance | BindingFlags.NonPublic)!
-                    .Invoke(room.Network, [old]), () => {
+                    .Invoke(room.Network, [old]),
+                () => {
                     room.Players.Clear();
                     NetServerClient.ResetIds();
                     replacement = room.Add("current", "arena", true);

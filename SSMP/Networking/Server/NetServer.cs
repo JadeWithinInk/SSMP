@@ -469,14 +469,13 @@ internal class NetServer {
             // Wait for it to finish sending, then disconnect and throttle
             var transport = _transportServer;
             client.ConnectionManager.FinishConnection(() => {
-                    if (!DetachClient(client)) return;
-                    CloseClient(client, transport);
-                    var throttleKey = client.TransportClient.EndPoint;
-                    if (throttleKey != null) {
-                        _throttledClients[throttleKey] = Stopwatch.StartNew();
-                    }
+                if (!DetachClient(client)) return;
+                CloseClient(client, transport);
+                var throttleKey = client.TransportClient.EndPoint;
+                if (throttleKey != null) {
+                    _throttledClients[throttleKey] = Stopwatch.StartNew();
                 }
-            );
+            });
         }
     }
 
