@@ -10,6 +10,7 @@ namespace HutongGames.PlayMaker {
     internal sealed record FsmFloat(string Name, bool UseVariable = true);
 
     internal sealed class FsmGameObject(string name) {
+        public UnityEngine.GameObject? Value { get; set; }
         public bool UseVariable => true;
         public string Name => name;
     }
@@ -32,6 +33,7 @@ namespace HutongGames.PlayMaker {
         public bool IsInitialized { get; set; } = true;
         public bool IsSequence { get; set; }
         public bool ActionsLoaded { get; set; } = true;
+        public bool HandlesOnEvent { get; set; }
         public ActionData ActionData => new(actions);
         public void CopyActionData(FsmState source) => actions = source.ActionData.Serialized;
         public FsmStateAction[] Actions => IsInitialized && ActionsLoaded
@@ -42,13 +44,16 @@ namespace HutongGames.PlayMaker {
         internal List<string> ActionNames => Serialized.Select(a => a.GetType().FullName!).ToList();
     }
 
-    internal record FsmTransition(string ToState, string EventName);
+    internal record FsmTransition(string ToState, string EventName) {
+        public FsmEvent FsmEvent { get; } = new(EventName);
+        public FsmState? ToFsmState { get; init; }
+    }
 
     internal sealed partial class Fsm {
         public bool Initialized { get; set; }
         public string Name { get; init; } = "";
         public PlayMakerFSM? FsmComponent { get; init; }
-        public UnityEngine.GameObject? GameObject { get; init; }
+        public UnityEngine.GameObject GameObject { get; init; } = null!;
         public FsmState? PreviousActiveState { get; set; }
         public FsmState? ActiveState { get; set; }
         public string ActiveStateName => ActiveState?.Name ?? "";
@@ -58,8 +63,8 @@ namespace HutongGames.PlayMaker {
         public bool Active => !Finished && ActiveState != null;
         internal Action<string>? Reenter { get; set; }
         internal void SetStateAsItRuns(string state) => Reenter!(state);
-        public FsmTransition? LastTransition { get; init; }
-        public FsmTransition[] GlobalTransitions { get; init; } = [];
+        public FsmTransition? LastTransition { get; set; }
+        public FsmTransition[] GlobalTransitions { get; set; } = [];
     }
 }
 

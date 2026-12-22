@@ -243,6 +243,7 @@ internal partial class CoopSave {
 
         try {
             UpdateOwnCreatureHolds();
+            ResumeSilkExits();
         } catch (Exception e) {
             LogInteractionError(e);
         }

@@ -70,7 +70,7 @@ namespace UnityEngine {
     internal sealed partial class GameObject {
         internal Rigidbody2D? AimBody;
         public bool TryGetComponent<T>(out T result) where T : class {
-            result = (AimBody as T)!;
+            result = (typeof(T) == typeof(HealthManager) ? Health as T : AimBody as T)!;
             return result != null;
         }
     }

@@ -742,7 +742,7 @@ internal partial class CoopSave {
         }
 
         // In a move of another player's, which the game of that player leads (see CoopSave.OwnLedMoves)
-        if (_ledMoves.Count > 0 && HoldsInLedMove(self, toState)) {
+        if ((_ledMoves.Count > 0 || _silkExits.Count > 0) && HoldsInLedMove(self, toState)) {
             MachineSwitchToStateField?.SetValue(self, null);
             return;
         }
