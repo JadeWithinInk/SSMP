@@ -36,6 +36,7 @@ internal static partial class CoopEventOrderCheck {
         CheckUdpDisconnectReplayLimit();
         CheckUdpDisconnectReplayReset();
         CheckDisconnectDuringWrite();
+        CheckDisconnectWithEncodedResend();
     }
 
     private static void ForwardCombatAtDeparture(
@@ -350,6 +351,45 @@ internal static partial class CoopEventOrderCheck {
             }
         }
         Require(failures.Count == 0, string.Join(Environment.NewLine, failures));
+    }
+
+    private static void CheckDisconnectWithEncodedResend() {
+        var wire = new CapturingTransport(true) { HandlesFragmentation = true };
+        var sender = new ClientUpdateManager { Transport = wire };
+        SetField(sender, "_isUpdating", true);
+        sender.SetCoopCheckUpdate(new CoopCheckUpdate { Kind = CoopCheckKind.Detail, Data = new byte[40000] });
+        Flush(sender);
+        for (uint strike = 1; strike <= 2; strike++) {
+            sender.SetCoopHitUpdate(new CoopHitUpdate { Strike = strike, Hit = new byte[60000] });
+            Flush(sender);
+        }
+        sender.SetCoopHitUpdate(new CoopHitUpdate { Strike = 3, Hit = new byte[100] });
+        ExpireDetails(sender, 1);
+        ExpireReliableFrames(sender);
+        wire.Frames.Clear();
+        wire.AfterWrite = () => {
+            wire.AfterWrite = null;
+            sender.SetPlayerDisconnect();
+        };
+        Flush(sender);
+        sender.StopUpdates();
+        var frames = wire.Frames.SelectMany(Read<ServerUpdatePacket, ServerUpdatePacketId>).ToList();
+        var numbers = frames.Select(frame => (int) frame.ReliableNumber).ToList();
+        Require(numbers.SequenceEqual([1, 3, 1, 2, 3, 4]) && frames.All(frame => !frame.ContainsResentData),
+            $"An encoded detail displaced a pending hit on exit: [{string.Join(",", numbers)}].");
+        var receiver = new ServerUpdateManager { TransportClient = new CapturingTransport(true) };
+        var dispatched = new List<int>();
+        var handlers = new PacketManager();
+        handlers.RegisterServerUpdatePacketHandler<CoopHitUpdate>(ServerUpdatePacketId.CoopHitUpdate,
+            (_, hit) => dispatched.Add((int) hit.Strike));
+        handlers.RegisterServerUpdatePacketHandler(ServerUpdatePacketId.PlayerDisconnect, _ => dispatched.Add(-1));
+        foreach (var frame in frames) {
+            receiver.OnReceivePacket<ServerUpdatePacket, ServerUpdatePacketId>(frame);
+            foreach (var ready in receiver.TakeInOrder<ServerUpdatePacket, ServerUpdatePacketId>(frame)) {
+                handlers.HandleServerUpdatePacket(Sender, ready, receiver.QuickEpoch);
+            }
+        }
+        Require(dispatched.SequenceEqual([1, 2, 3, -1]), "The receiver did not release all hits once before disconnect.");
     }
 
     private static void CheckUdpDisconnectReplayLimit() {

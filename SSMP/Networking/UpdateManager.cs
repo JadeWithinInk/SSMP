@@ -1252,11 +1252,17 @@ internal abstract class UpdateManager<TOutgoing, TPacketId>
                 lock (_reliableLock) {
                     _sendAgainNow ??= "the previous replay was interrupted";
                 }
-                throw;
-            } finally {
                 StampAndKeep(raw, packet.ReliableHeaderAt, reliable);
+                throw;
             }
 
+            if (_udpDisconnect != UdpDisconnect.None && packet.ContainsResentData) {
+                if (packet.SendingData.Count == 0) return;
+                var fresh = new Packet.Packet();
+                packet.WriteUpdate(fresh, allowSplit: false, skipResends: true);
+                raw = fresh.ToArray();
+            }
+            StampAndKeep(raw, packet.ReliableHeaderAt, reliable);
             SendWhole(raw, reliable);
             if (realtime) SendAgainIfAsked();
         }

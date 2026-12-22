@@ -224,12 +224,12 @@ internal abstract class UpdatePacket<TPacketId> : BasePacket<TPacketId> where TP
     /// <inheritdoc />
     public override void CreatePacket(Packet packet) => WriteUpdate(packet, allowSplit: false);
 
-    internal bool WriteUpdate(Packet packet, bool allowSplit) {
+    internal bool WriteUpdate(Packet packet, bool allowSplit, bool skipResends = false) {
         WriteHeaders(packet);
 
         base.CreatePacket(packet);
 
-        if (_resendPacketData is { Count: > 0 } packetResends) {
+        if (!skipResends && _resendPacketData is { Count: > 0 } packetResends) {
             WriteResends(packet, packetResends);
         } else {
             packet.Write((ushort) 0);
