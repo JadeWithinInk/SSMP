@@ -17,6 +17,19 @@ internal static partial class CoopEventOrderCheck {
     private const int DirectLimit = UdpMessageFraming.SingleDatagramPayloadLimit;
 
     public static void RunDirectScheduling() {
+        foreach (var split in new[] { false, true }) {
+            CheckInterruptedReplay(split, fail: true, ackOld: false);
+            CheckInterruptedReplay(split, fail: true, ackOld: true);
+            CheckInterruptedReplay(split, fail: false, ackOld: true);
+        }
+        foreach (var size in new[] { 65494, 65495, 65500 }) {
+            CheckUdpResendBoundary(size, 0);
+            CheckUdpResendBoundary(size - 8, 42);
+        }
+        CheckOrderedMovementBacklog(false, 0);
+        CheckOrderedMovementBacklog(true, 0);
+        CheckOrderedMovementBacklog(false, DirectLimit);
+        CheckFullQuickSession();
         CheckReconnectPacing();
         foreach (var udp in new[] { false, true }) {
             CheckBacklog(udp, 0, 67);
@@ -322,6 +335,171 @@ internal static partial class CoopEventOrderCheck {
         Require(events.Count == 74 && events[0] is CoopHitUpdate { Took: 7 } &&
                 events[^1] is CoopSaveUpdate { Kind: CoopSaveUpdateKind.CreatureDeath },
             "A transport failure discarded the rest of a split or let newer events overtake it.");
+    }
+
+    private static void CheckInterruptedReplay(bool split, bool fail, bool ackOld) {
+        var wire = new CapturingTransport(false);
+        var sender = new ClientUpdateManager { Transport = wire };
+        var ackWire = new CapturingTransport(false);
+        var other = new ServerUpdateManager { Transport = ackWire };
+        sender.SetCoopHitUpdate(new CoopHitUpdate { Took = 4 });
+        Flush(sender);
+        void Ack() {
+            Flush(other);
+            var ack = Read<ClientUpdatePacket, ClientUpdatePacketId>(ackWire.Frames[^1]).Single();
+            sender.TakeInOrder<ClientUpdatePacket, ClientUpdatePacketId>(ack);
+            sender.TakeInOrder<ClientUpdatePacket, ClientUpdatePacketId>(ack);
+        }
+        sender.ReplayUnacknowledgedOnNextAck();
+        Ack();
+        if (split) {
+            for (var i = 0; i < 72; i++) {
+                sender.SetCoopSaveUpdate(HostPart(i, 72));
+            }
+        }
+        sender.SetCoopHitUpdate(new CoopHitUpdate { Took = 7 });
+        if (fail) {
+            wire.AfterWrite = () => throw new IOException("Old replay interrupted");
+        }
+        try {
+            Flush(sender);
+            Require(!fail, "Expected the old replay to fail.");
+        } catch (TargetInvocationException e) when (fail && e.InnerException is IOException) {
+            wire.AfterWrite = null;
+        }
+        var replay = Read<ServerUpdatePacket, ServerUpdatePacketId>(wire.Frames[1]).ToArray();
+        Require(replay.Length == 1 && replay[0].ReliableNumber == 1 && replay[0].Sequence == 0,
+            "The previous replay included the newly prepared hit.");
+        other.OnReceivePacket<ServerUpdatePacket, ServerUpdatePacketId>(replay[0]);
+        other.TakeInOrder<ServerUpdatePacket, ServerUpdatePacketId>(replay[0]);
+        if (ackOld) {
+            Ack();
+        }
+        sender.SetCoopSaveUpdate(new CoopSaveUpdate { Kind = CoopSaveUpdateKind.CreatureDeath });
+        Flush(sender);
+        var rest = wire.Frames.Skip(2).SelectMany(Read<ServerUpdatePacket, ServerUpdatePacketId>).ToArray();
+        var scenario = $"split={split}, failure={fail}, acknowledged={ackOld}";
+        var start = ackOld ? 1 : 0;
+        Require(rest.Length == (split ? 5 : 3) - start, $"Unexpected recovery frame count: {scenario}.");
+        for (var i = 0; i < rest.Length; i++) {
+            Require(rest[i].Sequence == i + start && rest[i].ReliableNumber == i + start + 1 &&
+                    (rest[i].Numbering & NumberingFlags.Numbered) != 0,
+                $"Replay lost or renumbered the current frame: {scenario}.");
+        }
+        var received = rest.Reverse().Concat(rest)
+            .SelectMany(other.TakeInOrder<ServerUpdatePacket, ServerUpdatePacketId>)
+            .SelectMany(p => p.GetPacketData().Values.Cast<RawPacketDataCollection>())
+            .SelectMany(c => c.DataInstances).ToArray();
+        Require(received.Length == (split ? 74 : 2) && received[0] is CoopHitUpdate { Took: 7 } &&
+                received[^1] is CoopSaveUpdate { Kind: CoopSaveUpdateKind.CreatureDeath } &&
+                received.Skip(1).SkipLast(1).Cast<CoopSaveUpdate>().Select(s => (int) s.Part)
+                    .SequenceEqual(Enumerable.Range(0, split ? 72 : 0)), $"Missing or duplicate events: {scenario}.");
+        sender.ReplayUnacknowledgedOnNextAck();
+        Ack();
+        wire.Frames.Clear();
+        Flush(sender);
+        Require(!Read<ServerUpdatePacket, ServerUpdatePacketId>(wire.Frames.Single()).Single().HasPayload,
+            "The final cumulative ACK did not release all replayed frames.");
+    }
+
+    private static void CheckUdpResendBoundary(int size, ulong epoch) {
+        var wire = new CapturingTransport(true) { HandlesFragmentation = true };
+        var sender = new ClientUpdateManager { Transport = wire };
+        sender.BeginQuickEpoch(epoch);
+        var data = Enumerable.Repeat((byte) 7, size).ToArray();
+        sender.SetCoopCheckUpdate(new CoopCheckUpdate { Kind = CoopCheckKind.Detail, Data = data });
+        Flush(sender);
+        var original = Read<ServerUpdatePacket, ServerUpdatePacketId>(wire.Frames.Single()).Single();
+        var length = wire.Frames.Single().Length;
+        var numbered = (original.Numbering & NumberingFlags.Numbered) != 0;
+        if (numbered) {
+            SetField(sender, "_sendAgainNow", "test UDP loss");
+        } else {
+            sender.ResendReliableData(original);
+        }
+        wire.Frames.Clear();
+        Flush(sender);
+        var resent = wire.Frames.SelectMany(Read<ServerUpdatePacket, ServerUpdatePacketId>).Where(p => p.HasPayload)
+            .ToArray();
+        var scenario = $"detail={size}, epoch={epoch}";
+        Require(resent.Length == 1 && resent[0].QuickEpoch == epoch &&
+                ((RawPacketDataCollection) resent[0].GetPacketData()[ServerUpdatePacketId.CoopCheckUpdate])
+                    .DataInstances.Single() is CoopCheckUpdate copy && copy.Data.SequenceEqual(data),
+            $"Lost UDP resend at the frame limit: {scenario}.");
+        Require(length == size + 37 + (epoch == 0 ? 0 : 8) && (length == 65531
+                ? !numbered && resent[0].ContainsResentData && wire.Frames[0].Length == 65537 &&
+                  (resent[0].Numbering & NumberingFlags.Numbered) == 0
+                : numbered && resent[0].ReliableNumber == original.ReliableNumber &&
+                  resent[0].Sequence == original.Sequence && wire.Frames[0].Length == length),
+            $"Wrong UDP resend form: {scenario}.");
+    }
+
+    private static void CheckOrderedMovementBacklog(bool udp, int limit) {
+        var wire = new CapturingTransport(udp) { ActiveDatagramLimit = limit, HandlesFragmentation = udp };
+        var server = new ServerUpdateManager { TransportClient = wire };
+        for (ushort id = 0; id < 200; id++) {
+            var update = new PlayerUpdate();
+            for (byte i = 0; i < 81; i++) {
+                update.AnimationInfos.Add(new AnimationInfo { ClipId = id, Frame = i });
+            }
+            server.QueuePlayerUpdate(id, update, PlayerUpdateType.Animation);
+        }
+        server.AddPlayerLeaveSceneData(Sender, "arena");
+        server.AddPlayerEnterSceneData(Sender, "arena", Vector2.Zero, true, 0);
+        server.AddPlayerRoomData(Sender, "arena", PlayerUpdateType.None);
+        server.SetSceneHostTransfer("arena");
+        server.AddCoopHitUpdateData(new CoopHitUpdate { Took = 7 });
+        Flush(server);
+        var scenario = $"UDP={udp}, limit={limit}";
+        var first = Read<ClientUpdatePacket, ClientUpdatePacketId>(wire.Frames[0]).Single().GetPacketData();
+        Require(first.Count == 4 && first.ContainsKey(ClientUpdatePacketId.PlayerLeaveScene) &&
+                first.ContainsKey(ClientUpdatePacketId.PlayerEnterScene) &&
+                first.ContainsKey(ClientUpdatePacketId.PlayerRoom) &&
+                first.ContainsKey(ClientUpdatePacketId.SceneHostTransfer),
+            $"Movement backlog swallowed the room transition or host transfer: {scenario}.");
+        if (limit > 0) {
+            Require(wire.Frames.Count == 8, "The ordered movements must respect the direct send budget.");
+            for (var i = 0; i < 8; i++) {
+                Flush(server);
+            }
+            Require(wire.Frames.All(b => b.Length <= limit), "Direct movement exceeded the datagram limit.");
+        }
+        var frames = wire.Frames.SelectMany(Read<ClientUpdatePacket, ClientUpdatePacketId>).ToArray();
+        Require(frames.All(f => (f.Numbering & NumberingFlags.Numbered) != 0) &&
+                frames[^1].GetPacketData().ContainsKey(ClientUpdatePacketId.CoopHitUpdate),
+            $"Movement must wait for the room change and precede the hit: {scenario}.");
+        var recipient = new ClientUpdateManager { Transport = new CapturingTransport(udp) };
+        var players = frames.Reverse().Concat(frames)
+            .SelectMany(recipient.TakeInOrder<ClientUpdatePacket, ClientUpdatePacketId>).Skip(1).SkipLast(1)
+            .SelectMany(p => ((RawPacketDataCollection) p.GetPacketData()[ClientUpdatePacketId.PlayerUpdate])
+                .DataInstances.Cast<PlayerUpdate>()).ToArray();
+        Require(players.Length == 200, $"Missing players: {scenario}.");
+        for (var i = 0; i < players.Length; i++) {
+            var player = players[i];
+            Require(player.Id == i && player.AnimationInfos.Count == 81 &&
+                    player.AnimationInfos.Select((a, j) => a.ClipId == i && a.Frame == j).All(ok => ok),
+                $"Movement was split within a player or delivered out of order: {scenario}.");
+        }
+    }
+
+    private static void CheckFullQuickSession() {
+        var wire = new CapturingTransport(false);
+        var sender = new ClientUpdateManager { Transport = wire };
+        sender.SetCoopSaveUpdate(HostPart(0, 1));
+        for (var i = 0; i < 68; i++) {
+            sender.SetCoopSaveUpdate(new CoopSaveUpdate {
+                Kind = CoopSaveUpdateKind.QuickSession, Sequence = (ulong) i, Bytes = new byte[i == 67 ? 787 : 900]
+            });
+        }
+        wire.AfterWrite = () => sender.BeginQuickEpoch(12345);
+        Flush(sender);
+        var frames = wire.Frames.Skip(1).SelectMany(Read<ServerUpdatePacket, ServerUpdatePacketId>).ToArray();
+        var controls = frames.SelectMany(p =>
+            ((RawPacketDataCollection) p.GetPacketData()[ServerUpdatePacketId.CoopSaveUpdate])
+                .DataInstances.Cast<CoopSaveUpdate>());
+        Require(frames.All(p => p.QuickEpoch == 12345) &&
+                controls.Select(s => (int) s.Sequence).SequenceEqual(Enumerable.Range(0, 68)),
+            "The new epoch trailer displaced pending quick-session data.");
     }
 
     private static void CheckInvalidEvent() {

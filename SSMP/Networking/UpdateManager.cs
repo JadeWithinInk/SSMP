@@ -1092,7 +1092,7 @@ internal abstract class UpdateManager<TOutgoing, TPacketId>
         }
 
         var split = new DirectUpdateQueue<TOutgoing, TPacketId>();
-        split.Schedule(packetToSend, DirectUpdateQueue<TOutgoing, TPacketId>.MaxFrameLength, oversized: true);
+        split.Schedule(packetToSend, UpdatePacket<TPacketId>.MaxFrameLength, oversized: true);
         _pendingSplit = split;
         SendSplit(split);
     }
@@ -1170,8 +1170,9 @@ internal abstract class UpdateManager<TOutgoing, TPacketId>
             _localSequence++;
         }
 
-        var numbered = packetToSend.OrderedWithCoopEvents ||
-                       packetToSend.ContainsReliableData && (!RequiresReliability || packetToSend.HasCoopEvents);
+        var numbered = packetToSend.OrderedWithCoopEvents || packetToSend.ContainsReliableData && (
+            !RequiresReliability || packetToSend.HasCoopEvents || packetToSend.NeedsNumberedResend(rawPacket.Length)
+        );
         if (_requiresSequencing) {
             _rttTracker?.OnSendPacket(packetToSend.Sequence);
             if (RequiresReliability && !numbered) {
@@ -1197,27 +1198,36 @@ internal abstract class UpdateManager<TOutgoing, TPacketId>
         // Held for all of it, so that what goes again and what goes now reach the transport in the order of their
         // numbers, whichever thread sends
         lock (_transportSendLock) {
-            if (!realtime) SendAgainIfAsked();
-
-            lock (_reliableLock) {
-                var flags = WhatWasTakenIn(out var ack);
-
-                // One without reliable data says how far the numbering went, so that the other side still asks for
-                // the last ones if they were lost and nothing with reliable data follows them
-                var number = _lastReliableSent;
-                if (reliable) {
-                    number = ++_lastReliableSent;
-                    flags |= NumberingFlags.Numbered;
+            try {
+                if (!realtime) {
+                    SendAgainIfAsked();
                 }
-
-                ReliableNumbering.Stamp(raw, headerAt, flags, number, ack);
-                if (reliable) {
-                    KeepToSendAgain(new KeptReliable(number, raw, headerAt));
+            } catch {
+                lock (_reliableLock) {
+                    _sendAgainNow ??= "the previous replay was interrupted";
                 }
+                throw;
+            } finally {
+                StampAndKeep(raw, headerAt, reliable);
             }
 
             SendWhole(raw, reliable);
             if (realtime) SendAgainIfAsked();
+        }
+    }
+
+    private void StampAndKeep(byte[] raw, int headerAt, bool reliable) {
+        lock (_reliableLock) {
+            var flags = WhatWasTakenIn(out var ack);
+            if (reliable) {
+                _lastReliableSent++;
+                flags |= NumberingFlags.Numbered;
+            }
+
+            ReliableNumbering.Stamp(raw, headerAt, flags, _lastReliableSent, ack);
+            if (reliable) {
+                KeepToSendAgain(new KeptReliable(_lastReliableSent, raw, headerAt));
+            }
         }
     }
 

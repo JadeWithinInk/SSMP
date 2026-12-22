@@ -10,7 +10,6 @@ internal sealed class DirectUpdateQueue<TPacket, TId>
     where TPacket : UpdatePacket<TId>, new()
     where TId : Enum {
     internal const int FramesPerTurn = 8;
-    internal const int MaxFrameLength = ushort.MaxValue + sizeof(ushort);
     private readonly Queue<TPacket> _movement = new();
     private readonly Queue<TPacket> _hostSave = new();
     private readonly Queue<TPacket> _ordered = new();
@@ -105,13 +104,16 @@ internal sealed class DirectUpdateQueue<TPacket, TId>
         // Room entry/leave and the final room declaration are interpreted together at dispatch.
         var roomBarrier = before && after && tiedToPlayer && (saves != null || hits != null);
         if (!oversized && (source.ContainsResentData || roomBarrier)) {
-            if (source.ContainsResentData || FitsFrame(source, MaxFrameLength)) {
+            if (source.ContainsResentData || FitsFrame(source, UpdatePacket<TId>.MaxFrameLength)) {
                 EnqueueBarrier(source);
                 return;
             }
             oversized = true;
         }
 
+        if (oversized && source.QuickEpoch == 0) {
+            limit = System.Math.Min(limit, UpdatePacket<TId>.MaxFrameLength - sizeof(ulong));
+        }
         source.OrderedWithCoopEvents |= oversized && source.HasCoopEvents || saves?.IsReliable == true ||
                                         hits?.IsReliable == true || movement != null && _movementBarrier != null;
         data.Remove(save);
@@ -198,16 +200,33 @@ internal sealed class DirectUpdateQueue<TPacket, TId>
             }
         }
         if (group.HasPayload) {
-            EnqueueBarrier(group);
+            QueueGroup();
         }
 
         TPacket NewFrame() => new() {
             QuickEpoch = source.QuickEpoch, OrderedWithCoopEvents = source.OrderedWithCoopEvents
         };
 
-        void Queue<T>(TId id, PacketDataCollection<T> collection) where T : IPacketData, new() {
+        void QueueGroup() {
+            var player = source.DirectUpdateIds.Player;
+            if (!group.SendingData.TryGetValue(player, out var data) ||
+                data is not PacketDataCollection<PlayerUpdate> players || FitsFrame(group, limit)) {
+                EnqueueBarrier(group);
+                return;
+            }
+
+            group.SendingData.Remove(player);
             if (group.HasPayload) {
                 EnqueueBarrier(group);
+            }
+            var frame = NewFrame();
+            frame.SendingData.Add(player, players);
+            QueueCollection(frame, player, players, limit, realtime: false);
+        }
+
+        void Queue<T>(TId id, PacketDataCollection<T> collection) where T : IPacketData, new() {
+            if (group.HasPayload) {
+                QueueGroup();
                 group = NewFrame();
             }
             var frame = NewFrame();

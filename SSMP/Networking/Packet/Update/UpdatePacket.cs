@@ -11,6 +11,18 @@ namespace SSMP.Networking.Packet.Update;
 /// <typeparam name="TPacketId"></typeparam>
 internal abstract class UpdatePacket<TPacketId> : BasePacket<TPacketId> where TPacketId : Enum {
     private const ushort ReservedResendCount = 0;
+    internal const int MaxFrameLength = ushort.MaxValue + sizeof(ushort);
+    private static readonly int ResendHeaderLength = MeasureResendHeader();
+
+    private static int MeasureResendHeader() {
+        var packet = new Packet();
+        packet.Write((ushort) 0);
+        WritePacketData(packet, new());
+        return packet.Length;
+    }
+
+    internal bool NeedsNumberedResend(int frameLength) =>
+        frameLength > MaxFrameLength - ResendHeaderLength && !ContainsResentData;
 
     /// <summary>
     /// The sequence number of this packet.
