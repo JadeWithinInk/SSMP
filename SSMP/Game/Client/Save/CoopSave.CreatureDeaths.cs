@@ -15,6 +15,8 @@ namespace SSMP.Game.Client.Save;
 /// saves as the player leaves it.
 /// </summary>
 internal partial class CoopSave {
+    internal void ForgetPendingCreatureDeaths() => _updatesOutOfRoom.ForgetCreatureDeaths();
+
     /// <summary>
     /// Hook for the items of the world saving a yes or no, which is how the death of a creature goes into the save.
     /// </summary>

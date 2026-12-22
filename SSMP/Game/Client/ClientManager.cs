@@ -358,9 +358,6 @@ internal class ClientManager {
         _pauseManager = new PauseManager(netClient, uiManager);
         EncounterDps.Paused = () => _pauseManager.EncounterPaused;
         _gamePatcher = new GamePatcher(netClient);
-        _benchCoop = new BenchCoop(
-            netClient, _playerData, () => _isHostingServer, () => AuthUtil.GetSaveKey(_modSettings.AuthKey)
-        );
         _enemyHealthCoop = new EnemyHealthCoop(
             _playerData, _serverSettings, health => _coopHits!.WorksOutLoss(health)
         );
@@ -408,6 +405,10 @@ internal class ClientManager {
             StartsBossFight = _bossRoomCoop.StartsFight,
             HasPendingBossFight = scene => _bossRoomCoop.HasPendingBossFight(scene) || _arenaCoop.HasPendingBossArena(scene)
         };
+        _benchCoop = new BenchCoop(
+            netClient, _playerData, () => _isHostingServer, () => AuthUtil.GetSaveKey(_modSettings.AuthKey),
+            _coopSave.ForgetPendingCreatureDeaths
+        );
         _arenaCoop.HasParty = path => _bossRoomCoop.HasParty(BossRoomCoop.ArenaPartyPath(path));
         _arenaCoop.StartParty = path => _bossRoomCoop.StartParty(BossRoomCoop.ArenaPartyPath(path));
         _bossRoomCoop.SkippedCompletedArena = _arenaCoop.SkippedCompletedArena;

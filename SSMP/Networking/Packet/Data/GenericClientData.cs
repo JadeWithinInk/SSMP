@@ -25,3 +25,9 @@ internal class GenericClientData : IPacketData {
         Id = packet.ReadUShort();
     }
 }
+
+internal sealed class ClientSemiPersistentReset : GenericClientData {
+    public ClientSemiPersistentReset() {
+        IsReliable = true;
+    }
+}

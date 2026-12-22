@@ -4,6 +4,7 @@ using System.Diagnostics;
 using System.Linq;
 using System.Threading;
 using SSMP.Logging;
+using SSMP.Networking.Packet;
 using SSMP.Networking.Packet.Update;
 using SSMP.Networking.Transport.Common;
 using SSMP.Networking.Transport.SteamRelay;
@@ -680,6 +681,7 @@ internal abstract class UpdateManager<TOutgoing, TPacketId>
     internal int ActiveDatagramLimit => (_transportSender as IDirectDatagramTransport)?.ActiveDatagramLimit ?? 0;
 
     private readonly DirectUpdateQueue<TOutgoing, TPacketId> _directQueue = new();
+    private DirectUpdateQueue<TOutgoing, TPacketId>? _pendingSplit;
     internal QuickEpochFence QuickEpoch { get; } = new();
 
     internal void BeginQuickEpoch(ulong epoch) {
@@ -825,6 +827,19 @@ internal abstract class UpdateManager<TOutgoing, TPacketId>
     private TOutgoing NextPacket() {
         Volatile.Write(ref _promptRequest, 0);
         return new TOutgoing { QuickEpoch = QuickEpoch.Value, ReliableDataSet = _reliableDataSet };
+    }
+
+    protected void QueueOrderedPacket(TPacketId id, IPacketData data) {
+        if (CurrentUpdatePacket.HasPayload) {
+            var limit = ActiveDatagramLimit;
+            _directQueue.Schedule(CurrentUpdatePacket, limit > 0 ? limit : UpdatePacket<TPacketId>.MaxFrameLength);
+            CurrentUpdatePacket = NextPacket();
+        }
+
+        var packet = new TOutgoing { QuickEpoch = QuickEpoch.Value, OrderedWithCoopEvents = true };
+        packet.SetSendingPacketData(id, data);
+        _directQueue.EnqueueBarrier(packet, holdsMovement: false);
+        RequestPromptSend();
     }
 
     /// <summary>
@@ -1043,6 +1058,10 @@ internal abstract class UpdateManager<TOutgoing, TPacketId>
     /// Automatically fragments packets that exceed MTU size.
     /// </summary>
     private void CreateAndSendPacket() {
+        if (_pendingSplit != null) {
+            SendSplit(_pendingSplit);
+        }
+
         // Before the packet is made, so that what a lost packet carried goes again with this one
         if (RequiresReliability) {
             _reliabilityManager?.ResendTimedOut();
@@ -1060,7 +1079,9 @@ internal abstract class UpdateManager<TOutgoing, TPacketId>
                 count = System.Math.Min(_directQueue.Count, movement + DirectUpdateQueue<TOutgoing, TPacketId>.FramesPerTurn);
                 if (_directQueue.Count > count) RequestPromptSend();
             } else if (_directQueue.Count > 0) {
-                _directQueue.EnqueueBarrier(current);
+                if (current.HasPayload) {
+                    _directQueue.EnqueueBarrier(current);
+                }
                 count = _directQueue.Count;
             } else {
                 single = current;
@@ -1082,11 +1103,37 @@ internal abstract class UpdateManager<TOutgoing, TPacketId>
     }
 
     private void SendUpdate(TOutgoing packetToSend, bool realtime = false) {
+        if (TrySendUpdate(packetToSend, realtime)) {
+            return;
+        }
+
+        var split = new DirectUpdateQueue<TOutgoing, TPacketId>();
+        split.Schedule(packetToSend, UpdatePacket<TPacketId>.MaxFrameLength, oversized: true);
+        _pendingSplit = split;
+        SendSplit(split);
+    }
+
+    private void SendSplit(DirectUpdateQueue<TOutgoing, TPacketId> split) {
+        while (split.Count > 0) {
+            var movement = split.MovementCount > 0;
+            var frame = split.Dequeue(reserveBulk: false);
+            if (!TrySendUpdate(frame, movement, isolateErrors: false)) {
+                Logger.Error($"Cannot send an indivisible update larger than {ushort.MaxValue} bytes " +
+                             $"(data: {string.Join(", ", frame.SendingData.Keys)}, " +
+                             $"resends: {frame.ContainsResentData}).");
+            }
+        }
+        _pendingSplit = null;
+    }
+
+    private bool TrySendUpdate(TOutgoing packetToSend, bool realtime, bool isolateErrors = true) {
         var rawPacket = new Packet.Packet();
         lock (Lock) {
             if (packetToSend.QuickEpoch != QuickEpoch.Value) {
                 packetToSend.ChangeQuickEpoch(QuickEpoch.Value);
-                if (!packetToSend.HasPayload) return;
+                if (!packetToSend.HasPayload) {
+                    return true;
+                }
             }
             // Numbered for every transport, not only the ones this mod keeps reliable itself. The number is written
             // into the packet either way, so this costs nothing, and without it there is no way at all to tell an
@@ -1104,8 +1151,13 @@ internal abstract class UpdateManager<TOutgoing, TPacketId>
             }
 
             try {
-                packetToSend.CreatePacket(rawPacket);
+                if (!packetToSend.WriteUpdate(rawPacket, allowSplit: true)) {
+                    return false;
+                }
             } catch (Exception e) {
+                if (isolateErrors && packetToSend.HasCoopEvents) {
+                    return false;
+                }
                 // What cannot be written is let go of, and said. Kept, it stayed in the packet that every later tick
                 // adds to, which then failed the same way for good: nothing was ever sent again, while the connection
                 // looked alive. The rest of what was to go - much of it reliable, which nothing would send again -
@@ -1115,13 +1167,18 @@ internal abstract class UpdateManager<TOutgoing, TPacketId>
                     $"Failed to create packet, so what could not be written is dropped " +
                     $"({(dropped.Count > 0 ? string.Join(", ", dropped) : "none found")}):\n{e}"
                 );
+                if (!packetToSend.HasPayload) {
+                    return true;
+                }
 
                 rawPacket = new Packet.Packet();
                 try {
-                    packetToSend.CreatePacket(rawPacket);
+                    if (!packetToSend.WriteUpdate(rawPacket, allowSplit: true)) {
+                        return false;
+                    }
                 } catch (Exception again) {
                     Logger.Error($"Failed to create packet again, so all that was in it is dropped:\n{again}");
-                    return;
+                    return true;
                 }
             }
 
@@ -1129,8 +1186,9 @@ internal abstract class UpdateManager<TOutgoing, TPacketId>
             _localSequence++;
         }
 
-        var numbered = packetToSend.OrderedWithCoopEvents ||
-                       packetToSend.ContainsReliableData && (!RequiresReliability || packetToSend.HasCoopEvents);
+        var numbered = packetToSend.OrderedWithCoopEvents || packetToSend.ContainsReliableData && (
+            !RequiresReliability || packetToSend.HasCoopEvents || packetToSend.NeedsNumberedResend(rawPacket.Length)
+        );
         if (_requiresSequencing) {
             _rttTracker?.OnSendPacket(packetToSend.Sequence);
             if (RequiresReliability && !numbered) {
@@ -1139,6 +1197,7 @@ internal abstract class UpdateManager<TOutgoing, TPacketId>
         }
 
         SendNumbered(rawPacket.ToArray(), packetToSend.ReliableHeaderAt, numbered, realtime);
+        return true;
     }
 
     /// <summary>
@@ -1155,27 +1214,36 @@ internal abstract class UpdateManager<TOutgoing, TPacketId>
         // Held for all of it, so that what goes again and what goes now reach the transport in the order of their
         // numbers, whichever thread sends
         lock (_transportSendLock) {
-            if (!realtime) SendAgainIfAsked();
-
-            lock (_reliableLock) {
-                var flags = WhatWasTakenIn(out var ack);
-
-                // One without reliable data says how far the numbering went, so that the other side still asks for
-                // the last ones if they were lost and nothing with reliable data follows them
-                var number = _lastReliableSent;
-                if (reliable) {
-                    number = ++_lastReliableSent;
-                    flags |= NumberingFlags.Numbered;
+            try {
+                if (!realtime) {
+                    SendAgainIfAsked();
                 }
-
-                ReliableNumbering.Stamp(raw, headerAt, flags, number, ack);
-                if (reliable) {
-                    KeepToSendAgain(new KeptReliable(number, raw, headerAt));
+            } catch {
+                lock (_reliableLock) {
+                    _sendAgainNow ??= "the previous replay was interrupted";
                 }
+                throw;
+            } finally {
+                StampAndKeep(raw, headerAt, reliable);
             }
 
             SendWhole(raw, reliable);
             if (realtime) SendAgainIfAsked();
+        }
+    }
+
+    private void StampAndKeep(byte[] raw, int headerAt, bool reliable) {
+        lock (_reliableLock) {
+            var flags = WhatWasTakenIn(out var ack);
+            if (reliable) {
+                _lastReliableSent++;
+                flags |= NumberingFlags.Numbered;
+            }
+
+            ReliableNumbering.Stamp(raw, headerAt, flags, _lastReliableSent, ack);
+            if (reliable) {
+                KeepToSendAgain(new KeptReliable(_lastReliableSent, raw, headerAt));
+            }
         }
     }
 
@@ -1820,6 +1888,7 @@ internal abstract class UpdateManager<TOutgoing, TPacketId>
             _receivedSequences = default;
             _localSequence = 0;
             _directQueue.Clear();
+            _pendingSplit = null;
             QuickEpoch.Set(0);
 
             // A new connection numbers its packets from 0 again

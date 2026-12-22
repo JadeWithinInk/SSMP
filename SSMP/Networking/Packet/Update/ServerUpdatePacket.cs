@@ -31,6 +31,8 @@ internal class ServerUpdatePacket : UpdatePacket<ServerUpdatePacketId> {
                 return new ServerPlayerEnterScene();
             case ServerUpdatePacketId.PlayerLeaveScene:
                 return new ServerPlayerLeaveScene();
+            case ServerUpdatePacketId.SemiPersistentReset:
+                return new ReliableEmptyData();
             case ServerUpdatePacketId.Reserved11:
             case ServerUpdatePacketId.Reserved13:
                 throw new System.FormatException("Reserved client-to-server update ID");

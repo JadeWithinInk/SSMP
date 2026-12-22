@@ -80,7 +80,7 @@ internal class ClientUpdatePacket : UpdatePacket<ClientUpdatePacketId> {
             case ClientUpdatePacketId.LinkStatus:
                 return new PacketDataCollection<LinkStatus>();
             case ClientUpdatePacketId.SemiPersistentReset:
-                return new PacketDataCollection<GenericClientData>();
+                return new PacketDataCollection<ClientSemiPersistentReset>();
             case ClientUpdatePacketId.BattleSceneUpdate:
                 return new PacketDataCollection<BattleSceneUpdate>();
             case ClientUpdatePacketId.BossRoomUpdate:
