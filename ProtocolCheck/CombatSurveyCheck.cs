@@ -9,6 +9,16 @@ namespace ProtocolCheck {
         private sealed class DamageHeroDirectly : FsmStateAction;
 
         internal static void Run() {
+            var root = Paths.BepInExRootPath;
+            CheckRecording();
+            if (CombatSurvey.Enabled || Paths.BepInExRootPath != root) {
+                throw new InvalidOperationException("A completed survey must release the recording directory and disable sampling.");
+            }
+            Console.WriteLine("Combat survey passed: RunFSM isolation, dormant templates, CSV escaping and cleanup.");
+        }
+
+        private static void CheckRecording() {
+            var previous = Paths.BepInExRootPath;
             var folder = Directory.CreateTempSubdirectory("ssmp-combat-survey-");
             Paths.BepInExRootPath = folder.FullName;
             try {
@@ -18,9 +28,17 @@ namespace ProtocolCheck {
                 }
                 CombatSurvey.Start(true);
                 CheckEntries();
-                Console.WriteLine("Combat survey passed: RunFSM isolation and dormant templates.");
+                var quoted = new GameObject().AddMachine("Control");
+                quoted.Fsm.States = [new FsmState("Idle") { Fsm = quoted.Fsm }];
+                CombatSurvey.Register(quoted, "Clam,\"Goomba\"\r\nchild");
+                CombatSurvey.Flush();
+                var templates = Directory.GetFiles(folder.FullName, "templates.csv", SearchOption.AllDirectories).Single();
+                if (!File.ReadAllText(templates).Contains(",\"Clam,\"\"Goomba\"\"\r\nchild\",Control,")) {
+                    throw new InvalidOperationException("Quoted object paths must remain a single CSV field.");
+                }
             } finally {
-                CombatSurvey.ClearScene();
+                CombatSurvey.Stop();
+                Paths.BepInExRootPath = previous;
                 folder.Delete(true);
             }
         }

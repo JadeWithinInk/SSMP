@@ -16,6 +16,7 @@ namespace SSMP.Logging;
 using Fsm = HutongGames.PlayMaker.Fsm;
 
 internal static class CombatSurvey {
+    private static readonly char[] QuoteCharacters = [',', '"', '\r', '\n'];
     private static readonly string[] Identity = ["game_version", "mod_version", "scene", "instance", "object_path", "fsm"];
     private static readonly string[] TemplateHeader = [
         .. Identity, "state", "status", "machine_enabled", "serialized_actions", "enabled_actions", "disabled_actions",
@@ -254,14 +255,19 @@ internal static class CombatSurvey {
     }
 
     private static string Line(IEnumerable<string> fields) => string.Join(",", fields.Select(
-        s => s.IndexOfAny([',', '"', '\r', '\n']) < 0 ? s : "\"" + s.Replace("\"", "\"\"") + "\""
+        s => s.IndexOfAny(QuoteCharacters) < 0 ? s : "\"" + s.Replace("\"", "\"\"") + "\""
     ));
 
-    private static void Stop(Exception e) {
+    internal static void Stop() {
         _enabled = false;
+        _directory = "";
         ClearScene();
         Changed.Clear();
         Counts.Clear();
+    }
+
+    private static void Stop(Exception e) {
+        Stop();
         Logger.Warn($"[Combat survey] Stopped recording: {e.GetType().Name}: {e.Message}");
     }
 }
