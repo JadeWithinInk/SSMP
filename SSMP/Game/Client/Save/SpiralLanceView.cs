@@ -37,6 +37,7 @@ internal sealed partial class SilkComboView {
         private static readonly Color Silk = new(1f, .995f, .964f);
         private static readonly Color Frost = new(.84f, .907f, .98f);
         private static readonly Color Rim = new(.46f, .54f, .62f);
+        private static readonly Color Ink = new(.017f, .021f, .035f);
         private static readonly Color Pearl = new(.91f, .948f, .996f);
         private static readonly float[] Bands = [-4.3f, -1.39f, -.68f, -.33f, .34f, .68f, 1.39f, 4.3f];
         private static readonly float[] Lights = [0f, .095f, .32f, 1f, 1f, .32f, .095f, 0f];
@@ -392,24 +393,28 @@ internal sealed partial class SilkComboView {
 
         private void Bite(Vector2 p, float age, float last, int count) {
             var squeeze = Ease(age / .145f);
+            var fresh = 1f - Ease(last / .048f);
+            var length = 3.6f - 1.08f * squeeze - .58f * fresh;
+            var reach = 2.22f - .66f * squeeze + .28f * fresh;
             for (var i = 0; i < 2; i++) {
                 var phi = _phase + i * PI;
-                var reach = 2.22f - .66f * squeeze;
                 for (var j = 0; j <= 52; j++) {
                     var u = j / 52f;
                     var a = phi - 3.26f * (1 - u);
                     var rad = reach * (.23f + .77f * (1f - u));
-                    var distance = (1 - u) * (3.6f - 1.08f * squeeze);
+                    var distance = (1 - u) * length;
                     _path[j] = p - _axis * (distance + Cos(a) * rad * .31f) + _normal * (Sin(a) * rad);
                 }
                 var w = i == 0 ? .122f : .077f;
                 Stroke(53, w * 1.69f, .67f, true, .53f);
                 Stroke(53, w, .94f, false, .54f);
             }
-            var fresh = 1f - Ease(last / .048f);
             var normal = (_normal + _axis * (count % 2 == 0 ? -.61f : .5f)).normalized;
             Glow(p, _axis, 1.26f, .58f, .38f + .41f * fresh);
-            Blade(p - normal * 1.14f, p + normal * (1.56f + .20f * squeeze), .063f, Silk, fresh, .46f);
+            var start = p - normal * 1.14f;
+            var end = p + normal * (1.56f + .20f * squeeze);
+            Blade(start, end, .125f, Ink, .86f * fresh * fresh, .46f);
+            Blade(start, end, .075f, Silk, fresh, .46f);
             for (var i = 0; i < count; i++) {
                 var u = (age - SpiralLance.Interval * i) / .104f;
                 if (u < 0 || u >= 1) continue;
