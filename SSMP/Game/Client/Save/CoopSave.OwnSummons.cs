@@ -124,20 +124,34 @@ internal partial class CoopSave {
     private static bool IsSummonSnapshot(CoopSaveUpdate update) =>
         update.PartCount == OwnSetPart && update.FsmName.Length == 0 && update.StateName.Length == 0;
 
+    private static readonly List<PlayMakerFSM> SummonMachines = [];
+
+    private static bool HasRunningMachine(GameObject thing, bool allowMissing) {
+        var first = thing.GetComponent<PlayMakerFSM>();
+        if (first == null) return allowMissing;
+        if (first.Fsm?.ActiveState != null) return true;
+        if (first.isActiveAndEnabled || !thing.activeInHierarchy) return false;
+        thing.GetComponents(SummonMachines);
+        var running = SummonMachines.Exists(static machine =>
+            machine != null && machine.isActiveAndEnabled && machine.Fsm?.ActiveState != null);
+        SummonMachines.Clear();
+        return running;
+    }
+
     private static bool CanTakeSummonWord(CoopSaveUpdate update) {
         if (IsSummonSnapshot(update)) {
             var target = OwnCreatures.FindPath(update.Scene, update.ObjectPath);
             return target != null && (target.GetComponent<HealthManager>() != null ||
-                target.GetComponent<PlayMakerFSM>()?.Fsm?.ActiveState != null);
+                HasRunningMachine(target, allowMissing: false));
         }
 
         if (OwnCreatures.Find(update.Scene, update.ObjectPath) is not { } thing) {
             return false;
         }
 
-        var machine = update.FsmName.Length > 0
-            ? MachineKeys.FindOn(thing, update.FsmName)
-            : thing.GetComponent<PlayMakerFSM>();
+        if (update.PartCount == OwnThreads.WordPart && update.Amounts is [OwnThreads.SetupWord, _, _]) return true;
+        if (update.FsmName.Length == 0) return HasRunningMachine(thing, allowMissing: true);
+        var machine = MachineKeys.FindOn(thing, update.FsmName);
         return machine == null || machine.Fsm?.ActiveState != null;
     }
 

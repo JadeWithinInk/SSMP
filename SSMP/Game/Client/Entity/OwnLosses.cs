@@ -94,6 +94,19 @@ internal static class OwnLosses {
         return Keeps.TryGetValue(health, out var kept) ? kept.Sets : (ushort) 0;
     }
 
+    internal static (ushort Sets, int Hp) SnapshotOf(HealthManager health) {
+        if (!Keeps.TryGetValue(health, out var kept)) return (0, health.hp);
+        if (kept.ToStart is not { } pending) return (kept.Sets, health.hp);
+        var hp = HealthAfterSet(health.hp, kept, pending.To, pending.Step);
+        foreach (var (sets, amount) in kept.Owed) {
+            if (sets == pending.Sets) hp = Mathf.Max(hp - amount, LeastHealth);
+        }
+        return (pending.Sets, hp);
+    }
+
+    private static int HealthAfterSet(int had, Kept kept, int to, string? step) =>
+        kept.Early is { } early && early.Step == step ? had + to - early.To + kept.Lost - early.LostBefore : to;
+
     /// <summary>
     /// Notes what a creature loses that this game works out.
     /// </summary>
@@ -227,7 +240,7 @@ internal static class OwnLosses {
     private static void Give(HealthManager health, Kept kept, ushort sets, int to, string? step) {
         var had = health.hp;
         var given = kept.Early is { } early && early.Step == step ? early : ((string, int To, int LostBefore)?) null;
-        health.hp = given is { } here ? had + to - here.To + kept.Lost - here.LostBefore : to;
+        health.hp = HealthAfterSet(had, kept, to, step);
         Logger.Info(
             $"[Own creatures] '{health.name}' has {to} health in the scene host's game, " +
             (step == null ? "" : $"given anew in '{step}', ") + $"time {sets}, " +

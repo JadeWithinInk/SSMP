@@ -2270,14 +2270,14 @@ internal partial class CoopSave {
         // Their own has all its health, which the blows before they came took here, and counts its deaths from as many
         // as it had here, of one that came back from them (see OwnCreatures.TakeDeath)
         if (health != null) {
-            update.Values.Add(health.hp);
+            update.Values.Add(OwnLosses.SnapshotOf(health).Hp);
             update.Sequence = OwnCreatures.DeathsOf(thing);
         }
 
         Logger.Info(
             $"[Own creatures] {player.Username} is told that '{OwnCreatures.PlaceOf(thing)}' is in " +
             $"'{state.Name}' of '{fsm.Name}' here" + (look != null && !shown ? ", out of sight" : "") +
-            (health != null ? $", with {health.hp} health" : "")
+            (health != null ? $", with {update.Values[OwnHealthValue]} health" : "")
         );
         Send(update);
     }

@@ -39,6 +39,7 @@ namespace SSMP.Game.Client.Entity {
 
     internal static class OwnThreads {
         internal const ushort WordPart = 3;
+        internal const int SetupWord = 0;
         internal static void TookHealth(UnityEngine.GameObject creature) { }
     }
 }
