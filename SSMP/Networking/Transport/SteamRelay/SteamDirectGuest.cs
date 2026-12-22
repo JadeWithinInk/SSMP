@@ -14,10 +14,11 @@ namespace SSMP.Networking.Transport.SteamRelay;
 /// The joining side of the direct path. <see cref="Tick"/> and <see cref="ReceiveControl"/> run on the relay's poll
 /// thread, which owns the attempt and the retry schedule; other threads only stop this or leave it a flag.
 /// </summary>
-internal sealed class SteamDirectGuest(ulong host, Action<byte[], int> receiveGame) {
+internal sealed class SteamDirectGuest(ulong host, Action<byte[], int> receiveGame, int? preferredPort) {
     private const int OfferTimeout = 8000;
     private const int HelloInterval = 1000;
     private const int DiscoveryTimeout = 2500;
+    private const int PunchTimeout = 1000;
 
     private readonly Stopwatch _clock = Stopwatch.StartNew();
     private readonly SteamDirectRetry _retry = new();
@@ -103,7 +104,7 @@ internal sealed class SteamDirectGuest(ulong host, Action<byte[], int> receiveGa
     }
 
     private void Start() {
-        var attempt = new Attempt();
+        var attempt = new Attempt(preferredPort);
         lock (_gate) {
             if (_stopped) return;
             _attempt = attempt;
@@ -204,7 +205,7 @@ internal sealed class SteamDirectGuest(ulong host, Action<byte[], int> receiveGa
         return Link?.Stop() == true;
     }
 
-    private sealed class Attempt {
+    private sealed class Attempt(int? preferredPort) {
         public readonly Guid Request = Guid.NewGuid();
         public long HelloFrom = -1;
         public long NextHello;
@@ -213,6 +214,7 @@ internal sealed class SteamDirectGuest(ulong host, Action<byte[], int> receiveGa
 
         private readonly CancellationTokenSource _discovery = new(DiscoveryTimeout);
         private readonly HashSet<IPEndPoint> _tried = [];
+        private readonly HashSet<Socket> _handshaking = [];
         private readonly object _sync = new();
         private IPEndPoint[] _candidates = [];
         private Socket? _v4;
@@ -225,8 +227,8 @@ internal sealed class SteamDirectGuest(ulong host, Action<byte[], int> receiveGa
 
         public void Discover() {
             try {
-                var v4 = Adopt(UdpCandidateSocket.Bind(AddressFamily.InterNetwork), v6: false);
-                var v6 = Adopt(UdpCandidateSocket.Bind(AddressFamily.InterNetworkV6), v6: true);
+                var v4 = Adopt(UdpCandidateSocket.BindPreferred(AddressFamily.InterNetwork, preferredPort), v6: false);
+                var v6 = Adopt(UdpCandidateSocket.BindPreferred(AddressFamily.InterNetworkV6, preferredPort), v6: true);
                 var mapped4 = Task.Run(() => Map(v4));
                 var mapped6 = Map(v6);
                 var candidates = new List<IPEndPoint>(SteamDirectProtocol.MaxCandidates);
@@ -286,6 +288,7 @@ internal sealed class SteamDirectGuest(ulong host, Action<byte[], int> receiveGa
                     } else {
                         (socket, _v4) = (_v4, null);
                     }
+                    if (socket != null) _handshaking.Add(socket);
                 }
                 _connecting++;
             }
@@ -293,7 +296,10 @@ internal sealed class SteamDirectGuest(ulong host, Action<byte[], int> receiveGa
             _ = Task.Run(() => {
                 var attached = TryConnect(link, endpoint, fingerprint, socket);
                 bool last;
-                lock (_sync) last = --_connecting == 0;
+                lock (_sync) {
+                    last = --_connecting == 0;
+                    if (socket != null) _handshaking.Remove(socket);
+                }
                 if (attached) {
                     var family = endpoint.AddressFamily == AddressFamily.InterNetworkV6 ? "IPv6" : "IPv4";
                     Logger.Info($"Steam UDP: direct candidate connected over {family}");
@@ -303,29 +309,47 @@ internal sealed class SteamDirectGuest(ulong host, Action<byte[], int> receiveGa
             });
         }
 
+        /// <summary>
+        /// Lets go of the sockets of handshakes under way too, one of which holds the port that this game would listen
+        /// on if its player hosts a room next.
+        /// </summary>
         public void Dispose() {
             Socket? v4, v6;
+            Socket[] handshaking;
             lock (_sync) {
                 if (_disposed) return;
                 _disposed = true;
                 (v4, _v4) = (_v4, null);
                 (v6, _v6) = (_v6, null);
+                handshaking = [.. _handshaking];
             }
             _discovery.Cancel();
             v4?.Dispose();
             v6?.Dispose();
+            foreach (var socket in handshaking) socket.Dispose();
         }
     }
 
-    private static bool TryConnect(SteamDirectLink link, IPEndPoint endpoint, byte[] fingerprint, Socket? socket) {
+    internal static bool TryConnect(SteamDirectLink link, IPEndPoint endpoint, byte[] fingerprint, Socket? socket) {
         UdpEncryptedTransport? transport = null;
         var attached = false;
         try {
+            // The host only punches toward the socket whose endpoint it was told
+            var punched = socket != null;
             socket ??= UdpCandidateSocket.Bind(endpoint.AddressFamily);
             if (socket == null || link.Closed) return false;
 
             var punch = SteamDirectProtocol.WritePunch();
             socket.SendTo(punch, endpoint);
+            if (punched) {
+                var source = UdpCandidateSocket.AwaitPunch(
+                    socket, endpoint, punch, SteamDirectProtocol.IsPunch, PunchTimeout
+                );
+                if (!source.Equals(endpoint)) {
+                    Logger.Info("Steam UDP: the host answers from another port than it announced; connecting there");
+                    endpoint = source;
+                }
+            }
             socket.SendTo(punch, endpoint);
             socket.Connect(endpoint);
 

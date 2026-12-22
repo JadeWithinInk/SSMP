@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using SSMP.Networking.Packet.Data;
@@ -20,6 +21,11 @@ namespace SSMP.Game.Client.Save;
 /// drop a cog on the player; a game that held still since lets its clocks fall behind again, and the next word brings
 /// them back. The rest stop wherever the game does not show them, by its own camera, so where they are is each game's
 /// own: following the host's, the partner's held still on their screen while the host looked elsewhere.
+///
+/// So do the tickers of the flame vents in the engine room of the galleon (Bay_Ship_07), which count from when each game
+/// came in: in the logs of 12-15 and 12-17 only a quarter of the bursts came at the same time in both games. The other
+/// tickers of the game are left alone, as a phase alone does not put them right: the plates that turn over at a beat, the
+/// cogs that skip beats and the score of the flea festival (census 12-22: 15 in 9 rooms).
 ///
 /// The time of the room goes with that word, by which the games of players near each other start the rounds of a thing
 /// that sends creatures at them together (see GamePatcher.Senders).
@@ -52,7 +58,57 @@ internal partial class CoopSave {
     /// How far each clock here still has to go to be where the scene host's is, in its own seconds: forward, or back
     /// for one that is ahead and waits.
     /// </summary>
-    private readonly Dictionary<VectorCurveAnimator, float> _roomClockCatchUps = new();
+    private readonly Dictionary<RoomClock, float> _roomClockCatchUps = new();
+
+    /// <summary>
+    /// What the names of the flame vents of the galleon's engine room that go off together start with.
+    /// </summary>
+    private const string FlameVentName = "flame vent sequence";
+
+    /// <summary>
+    /// A clock of the room that goes round: a curve that loops, or a ticker.
+    /// </summary>
+    private readonly record struct RoomClock(MonoBehaviour Owner) {
+        public bool IsTicker => Owner is TimedTicker;
+
+        public float Elapsed => Owner switch {
+            VectorCurveAnimator curve => curve.elapsed,
+            TimedTicker ticker => ticker.timeElapsed,
+            _ => 0f
+        };
+
+        public float Duration => Owner switch {
+            VectorCurveAnimator curve => curve.duration,
+            TimedTicker ticker => ticker.TickDelay,
+            _ => 0f
+        };
+
+        public float Speed => Owner is VectorCurveAnimator curve ? curve.speedMultiplier : 1f;
+
+        public float MostRush => IsTicker ? RoomClockPhase.MostTickerRush : float.PositiveInfinity;
+
+        public float DeltaTime =>
+            Owner is VectorCurveAnimator { isRealtime: true } ? Time.unscaledDeltaTime : Time.deltaTime;
+
+        /// <summary>
+        /// Whether it is still there and going round.
+        /// </summary>
+        public bool IsGoingRound =>
+            Owner != null && Duration > 0f &&
+            (Owner is VectorCurveAnimator curve ? curve.isAnimating : Owner.isActiveAndEnabled);
+
+        /// <summary>
+        /// Moves it by some seconds. A ticker goes round by itself as it next ticks, and one put to the end of the
+        /// round before would tick twice.
+        /// </summary>
+        public void Move(float by) {
+            if (Owner is VectorCurveAnimator curve) {
+                curve.elapsed = Mathf.Repeat(curve.elapsed + by, curve.duration);
+            } else if (Owner is TimedTicker ticker) {
+                ticker.timeElapsed += by;
+            }
+        }
+    }
 
     /// <summary>
     /// How far the time of the room is ahead of this game's, in seconds, as the scene host last told it. A game that
@@ -109,7 +165,7 @@ internal partial class CoopSave {
         };
         foreach (var (key, clock) in GetRoomClocks()) {
             word.Amounts.Add((int) key);
-            word.Values.Add(clock.elapsed);
+            word.Values.Add(clock.Elapsed);
         }
 
         if (word.Amounts.Count > 0 || GamePatcher.SendsCreatures) {
@@ -150,13 +206,16 @@ internal partial class CoopSave {
                 continue;
             }
 
-            var duration = clock.duration;
-            var behind = Mathf.Repeat(
-                elapsed + age * clock.speedMultiplier - clock.elapsed + duration / 2f, duration
-            ) - duration / 2f;
+            var behind = RoomClockPhase.Behind(
+                elapsed + age * clock.Speed, clock.Elapsed, clock.Duration, clock.MostRush
+            );
             if (Mathf.Abs(behind) < RoomClockTolerance) {
                 _roomClockCatchUps.Remove(clock);
             } else {
+                if (clock.IsTicker && !_roomClockCatchUps.ContainsKey(clock)) {
+                    Logger.Info($"[Room clocks] '{clock.Owner.name}' goes {behind:F2}s on here, to the scene host's");
+                }
+
                 _roomClockCatchUps[clock] = behind;
             }
         }
@@ -172,14 +231,13 @@ internal partial class CoopSave {
         }
 
         foreach (var (clock, left) in _roomClockCatchUps.ToList()) {
-            if (!IsGoingRound(clock)) {
+            if (!clock.IsGoingRound) {
                 _roomClockCatchUps.Remove(clock);
                 continue;
             }
 
-            var most = (clock.isRealtime ? Time.unscaledDeltaTime : Time.deltaTime) * clock.speedMultiplier;
-            var step = Mathf.Clamp(left, -most, most);
-            clock.elapsed = Mathf.Repeat(clock.elapsed + step, clock.duration);
+            var step = RoomClockPhase.Step(left, clock.DeltaTime * clock.Speed);
+            clock.Move(step);
             if (Mathf.Abs(left - step) < 0.001f) {
                 _roomClockCatchUps.Remove(clock);
             } else {
@@ -189,22 +247,15 @@ internal partial class CoopSave {
     }
 
     /// <summary>
-    /// Whether a clock is still there and going round.
-    /// </summary>
-    private static bool IsGoingRound(VectorCurveAnimator clock) {
-        return clock != null && clock.isAnimating && clock.duration > 0f;
-    }
-
-    /// <summary>
     /// The clocks of the room here that go round: those of its objects that are switched on, loop, have started and
     /// keep going where the game does not show them, each by a key that is the same in every game, the hash of its
     /// scene and its path in it. Two that share a key are left out, as nothing tells them apart, and so are those of
     /// objects taken from the pool, which each game takes for its own: the bell of a player's bind spun with that of
     /// the host's player.
     /// </summary>
-    private static List<(uint Key, VectorCurveAnimator Clock)> GetRoomClocks() {
+    private static List<(uint Key, RoomClock Clock)> GetRoomClocks() {
         var room = SceneUtil.GetCurrentSceneName();
-        var clocks = new Dictionary<uint, VectorCurveAnimator?>();
+        var clocks = new Dictionary<uint, RoomClock?>();
         foreach (var clock in Object.FindObjectsByType<VectorCurveAnimator>(
                      FindObjectsInactive.Exclude, FindObjectsSortMode.None
                  )) {
@@ -214,16 +265,28 @@ internal partial class CoopSave {
                 continue;
             }
 
-            var key = HashText(clock.gameObject.scene.name + ":" + ScenePath.Get(clock.transform));
-            clocks[key] = clocks.ContainsKey(key) ? null : clock;
+            Add(HashText(clock.gameObject.scene.name + ":" + ScenePath.Get(clock.transform)), clock);
         }
 
-        var found = new List<(uint, VectorCurveAnimator)>();
-        foreach (var (key, clock) in clocks) {
-            if (clock != null) {
-                found.Add((key, clock));
+        foreach (var ticker in Object.FindObjectsByType<TimedTicker>(
+                     FindObjectsInactive.Exclude, FindObjectsSortMode.None
+                 )) {
+            var scene = ticker.gameObject.scene.name;
+            if (ticker.parentTicker == null && ticker.TickDelay > 0f && ticker.isActiveAndEnabled &&
+                ticker.name.StartsWith(FlameVentName, StringComparison.Ordinal) && IsPartOfRoom(scene, room)) {
+                Add(HashText(scene + ":ticker:" + ScenePath.Get(ticker.transform)), ticker);
             }
         }
+
+        var found = new List<(uint, RoomClock)>();
+        foreach (var (key, clock) in clocks) {
+            if (clock is { } only) {
+                found.Add((key, only));
+            }
+        }
+
+        void Add(uint key, MonoBehaviour clock) =>
+            clocks[key] = clocks.ContainsKey(key) ? null : new RoomClock(clock);
 
         return found;
     }

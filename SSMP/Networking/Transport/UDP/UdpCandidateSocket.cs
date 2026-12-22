@@ -1,4 +1,5 @@
 using System;
+using System.Diagnostics;
 using System.Net;
 using System.Net.Sockets;
 using System.Threading;
@@ -9,6 +10,7 @@ namespace SSMP.Networking.Transport.UDP;
 internal static class UdpCandidateSocket {
     private const int SioUdpConnReset = -1744830452;
     private const int PollMicroseconds = 20000;
+    private const int PunchInterval = 250;
 
     public static Socket? Bind(AddressFamily family, int port = 0) {
         Socket? socket = null;
@@ -28,6 +30,44 @@ internal static class UdpCandidateSocket {
             // Only Windows has this control.
         }
         return socket;
+    }
+
+    public static Socket? BindPreferred(AddressFamily family, int? port) =>
+        (port is { } preferred ? Bind(family, preferred) : null) ?? Bind(family);
+
+    /// <summary>
+    /// Opens the way to a peer that punches toward this socket and returns where its datagrams really come from: a NAT
+    /// that maps each destination anew sends them from another port than STUN saw. The announced endpoint if none came.
+    /// </summary>
+    public static IPEndPoint AwaitPunch(
+        Socket socket, IPEndPoint announced, byte[] punch, Func<byte[], int, bool> isPunch, int timeout
+    ) {
+        EndPoint any = new IPEndPoint(
+            announced.AddressFamily == AddressFamily.InterNetworkV6 ? IPAddress.IPv6Any : IPAddress.Any, 0
+        );
+        var buffer = new byte[1500];
+        var clock = Stopwatch.StartNew();
+        var punchAt = 0L;
+        while (clock.ElapsedMilliseconds < timeout) {
+            if (clock.ElapsedMilliseconds >= punchAt) {
+                punchAt = clock.ElapsedMilliseconds + PunchInterval;
+                socket.SendTo(punch, announced);
+            }
+
+            if (!socket.Poll(PollMicroseconds, SelectMode.SelectRead)) continue;
+            var source = any;
+            int received;
+            try {
+                received = socket.ReceiveFrom(buffer, ref source);
+            } catch (SocketException) {
+                Thread.Sleep(5);
+                continue;
+            }
+            if (source is IPEndPoint peer && peer.Address.Equals(announced.Address) && isPunch(buffer, received)) {
+                return peer;
+            }
+        }
+        return announced;
     }
 
     /// <summary>

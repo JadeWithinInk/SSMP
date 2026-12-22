@@ -21,10 +21,23 @@ internal static class CreatureStepTargetCheck {
         gameObject = new FsmGameObject(source)
     };
 
+    private sealed class RangePick(string output, bool byPlayer) : FsmStateAction {
+        public FsmGameObject StoreObject = new(output);
+        public FsmGameObject ExcludedObject = new("Hero Ring");
+        public bool ByPlayer => byPlayer;
+    }
+
+    private sealed class AimAt(string target) : FsmStateAction {
+        public FsmGameObject target = new(target);
+    }
+
     private static bool LooksAtPlayer(FsmStateAction action) => action is Find { ByPlayer: true };
+
+    private static bool PicksByPlayer(FsmStateAction action) => action is RangePick { ByPlayer: true };
 
     public static void Run() {
         CheckRoomActions();
+        CheckPickedRing();
         var pick = new FsmState("Pick",
             Copy("Too early", "Nearest"), new Find("Nearest"), Copy("Platform", "Nearest"), Copy("Floor", "Platform"),
             Copy("Explicit", "Floor"), Copy("Reused", "Floor"), new Find("Reused", byPlayer: false),
@@ -37,7 +50,7 @@ internal static class CreatureStepTargetCheck {
         var fsm = new Fsm { PreviousActiveState = pick, ActiveState = slam };
         var hostFields = ToldValues.PlayerTargetsIn(pick, LooksAtPlayer);
         Expect(hostFields.SetEquals(["Nearest", "Platform", "Floor", "Explicit"]), "Incorrect outgoing target fields");
-        var lateFields = ToldValues.InheritedTargetsAt(fsm, "Pick", "Slam", true, LooksAtPlayer);
+        var lateFields = ToldValues.InheritedTargetsAt(fsm, "Pick", "Slam", true, LooksAtPlayer, PicksByPlayer);
         Expect(lateFields != null && lateFields.SetEquals(["Floor"]), "Only the inherited floor should be corrected");
 
         var history = new CreatureStepHistory<string>();
@@ -58,14 +71,14 @@ internal static class CreatureStepTargetCheck {
         Receive(11, 1, 1);
         Expect(guestFloor == 5 && local.Count == 0 && entered.Count == 3, "Each slam must run once");
 
-        Expect(ToldValues.InheritedTargetsAt(fsm, "Pick", "Slam", false, LooksAtPlayer) == null,
+        Expect(ToldValues.InheritedTargetsAt(fsm, "Pick", "Slam", false, LooksAtPlayer, PicksByPlayer) == null,
             "An older local occurrence of the same state must leave the current choice alone");
-        Expect(ToldValues.InheritedTargetsAt(fsm, "Pick", "Recover", true, LooksAtPlayer) == null,
+        Expect(ToldValues.InheritedTargetsAt(fsm, "Pick", "Recover", true, LooksAtPlayer, PicksByPlayer) == null,
             "An advanced FSM must keep its own choice");
-        Expect(ToldValues.InheritedTargetsAt(fsm, "Recover", "Slam", true, LooksAtPlayer) == null,
+        Expect(ToldValues.InheritedTargetsAt(fsm, "Recover", "Slam", true, LooksAtPlayer, PicksByPlayer) == null,
             "A step out of a different state must not supply inherited fields");
         CheckHistory();
-        Console.WriteLine("Creature step targets passed: inherited floor, local reselection, repeated slams and ordering.");
+        Console.WriteLine("Creature step targets passed: inherited floor, picked ring, local reselection, repeated slams and ordering.");
 
         void Receive(int number, int rolls, int hostFloor) {
             if (!history.TryRecord("host", "arena", "boss", "control", number, "Slam", number, out _)) {
@@ -78,12 +91,41 @@ internal static class CreatureStepTargetCheck {
                 return;
             }
 
-            var inherited = ToldValues.InheritedTargetsAt(fsm, "Pick", "Slam", index == local.Count - 1, LooksAtPlayer);
+            var inherited = ToldValues.InheritedTargetsAt(
+                fsm, "Pick", "Slam", index == local.Count - 1, LooksAtPlayer, PicksByPlayer
+            );
             local.RemoveRange(0, index + 1);
             if (inherited?.Contains("Floor") == true) {
                 guestFloor = hostFloor;
             }
         }
+    }
+
+    private static void CheckPickedRing() {
+        var getRing = new FsmState("Get Ring", new RangePick("Target Ring", byPlayer: true));
+        var emergency = new FsmState("Get Emergency RIng", new RangePick("Target Ring", byPlayer: false));
+        var angle = new FsmState("Hook Throw Angle", new AimAt("Target Ring"), new AimAt("Hero"));
+        var antic = new FsmState("Hook Throw Antic", Copy("Hook Follow Point Crt", "Hook Follow Point"));
+        var disabled = new FsmState("Disabled", new AimAt("Target Ring") { Enabled = false });
+        var pirate = new Fsm {
+            States = [getRing, emergency, angle, antic, disabled], PreviousActiveState = angle, ActiveState = antic
+        };
+        Expect(ToldValues.PlayerPicksUsedIn(pirate, angle, PicksByPlayer).SetEquals(["Target Ring"]),
+            "The step into the throw, which the others wait for, must tell the scene host's ring.");
+        Expect(ToldValues.PlayerPicksUsedIn(pirate, emergency, PicksByPlayer).SetEquals(["Target Ring"]),
+            "The nearest ring to the pirate itself goes into the same variable and must be told as well.");
+        Expect(ToldValues.PlayerPicksUsedIn(pirate, antic, PicksByPlayer).Count == 0 &&
+               ToldValues.PlayerPicksUsedIn(pirate, disabled, PicksByPlayer).Count == 0,
+            "A state that does not use the ring has nothing to tell.");
+        var inherited = ToldValues.InheritedTargetsAt(
+            pirate, "Hook Throw Angle", "Hook Throw Antic", true, LooksAtPlayer, PicksByPlayer
+        );
+        Expect(inherited?.SetEquals(["Target Ring"]) == true, "A throw already under way must swing to the told ring.");
+
+        var look = new FsmState("Scut", new AimAt("Target Rosary"));
+        var thief = new Fsm { States = [new FsmState("Scuttle?", new RangePick("Target Rosary", byPlayer: false)), look] };
+        Expect(ToldValues.PlayerPicksUsedIn(thief, look, PicksByPlayer).Count == 0,
+            "What a creature picks by itself alone stays each game's own.");
     }
 
     private static void CheckRoomActions() {
