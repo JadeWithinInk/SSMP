@@ -26,6 +26,7 @@ internal static partial class CoopEventOrderCheck {
                 ForwardResets(main, legacy, limit, sequence);
             }
             ForwardResets(main, legacy, limit, "Ra", loseFirst: true);
+            ForwardResets(main, legacy, limit, "aRb", bulk: true);
             CheckMovementAtReset(legacy, limit);
         }
         CheckLegacyReset();
@@ -34,9 +35,11 @@ internal static partial class CoopEventOrderCheck {
                           "main-thread dispatch, held deaths and quick loads.");
     }
 
-    private static void ForwardResets(ThreadUtil main, bool legacy, int limit, string sequence, bool loseFirst = false) {
+    private static void ForwardResets(ThreadUtil main, bool legacy, int limit, string sequence,
+        bool loseFirst = false, bool bulk = false) {
+        const ushort total = 68;
         var room = new HandoffRoom(legacy);
-        using var source = room.Add("source", "arena", true);
+        using var source = room.Add(bulk ? "save-owner" : "source", "arena", true);
         using var target = room.Add("target", "other");
         var up = new CapturingTransport(legacy) { ActiveDatagramLimit = limit };
         var down = (CapturingTransport) target.TransportClient;
@@ -45,12 +48,20 @@ internal static partial class CoopEventOrderCheck {
         var recipient = new ClientUpdateManager { Transport = new CapturingTransport(legacy) };
         var packets = new PacketManager();
         var seen = "";
+        var parts = new List<int>();
         var travel = new CoopSaveUpdate { Kind = CoopSaveUpdateKind.WorldChange };
         var held = new OutOfRoomUpdates { travel };
         var bench = new TestBench(held, id => seen += id == source.Id ? "R" : "?");
         packets.RegisterClientUpdatePacketHandler<GenericClientData>(ClientUpdatePacketId.SemiPersistentReset,
             bench.OnSemiPersistentReset);
         packets.RegisterClientUpdatePacketHandler<CoopSaveUpdate>(ClientUpdatePacketId.CoopSaveUpdate, save => {
+            if (save.Kind == CoopSaveUpdateKind.HostSave) {
+                Require(bulk && seen == "a", $"Host save part {save.Part} crossed a reset or the first death ({seen}).");
+                Require(save.PlayerId == source.Id && save.PartCount == total && save.Bytes.Length == 900 &&
+                        save.Bytes.All(value => value == save.Part), "A host save fragment was corrupted.");
+                parts.Add(save.Part);
+                return;
+            }
             held.Add(save);
             seen += save.PlayerId == source.Id && save.Kind == CoopSaveUpdateKind.CreatureDeath &&
                     save.ItemScenes.Single() == "arena" ? save.ItemIds.Single() : "?";
@@ -58,6 +69,13 @@ internal static partial class CoopEventOrderCheck {
 
         foreach (var step in sequence) {
             if (step == 'R') {
+                if (bulk) {
+                    for (var i = 0; i < total; i++) {
+                        var part = HostPart(i, total);
+                        part.TargetId = target.Id;
+                        sender.SetCoopSaveUpdate(part);
+                    }
+                }
                 sender.SetSemiPersistentReset();
             } else {
                 sender.SetCoopSaveUpdate(new CoopSaveUpdate {
@@ -72,13 +90,20 @@ internal static partial class CoopEventOrderCheck {
         main.Update();
         var context = $"UDP={legacy}, direct={limit}, lost={loseFirst}, {sequence} => {seen}";
         Require(seen == sequence, $"Reset and death order changed on the first main-thread frame: {context}.");
+        if (bulk) {
+            Require(parts.SequenceEqual(Enumerable.Range(0, total)),
+                $"Expected all {total} host save fragments once in order, got {parts.Count} ({context}).");
+        }
         Require(held.First() == travel && string.Concat(held.Skip(1).Select(s => s.ItemIds.Single())) ==
             sequence[(sequence.LastIndexOf('R') + 1)..], $"Wrong deaths retained during travel: {context}.");
 
         void Deliver(object manager, CapturingTransport wire, Action<byte[]> receive) {
-            Flush(manager);
-            Require(wire.ReliableWrites.Count(r => r) == sequence.Length,
-                $"Each alternating death and reset must have its own reliable frame ({sequence}, UDP={legacy}).");
+            var turns = bulk && limit > 0 ? 1 + (total + sequence.Length) / 8 : 1;
+            for (var i = 0; i < turns; i++) Flush(manager);
+            if (!bulk) {
+                Require(wire.ReliableWrites.Count(r => r) == sequence.Length,
+                    $"Each alternating death and reset must have its own reliable frame ({sequence}, UDP={legacy}).");
+            }
             if (loseFirst) {
                 receive(wire.Frames[1]);
                 ExpireReliableFrames(manager);

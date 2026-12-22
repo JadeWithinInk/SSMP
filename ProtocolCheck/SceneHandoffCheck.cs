@@ -173,7 +173,7 @@ internal static partial class CoopEventOrderCheck {
 
     private sealed class HandoffServer(NetServer network, PacketManager packets)
         : ServerManager(network, packets, new ServerSettings()) {
-        protected override bool IsRoomHost(ServerPlayerData player) => false;
+        protected override bool IsRoomHost(ServerPlayerData player) => player.Username == "save-owner";
     }
 
     private sealed class HandoffRoom {
