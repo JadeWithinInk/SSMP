@@ -58,7 +58,7 @@ internal partial class CoopSave {
             RememberFatalStrike(player, health, update);
             if (OwnCreatures.HasPlayedDeath(creature, update.Sequence)) return true;
         }
-        if (health.isDead) return true;
+        if (health.isDead && (update.PartCount != 2 || !ComesBackFromDeath(creature))) return true;
         if (_deathsOwed.TryGetValue(creature, out var old) && old.Word.PartCount == 2 && update.PartCount == 2 &&
             old.Word.Sequence < update.Sequence) _deathsOwed.Remove(creature);
         if (_deathsOwed.TryAdd(creature, (player, update))) {
@@ -75,9 +75,18 @@ internal partial class CoopSave {
     }
 
     private CoopSaveUpdate? PendingDeathOf(GameObject creature) {
-        if (!_deathsOwed.TryGetValue(creature, out var pending)) return null;
-        var word = pending.Word;
-        if (word.PartCount == 2 && OwnCreatures.HasPlayedDeath(creature, word.Sequence)) return null;
+        CoopSaveUpdate? word = null;
+        if (_deathsOwed.TryGetValue(creature, out var pending)) word = pending.Word;
+        if (_summonWords.Count != 0 && OwnCreatures.PathOf(creature) is { } at &&
+            _summonWords.TryGetValue(at, out var words)) {
+            foreach (var queued in words) {
+                var next = queued.Word;
+                if (next.PartCount is 1 or 2 && (word == null || word.PartCount == 2 && next.Sequence > word.Sequence)) {
+                    word = next;
+                }
+            }
+        }
+        if (word == null || word.PartCount == 2 && OwnCreatures.HasPlayedDeath(creature, word.Sequence)) return null;
         return OwnCreatures.Find(word.Scene, word.ObjectPath) == creature ? word : null;
     }
 
@@ -139,7 +148,8 @@ internal partial class CoopSave {
 
             var creature = pair.Key;
             if (creature != null &&
-                (!creature.activeInHierarchy || ArenaCoop.WaitsForItsWave(creature) || CagesLocalPlayer(creature))) {
+                (!creature.activeInHierarchy || ArenaCoop.WaitsForItsWave(creature) || CagesLocalPlayer(creature) ||
+                 creature.GetComponent<HealthManager>() is { isDead: true })) {
                 continue;
             }
 
@@ -150,6 +160,41 @@ internal partial class CoopSave {
             _deathsOwed.Remove(creature!);
             var (player, word) = pair.Value;
             if (creature != null && OwnCreatures.Find(word.Scene, word.ObjectPath) == creature) {
+                OnOwnCreature(player, word);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Takes the words that came for a creature that came out here at them, or that its wave or the room had not let
+    /// out here yet (see <see cref="ComesOutAsThere"/>), once it is out and its state machines run, or lets go of them
+    /// if the room switched it off again.
+    /// </summary>
+    private void UpdateComingOut() {
+        if (_wordsAsItComesOut.Count == 0) {
+            return;
+        }
+
+        var generation = _creatureReplayGeneration;
+        using var pending = CreatureReplaySnapshot.Copy(_wordsAsItComesOut);
+        foreach (var pair in pending.Items) {
+            if (generation != _creatureReplayGeneration) return;
+            if (!CreatureReplaySnapshot.IsCurrent(_wordsAsItComesOut, pair)) continue;
+            var creature = pair.Key;
+            if (creature != null &&
+                (ArenaCoop.WaitsForItsWave(creature) || HasNotRun(creature) || IsStarting(creature))) {
+                continue;
+            }
+
+            _wordsAsItComesOut.Remove(creature!);
+            if (creature == null || !creature.activeInHierarchy) {
+                Logger.Info("[Own creatures] A creature that came out here at another game's word is gone again");
+                continue;
+            }
+
+            foreach (var (player, word) in pair.Value) {
+                if (generation != _creatureReplayGeneration) return;
+                if (creature == null || _deathsOwed.ContainsKey(creature)) break;
                 OnOwnCreature(player, word);
             }
         }

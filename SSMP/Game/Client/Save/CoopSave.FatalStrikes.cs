@@ -13,8 +13,11 @@ internal partial class CoopSave {
         return OwnCreatures.TakeDeath(health.gameObject, update.Sequence);
     }
 
+    private static uint FatalStrike(CoopSaveUpdate update) =>
+        update.Key == 0 && update.Amounts is { Count: > 0 } ? unchecked((uint) update.Amounts[0]) : 0;
+
     private uint RememberFatalStrike(ClientPlayerData player, HealthManager health, CoopSaveUpdate update) {
-        var strike = update.Key == 0 && update.Amounts is { Count: > 0 } ? unchecked((uint) update.Amounts[0]) : 0;
+        var strike = FatalStrike(update);
         if (strike != 0) {
             var strikes = _diedOfBlows.GetOrCreateValue(player);
             if (!strikes.TryGetValue(health, out var previous) || unchecked((int) (strike - previous)) > 0) {
@@ -24,10 +27,13 @@ internal partial class CoopSave {
         return strike;
     }
 
-    private bool DiedOfBlow(HealthManager health, ClientPlayerData player, uint strike, bool extra) {
-        if (strike == 0 || !_diedOfBlows.TryGetValue(player, out var strikes)) return false;
+    private bool DiedOfBlow(HealthManager? health, ClientPlayerData player, CoopHitUpdate hit) {
+        var strike = hit.Strike;
+        if (strike == 0 || hit.FromSceneHost) return false;
+        if (HasQueuedFatalStrike(player, hit)) return true;
+        if (health == null || !_diedOfBlows.TryGetValue(player, out var strikes)) return false;
         if (strikes.TryGetValue(health, out var fatal) && unchecked((int) (strike - fatal)) <= 0) return true;
-        var target = OwnLosses.DamageTarget(health, extra);
+        var target = OwnLosses.DamageTarget(health, hit.ExtraDamage);
         return target != health && strikes.TryGetValue(target, out var forwarded) && forwarded == strike;
     }
 }

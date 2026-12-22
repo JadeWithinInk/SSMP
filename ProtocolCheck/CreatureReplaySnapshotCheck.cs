@@ -43,6 +43,8 @@ internal static class CreatureReplaySnapshotCheck {
             ReplacedCreature();
             PendingLives();
             PendingDeathSnapshots();
+            ResetDuringEntry();
+            NewDeathDuringRevival();
         } finally {
             OwnCreatures.Summons.Clear();
             OwnCreatures.ClearDeaths();
@@ -203,6 +205,53 @@ internal static class CreatureReplaySnapshotCheck {
         Expect(seen.SequenceEqual([2UL]), "A late notification displaced the newer pending death.");
         save.LeaveSummonRoom();
         Expect(!save.SkipStrike(sender, enemy, 2), "Fatal strike remembered across a scene change.");
+    }
+
+    private static void ResetDuringEntry() {
+        foreach (var reset in new[] { "promote", "leave", "death" }) {
+            var save = new CoopSave(1);
+            var sender = new CoopSave(2);
+            var one = new GameObject();
+            var next = new HealthManager();
+            save.QueueCreatureStep(one, sender.Self);
+            if (reset != "death") save.QueueCreatureStep(one, sender.Self);
+            save.QueueCreatureStep(next.gameObject, sender.Self);
+            var calls = 0;
+            save.OnCreatureWord = (_, _) => {
+                if (++calls != 1) return;
+                if (reset == "promote") save.OnBecomeSceneHost();
+                else if (reset == "leave") save.LeaveSummonRoom();
+                else {
+                    next.gameObject.CagesPlayer = true;
+                    save.DeferDeath(sender, next, Death(next.gameObject, "catch", 1));
+                }
+            };
+            save.TickCreatureSteps();
+            Expect(calls == 1 && !save.HasCreatureSteps, $"Entry continued after {reset}: {calls} steps.");
+        }
+    }
+
+    private static void NewDeathDuringRevival() {
+        var save = new CoopSave(1);
+        var sender = new CoopSave(2);
+        var health = new HealthManager { isDead = true };
+        var creature = health.gameObject;
+        creature.Revives = true;
+        OwnCreatures.TakeDeath(creature, 1);
+        var next = Death(creature, "refill", 2);
+        next.Sequence = 2;
+        next.Amounts = [77];
+        save.DeferDeath(sender, health, next);
+        var calls = 0;
+        save.OnCreatureWord = (_, word) => {
+            if (save.ReceiveDeath(sender, health, word)) calls++;
+        };
+        save.TickDeaths();
+        Expect(calls == 0, "The next life started before the previous death ended.");
+        health.isDead = false;
+        OwnCreatures.MarkAlive(creature);
+        save.TickDeaths();
+        Expect(calls == 1 && OwnCreatures.DeathsOf(creature) == 2, "A second death was lost during revival.");
     }
 
     private static void Expect(bool condition, string message) {

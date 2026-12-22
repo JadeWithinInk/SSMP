@@ -1,5 +1,7 @@
 extern alias production;
 
+global using CoopHitUpdate = production::SSMP.Networking.Packet.Data.CoopHitUpdate;
+
 using SSMP.Game.Client.Entity;
 using SSMP.Networking.Packet.Data;
 using UnityEngine;
@@ -19,6 +21,7 @@ namespace UnityEngine {
         internal HealthManager? Health { get; set; }
         internal bool WaitingForWave { get; set; }
         internal bool CagesPlayer { get; set; }
+        internal bool Revives { get; set; }
     }
 
     internal static class Mathf {
@@ -75,8 +78,11 @@ namespace SSMP.Game.Client.Save {
         internal bool SendEntryDeath(CoopSave receiver, GameObject creature, string scene, string place) =>
             TellEntryDeath(receiver.Self, creature, scene, place, false);
 
-        internal bool SkipStrike(CoopSave sender, HealthManager health, uint strike, bool extra = false) =>
-            DiedOfBlow(health, sender.Self, strike, extra);
+        internal bool SkipStrike(CoopSave sender, HealthManager? health, uint strike, bool extra = false, string path = "") =>
+            DiedOfBlow(health, sender.Self, new CoopHitUpdate { Scene = "Nest", Path = path, Strike = strike, ExtraDamage = extra });
+
+        internal bool DeferSummon(CoopSave sender, CoopSaveUpdate word) => KeepsSummonWord(sender.Self, word);
+        private static bool ComesBackFromDeath(GameObject creature) => creature.Revives;
 
         internal const ushort OwnLossPart = 24, OwnSetPart = 25, OwnHealPart = 26;
         internal readonly List<ushort> TakenSummonWords = [];
@@ -89,11 +95,16 @@ namespace SSMP.Game.Client.Save {
         internal void PromoteSummons() => OnBecomeSceneHost();
         internal void LeaveSummonRoom() => ResetCreatureScene();
         internal void TickDeaths() => UpdateDeathsOwed();
+        internal void TickCreatureSteps() => UpdateComingOut();
+        private static bool HasNotRun(GameObject creature) => false;
+        private static bool IsStarting(GameObject creature) => false;
         internal Action<ClientPlayerData, CoopSaveUpdate>? OnCreatureWord;
         internal void QueueDeath(GameObject creature, ClientPlayerData sender, CoopSaveUpdate word) =>
             _deathsOwed.Add(creature, (sender, word));
-        internal void QueueCreatureStep(GameObject creature, ClientPlayerData sender) =>
-            _wordsAsItComesOut.Add(creature, [(sender, new CoopSaveUpdate())]);
+        internal void QueueCreatureStep(GameObject creature, ClientPlayerData sender) {
+            if (!_wordsAsItComesOut.TryGetValue(creature, out var words)) _wordsAsItComesOut[creature] = words = [];
+            words.Add((sender, new CoopSaveUpdate()));
+        }
         internal bool HasCreatureSteps => _wordsAsItComesOut.Count != 0;
         private bool CagesLocalPlayer(GameObject creature) => creature.CagesPlayer;
         private void ClearCreatureSteps() { }

@@ -27,6 +27,7 @@ internal static class CombatHealthBaselineCheck {
             SummonRedirectBeforeCreation();
             SummonSetupBeforeLocalHit();
             HandoffBeforeSummonStart();
+            PendingSummonDeath();
             LossBetweenStartAndUpdate();
             FirstLocalHit();
             HandoffBeforeFirstUpdate();
@@ -445,6 +446,35 @@ internal static class CombatHealthBaselineCheck {
             }
         }
         Expect(failures.Count == 0, string.Join("; ", failures));
+    }
+
+    private static void PendingSummonDeath() {
+        foreach (var present in new[] { true, false }) {
+            var save = new CoopSave(1);
+            var sender = new CoopSave(2);
+            var late = new CoopSave(3);
+            var path = present ? "%sleeping" : "%not-made";
+            var health = new HealthManager();
+            var control = health.gameObject.AddMachine("Control");
+            if (present) OwnCreatures.Summons[("Nest", path)] = health.gameObject;
+            var word = Death(1, 77);
+            word.Scene = "Nest";
+            word.ObjectPath = path;
+            word.Values = [1, 2, 3, 4, 5, 6];
+            Expect(save.DeferSummon(sender, word), "Unstarted summon played a death.");
+            var guarded = save.SkipStrike(sender, present ? health : null, 77, path: path);
+            OwnCreatures.Summons[("Nest", path)] = health.gameObject;
+            save.PromoteSummons();
+            var told = save.SendEntryDeath(late, health.gameObject, "Nest", path);
+            Expect(guarded && told && save.Sent.TryDequeue(out var update) && update.Key == 2 && update.Sequence == 1,
+                $"{path} strike guard={guarded}, death on entry={told}.");
+            Expect(!save.SkipStrike(sender, health, 78, path: path) && !save.SkipStrike(late, health, 77, path: path),
+                "An unrelated summon hit was suppressed.");
+            control.Fsm.ActiveState = new FsmState("Idle");
+            save.TickSummons();
+            save.TickSummons();
+            Expect(save.TakenSummonWords.SequenceEqual([(ushort) 2]), "The summon must receive its queued death once.");
+        }
     }
 
     private static void HandoffBeforeSummonStart() {

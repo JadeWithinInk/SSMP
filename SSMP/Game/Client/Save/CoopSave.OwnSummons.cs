@@ -72,6 +72,15 @@ internal partial class CoopSave {
         return true;
     }
 
+    private bool HasQueuedFatalStrike(ClientPlayerData sender, CoopHitUpdate hit) {
+        if (_summonWords.Count == 0 || !_summonWords.TryGetValue((hit.Scene, hit.Path), out var words)) return false;
+        foreach (var pending in words) {
+            if (ReferenceEquals(pending.Player, sender) && pending.Word.PartCount == 2 &&
+                FatalStrike(pending.Word) == hit.Strike) return true;
+        }
+        return false;
+    }
+
     internal bool KeepsSummonLoss(string scene, string place, int amount, ushort sets, bool extra = false) {
         if (amount == 0 || _summonWords.Count == 0) return false;
         var separator = place.IndexOf(OwnCreatures.SummonPartStart);

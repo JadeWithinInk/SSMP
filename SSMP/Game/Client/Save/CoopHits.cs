@@ -302,7 +302,7 @@ internal partial class CoopHits {
     /// <summary>
     /// Whether the sender reported a fatal blow covering this hit (see CoopSave.DiedOfBlow).
     /// </summary>
-    public static Func<HealthManager, ClientPlayerData, uint, bool, bool>? DiedOfBlow { get; set; }
+    public static Func<HealthManager?, ClientPlayerData, CoopHitUpdate, bool>? DiedOfBlow { get; set; }
 
     /// <summary>
     /// Whether the hit being replayed did not count on the thing that breaks in the partner's game, so it doesn't count
@@ -868,7 +868,7 @@ internal partial class CoopHits {
         var target = FindPlace(update);
         if (target == null) {
             // What a summon lost there before it is made here it loses here too
-            if (update.Took != 0 && OwnCreatures.IsSummonPlace(update.Path) &&
+            if (update.Took != 0 && OwnCreatures.IsSummonPlace(update.Path) && DiedOfBlow?.Invoke(null, sender, update) != true &&
                 KeepsSummonLoss?.Invoke(update.Scene, update.Path, update.Took, update.Sets, update.ExtraDamage) != true) {
                 OwnLosses.OweToSummon(update.Scene, update.Path, update.Took, update.Sets, update.ExtraDamage);
             }
@@ -889,8 +889,7 @@ internal partial class CoopHits {
             return;
         }
 
-        if (component is HealthManager dead && !update.FromSceneHost &&
-            DiedOfBlow?.Invoke(dead, sender, update.Strike, update.ExtraDamage) == true) {
+        if (component is HealthManager dead && DiedOfBlow?.Invoke(dead, sender, update) == true) {
             NotReplayed(update, "hit", "the creature died of it there, and as told here");
             if (dead.isActiveAndEnabled) ReplayedStrike?.Invoke(component.gameObject, update.PlayerId, update.Strike);
             FreezeForUnplayedCriticalHit(update);

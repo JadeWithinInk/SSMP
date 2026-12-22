@@ -274,33 +274,4 @@ internal partial class CoopSave {
         return !creature.activeInHierarchy &&
                Array.TrueForAll(creature.GetComponents<PlayMakerFSM>(), machine => !machine.Fsm.Started);
     }
-
-    /// <summary>
-    /// Takes the words that came for a creature that came out here at them, or that its wave or the room had not let
-    /// out here yet (see <see cref="ComesOutAsThere"/>), once it is out and its state machines run, or lets go of them
-    /// if the room switched it off again.
-    /// </summary>
-    private void UpdateComingOut() {
-        if (_wordsAsItComesOut.Count == 0) {
-            return;
-        }
-
-        foreach (var pair in _wordsAsItComesOut.ToList()) {
-            var creature = pair.Key;
-            if (creature != null &&
-                (ArenaCoop.WaitsForItsWave(creature) || HasNotRun(creature) || IsStarting(creature))) {
-                continue;
-            }
-
-            _wordsAsItComesOut.Remove(creature!);
-            if (creature == null || !creature.activeInHierarchy) {
-                Logger.Info("[Own creatures] A creature that came out here at another game's word is gone again");
-                continue;
-            }
-
-            foreach (var (player, word) in pair.Value) {
-                OnOwnCreature(player, word);
-            }
-        }
-    }
 }
