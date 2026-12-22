@@ -477,7 +477,7 @@ internal partial class CoopSave {
     /// game's player (see <see cref="KeepOut"/>; review: put into the slash of that boss, they were cut by it).
     /// </summary>
     private void EnterOwnState(Action<Fsm, FsmState> orig, Fsm fsm, FsmState toState, bool fromSnapshot = false) {
-        if (_silkExits.Count != 0) _silkExits.Remove(fsm);
+        ForgetSilkExit(fsm);
         if (!fromSnapshot) {
             SharedDice.ForgetLimitEntry(fsm, toState);
         }

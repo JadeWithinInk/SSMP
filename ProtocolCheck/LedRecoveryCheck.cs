@@ -14,6 +14,9 @@ namespace ProtocolCheck {
                 foreach (var promoted in new[] { false, true }) {
                     foreach (var empty in new[] { false, true }) CheckMissedEvent(promoted, empty);
                 }
+                CheckInvalidations();
+                CheckOwnership();
+                CheckDisabled();
             } finally {
                 OwnCreatures.SceneRole = role;
                 Fsm.EventData = data;
@@ -45,7 +48,84 @@ namespace ProtocolCheck {
             Expect(suck.Events.SequenceEqual([expected]) && (empty ? control.Events.Count == 0 :
                     control.Events.SequenceEqual(["SUCK TICK"])),
                 $"Lost leader: host={!promoted}, empty={empty}, control={control.ActiveStateName}, suck={suck.ActiveStateName}.");
+            Expect(suck.LastSource == suck && (empty || control.LastSource == suck),
+                "The recovered signal no longer came from its original FSM.");
         }
+
+        private static (CoopSave Save, HealthManager Health, Fsm Machine) Setup(bool host = true, bool silk = true) {
+            var save = new CoopSave(1);
+            save.Connect(new CoopSave(2));
+            save.Role(host);
+            var health = new HealthManager { hp = 5, hasStarted = true };
+            var actor = new GameObject { TestName = "Handmaiden", Health = health };
+            var fsm = Make(actor, "Silk Suck", "Tick", "FINISHED", "Range In");
+            if (silk) save.BeginLook(fsm);
+            else save.BeginGrab(fsm);
+            return (save, health, fsm);
+        }
+
+        private static void CheckInvalidations() {
+            foreach (var reason in new[] { "changed", "authority", "new-leader", "stale", "dead", "replaced",
+                         "global", "external", "handler", "unloaded", "retargeted", "grab", "restart", "payload" }) {
+                var (save, health, fsm) = Setup(silk: reason != "grab");
+                var source = fsm.ActiveState!;
+                var way = source.Transitions[0];
+                if (reason == "global") fsm.GlobalTransitions = [new FsmTransition("Other", way.EventName)];
+                if (reason == "handler") source.HandlesOnEvent = true;
+                if (reason == "unloaded") way.ToFsmState!.ActionsLoaded = false;
+                if (reason == "payload") {
+                    source.Transitions[0] = way with { ToFsmState = new FsmState("Range In", new GetEventInfo()) };
+                }
+                save.HoldEvent(fsm, reason == "external" ? new GameObject().AddMachine("Other").Fsm : fsm, 0,
+                    pending: reason != "stale");
+                if (reason == "authority") save.AcceptLeader(fsm);
+                save.LostLeader();
+                switch (reason) {
+                    case "changed": fsm.ActiveState = new FsmState("Tick"); break;
+                    case "retargeted": source.Transitions[0] = new FsmTransition("Other", way.EventName); break;
+                    case "dead": health.hp = 0; break;
+                    case "replaced": fsm.FsmComponent!.Fsm = new Fsm(); break;
+                    case "new-leader": save.BeginLook(fsm); break;
+                    case "restart": save.RestartAt(fsm); break;
+                }
+                save.TickLed();
+                save.TickLed();
+                Expect(fsm.Events.Count == 0, $"A stale or unsupported transition ran after {reason}.");
+            }
+        }
+
+        private static void CheckOwnership() {
+            foreach (var disconnect in new[] { false, true }) {
+                var (save, _, fsm) = Setup(host: false);
+                save.HoldEvent(fsm, fsm, 0);
+                save.TickLed();
+                Expect(fsm.Events.Count == 0, "Recovery ran before handoff.");
+                if (disconnect) {
+                    save.Role(null, connected: false);
+                    save.LostLeader();
+                } else {
+                    save.Role(true);
+                    save.OnBecomeSceneHost();
+                }
+                save.TickLed();
+                save.TickLed();
+                Expect(fsm.Events.SequenceEqual(["FINISHED"]), "The successor or offline player failed to resume.");
+            }
+        }
+
+        private static void CheckDisabled() {
+            var (save, _, fsm) = Setup();
+            save.HoldEvent(fsm, fsm, 0);
+            save.LostLeader();
+            fsm.FsmComponent!.isActiveAndEnabled = false;
+            save.TickLed();
+            Expect(fsm.Events.Count == 0, "A disabled FSM consumed an event.");
+            fsm.FsmComponent.isActiveAndEnabled = true;
+            save.TickLed();
+            Expect(fsm.Events.SequenceEqual(["FINISHED"]), "Temporary disable discarded a pending exit.");
+        }
+
+        private sealed class GetEventInfo : FsmStateAction;
 
         private static Fsm Make(GameObject actor, string machine, string state, string eventName, string destination) {
             var fsm = actor.AddMachine(machine).Fsm;
@@ -72,16 +152,15 @@ namespace ProtocolCheck {
 namespace HutongGames.PlayMaker {
     internal sealed class FsmEventData {
         internal Fsm? SentByFsm { get; init; }
-    }
-
-    internal sealed class FsmEventTarget {
-        internal static readonly FsmEventTarget TargetSelf = new();
+        internal FsmState? SentByState { get; init; }
+        internal FsmStateAction? SentByAction { get; init; }
     }
 
     internal sealed partial class Fsm {
         private FsmState? switchToState;
         internal static FsmEventData EventData = new();
         internal readonly List<string> Events = [];
+        internal Fsm? LastSource;
         internal FsmState? Pending {
             get => switchToState;
             set {
@@ -90,8 +169,8 @@ namespace HutongGames.PlayMaker {
             }
         }
         internal void DoAsItRuns(System.Action run) => run();
-        internal void Event(FsmEventTarget target, FsmEvent way) {
-            if (target != FsmEventTarget.TargetSelf) throw new InvalidOperationException("A held event was broadcast.");
+        internal void ProcessEvent(FsmEvent way, FsmEventData data) {
+            LastSource = data.SentByFsm;
             Events.Add(way.Name);
             ActiveState = ActiveState!.Transitions.Single(t => t.EventName == way.Name).ToFsmState;
         }
@@ -121,10 +200,16 @@ namespace SSMP.Game.Client.Save {
         internal void BeginLook(Fsm fsm) => PlaySilk(fsm, fsm.ActiveState!, new() {
             PlayerId = 3, TargetId = 1, Part = 2, StateName = fsm.ActiveStateName, Sequence = 17
         });
-        internal void HoldEvent(Fsm fsm, Fsm sender, int index) {
+        internal void BeginGrab(Fsm fsm) => FollowLedMove(fsm, [.. fsm.States], null, 2, 1);
+        internal void AcceptLeader(Fsm fsm) {
+            _ledStep = (fsm, fsm.ActiveStateName);
+            if (HoldsInLedMove(fsm, fsm.ActiveState!)) throw new InvalidOperationException("Leader step was held.");
+        }
+        internal void RestartAt(Fsm fsm) => ForgetSilkExit(fsm);
+        internal void HoldEvent(Fsm fsm, Fsm sender, int index, bool pending = true) {
             var way = fsm.ActiveState!.Transitions[index];
             fsm.LastTransition = way;
-            fsm.Pending = way.ToFsmState;
+            fsm.Pending = pending ? way.ToFsmState : null;
             Fsm.EventData = new FsmEventData { SentByFsm = sender };
             if (!HoldsInLedMove(fsm, way.ToFsmState!)) throw new InvalidOperationException("Expected a held switch.");
             fsm.Pending = null;

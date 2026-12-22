@@ -10,8 +10,12 @@ namespace SSMP.Game.Client.Save;
 using Fsm = HutongGames.PlayMaker.Fsm;
 
 internal partial class CoopSave {
-    private readonly record struct SilkExit(FsmState From, FsmTransition Way, FsmState Into);
+    private readonly record struct SilkExit(FsmState From, FsmTransition Way, FsmState Into, FsmEventData Source);
     private readonly Dictionary<Fsm, SilkExit> _silkExits = new();
+
+    private void ForgetSilkExit(Fsm fsm) {
+        if (_silkExits.Count != 0) _silkExits.Remove(fsm);
+    }
 
     /// <summary>
     /// The state machines of creatures that every game runs by itself here in a move that another player's game leads
@@ -95,7 +99,7 @@ internal partial class CoopSave {
     /// </summary>
     private void FollowLedMove(Fsm fsm, HashSet<FsmState> states, FsmGameObject? hero, ushort leader, ulong number,
         bool silkLook = false) {
-        _silkExits.Remove(fsm);
+        ForgetSilkExit(fsm);
         _ledMoves[fsm] = new LedMove(states, hero, leader, number, IsSceneHost?.Invoke() == true) { SilkLook = silkLook };
     }
 
@@ -148,7 +152,12 @@ internal partial class CoopSave {
             ReferenceEquals(MachineSwitchToStateField?.GetValue(fsm), toState) && fsm.LastTransition is { } way &&
             (Fsm.EventData?.SentByFsm is { } sender ? sender.GameObject == fsm.GameObject : way.EventName == "FINISHED") &&
             CanContinueSilk(fsm, at, way, toState)) {
-            move.Interrupted = new SilkExit(at, way, toState);
+            var source = new FsmEventData {
+                SentByFsm = Fsm.EventData?.SentByFsm,
+                SentByState = Fsm.EventData?.SentByState,
+                SentByAction = Fsm.EventData?.SentByAction
+            };
+            move.Interrupted = new SilkExit(at, way, toState, source);
         }
         var held = $"{at.Name}>{toState.Name}";
         if (move.Held != held) {
@@ -189,14 +198,19 @@ internal partial class CoopSave {
             if (generation != _creatureReplayGeneration) return;
             if (!CreatureReplaySnapshot.IsCurrent(_silkExits, pair)) continue;
             var (fsm, exit) = pair;
-            _silkExits.Remove(fsm);
             if (fsm.FsmComponent == null || !ReferenceEquals(fsm.FsmComponent.Fsm, fsm) ||
-                !fsm.FsmComponent.isActiveAndEnabled || !fsm.Active || fsm.IsSwitchingState ||
-                fsm.ActiveState != exit.From || _ledMoves.ContainsKey(fsm) ||
-                !CanContinueSilk(fsm, exit.From, exit.Way, exit.Into)) continue;
+                fsm.ActiveState != exit.From || _ledMoves.ContainsKey(fsm) || fsm.IsSwitchingState) {
+                _silkExits.Remove(fsm);
+                continue;
+            }
+            if (!fsm.FsmComponent.isActiveAndEnabled || !fsm.Active) continue;
+            _silkExits.Remove(fsm);
+            if (!CanContinueSilk(fsm, exit.From, exit.Way, exit.Into)) continue;
+            if (exit.Source.SentByFsm is { } source && (source.FsmComponent == null ||
+                source.GameObject != fsm.GameObject || !ReferenceEquals(source.FsmComponent.Fsm, source))) continue;
             var creature = OwnCreatures.Owning(fsm.GameObject) ?? fsm.GameObject;
             if (creature.TryGetComponent<HealthManager>(out var health) && (health.isDead || health.hp <= 0)) continue;
-            fsm.DoAsItRuns(() => fsm.Event(FsmEventTarget.TargetSelf, exit.Way.FsmEvent));
+            fsm.DoAsItRuns(() => fsm.ProcessEvent(exit.Way.FsmEvent, exit.Source));
         }
     }
 
