@@ -27,6 +27,8 @@ internal static partial class CoopEventOrderCheck {
     internal static void RunBossParty() {
         CheckTriggerAndIntro();
         foreach (var legacy in new[] { false, true }) {
+            CheckBossLoad(legacy, LoadExit.NoFightComplete);
+            CheckBossLoad(legacy, LoadExit.NoFightPrepareFailed);
             CheckBossLoad(legacy);
             CheckBossLoad(legacy, leaveTogether: true);
             CheckBossLoad(legacy, steel: true);
@@ -41,7 +43,7 @@ internal static partial class CoopEventOrderCheck {
         Console.WriteLine("Boss party passed: trigger roster, deferred login, combat isolation, targeted intro, scene handoff, checkpoint regroup and quick load.");
     }
 
-    private enum LoadExit { Complete, PrepareFailed, HostTimeout, Disconnect, LoadTimeout }
+    private enum LoadExit { Complete, PrepareFailed, HostTimeout, Disconnect, LoadTimeout, NoFightComplete, NoFightPrepareFailed }
 
     private static void CheckBossLoad(bool legacy, LoadExit exit = LoadExit.Complete, bool leaveTogether = false, bool steel = false) {
         const string scene = "arena";
@@ -63,6 +65,31 @@ internal static partial class CoopEventOrderCheck {
         host.QuickSaveNow();
         QuickSaveSessionCheck.Pump(team);
         Require(host.QuickSlotLabel().Length > 0, "The pre-fight checkpoint must exist.");
+        using var late = Add("late", waiting: true);
+        if (exit is LoadExit.NoFightComplete or LoadExit.NoFightPrepareFailed) {
+            var arrivals = 0;
+            var hostPackets = (PacketManager) FindField(a, "_packets").GetValue(a)!;
+            hostPackets.RegisterClientUpdatePacketHandler<PlayerConnect>(ClientUpdatePacketId.PlayerConnect, player => {
+                Require(player.Id == late.Link.Id, "The host received an unexpected newcomer.");
+                arrivals++;
+                host.Connect(new TestSave(player.Id), loaded: false);
+            });
+            guest.RejectPreparation = exit == LoadExit.NoFightPrepareFailed;
+            host.QuickLoadNow();
+            var acknowledgement = guest.RejectPreparation ? null : WaitForGuest();
+            var joining = Login(late, "late");
+            a.ReceiveState();
+            host.Tick();
+            Require(host.Connected && host.QuickBusy && joining.WaitingForBoss && players.Count == 2 && arrivals == 0,
+                $"A newcomer interrupted ordinary F9 (arrivals: {arrivals}, players: {players.Count}, host connected: {host.Connected}, busy: {host.QuickBusy}).");
+            if (acknowledgement != null) host.Receive(guest, acknowledgement);
+            QuickSaveSessionCheck.Pump(team);
+            a.ReceiveState();
+            Require(team.All(p => p.Connected && !p.QuickBusy) && (host.Epoch == 0) == guest.RejectPreparation &&
+                arrivals == 1 && !joining.WaitingForBoss && joining.PlayerInfos.Count == 2 && players.ContainsKey(late.Link.Id),
+                "Ordinary F9 must release the newcomer once, after completion or preparation failure.");
+            return;
+        }
         var request = new BossRoomUpdate {
             Kind = BossRoomUpdateKind.RequestParty, SceneName = scene, Visit = 1, Path = "Boss Scene", Peers = [b.Link.Id]
         };
@@ -70,7 +97,6 @@ internal static partial class CoopEventOrderCheck {
         b.ReceiveState();
         var fight = a.Boss.Single().Fight;
         Require(fight != 0 && b.Boss.Single().Fight == fight, "Both players must start the original fight.");
-        using var late = Add("late", waiting: true);
         var info = Login(late, "late");
         Require(info.WaitingForBoss && players.Count == 2, "The late player should be ready in the lobby.");
 
@@ -105,21 +131,7 @@ internal static partial class CoopEventOrderCheck {
         } else {
             host.QuickLoadNow();
         }
-        TestSaveUpdate? loaded = null;
-        QuickSaveSessionCheck.Pump(team, (sender, packet) => {
-            if (sender == host && (TestQuickAction) packet.Part == TestQuickAction.Commit) {
-                server.BeginQuickEpoch(packet.Key, [b.Link.Id]);
-                a.Client.BeginQuickEpoch(packet.Key);
-                b.Client.BeginQuickEpoch(packet.Key);
-            }
-            if (sender == guest && (TestQuickAction) packet.Part == TestQuickAction.Loaded) {
-                loaded = packet;
-                return false;
-            }
-            return true;
-        });
-        Require(loaded != null && host.QuickBusy && host.Epoch != 0 && host.Epoch == guest.Epoch,
-            "The load must wait for the last acknowledgement.");
+        var loaded = WaitForGuest();
         Require(!((BossParty) FindField(server, "_bossParty").GetValue(server)!).TracksVisits,
             "A committed load retained a live fight or a completed visit.");
         if (exit is LoadExit.HostTimeout or LoadExit.Disconnect) {
@@ -153,7 +165,7 @@ internal static partial class CoopEventOrderCheck {
                 "An aborted Steel Soul load must release the lobby without resolving the death.");
             return;
         }
-        host.Receive(guest, loaded!);
+        host.Receive(guest, loaded);
         Require(!host.QuickBusy && players.ContainsKey(late.Link.Id) && !info.WaitingForBoss && info.PlayerInfos.Count == 2,
             "The ready player needs a fresh roster once the host has all load acknowledgements.");
         QuickSaveSessionCheck.Pump(team);
@@ -169,6 +181,25 @@ internal static partial class CoopEventOrderCheck {
         Leave(a);
         Enter(a, 4);
         Require(a.Boss.Count == 2 && a.Boss.Last().Fight == next, "Repeating the same epoch erased a newer fight.");
+
+        TestSaveUpdate WaitForGuest() {
+            TestSaveUpdate? reply = null;
+            QuickSaveSessionCheck.Pump(team, (sender, packet) => {
+                if (sender == host && (TestQuickAction) packet.Part == TestQuickAction.Commit) {
+                    server.BeginQuickEpoch(packet.Key, [b.Link.Id]);
+                    a.Client.BeginQuickEpoch(packet.Key);
+                    b.Client.BeginQuickEpoch(packet.Key);
+                }
+                if (sender == guest && (TestQuickAction) packet.Part == TestQuickAction.Loaded) {
+                    reply = packet;
+                    return false;
+                }
+                return true;
+            });
+            Require(reply != null && host.QuickBusy && host.Epoch != 0 && host.Epoch == guest.Epoch,
+                "The load must wait for the last acknowledgement.");
+            return reply!;
+        }
 
         void Request() {
             a.Client.SetBossRoomUpdate(request);

@@ -12,15 +12,15 @@ internal abstract partial class ServerManager {
     }
     private readonly BossParty _bossParty = new();
     private readonly Dictionary<ushort, WaitingPlayer> _waitingForBoss = new();
-    private sealed record QuickLoad(ServerPlayerData Host, bool HoldLobby);
+    private sealed record QuickLoad(ServerPlayerData Host);
     private QuickLoad? _quickLoad;
-    private bool BossLobbyClosed => _bossParty.Waiting || _quickLoad is { HoldLobby: true };
+    private bool BossLobbyClosed => _bossParty.Waiting || _quickLoad != null;
 
     internal Action? HoldBossLobbyForLoad() {
         lock (_bossParty) {
             var host = _playerData.Values.FirstOrDefault(IsRoomHost);
             if (host == null) return null;
-            var load = _quickLoad = new QuickLoad(host, _bossParty.Waiting || _waitingForBoss.Count != 0);
+            var load = _quickLoad = new QuickLoad(host);
             return () => {
                 lock (_bossParty) {
                     if (!ReferenceEquals(_quickLoad, load)) return;

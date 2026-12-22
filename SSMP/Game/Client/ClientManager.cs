@@ -517,8 +517,8 @@ internal class ClientManager {
 
         _netClient.WaitingForBoss += () => {
             _bossLobbyMessage = CoopMessageBox.ShowWait(Lang.Pick(
-                "You joined the room. Waiting for the current boss fight to finish.",
-                "已进入联机房间。队友正在打 Boss，战斗结束后就能加入。"), Lang.Pick("Leave room", "离开房间"), Disconnect);
+                "You're in the room. Please wait while your teammates fight a boss or load a save.",
+                "已进入联机房间。队友正在打 Boss 或读档，结束后就能加入。"), Lang.Pick("Leave room", "离开房间"), Disconnect);
         };
         _netClient.ConnectEvent += _ => CloseBossLobbyMessage();
         _netClient.ConnectEvent += _ => _uiManager.OnSuccessfulConnect(_netClient.DirectJoin?.Describe());
