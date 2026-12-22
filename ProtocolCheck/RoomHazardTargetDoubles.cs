@@ -16,7 +16,7 @@ namespace UnityEngine {
 
 namespace SSMP.Game.Client.Entity {
     internal static partial class OwnCreatures {
-        internal static Func<bool>? SceneRole => null;
+        internal static Func<bool?>? SceneRole { get; set; }
         internal static GameObject? TargetStood { get; set; }
         internal static (GameObject Creature, GameObject There)? TargetThere { get; set; }
         internal static GameObject Owning(GameObject creature) => creature;

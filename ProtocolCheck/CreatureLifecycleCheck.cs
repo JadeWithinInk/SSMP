@@ -10,7 +10,8 @@ internal static class CreatureLifecycleCheck {
         CheckSamePacket();
         CheckResyncBeforeTransfer();
         CheckLinkGapAndReconnect();
-        Console.WriteLine("Creature lifecycle passed: role handover, delayed roster, short gap and fresh connection.");
+        CreatureHandoffCheck.Run();
+        Console.WriteLine("Creature lifecycle passed: role handover, held FSMs, delayed roster, short gap and fresh connection.");
     }
 
     private static void CheckTransferBeforeRoster() {

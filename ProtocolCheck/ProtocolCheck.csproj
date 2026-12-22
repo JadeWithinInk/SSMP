@@ -49,6 +49,7 @@
         <Compile Include="../SSMP/Game/Client/Entity/ToldValues.TimeLimits.cs" Link="ToldValues.TimeLimits.cs"/>
         <Compile Include="../SSMP/Game/Client/Entity/Action/FsmReader.RoomValues.cs" Link="FsmReader.RoomValues.cs"/>
         <Compile Include="../SSMP/Game/Client/Save/CreatureReplaySnapshot.cs" Link="CreatureReplaySnapshot.cs"/>
+        <Compile Include="../SSMP/Game/Client/Save/CoopSave.CreatureHandoff.cs" Link="CoopSave.CreatureHandoff.cs"/>
         <Compile Include="../SSMP/Game/Client/Save/CoopSave.PendingDeaths.cs" Link="CoopSave.PendingDeaths.cs"/>
         <Compile Include="../SSMP/Game/Client/Save/CreatureEntryLooks.cs" Link="CreatureEntryLooks.cs"/>
         <Compile Include="../SSMP/Game/Client/Save/PatrolSnapshot.cs" Link="PatrolSnapshot.cs"/>

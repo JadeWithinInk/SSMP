@@ -50,6 +50,11 @@ namespace HutongGames.PlayMaker {
         public UnityEngine.GameObject? GameObject { get; init; }
         public FsmState? PreviousActiveState { get; set; }
         public FsmState? ActiveState { get; set; }
+        public string ActiveStateName => ActiveState?.Name ?? "";
+        public Fsm? Host { get; init; }
+        public bool IsSwitchingState { get; set; }
+        internal Action<string>? Reenter { get; set; }
+        internal void SetStateAsItRuns(string state) => Reenter!(state);
         public FsmTransition? LastTransition { get; init; }
         public FsmTransition[] GlobalTransitions { get; init; } = [];
     }
