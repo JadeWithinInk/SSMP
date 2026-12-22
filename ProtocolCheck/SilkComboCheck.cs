@@ -28,6 +28,7 @@ internal static class SilkComboCheck {
         Darts();
         Stormpiercer();
         CarriedStorm();
+        PierceFeedback();
         LanceDrill();
         GuardPairing();
         GuardSettlement();
@@ -633,6 +634,23 @@ internal static class SilkComboCheck {
         book.Forget(ComboWire.Self, 10.3f);
         Require(book.Match(10.3f, true, (_, _) => ComboLink.Free) is { Form: ComboForm.Pierce },
             "Two guests lost their pending combo when the scene host stopped playing.");
+    }
+
+    private static void PierceFeedback() {
+        foreach (var age in new[] { 0f, .01f, .05f, .085f, .1f, .179f, .18f, .2f }) {
+            var flash = new PierceFlash();
+            var first = flash.Age(age);
+            var expected = age < .18f ? MathF.Min(age, .025f) : age;
+            Require(MathF.Abs(first - expected) < .00001f && flash.Age(age) == first,
+                "Pierce lost or replayed the first confirmed slash.");
+            Require(MathF.Abs(flash.Age(age + .03f) - first - .03f) < .00001f &&
+                flash.Age(age + .09f) >= PierceFlash.Duration,
+                "A repeated Pierce confirmation prolonged the slash.");
+        }
+        var late = new PierceFlash();
+        Require(late.Age(.1f) < PierceFlash.Duration && late.Age(.159f) < PierceFlash.Duration &&
+            late.Age(.161f) >= PierceFlash.Duration && new PierceFlash().Age(.18f) >= PierceFlash.Duration,
+            "A late Pierce slash must have 60 ms left unless the confirmation window has closed.");
     }
 
     private static void CarriedStorm() {

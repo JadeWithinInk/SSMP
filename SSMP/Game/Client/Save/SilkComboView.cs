@@ -39,7 +39,7 @@ internal sealed partial class SilkComboView() : SilkMesh("SSMP silk resonance", 
             if (form == ComboForm.Pierce) {
                 _rift ??= new VoidRiftView(this);
                 _rift.Draw(a, b, c, burst ? d : b, age + VoidRiftView.TravelTime, age, burst, carrier);
-                if (_sounded != burst && age < .18f) Chime(form, burst ? d : b, burst);
+                if (_sounded != burst && age < PierceFlash.ConfirmationWindow) Chime(form, burst ? d : b, burst);
                 _sounded = burst;
                 return;
             }
@@ -190,6 +190,7 @@ internal sealed partial class SilkComboView() : SilkMesh("SSMP silk resonance", 
 
     internal void Clear() {
         _rift?.Visibility.Clear();
+        _rift = null;
         _lance?.Visibility.Clear();
         _guard?.Visibility.Clear();
         _rune?.Visibility.Clear();

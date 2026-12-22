@@ -388,6 +388,17 @@ internal readonly record struct StormContact(Guid Token, Vector2 Position) {
     }
 }
 
+internal struct PierceFlash {
+    internal const float Duration = .085f;
+    internal const float ConfirmationWindow = .18f;
+    private float? _offset;
+
+    internal float Age(float age) {
+        _offset ??= age < ConfirmationWindow ? MathF.Max(0f, age - .025f) : 0f;
+        return age - _offset.Value;
+    }
+}
+
 internal sealed class PierceSpin {
     internal const float Window = .54f;
     internal const float Radius = 1.9f;
