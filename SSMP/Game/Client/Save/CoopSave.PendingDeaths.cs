@@ -60,9 +60,7 @@ internal partial class CoopSave {
             if (OwnCreatures.HasPlayedDeath(creature, update.Sequence)) return true;
         }
         if (health.isDead && (update.PartCount != 2 || !ComesBackFromDeath(creature))) return true;
-        if (queued && old.Word.PartCount == 2 && update.PartCount == 2 &&
-            (old.Word.Sequence < update.Sequence || old.Word.Sequence == update.Sequence &&
-                old.Word.Key == OwnLyingDeadKey && update.Key != OwnLyingDeadKey)) _deathsOwed.Remove(creature);
+        if (queued && ReplacesDeath(old.Word, update)) _deathsOwed.Remove(creature);
         if (_deathsOwed.TryAdd(creature, (player, update))) {
             _wordsAsItComesOut.Remove(creature);
             var told = update.PartCount == 1 ? "is dead" : "died";
@@ -76,34 +74,56 @@ internal partial class CoopSave {
         return true;
     }
 
+    private static bool ReplacesDeath(CoopSaveUpdate old, CoopSaveUpdate next) =>
+        old.PartCount == 2 && next.PartCount == 2 &&
+        (old.Sequence < next.Sequence || old.Sequence == next.Sequence &&
+            old.Key == OwnLyingDeadKey && next.Key != OwnLyingDeadKey);
+
+    private static CoopSaveUpdate? LatestDeath(List<SummonWord> words, CoopSaveUpdate? word = null) {
+        foreach (var queued in words) {
+            var next = queued.Word;
+            if (next.PartCount is 1 or 2 && (word == null || ReplacesDeath(word, next))) word = next;
+        }
+        return word;
+    }
+
+    private void TellUnmadeDeaths(ClientPlayerData player) {
+        foreach (var pair in _summonWords) {
+            if (LatestDeath(pair.Value) is { } word && OwnCreatures.Find(word.Scene, word.ObjectPath) == null) {
+                TellPendingDeath(player, word);
+            }
+        }
+    }
+
     private CoopSaveUpdate? PendingDeathOf(GameObject creature) {
         CoopSaveUpdate? word = null;
         if (_deathsOwed.TryGetValue(creature, out var pending)) word = pending.Word;
         if (_summonWords.Count != 0 && OwnCreatures.PathOf(creature) is { } at &&
             _summonWords.TryGetValue(at, out var words)) {
-            foreach (var queued in words) {
-                var next = queued.Word;
-                if (next.PartCount is 1 or 2 && (word == null || word.PartCount == 2 && next.Sequence > word.Sequence)) {
-                    word = next;
-                }
-            }
+            word = LatestDeath(words, word);
         }
         if (word == null || word.PartCount == 2 && OwnCreatures.HasPlayedDeath(creature, word.Sequence)) return null;
         return OwnCreatures.Find(word.Scene, word.ObjectPath) == creature ? word : null;
     }
 
     private bool TellEntryDeath(ClientPlayerData player, GameObject creature, string scene, string place, bool removed) {
-        if (!removed) {
-            if (PendingDeathOf(creature) is not { } word || word.Scene != scene || word.ObjectPath != place) return false;
-            if (word.PartCount == 2 && word.Key != 1) {
-                SendLyingDead(player, scene, place, word.Sequence, word.Values[0], word.Values[1], word.Values[2],
-                    word.Values[3]);
-                return true;
-            }
+        if (removed) {
+            Logger.Info($"[Own creatures] {player.Username} is told that '{place}' is dead here");
+            TellTakenAway(player, scene, place);
+            return true;
         }
-        Logger.Info($"[Own creatures] {player.Username} is told that '{place}' is dead here");
-        TellTakenAway(player, scene, place);
+        if (PendingDeathOf(creature) is not { } word || word.Scene != scene || word.ObjectPath != place) return false;
+        TellPendingDeath(player, word);
         return true;
+    }
+
+    private void TellPendingDeath(ClientPlayerData player, CoopSaveUpdate word) {
+        if (word.PartCount == 1 || word.Key == 1) {
+            TellTakenAway(player, word.Scene, word.ObjectPath);
+        } else if (word.Values is { Count: >= 4 }) {
+            SendLyingDead(player, word.Scene, word.ObjectPath, word.Sequence, word.Values[0], word.Values[1],
+                word.Values[2], word.Values[3]);
+        }
     }
 
     private void SendLyingDead(ClientPlayerData player, string scene, string place, ulong number,

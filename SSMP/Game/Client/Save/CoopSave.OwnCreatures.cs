@@ -994,7 +994,7 @@ internal partial class CoopSave {
                 setOffByStrike ? true : hitWay);
         }
 
-        if (dies && CoopHits.EmptyBeforeReplay != null &&
+        if (dies && CoopHits.EmptyBeforeReplay is { } empty && ReferenceEquals(DyingOf(creature), empty) &&
             Array.IndexOf(self.GlobalTransitions, self.LastTransition) >= 0) {
             if (CombatSurvey.Enabled) SurveyDecision("suppressed", null);
             MachineSwitchToStateField?.SetValue(self, null);
@@ -1997,7 +1997,7 @@ internal partial class CoopSave {
     /// </summary>
     /// <param name="player">The member.</param>
     private void SendOwnCreaturesTo(ClientPlayerData player) {
-        if (OwnCreatures.Count == 0 || !_checkedMembers.Contains(player.Id) || IsSceneHost?.Invoke() != true) {
+        if (!_checkedMembers.Contains(player.Id) || IsSceneHost?.Invoke() != true) {
             return;
         }
 
@@ -2008,6 +2008,9 @@ internal partial class CoopSave {
             );
             return;
         }
+
+        TellUnmadeDeaths(player);
+        if (OwnCreatures.Count == 0) return;
 
         // Whether the creature of a walk here sees a player, which this game tells as it changes (see
         // CoopSave.OwnWalks), is told again at its next look, to the member as to the others in the room

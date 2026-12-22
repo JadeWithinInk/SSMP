@@ -72,11 +72,11 @@ internal partial class CoopSave {
         return true;
     }
 
-    private bool HasQueuedFatalStrike(ClientPlayerData sender, CoopHitUpdate hit) {
-        if (_summonWords.Count == 0 || !_summonWords.TryGetValue((hit.Scene, hit.Path), out var words)) return false;
+    private bool HasQueuedFatalStrike(ClientPlayerData sender, uint strike, (string Scene, string Path) at) {
+        if (!_summonWords.TryGetValue(at, out var words)) return false;
         foreach (var pending in words) {
             if (ReferenceEquals(pending.Player, sender) && pending.Word.PartCount == 2 &&
-                FatalStrike(pending.Word) == hit.Strike) return true;
+                FatalStrike(pending.Word) == strike) return true;
         }
         return false;
     }

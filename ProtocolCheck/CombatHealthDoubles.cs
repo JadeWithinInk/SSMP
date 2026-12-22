@@ -82,6 +82,8 @@ namespace SSMP.Game.Client.Save {
         internal bool SendEntryDeath(CoopSave receiver, GameObject creature, string scene, string place) =>
             TellEntryDeath(receiver.Self, creature, scene, place, false);
 
+        internal void SendUnmadeDeaths(CoopSave receiver) => TellUnmadeDeaths(receiver.Self);
+
         internal bool SkipStrike(CoopSave sender, HealthManager? health, uint strike, bool extra = false, string path = "") =>
             DiedOfBlow(health, sender.Self, new CoopHitUpdate { Scene = "Nest", Path = path, Strike = strike, ExtraDamage = extra });
 

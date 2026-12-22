@@ -38,10 +38,16 @@ internal partial class CoopSave {
     private bool DiedOfBlow(HealthManager? health, ClientPlayerData player, CoopHitUpdate hit) {
         var strike = hit.Strike;
         if (strike == 0 || hit.FromSceneHost) return false;
-        if (HasQueuedFatalStrike(player, hit)) return true;
-        if (health == null || !_diedOfBlows.TryGetValue(player, out var strikes)) return false;
-        if (strikes.TryGetValue(health, out var fatal) && unchecked((int) (strike - fatal)) <= 0) return true;
+        if (_summonWords.Count > 0 && HasQueuedFatalStrike(player, strike, (hit.Scene, hit.Path))) return true;
+        if (health == null) return false;
+        _diedOfBlows.TryGetValue(player, out var strikes);
+        if (strikes != null && strikes.TryGetValue(health, out var fatal) && unchecked((int) (strike - fatal)) <= 0) {
+            return true;
+        }
         var target = OwnLosses.DamageTarget(health, hit.ExtraDamage);
-        return target != health && strikes.TryGetValue(target, out var forwarded) && forwarded == strike;
+        if (target == health) return false;
+        if (strikes != null && strikes.TryGetValue(target, out var forwarded) && forwarded == strike) return true;
+        return _summonWords.Count > 0 && OwnCreatures.PathOf(target.gameObject) is { } at &&
+               HasQueuedFatalStrike(player, strike, at);
     }
 }

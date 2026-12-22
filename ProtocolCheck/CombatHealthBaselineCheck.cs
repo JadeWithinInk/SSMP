@@ -471,6 +471,7 @@ internal static class CombatHealthBaselineCheck {
     }
 
     private static void PendingSummonDeath() {
+        var failures = new List<string>();
         foreach (var path in new[] { "%sleeping", "%not-made", "%sleeping|Shield" }) {
             var save = new CoopSave(1);
             var sender = new CoopSave(2);
@@ -485,11 +486,18 @@ internal static class CombatHealthBaselineCheck {
             word.Values = [1, 2, 3, 4, 5, 6];
             Expect(save.DeferSummon(sender, word), "Unstarted summon played a death.");
             var guarded = save.SkipStrike(sender, present ? health : null, 77, path: path);
-            OwnCreatures.Summons[("Nest", path)] = health.gameObject;
             save.PromoteSummons();
-            var told = save.SendEntryDeath(late, health.gameObject, "Nest", path);
-            Expect(guarded && told && save.Sent.TryDequeue(out var update) && update.Key == 2 && update.Sequence == 1,
-                $"{path} strike guard={guarded}, death on entry={told}.");
+            if (!present) {
+                save.SendUnmadeDeaths(late);
+                OwnCreatures.Summons[("Nest", path)] = health.gameObject;
+            } else {
+                save.SendEntryDeath(late, health.gameObject, "Nest", path);
+            }
+            if (!guarded || !save.Sent.TryDequeue(out var update) || update.Key != 2 || update.Sequence != 1 ||
+                update.ObjectPath != path || update.TargetId != late.Self.Id) failures.Add($"{path} missing snapshot");
+            var part = new HealthManager { sendDamageTo = health };
+            if (!save.SkipStrike(sender, part, 77, path: path + "|Arm") ||
+                save.SkipStrike(sender, part, 77, extra: true, path: path + "|Arm")) failures.Add($"{path} redirect");
             Expect(!save.SkipStrike(sender, health, 78, path: path) && !save.SkipStrike(late, health, 77, path: path),
                 "An unrelated summon hit was suppressed.");
             control.Fsm.ActiveState = new FsmState("Idle");
@@ -497,6 +505,7 @@ internal static class CombatHealthBaselineCheck {
             save.TickSummons();
             Expect(save.TakenSummonWords.SequenceEqual([(ushort) 2]), "The summon must receive its queued death once.");
         }
+        Expect(failures.Count == 0, string.Join(", ", failures));
     }
 
     private static void HandoffBeforeSummonStart() {

@@ -294,10 +294,20 @@ internal partial class CoopHits {
     public static Func<GameObject, bool>? WaitsForAMove { get; set; }
 
     /// <summary>
-    /// Whether the blow of another player that is played here now found its creature with no health left, as its state
-    /// machines play its death here already, which the blow does not begin anew (see CoopSave.OnOwnCreatureStep).
+    /// The creature already at zero health when the current replay began.
     /// </summary>
     public static HealthManager? EmptyBeforeReplay { get; private set; }
+
+    private readonly struct ReplayHealth : IDisposable {
+        private readonly HealthManager? _previous;
+
+        internal ReplayHealth(HealthManager creature) {
+            _previous = EmptyBeforeReplay;
+            EmptyBeforeReplay = creature.hp <= 0 ? creature : null;
+        }
+
+        public void Dispose() => EmptyBeforeReplay = _previous;
+    }
 
     /// <summary>
     /// Whether the sender reported a fatal blow covering this hit (see CoopSave.DiedOfBlow).
@@ -2012,12 +2022,10 @@ internal partial class CoopHits {
             creature.SetImmuneToNailAttacks(false);
         }
 
-        var previous = EmptyBeforeReplay;
-        EmptyBeforeReplay = creature.hp <= 0 ? creature : null;
         try {
+            using var replay = new ReplayHealth(creature);
             creature.TakeDamage(hit);
         } finally {
-            EmptyBeforeReplay = previous;
             if (guarded) {
                 creature.SetImmuneToNailAttacks(true);
             }
@@ -2079,14 +2087,9 @@ internal partial class CoopHits {
             return IHitResponder.Response.None;
         }
 
-        var previous = EmptyBeforeReplay;
-        EmptyBeforeReplay = creature.hp <= 0 ? creature : null;
-        try {
-            if (tag.Length == 0 || !PlayTick(creature, tag)) {
-                creature.ApplyExtraDamage(hit);
-            }
-        } finally {
-            EmptyBeforeReplay = previous;
+        using var replay = new ReplayHealth(creature);
+        if (tag.Length == 0 || !PlayTick(creature, tag)) {
+            creature.ApplyExtraDamage(hit);
         }
 
         return IHitResponder.Response.DamageEnemy;
