@@ -13,6 +13,8 @@ internal sealed class HealthManager {
     internal HealthManager? sendDamageTo;
     internal bool hasStarted;
     internal bool isDead;
+    internal bool isActiveAndEnabled { get; set; } = true;
+    internal Transform transform => gameObject.transform;
     internal bool hasSpecialDeath;
     internal string name => gameObject.name;
     internal UnityEngine.GameObject gameObject { get; } = new() { TestName = "test creature" };
@@ -66,6 +68,7 @@ namespace SSMP.Game.Client.Entity {
 
 namespace SSMP.Game.Client.Save {
     internal static class ThrownThings {
+        internal static bool IsThrown(GameObject creature) => creature.Thrown;
         internal const ushort NoPlayer = production::SSMP.Game.Client.Save.ThrownThings.NoPlayer;
         internal const ushort ThrowersPlayer = production::SSMP.Game.Client.Save.ThrownThings.ThrowersPlayer;
         internal static Func<GameObject?, ushort>? CodeOf { get; set; }

@@ -145,6 +145,16 @@ namespace ProtocolCheck {
 }
 
 internal sealed class DamageHero {
+    internal GameObject gameObject { get; init; } = null!;
+    internal Transform transform => gameObject.transform;
+    internal bool canClashTink { get; set; } = true;
+    internal GlobalEnums.HazardType hazardType { get; set; } = GlobalEnums.HazardType.ENEMY;
+    internal T? GetComponentInParent<T>(bool includeInactive) where T : class {
+        for (var node = transform; node != null; node = node.parent) {
+            if (node.gameObject.Health is T health) return health;
+        }
+        return null;
+    }
     internal int damageDealt;
     internal Collider2D? collider = new();
     internal bool CanCauseDamage { get; set; }

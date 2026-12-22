@@ -15,19 +15,15 @@ using Fsm = HutongGames.PlayMaker.Fsm;
 
 internal partial class CoopHits {
     internal Action<DamageHero>? SuccessfulGuard { get; set; }
-    internal Action<DamageHero>? SuccessfulStitch { get; set; }
     private readonly CoopAttackCheck _attackCheck;
     private const string CreatureMoment = "creature-hitstop";
     private readonly Dictionary<GameObject, CreatureHold> _clashHolds = new();
     private readonly List<GameObject> _holdTargets = new();
-    private uint _clashSequence;
-    private static GameObject? _parryAttack;
     private static GameObject? _grabbedBy;
     private static int _grabFrame = -1;
     private bool _grabWonClash;
     private DamageHero? _heroContact;
     private int _heroContactFrame = -1;
-    private (GameObject? Owner, uint Id, FreezeMomentTypes Type)? _localMoment;
 
     private bool KeepsClashLocal => _localClashHitstop() && HasMembers;
 
@@ -35,25 +31,6 @@ internal partial class CoopHits {
         if (HeroController.SilentInstance is { } hero && player == hero.gameObject) {
             _grabbedBy = OwnCreatures.Owning(owner);
             _grabFrame = Time.frameCount;
-        }
-    }
-
-    private void PlayLocalHitstop(Action<global::GameManager, FreezeMomentTypes, Action?> orig,
-        global::GameManager game, FreezeMomentTypes type, Action? onFinish) {
-        var source = _clashAttack != null ? _clashAttack.gameObject : _parryAttack;
-        var owner = source != null ? OwnCreatures.Owning(source) : null;
-        if (source != null && owner != null && !source.transform.IsChildOf(owner.transform)) {
-            owner = null;
-        }
-        var previous = _localMoment;
-        var previousHalf = _halveNextFreezeMoment;
-        _halveNextFreezeMoment = true;
-        _localMoment = (owner, ++_clashSequence, type);
-        try {
-            orig(game, type, onFinish);
-        } finally {
-            _halveNextFreezeMoment = previousHalf;
-            _localMoment = previous;
         }
     }
 
@@ -227,20 +204,6 @@ internal partial class CoopHits {
         }
 
         if (self.health + self.healthBlue < before) EncounterDps.Hit();
-    }
-
-    private static void OnCheckParry(
-        Action<HeroController, DamageHero?> orig,
-        HeroController self,
-        DamageHero? attack
-    ) {
-        var previous = _parryAttack;
-        _parryAttack = attack != null ? attack.gameObject : null;
-        try {
-            orig(self, attack);
-        } finally {
-            _parryAttack = previous;
-        }
     }
 
     private static void OnHeroTakeDamage(

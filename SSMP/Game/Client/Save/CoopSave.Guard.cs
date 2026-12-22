@@ -106,22 +106,6 @@ internal partial class CoopSave {
         return now - GuardVitals(offer.Peer, now)?.EstimatedTime(now);
     }
 
-    private static HealthManager? MeleeEnemy(DamageHero attack) {
-        if (attack == null || !attack.canClashTink || attack.hazardType != HazardType.ENEMY ||
-            ThrownThings.IsThrown(attack.gameObject)) return null;
-        var part = attack.GetComponentInParent<HealthManager>(true);
-        if (part == null || part.gameObject == attack.gameObject) return null;
-        for (var node = attack.transform; node != part.transform; node = node.parent) {
-            if (node.gameObject.layer == (int) PhysLayers.PROJECTILES || node.TryGetComponent<FireballProjectile>(out _))
-                return null;
-        }
-        var owner = OwnCreatures.OwningHealth(part);
-        var enemy = owner != null && owner.TryGetComponent<HealthManager>(out var main)
-            ? main : part.sendDamageTo != null ? part.sendDamageTo : part;
-        return enemy != null && enemy.isActiveAndEnabled && !enemy.isDead && enemy.hp > 0 &&
-            !OwnCreatures.FightsCreatures(enemy.gameObject) && !PersonalPlaces.Contains(enemy.gameObject) ? enemy : null;
-    }
-
     internal void TellGuard(DamageHero attack) {
         try {
             if (_guardFrame == Time.frameCount || MeleeEnemy(attack) is not { } enemy) return;

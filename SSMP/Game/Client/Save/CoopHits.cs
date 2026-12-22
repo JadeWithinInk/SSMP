@@ -2435,7 +2435,7 @@ internal partial class CoopHits {
     /// Hook for a state machine changing state, which writes down the state it was in the first time it changes
     /// during a hit or touch of the local player's attack (see <see cref="AnswersAttack"/>).
     /// </summary>
-    private void OnSwitchState(Action<Fsm, FsmState> orig, Fsm self, FsmState toState) {
+    private void SwitchDuringHit(Action<Fsm, FsmState> orig, Fsm self, FsmState toState) {
         ReleaseBeforeCreatureStep(self);
         if (_watchingStates && !_statesBefore.ContainsKey(self)) {
             _statesBefore[self] = self.ActiveState;
@@ -2738,14 +2738,7 @@ internal partial class CoopHits {
     /// to go to the partner.
     /// </summary>
     private void OnFsmSendEvent(Action<PlayMakerFSM, string> orig, PlayMakerFSM self, string eventName) {
-        if (eventName == "PARRIED" && !_isReplaying && !_isMakingRemoteHit && !TakesAnothersBlow &&
-            _parryAttack != null && _parryAttack.TryGetComponent<DamageHero>(out var source) &&
-            HeroController.SilentInstance is { } defender && self == defender.silkSpecialFSM &&
-            self.ActiveStateName == "Parry Stance") {
-            orig(self, eventName);
-            if (self.ActiveStateName == ParryClashState) SuccessfulStitch?.Invoke(source);
-            return;
-        }
+        if (TrySendStitch(orig, self, eventName)) return;
         if (eventName == "NAIL CLASH" && !_isReplaying && !_isMakingRemoteHit && !TakesAnothersBlow &&
             !_grabWonClash && _clashAttack != null && HeroController.SilentInstance is { } hero &&
             hero != null && self == hero.sprintFSM) {

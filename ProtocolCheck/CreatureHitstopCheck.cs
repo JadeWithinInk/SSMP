@@ -4,6 +4,7 @@ namespace ProtocolCheck;
 
 internal static class CreatureHitstopCheck {
     internal static void Run() {
+        StitchSourceCheck.Run();
         var halfClash = CreatureHitstopTiming.LostMilliseconds(.005f, .125f, .05f, 0f);
         if (Math.Abs(halfClash - 152.5) > .5) {
             throw new InvalidOperationException("Half-length needle clash includes the time lost in both ramps.");
