@@ -995,6 +995,7 @@ internal abstract class UpdateManager<TOutgoing, TPacketId>
         _cancellationTokenSource?.Cancel();
 
         lock (Lock) {
+            DeferReplayUntilDisconnect();
             Monitor.PulseAll(Lock);
         }
 
@@ -1063,7 +1064,9 @@ internal abstract class UpdateManager<TOutgoing, TPacketId>
             }
         }
 
-        _reliabilityManager?.ResendOvertaken(packet.Ack, packet.AckField);
+        if (_udpDisconnect == UdpDisconnect.None) {
+            _reliabilityManager?.ResendOvertaken(packet.Ack, packet.AckField);
+        }
 
         _congestionManager?.OnReceivePacket();
         lock (Lock) {
@@ -1090,7 +1093,7 @@ internal abstract class UpdateManager<TOutgoing, TPacketId>
         }
 
         // Before the packet is made, so that what a lost packet carried goes again with this one
-        if (RequiresReliability) {
+        if (RequiresReliability && _udpDisconnect == UdpDisconnect.None) {
             _reliabilityManager?.ResendTimedOut();
         }
 
@@ -1158,6 +1161,10 @@ internal abstract class UpdateManager<TOutgoing, TPacketId>
     private bool TrySendUpdate(TOutgoing packetToSend, bool realtime, bool isolateErrors = true) {
         var rawPacket = new Packet.Packet();
         lock (Lock) {
+            if (_udpDisconnect != UdpDisconnect.None && packetToSend.ContainsResentData) {
+                packetToSend.DropPendingResends();
+                if (!packetToSend.HasPayload) return true;
+            }
             if (packetToSend.QuickEpoch != QuickEpoch.Value) {
                 packetToSend.ChangeQuickEpoch(QuickEpoch.Value);
                 if (!packetToSend.HasPayload) {

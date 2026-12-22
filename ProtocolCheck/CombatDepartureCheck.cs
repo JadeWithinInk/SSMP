@@ -1,5 +1,6 @@
 extern alias production;
 
+using System.Diagnostics;
 using production::SSMP.Networking.Client;
 using production::SSMP.Networking.Packet;
 using production::SSMP.Networking.Packet.Data;
@@ -31,6 +32,7 @@ internal static partial class CoopEventOrderCheck {
         ForwardCombatAtDeparture(true, 0, "set split hit split disconnect", "set hit disconnect", loseFirst: true);
         ForwardCombatAtDeparture(true, 0, "hit disconnect", "hit disconnect", loseFirst: true);
         CheckUdpFinalHitReplay();
+        CheckUdpLateResend();
         CheckUdpDisconnectReplayLimit();
         CheckUdpDisconnectReplayReset();
     }
@@ -150,31 +152,59 @@ internal static partial class CoopEventOrderCheck {
         }
     }
 
+    private enum ExitRetry { Fresh, Expired, DetailTimeout, AckBeforeDisconnect, AckAfterDisconnect }
+
     private static void CheckUdpFinalHitReplay() {
+        const int DisconnectFrameBytes = 28;
         var failures = new List<string>();
         Check([60065, 60065, 60065], [1, 3]);
         Check([60065, 60065, 60065, 165], [1, 2, 4]);
         Check([65535, 65535, 165], [1, 3]);
-        Check([60065, 60065, 60065, 165], [1, 2, 4], expired: true);
+        Check([60065, 60065, 60065, 165], [1, 2, 4], ExitRetry.Expired);
         Check([60065, 60065, 60065, 165, 165], [1, 2, 4, 5]);
+        Check([65535, 65535], [1, 2], ExitRetry.DetailTimeout, 40000, 40000);
+        Check([65535, 65535], [1, 2], ExitRetry.DetailTimeout, 1000);
+        Check([45500, 45500, 165], [1, 2, 3], ExitRetry.AckAfterDisconnect, 40000, 40000);
+        Check([45500, 45500, 165], [1, 2, 3], ExitRetry.AckBeforeDisconnect, 40000, 40000);
         Require(failures.Count == 0, string.Join(Environment.NewLine, failures));
 
-        void Check(int[] sizes, int[] replay, bool expired = false) {
+        void Check(int[] sizes, int[] replay, ExitRetry retry = ExitRetry.Fresh, params int[] details) {
             var wire = new CapturingTransport(true) { HandlesFragmentation = true };
             var sender = new ClientUpdateManager { Transport = wire };
             var receiver = new ServerUpdateManager { TransportClient = new CapturingTransport(true) };
+            foreach (var size in details) {
+                sender.SetCoopCheckUpdate(new CoopCheckUpdate { Kind = CoopCheckKind.Detail, Data = new byte[size] });
+                Flush(sender);
+            }
+            Require(wire.Frames.SelectMany(Read<ServerUpdatePacket, ServerUpdatePacketId>)
+                .All(p => (p.Numbering & NumberingFlags.Numbered) == 0), "Detail should use ordinary UDP reliability.");
             for (var i = 0; i < sizes.Length; i++) {
+                if (i == sizes.Length - 1 && retry is ExitRetry.AckBeforeDisconnect or ExitRetry.AckAfterDisconnect) {
+                    Flush(sender);
+                    Flush(sender);
+                }
                 sender.SetCoopHitUpdate(new CoopHitUpdate { Strike = (uint) i + 1, Hit = new byte[sizes[i] - 65] });
                 if (i + 1 < sizes.Length) Flush(sender);
             }
-            Require(wire.Frames.Select(frame => frame.Length).SequenceEqual(sizes.SkipLast(1)),
-                "Unexpected size before the final hit.");
-            if (expired) {
+            Require(wire.Frames.Skip(details.Length).Take(sizes.Length - 1).Select(frame => frame.Length)
+                .SequenceEqual(sizes.SkipLast(1)), "Unexpected size before the final hit.");
+            if (retry == ExitRetry.Expired) {
                 var kept = (System.Collections.IEnumerable) FindField(sender, "_keptToSendAgain").GetValue(sender)!;
                 foreach (var frame in kept) SetField(frame, "_sentAt", DateTime.UtcNow.AddSeconds(-10));
             }
             var start = wire.Frames.Count;
-            sender.SetPlayerDisconnect();
+            if (retry != ExitRetry.AckBeforeDisconnect) sender.SetPlayerDisconnect();
+            if (details.Length != 0) ExpireDetails(sender, details.Length);
+            if (retry is ExitRetry.AckBeforeDisconnect or ExitRetry.AckAfterDisconnect) {
+                sender.OnReceivePacket<ClientUpdatePacket, ClientUpdatePacketId>(
+                    new ClientUpdatePacket { Ack = 5, AckField = 3 });
+            }
+            if (retry == ExitRetry.AckBeforeDisconnect) {
+                var pending = (ServerUpdatePacket) FindField(sender, "<CurrentUpdatePacket>k__BackingField")
+                    .GetValue(sender)!;
+                Require(pending.ContainsResentData, "The overtaken details must already be queued with the hit.");
+                sender.SetPlayerDisconnect();
+            }
             SetField(sender, "_isUpdating", true);
             sender.StopUpdates();
             var sent = new List<int>();
@@ -185,9 +215,13 @@ internal static partial class CoopEventOrderCheck {
             handlers.RegisterServerUpdatePacketHandler(ServerUpdatePacketId.PlayerDisconnect,
                 _ => received.Add(sizes.Length + 1));
             var dropped = false;
+            var hasResends = false;
             foreach (var frame in wire.Frames.SelectMany(Read<ServerUpdatePacket, ServerUpdatePacketId>)) {
+                hasResends |= frame.ContainsResentData;
+                if ((frame.Numbering & NumberingFlags.Numbered) == 0) continue;
                 sent.Add(frame.ReliableNumber);
-                if (!dropped && frame.ReliableNumber == sizes.Length) {
+                if (!dropped && frame.SendingData.GetValueOrDefault(ServerUpdatePacketId.CoopHitUpdate) is
+                    PacketDataCollection<CoopHitUpdate> { DataInstances: [CoopHitUpdate hit] } && hit.Strike == sizes.Length) {
                     dropped = true;
                     continue;
                 }
@@ -197,13 +231,59 @@ internal static partial class CoopEventOrderCheck {
                 }
             }
             var bytes = wire.Frames.Skip(start).Sum(frame => frame.Length);
-            var replayBytes = bytes - sizes[^1] - wire.Frames[^1].Length;
-            if (!sent.SequenceEqual(Enumerable.Range(1, sizes.Length).Concat(replay).Append(sizes.Length + 1)) ||
+            var replayBytes = bytes - sizes[^1] - DisconnectFrameBytes;
+            if (hasResends || !dropped ||
+                !sent.SequenceEqual(Enumerable.Range(1, sizes.Length).Concat(replay).Append(sizes.Length + 1)) ||
                 !received.SequenceEqual(Enumerable.Range(1, sizes.Length + 1)) ||
                 replayBytes != replay.Sum(n => sizes[n - 1]) || replayBytes > 2 * ServerUpdatePacket.MaxFrameLength) {
-                failures.Add($"UDP [{string.Join(",", sizes)}], expired={expired}: sent [{string.Join(",", sent)}], " +
-                             $"received [{string.Join(",", received)}], final bytes={bytes}, replay={replayBytes}.");
+                failures.Add($"UDP [{string.Join(",", sizes)}], {retry} [{string.Join(",", details)}]: " +
+                             $"sent [{string.Join(",", sent)}], received [{string.Join(",", received)}], " +
+                             $"final bytes={bytes}, replay={replayBytes}.");
             }
+        }
+    }
+
+    private static void CheckUdpLateResend() {
+        var wire = new CapturingTransport(true) { HandlesFragmentation = true };
+        var sender = new ClientUpdateManager { Transport = wire };
+        var detail = new CoopCheckUpdate { Kind = CoopCheckKind.Detail, Data = new byte[1000] };
+        sender.SetCoopCheckUpdate(detail);
+        Flush(sender);
+        var lost = Read<ServerUpdatePacket, ServerUpdatePacketId>(wire.Frames.Single()).Single();
+        sender.SetCoopHitUpdate(new CoopHitUpdate { Strike = 1 });
+        sender.SetCoopSaveUpdate(new CoopSaveUpdate { Kind = CoopSaveUpdateKind.WorldChange });
+        sender.SetPlayerDisconnect();
+        SetField(sender, "_isUpdating", true);
+        wire.AfterWrite = () => {
+            wire.AfterWrite = null;
+            sender.ResendReliableData(lost);
+        };
+        Flush(sender);
+        sender.StopUpdates();
+        var sent = wire.Frames.SelectMany(Read<ServerUpdatePacket, ServerUpdatePacketId>).ToList();
+        Require(sent.All(p => !p.ContainsResentData) &&
+                sent.Any(p => p.SendingData.ContainsKey(ServerUpdatePacketId.CoopSaveUpdate)) &&
+                sent[^1].SendingData.ContainsKey(ServerUpdatePacketId.PlayerDisconnect),
+            "A late ordinary resend escaped or displaced a fresh world change during disconnect.");
+
+        sender.Reset();
+        wire.Frames.Clear();
+        sender.SetCoopCheckUpdate(detail);
+        Flush(sender);
+        ExpireDetails(sender, 1);
+        SetField(sender, "_isUpdating", true);
+        sender.StopUpdates();
+        Require(Read<ServerUpdatePacket, ServerUpdatePacketId>(wire.Frames[^1]).Single().ContainsResentData,
+            "Stopping a new connection without a disconnect notice should retain ordinary UDP resends.");
+    }
+
+    private static void ExpireDetails(ClientUpdateManager sender, int count) {
+        var manager = FindField(sender, "_reliabilityManager").GetValue(sender)!;
+        var tracked = (System.Collections.IDictionary) FindField(manager, "_sentPackets").GetValue(manager)!;
+        for (ushort sequence = 0; sequence < count; sequence++) {
+            var entry = tracked[sequence]!;
+            SetField(entry, "<Timestamp>k__BackingField", Stopwatch.GetTimestamp() - 10 * Stopwatch.Frequency);
+            tracked[sequence] = entry;
         }
     }
 

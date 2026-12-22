@@ -146,6 +146,12 @@ internal abstract class UpdatePacket<TPacketId> : BasePacket<TPacketId> where TP
 
     public bool ContainsResentData => _resendPacketData is { Count: > 0 };
 
+    internal void DropPendingResends() {
+        _resendPacketData = null;
+        ResendGeneration = 0;
+        CachedAllPacketData = null;
+    }
+
     /// <summary>
     /// How many packets in a row the data that this one sends again was lost with.
     /// </summary>
