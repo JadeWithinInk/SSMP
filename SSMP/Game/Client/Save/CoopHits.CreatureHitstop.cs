@@ -39,7 +39,7 @@ internal partial class CoopHits {
         var owner = moment.Owner;
         var scene = SceneManager.GetActiveScene().name;
         var path = owner != null ? owner.name : "-";
-        var control = owner != null ? PlayMakerFSM.FindFsmOnGameObject(owner, "Control") : null;
+        var control = owner != null ? AttackControl(owner) : null;
         var active = control != null ? control.Fsm.ActiveState : null;
         var state = active?.Name ?? "";
         var sent = false;
@@ -51,7 +51,7 @@ internal partial class CoopHits {
             BinaryPrimitives.WriteInt32LittleEndian(timing.AsSpan(8), BitConverter.SingleToInt32Bits(phaseAge));
             sent = SendToRoomMembers(new CoopHitUpdate {
                 Kind = CoopHitKind.Freeze, Scene = scene, Path = path, Responder = CreatureMoment,
-                Index = (byte) moment.Type, Strike = moment.Id, Took = ms, Tag = StateKey(owner, state), Hit = timing,
+                Index = (byte) moment.Type, Strike = moment.Id, Took = ms, Tag = StateKey(owner, control!), Hit = timing,
                 Sets = owner.TryGetComponent<HealthManager>(out var health) ? OwnLosses.SetsOf(health) : (ushort) 0
             });
         }
@@ -59,8 +59,18 @@ internal partial class CoopHits {
                  + $"type={moment.Type} lostMs={ms} sent={sent} hero='{Diag.HeroClip()}'");
     }
 
-    private static string StateKey(GameObject owner, string state) {
-        return $"{OwnCreatures.VisitOf?.Invoke(owner)}:{state}";
+    private static PlayMakerFSM? AttackControl(GameObject owner) {
+        var control = PlayMakerFSM.FindFsmOnGameObject(owner, "Control");
+        if (control == null || control.ActiveStateName != "In Water") return control;
+        var water = PlayMakerFSM.FindFsmOnGameObject(owner, "Water Control");
+        return water == null ? control : water.isActiveAndEnabled ? water : null;
+    }
+
+    private static string StateKey(GameObject owner, PlayMakerFSM control) {
+        var visit = OwnCreatures.VisitOf?.Invoke(owner);
+        return control.FsmName == "Control"
+            ? $"{visit}:{control.ActiveStateName}"
+            : $"{visit}:{control.FsmName}:{control.ActiveStateName}";
     }
 
     private sealed class CreatureHold(PlayMakerFSM control, float until, CoopHitUpdate update) {
@@ -120,8 +130,8 @@ internal partial class CoopHits {
         var age = offset.HasValue ? Time.unscaledTime - (sentAt + offset.Value) : float.NaN;
         var target = FindPlace(update);
         var control = target != null && target.activeInHierarchy && OwnCreatures.Has(target)
-            ? PlayMakerFSM.FindFsmOnGameObject(target, "Control") : null;
-        var apply = control != null && control.Fsm.ActiveState != null && StateKey(target!, control.ActiveStateName) == update.Tag &&
+            ? AttackControl(target) : null;
+        var apply = control != null && control.Fsm.ActiveState != null && StateKey(target!, control) == update.Tag &&
                     (!target!.TryGetComponent<HealthManager>(out var health) || !health.isDead && OwnLosses.SetsOf(health) == update.Sets);
         var localState = control != null ? control.Fsm.ActiveState : null;
         var localPhaseAge = localState != null ? FsmTime.RealtimeSinceStartup - localState.RealStartTime : -1f;

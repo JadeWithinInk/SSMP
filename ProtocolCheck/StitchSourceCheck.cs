@@ -17,7 +17,7 @@ internal static class StitchSourceCheck {
         try {
             Time.unscaledTime = 10;
             foreach (var mode in new[] {
-                         "collision", "direct", "direct-v2", "salt bomb", "projectile", "fireball", "thrown", "body",
+                         "collision", "direct", "direct-v2", "salt bomb", "projectile", "fireball", "thrown", "body", "water",
                          "terrain", "dead", "disabled", "remote", "replay", "other blow", "assist", "other skill",
                          "other state", "other event", "stale state", "stale action", "delayed", "cancel", "exception",
                          "wrong action", "detached", "offline", "nested", "prawn", "nested blast", "other template",
@@ -43,13 +43,17 @@ internal static class StitchSourceCheck {
             skill.LastTransition = way;
             var crab = new HealthManager { hp = 65, hasStarted = true };
             crab.gameObject.HitstopTarget = true;
-            crab.gameObject.AddMachine("Control").Fsm.ActiveState = new FsmState("Slash") { RealStartTime = 9.6f };
+            crab.gameObject.AddMachine("Control").Fsm.ActiveState =
+                new FsmState(mode == "water" ? "In Water" : "Slash") { RealStartTime = 9.6f };
+            if (mode == "water") {
+                crab.gameObject.AddMachine("Water Control").Fsm.ActiveState = new FsmState("JSlash Attack") { RealStartTime = 9.9f };
+            }
             var blade = mode == "body" ? crab.gameObject : new GameObject { TestName = "Slash Hit", CreatureOwner = crab.gameObject };
             if (mode != "body") blade.transform.parent = crab.gameObject.transform;
             var attack = blade.DamageSource = new DamageHero { gameObject = blade, damageDealt = 0 };
             var sender = blade.AddMachine(mode == "other template" ? "Trap" : "hornet_multi_wounder").Fsm;
             blade.layer = (int) PhysLayers.ENEMY_ATTACK;
-            if (mode is "prawn" or "nested blast" or "other template" or "other layer" or "nonzero" or "no owner") {
+            if (mode is "prawn" or "water" or "nested blast" or "other template" or "other layer" or "nonzero" or "no owner") {
                 attack.canClashTink = false;
                 blade.layer = (int) PhysLayers.ENEMIES;
             }
@@ -90,7 +94,7 @@ internal static class StitchSourceCheck {
             hits.SuccessfulStitch = reported.Add;
             var played = 0;
             var matching = mode is "collision" or "direct" or "direct-v2" or "nested";
-            var freezesEnemy = matching || mode == "prawn";
+            var freezesEnemy = matching || mode is "prawn" or "water";
             var interrupted = new InvalidOperationException("Native switch failed.");
             void Enter() => hits.SwitchStitch(skill, strike, (fsm, state) => {
                 played++;
@@ -117,9 +121,37 @@ internal static class StitchSourceCheck {
             if (played != 1 || (matching ? !reported.SequenceEqual([attack]) : reported.Count != 0) || !hits.Restored) {
                 failures.Add($"{mode}: plays={played} reports={reported.Count} restored={hits.Restored}.");
             }
-            if (freezesEnemy && hits.Freezes.TryDequeue(out var packet)) CheckReceiver(packet, crab.gameObject.name);
+            if (freezesEnemy && hits.Freezes.TryDequeue(out var packet)) {
+                if (mode == "water") CheckWaterReceiver(packet);
+                else CheckReceiver(packet, crab.gameObject.name);
+            }
             else if (freezesEnemy || hits.Freezes.Count != 0) failures.Add($"{mode}: unexpected freeze count.");
             hits.Freezes.Clear();
+        }
+
+        void CheckWaterReceiver(CoopHitUpdate packet) {
+            var start = Time.unscaledTime;
+            Time.unscaledTime += .05f;
+            foreach (var scenario in new[] { "same", "multihit", "late", "land", "disabled" }) {
+                var peer = new CoopHits();
+                var actor = peer.PeerCreature = new HealthManager { hp = 60 }.gameObject;
+                actor.HitstopTarget = true;
+                actor.AddMachine("Control").Fsm.ActiveState =
+                    new FsmState(scenario == "land" ? "JSlash Attack" : "In Water") {
+                        RealStartTime = scenario == "land" ? 9.9f : 9.6f
+                    };
+                var water = actor.AddMachine("Water Control");
+                water.isActiveAndEnabled = scenario != "disabled";
+                water.Fsm.ActiveState = new FsmState(scenario == "multihit" ? "JSlash Multihit" : "JSlash Attack") {
+                    RealStartTime = scenario == "late" ? 9f : 9.9f
+                };
+                peer.ReceiveFreeze(packet.Copy());
+                peer.ApplyFreezes();
+                if (actor.Frozen != (scenario == "same")) failures.Add($"Water attack mismatch: {scenario}.");
+                peer.LeaveAttack(water.Fsm);
+                if (actor.Frozen) failures.Add("Water attack did not resume.");
+            }
+            Time.unscaledTime = start;
         }
 
         void CheckReceiver(CoopHitUpdate packet, string path) {
