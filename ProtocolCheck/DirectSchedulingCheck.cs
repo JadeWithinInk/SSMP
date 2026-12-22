@@ -386,7 +386,7 @@ internal static partial class CoopEventOrderCheck {
                     (rest[i].Numbering & NumberingFlags.Numbered) != 0,
                 $"Replay lost or renumbered the current frame: {scenario}.");
         }
-        var received = rest.Reverse().Concat(rest)
+        var received = Enumerable.Reverse(rest).Concat(rest)
             .SelectMany(other.TakeInOrder<ServerUpdatePacket, ServerUpdatePacketId>)
             .SelectMany(p => p.GetPacketData().Values.Cast<RawPacketDataCollection>())
             .SelectMany(c => c.DataInstances).ToArray();
@@ -469,7 +469,7 @@ internal static partial class CoopEventOrderCheck {
                 frames[^1].GetPacketData().ContainsKey(ClientUpdatePacketId.CoopHitUpdate),
             $"Movement must wait for the room change and precede the hit: {scenario}.");
         var recipient = new ClientUpdateManager { Transport = new CapturingTransport(udp) };
-        var players = frames.Reverse().Concat(frames)
+        var players = Enumerable.Reverse(frames).Concat(frames)
             .SelectMany(recipient.TakeInOrder<ClientUpdatePacket, ClientUpdatePacketId>).Skip(1).SkipLast(1)
             .SelectMany(p => ((RawPacketDataCollection) p.GetPacketData()[ClientUpdatePacketId.PlayerUpdate])
                 .DataInstances.Cast<PlayerUpdate>()).ToArray();
