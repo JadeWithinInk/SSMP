@@ -113,7 +113,7 @@ internal partial class CoopSave {
         var freeing = update.Names[0];
         var told = $"'{update.ObjectPath}' held the player {update.Part} in '{update.StateName}' of " +
                    $"'{update.FsmName}' in {player.Username}'s game, whose player struck it free of them";
-        if (ThrownThings.FigureOf?.Invoke(update.Part, player.Id) is not { } held ||
+        if (ThrownThings.FigureOf?.Invoke(update.Part, player.Id, update.TargetId) is not { } held ||
             HeroController.SilentInstance is not { } hero || held != hero.gameObject) {
             Logger.Info($"[Own creatures] {told}, which their game lets go of");
             return;

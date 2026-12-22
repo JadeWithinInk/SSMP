@@ -62,13 +62,13 @@ internal static class CreatureMotion {
         string.IsNullOrEmpty(from) || step.PartnerKey.Length == 0 || step.PartnerKey == from;
 
     internal static int ReplayStart(
-        IReadOnlyList<CoopSaveUpdate> steps, IReadOnlyList<(string? From, string State)> played,
+        IReadOnlyList<(ClientPlayerData Player, CoopSaveUpdate Step)> steps, IReadOnlyList<(string? From, string State)> played,
         Predicate<string> isAttack
     ) {
         var past = 0;
         var next = 0;
         for (var i = 0; i < steps.Count && next < played.Count; i++) {
-            var step = steps[i];
+            var step = steps[i].Step;
             for (var j = next; j < played.Count; j++) {
                 var local = played[j];
                 if (local.State != step.StateName ||
@@ -127,13 +127,14 @@ internal static class CreatureMotion {
 
     // A later position confirms completed travel. Keep its destination and any unfinished move after it.
     internal static HashSet<CoopSaveUpdate> SupersededTravel(
-        IEnumerable<(ushort Sender, CoopSaveUpdate Step)> steps, ushort host, CoopSaveUpdate first,
+        IEnumerable<(ushort Sender, CoopSaveUpdate Step)> steps, CoopSaveUpdate first,
         float distance, Predicate<string> inMove
     ) {
         var skipped = new HashSet<CoopSaveUpdate>();
         var pending = new List<CoopSaveUpdate>();
+        ushort? previousSender = null;
         foreach (var (sender, step) in steps) {
-            if (sender != host || step.Kind != CoopSaveUpdateKind.OwnCreature || step.Scene != first.Scene ||
+            if (step.Kind != CoopSaveUpdateKind.OwnCreature || step.Scene != first.Scene ||
                 step.ObjectPath != first.ObjectPath || step.FsmName != first.FsmName ||
                 step.PartCount != 0 || step.Sequence != 0 || step.Key != 0 || step.Names.Count != 0 ||
                 step.Values.Count != 10 || step.PartnerKey.Length == 0 || step.PartnerKey == step.StateName) {
@@ -143,7 +144,7 @@ internal static class CreatureMotion {
 
             if (pending.Count > 0) {
                 var previous = pending[^1];
-                if (step.PartnerKey != previous.StateName) {
+                if (sender != previousSender || step.PlayerId != previous.PlayerId || step.PartnerKey != previous.StateName) {
                     pending.Clear();
                 } else {
                     var dx = step.Values[0] - previous.Values[0];
@@ -157,6 +158,7 @@ internal static class CreatureMotion {
                 }
             }
 
+            previousSender = sender;
             pending.Add(step);
         }
 

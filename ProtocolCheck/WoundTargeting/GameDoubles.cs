@@ -29,7 +29,8 @@ namespace GlobalEnums {
 
 namespace UnityEngine {
     internal sealed partial class GameObject {
-        public string name => throw new NotSupportedException();
+        internal string? TestName { get; init; }
+        public string name => TestName ?? throw new NotSupportedException();
         public Transform transform { get; } = new();
         public bool activeInHierarchy => true;
         public T[] GetComponents<T>() => [];

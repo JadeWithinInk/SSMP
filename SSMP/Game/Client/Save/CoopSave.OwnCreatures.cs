@@ -484,12 +484,6 @@ internal partial class CoopSave {
     private readonly record struct PlayOn(Fsm Fsm, FsmState From, string Step, HashSet<FsmState> Only);
 
     /// <summary>
-    /// The player whose game's step of a creature that every game runs by itself this game took last, as the scene
-    /// host's (see OnOwnCreature).
-    /// </summary>
-    private ushort _stepsHost;
-
-    /// <summary>
     /// The steps that a state machine of a creature that every game runs by itself took here one after another within
     /// one frame, that the members in the room were told with nothing else between them (see
     /// <see cref="RoundsBefore"/>): the state that each left, its state, what another state machine set on it there,
@@ -829,7 +823,7 @@ internal partial class CoopSave {
 
                 try {
                     var entering = _wayInStep!;
-                    FollowsSilkLookAsTold(machine, toState, entering, _stepsHost);
+                    FollowsSilkLookAsTold(machine, toState, entering);
                     using var skipped = TimeLimit.BeforeEntry(toState, restoredLimits);
                     EnterOwnState(orig, self, toState, fromSnapshot: restoredLimits != null);
                 } finally {
@@ -887,7 +881,7 @@ internal partial class CoopSave {
             _ownSteps.Remove(self);
             var restoredLimits = PutBeforeOwnEntry(self, through);
             StartsOwnLeap(machine, toState);
-            FollowsSilkLookAsTold(machine, toState, through, _stepsHost);
+            FollowsSilkLookAsTold(machine, toState, through);
             SeeTargetAsTold(self, through);
             try {
                 using var skipped = TimeLimit.BeforeEntry(toState, restoredLimits);
@@ -906,7 +900,7 @@ internal partial class CoopSave {
         // fast as it went before it was sent on its way: the shield that a boss throws flew off the way of its last
         // flight, and the boss, which comes out where the shield is, 16.4 from where it came out there (the user's log
         // of 11-29, 20:44:12.880)
-        if (self.LastTransition == null && self.ActiveState == toState) {
+        if (StartsOwnMachine(self, toState)) {
             _statesBehind.Remove(self);
             SharedDice.RollByName(creature, OwnCreatures.RollName(creature));
             EnterOwnState(orig, self, toState);
@@ -2935,7 +2929,6 @@ internal partial class CoopSave {
         }
 
         OwnCreatures.SceneHostsStep = (fsm, update.StateName);
-        _stepsHost = player.Id;
 
         // Where it turns to the player that it goes after and how far it has them is the scene host's game's too
         SeeTargetAsTold(fsm, update);
@@ -3043,7 +3036,7 @@ internal partial class CoopSave {
     /// <param name="update">The step.</param>
     private static bool IsLocalPlayersBlow(ClientPlayerData sceneHost, CoopSaveUpdate update) {
         return HeroController.SilentInstance is { } hero &&
-               ThrownThings.FigureOf?.Invoke((ushort) update.Key, sceneHost.Id) == hero.gameObject;
+               ThrownThings.FigureOf?.Invoke((ushort) update.Key, sceneHost.Id, update.TargetId) == hero.gameObject;
     }
 
     /// <summary>

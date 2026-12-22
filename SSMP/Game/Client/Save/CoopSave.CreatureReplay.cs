@@ -20,12 +20,6 @@ internal partial class CoopSave {
     private readonly Dictionary<Fsm, List<OwnStep>> _ownSteps = new();
 
     /// <summary>
-    /// The state machines of creatures that every game runs by itself that wait here for a step of the scene host's,
-    /// with the state each waits in (see OnOwnCreatureStep).
-    /// </summary>
-    private readonly Dictionary<Fsm, string> _heldOwnSteps = new();
-
-    /// <summary>
     /// The state machines of creatures that every game runs by itself that took a step here that a blow set off, of
     /// this game's player or another's as it came, or a hurt of a player (see CoopSave.OwnHits), and go on from there
     /// by themselves until they next wait for a step of the scene host's (see TakeOwnStep).
@@ -34,15 +28,6 @@ internal partial class CoopSave {
     private readonly Dictionary<Fsm, HashSet<string>> _statesBehind = new();
     private readonly Dictionary<Fsm, int> _cameInFrame = new();
     private readonly Dictionary<Fsm, (FsmState Check, Rigidbody2D Body, Vector2 Speed)> _heldStill = new();
-
-    /// <summary>
-    /// The steps of the scene host's, with whose game they came from, that a state machine of a creature that every
-    /// game runs by itself gets to here by itself from where it is, or is told to go to once another one of its
-    /// creature gets to a step of its own (see <see cref="ToldOnTheWay"/>), or holds behind an earlier step of a
-    /// sibling machine. Entries retain the sender and whether the step was reachable locally when it arrived.
-    /// </summary>
-    private readonly Dictionary<Fsm, Queue<(ClientPlayerData Player, CoopSaveUpdate Step, bool ByItself)>>
-        _keptOwnSteps = new();
 
     /// <summary>
     /// Whether this game takes the steps of the scene host's that a state machine kept (see
@@ -186,8 +171,6 @@ internal partial class CoopSave {
         _cameInFrame.Clear();
         foreach (var leap in _ownLeaps.Values) {
             leap.Steps.Clear();
-            leap.Latest = null;
-            leap.Host = null;
         }
 
         _creatureRecovery.Clear();
@@ -262,42 +245,6 @@ internal partial class CoopSave {
             UpdateOwnCreatureHolds();
         } catch (Exception e) {
             LogInteractionError(e);
-        }
-    }
-
-    /// <summary>
-    /// Lets the creatures that wait here for a step of the scene host's go on once this game runs the room, as the
-    /// scene host left it: each takes its state again, which decides once more where it goes. What it waited at had
-    /// told it once, like a roll of its next move, and would not again.
-    /// </summary>
-    private void UpdateOwnCreatureHolds() {
-        if (_heldOwnSteps.Count == 0 ||
-            !SceneAuthority.CanResumeHeldCreatures(_netClient.IsConnected, OwnCreatures.SceneRole?.Invoke())) {
-            return;
-        }
-
-        var generation = _creatureReplayGeneration;
-        using var pending = CreatureReplaySnapshot.Copy(_heldOwnSteps);
-        foreach (var pair in pending.Items) {
-            if (generation != _creatureReplayGeneration) {
-                return;
-            }
-
-            if (!CreatureReplaySnapshot.IsCurrent(_heldOwnSteps, pair)) {
-                continue;
-            }
-
-            var fsm = pair.Key;
-            _heldOwnSteps.Remove(fsm);
-            if (fsm.FsmComponent == null || fsm.ActiveStateName != pair.Value) {
-                continue;
-            }
-
-            Logger.Info(
-                $"[Own creatures] '{fsm.FsmComponent.gameObject.name}' takes '{pair.Value}' of '{fsm.Name}' again by " +
-                "itself, as this game runs the room now"
-            );
-            fsm.SetStateAsItRuns(pair.Value);
         }
     }
 
@@ -491,40 +438,6 @@ internal partial class CoopSave {
             CatchUpBehind(fsm, update);
         }
         Logging.SceneHandoffTrace.Record("kept-step", update, player.Id);
-    }
-
-    /// <summary>
-    /// A state machine got by itself to the state of a step of the scene host's that it kept, which goes, with those
-    /// before it: the step, or null if it kept none.
-    /// </summary>
-    private CoopSaveUpdate? ReachKeptStep(Fsm fsm, string stateName) {
-        if (!_keptOwnSteps.TryGetValue(fsm, out var kept)) {
-            return null;
-        }
-
-        var skipped = 0;
-        foreach (var pending in kept) {
-            if (pending.Step.StateName == stateName) {
-                break;
-            }
-
-            skipped++;
-        }
-
-        if (skipped == kept.Count) {
-            return null;
-        }
-
-        for (var i = 0; i < skipped; i++) {
-            kept.Dequeue();
-        }
-
-        var step = kept.Dequeue().Step;
-        if (kept.Count == 0) {
-            _keptOwnSteps.Remove(fsm);
-        }
-
-        return step;
     }
 
     /// <summary>
@@ -862,7 +775,7 @@ internal partial class CoopSave {
                 lastOf[(step.ObjectPath, step.FsmName, step.PartCount == OwnPickPart)] = step;
             }
 
-            var skipped = CompletedTravel(fsm, pendingSteps, sender.Id, firstStep, kept.Count + after.Count, "timeout");
+            var skipped = CompletedTravel(fsm, pendingSteps, firstStep, kept.Count + after.Count, "timeout");
             var canPlay = WindUpGuard(fsm, pendingSteps, skipped);
 
             _lastSteps.UnionWith(lastOf.Values);
@@ -925,7 +838,7 @@ internal partial class CoopSave {
     }
 
     private HashSet<CoopSaveUpdate>? CompletedTravel(
-        Fsm fsm, IEnumerable<(ushort Sender, CoopSaveUpdate Step)> pending, ushort sender,
+        Fsm fsm, IEnumerable<(ushort Sender, CoopSaveUpdate Step)> pending,
         CoopSaveUpdate first, int count, string reason
     ) {
         if (count < 2 || !_fightsOn.Contains(fsm) || !MakesMoves(fsm) ||
@@ -937,7 +850,7 @@ internal partial class CoopSave {
 
         HashSet<string>? loop = null;
         var skipped = CreatureMotion.SupersededTravel(
-            pending, sender, first, OwnCreatureNear,
+            pending, first, OwnCreatureNear,
             name => (loop ??= LoopOf(fsm, active.Name, true)).Contains(name) && fsm.GetState(name) is { } state &&
                     CatchStateOf(fsm, state) == null && !Entity.Talks.Runs(state)
         );
@@ -1300,7 +1213,7 @@ internal partial class CoopSave {
 
     private static void TakeWhomItGoesAfter(ClientPlayerData player, GameObject creature, CoopSaveUpdate update) {
         if (update.Part != ThrownThings.NoPlayer &&
-            ThrownThings.FigureOf?.Invoke(update.Part, player.Id) is { } target && target != null) {
+            ThrownThings.FigureOf?.Invoke(update.Part, player.Id, update.TargetId) is { } target && target != null) {
             GamePatcher.TakeSceneHostsTarget(creature, target);
         }
     }

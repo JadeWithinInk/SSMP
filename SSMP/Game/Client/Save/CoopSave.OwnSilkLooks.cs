@@ -135,7 +135,8 @@ internal partial class CoopSave {
     /// host's game's to lead, and so is one that a member who has just come in is put into, at the look or in the
     /// move after it, whose number they do not have.
     /// </summary>
-    private void FollowsSilkLookAsTold(PlayMakerFSM machine, FsmState toState, CoopSaveUpdate step, ushort host) {
+    private void FollowsSilkLookAsTold(PlayMakerFSM machine, FsmState toState, CoopSaveUpdate step) {
+        var host = step.PlayerId;
         var fsm = machine.Fsm;
         if (_ledMoves.ContainsKey(fsm) || _ownLeaps.ContainsKey(fsm) || LookStateOf(fsm, toState) is not { } look) {
             return;
@@ -155,7 +156,7 @@ internal partial class CoopSave {
         // Whom the scene host's game looked at, as its step says, rather than whom the creature goes after here: a
         // song or another move here may point it at someone else, and a game that went on with a move of its own
         // player's as led elsewhere waited for itself, as the scene host's game waited for it (review of facfc46)
-        var looked = ThrownThings.FigureOf?.Invoke(step.Part, host);
+        var looked = ThrownThings.FigureOf?.Invoke(step.Part, host, step.TargetId);
         var atLocalPlayer = looked != null && HeroController.SilentInstance is { } hero && looked == hero.gameObject;
         if (number > 0 && atLocalPlayer) {
             _ownLeaps[fsm] = new OwnLeap(place, false, "look at the silk of the local player") {
@@ -171,10 +172,14 @@ internal partial class CoopSave {
         }
 
         var leader = number > 0 ? step.Part : host;
-        FollowLedMove(fsm, states, null, leader, number);
-        if (looked != null && !atLocalPlayer && !_keptOut.ContainsKey(fsm)) {
+        var follows = _playerData.ContainsKey(leader) && !_membersWhoLeftRoom.Contains(leader);
+        if (follows) FollowLedMove(fsm, states, null, leader, number);
+        var remote = step.Part != ThrownThings.NoPlayer && step.TargetId != CoopTargets.Everyone &&
+                     step.Part != step.TargetId;
+        if (!atLocalPlayer && (looked != null || remote) && !_keptOut.ContainsKey(fsm)) {
             KeepOut(fsm, look);
         }
+        if (!follows) return;
 
         Logger.Info(
             $"[Own creatures] '{place}' looks at the silk of the player {leader} in '{look.Name}' of '{fsm.Name}'" +

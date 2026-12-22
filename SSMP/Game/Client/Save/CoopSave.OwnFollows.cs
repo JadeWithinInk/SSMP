@@ -219,7 +219,7 @@ internal partial class CoopSave {
         );
         if (MachineKeys.FindOn(moving, update.FsmName) is { } machine &&
             GoesBy(_ownFollows[moving], machine.Fsm) &&
-            ThrownThings.FigureOf?.Invoke(update.Part, player.Id) is { } target && target != null) {
+            ThrownThings.FigureOf?.Invoke(update.Part, player.Id, update.TargetId) is { } target && target != null) {
             GamePatcher.TakeSceneHostsTarget(moving, target);
             GamePatcher.PointNow(machine);
         }

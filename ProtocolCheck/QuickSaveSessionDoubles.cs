@@ -64,7 +64,7 @@ namespace SSMP.Networking.Packet.Data {
     internal sealed class CoopSaveUpdate {
         internal CoopSaveUpdateKind Kind;
         internal ulong Key, Sequence;
-        internal ushort Part, TargetId, PartCount;
+        internal ushort Part, TargetId, PartCount, PlayerId;
         internal string Scene = "", ObjectPath = "", StateName = "", FsmName = "";
         internal List<string> Names = new();
         internal List<string> FlagNames = new();

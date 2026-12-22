@@ -149,7 +149,7 @@ internal partial class CoopSave {
         }
 
         var steps = KeptOwnSteps(fsm) ?? [];
-        var figure = ThrownThings.FigureOf?.Invoke(update.Part, player.Id);
+        var figure = ThrownThings.FigureOf?.Invoke(update.Part, player.Id, update.TargetId);
         if (steps.Any(step => step.State == into && SharedDice.SameRollsOf(fsm, step.Counts, update.Amounts))) {
             Logger.Info(
                 $"[Own creatures] '{place}' struck back at a blow of {player.Username} in their game, and struck " +
