@@ -26,10 +26,14 @@ internal static class SceneHandoffTrace {
     }
 
     internal static bool IsHealth(IPacketData data) => data is CoopHitUpdate { Kind: CoopHitKind.Object, Took: not 0 }
-        or CoopSaveUpdate { Kind: CoopSaveUpdateKind.OwnCreature,
-            PartCount: CoopSave.OwnLossPart or CoopSave.OwnSetPart or CoopSave.OwnHealPart }
-        or CoopSaveUpdate { Kind: CoopSaveUpdateKind.OwnCreature, PartCount: CoopSave.OwnToldPart,
-            Values.Count: > CoopSave.OwnHealthValue };
+        or CoopSaveUpdate {
+            Kind: CoopSaveUpdateKind.OwnCreature,
+            PartCount: CoopSave.OwnLossPart or CoopSave.OwnSetPart or CoopSave.OwnHealPart
+        }
+        or CoopSaveUpdate {
+            Kind: CoopSaveUpdateKind.OwnCreature, PartCount: CoopSave.OwnToldPart,
+            Values.Count: > CoopSave.OwnHealthValue
+        };
 
     [System.Diagnostics.Conditional("SSMP_TRACE_SCENE_HANDOFF")]
     internal static void Queued(List<IPacketData>? updates) {
