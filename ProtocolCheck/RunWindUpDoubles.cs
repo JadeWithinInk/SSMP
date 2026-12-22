@@ -34,6 +34,7 @@ namespace HutongGames.PlayMaker.Actions {
     }
     internal sealed class GetXDistance : FsmStateAction {
         public required FsmOwnerDefault gameObject;
+        public required FsmGameObject target;
         public required FsmFloat storeResult;
         public bool everyFrame = true;
     }
@@ -67,7 +68,6 @@ namespace SSMP.Game.Client.Save {
         private bool WaitsForSiblingStep(Fsm fsm, ClientPlayerData sender, CoopSaveUpdate step) => SiblingFirst;
         private bool EndsRun(Fsm fsm, string way) => RunLocally;
         private static bool IsAttackWindUp(string name) => Motion.IsAttackWindUp(name);
-        private static bool GivenAPlayer(FsmStateAction action) => action is GetXDistance;
         private bool PlaysOwnMove(Fsm fsm) => _ownLeaps.ContainsKey(fsm);
         private static GameObject? AimedAtHere(GameObject actor) => actor.RunTarget;
         private static void TraceRunStop(Fsm fsm, CoopSaveUpdate step, float x, float vx) { }

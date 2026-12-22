@@ -61,10 +61,11 @@ internal partial class CoopSave {
               System.Math.Abs(speed.y) <= .2f && System.Math.Abs(step.Values[6]) <= .2f &&
               speed.x * step.Values[5] > 0f && dx * speed.x >= 0f)) return;
 
-        var way = RunStopEvent(fsm, state, step.StateName);
-        if (way == null || !EndsRun(fsm, way.Name) || WaitsForSiblingStep(fsm, sender, step)) return;
         var target = ThrownThings.FigureOf?.Invoke(step.Part, sender.Id, step.TargetId);
-        if (target == null || target != AimedAtHere(fsm.GameObject) ||
+        if (target == null) return;
+        var way = RunStopEvent(fsm, state, step.StateName, target);
+        if (way == null || !EndsRun(fsm, way.Name) || WaitsForSiblingStep(fsm, sender, step) ||
+            target != AimedAtHere(fsm.GameObject) ||
             !SharedDice.SameRollsOf(fsm, SharedDice.RollCounts(fsm.GameObject), step.Amounts)) return;
         Stop(fsm, way);
         TraceRunStop(fsm, step, position.x, speed.x);
@@ -72,7 +73,7 @@ internal partial class CoopSave {
         static void Stop(Fsm machine, FsmEvent exit) => machine.DoAsItRuns(() => machine.Event(exit));
     }
 
-    private static FsmEvent? RunStopEvent(Fsm fsm, FsmState state, string next) {
+    private static FsmEvent? RunStopEvent(Fsm fsm, FsmState state, string next, GameObject target) {
         if (!state.IsInitialized || !state.ActionsLoaded || fsm.GetState(next) is not {
             IsInitialized: true, ActionsLoaded: true, Transitions: [var done]
         } windUp) return null;
@@ -101,7 +102,9 @@ internal partial class CoopSave {
                 everyFrame: true, gameObject: not null,
                 storeResult: { UseVariable: true, Name.Length: > 0 } result
             } look &&
-                fsm.GetOwnerDefaultTarget(look.gameObject) == fsm.GameObject && GivenAPlayer(look)) distance = result.Name;
+                fsm.GetOwnerDefaultTarget(look.gameObject) == fsm.GameObject && look.target?.Value == target) {
+                distance = result.Name;
+            }
             if (action is FloatCompare { everyFrame: true } test && test.lessThan?.Name == stop.Name &&
                 distance != null && test.float1?.Name == distance) compares = true;
         }

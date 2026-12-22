@@ -29,7 +29,8 @@ internal static class RunWindUpCheck {
                          "not there", "natural stop", "away", "above", "airborne", "too far", "switched target",
                          "no target", "other roll", "own hit", "server", "sibling", "pause", "switching", "disabled",
                          "unloaded", "own way", "snapshot", "action", "other state", "other event", "other distance",
-                         "slows down", "moving child", "repeated event", "different owner", "other speed", "no animator"
+                         "slows down", "moving child", "repeated event", "different owner", "other speed", "no animator",
+                         "old action target", "lost action target"
                      }) {
                 Check(100.1f, 100, 11.5f, 0, 60, hero, scenario: scenario);
             }
@@ -61,7 +62,7 @@ internal static class RunWindUpCheck {
             ) { Transitions = [new("Stomp Leap Aim", "FINISHED")] };
             var run = new FsmState("Run To Stomp",
                 new SetVelocityByScale { gameObject = owner },
-                new GetXDistance { gameObject = owner, storeResult = new("Distance") },
+                new GetXDistance { gameObject = owner, target = new("Hero") { Value = target }, storeResult = new("Distance") },
                 new FloatCompare { float1 = new("Distance"), lessThan = attack }
             ) { Transitions = [new(windUp.Name, attack.Name) { ToFsmState = windUp }, new("Tele Out 1", "TELE")] };
             fsm.States = [run, windUp];
@@ -79,6 +80,8 @@ internal static class RunWindUpCheck {
                 case "airborne": body.linearVelocity = new(speed, 8); break;
                 case "too far": message.Values[0] -= 5; break;
                 case "switched target": actor.RunTarget = new GameObject(); break;
+                case "old action target": ((GetXDistance) run.Actions[1]).target.Value = new GameObject(); break;
+                case "lost action target": ((GetXDistance) run.Actions[1]).target.Value = null; break;
                 case "no target": message.Part = ThrownThings.NoPlayer; break;
                 case "other roll": message.Amounts = [5, 2]; break;
                 case "own hit": peer.RunLocallyAfterHit(fsm); break;
