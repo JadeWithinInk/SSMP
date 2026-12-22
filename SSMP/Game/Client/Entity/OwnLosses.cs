@@ -166,21 +166,28 @@ internal static class OwnLosses {
 
     internal static void WaitForDeath(HealthManager health, ulong number) {
         var kept = KeptOf(health);
+        if (kept.DeferredDeath is { } earlier && earlier.Number >= number) return;
         kept.DeferredDeath = (number, kept.ToStart?.Sets ?? kept.Sets);
     }
 
+    internal static bool HasLaterHealth(HealthManager health, ulong death) =>
+        Keeps.TryGetValue(health, out var kept) && kept.DeferredDeath is { } waiting &&
+        waiting.Number >= death && unchecked((short) ((kept.ToStart?.Sets ?? kept.Sets) - waiting.Sets)) > 0;
+
     internal static void ApplyDeath(HealthManager health, ulong number) {
         if (Keeps.TryGetValue(health, out var kept)) {
-            var phase = kept.ToStart?.Sets ?? kept.Sets;
-            var refilled = kept.DeferredDeath is { } waiting && waiting.Number == number &&
-                           unchecked((short) (phase - waiting.Sets)) > 0;
-            kept.DeferredDeath = null;
-            if (!refilled) {
-                TakeSet(health, phase, 0, null);
-            } else if (kept.ToStart == null) {
-                kept.ToStart = (phase, health.hp, kept.Late);
+            if (HasLaterHealth(health, number)) {
+                var (phase, hp) = SnapshotOf(health);
+                var step = kept.ToStart is { } pending ? pending.Step : kept.Late;
+                if (kept.Early?.Step == step) step = null;
+                kept.Early = null;
+                kept.Owed.RemoveAll(owed => owed.Sets <= phase);
+                kept.ToStart = (phase, hp, step);
                 Starting.Add(health);
+            } else {
+                TakeSet(health, kept.ToStart?.Sets ?? kept.Sets, 0, null);
             }
+            if (kept.DeferredDeath?.Number <= number) kept.DeferredDeath = null;
         }
         health.hp = 0;
     }

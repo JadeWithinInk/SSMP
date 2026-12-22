@@ -115,6 +115,14 @@ internal partial class CoopSave {
         }
         if (PendingDeathOf(creature) is not { } word || word.Scene != scene || word.ObjectPath != place) return false;
         TellPendingDeath(player, word);
+        if (word.PartCount == 2 && word.Key != 1 && creature.GetComponent<HealthManager>() is { } health &&
+            OwnLosses.HasLaterHealth(health, word.Sequence)) {
+            var (sets, hp) = OwnLosses.SnapshotOf(health);
+            Send(new CoopSaveUpdate {
+                TargetId = player.Id, Kind = CoopSaveUpdateKind.OwnCreature, Scene = scene, ObjectPath = place,
+                PartCount = OwnSetPart, Key = sets, Amounts = [hp]
+            });
+        }
         return true;
     }
 

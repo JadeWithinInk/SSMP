@@ -176,6 +176,9 @@ internal partial class CoopSave {
             else _summonWords[key] = remaining;
             foreach (var item in words) {
                 if (generation != _creatureReplayGeneration || health == null) break;
+                if (item.Word.PartCount == 2 && !OwnCreatures.HasPlayedDeath(health.gameObject, item.Word.Sequence)) {
+                    OwnLosses.WaitForDeath(health, item.Word.Sequence);
+                }
                 if (IsHealth(item)) TakeWordOfHealth(item.Player, item.Word);
                 ApplySummonLosses(item, health, generation);
             }
