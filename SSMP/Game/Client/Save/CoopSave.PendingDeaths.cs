@@ -32,6 +32,7 @@ internal partial class CoopSave {
 
     private void ResetCreatureReplay() {
         _creatureReplayGeneration++;
+        _unmadeRevivals.Clear();
         ClearCreatureSteps();
         _wordsAsItComesOut.Clear();
     }
@@ -62,6 +63,7 @@ internal partial class CoopSave {
         if (health.isDead && (update.PartCount != 2 || !ComesBackFromDeath(creature))) return true;
         if (queued && ReplacesDeath(old.Word, update)) _deathsOwed.Remove(creature);
         if (_deathsOwed.TryAdd(creature, (player, update))) {
+            if (update.PartCount == 2) OwnLosses.WaitForDeath(health, update.Sequence);
             _wordsAsItComesOut.Remove(creature);
             var told = update.PartCount == 1 ? "is dead" : "died";
             Logger.Info(
@@ -114,7 +116,59 @@ internal partial class CoopSave {
         }
         if (PendingDeathOf(creature) is not { } word || word.Scene != scene || word.ObjectPath != place) return false;
         TellPendingDeath(player, word);
+        if (creature.GetComponent<HealthManager>() is { } health) TellRevival(player, word, health);
         return true;
+    }
+
+    private void TellRevival(ClientPlayerData player, CoopSaveUpdate death, HealthManager health) {
+        if (death.PartCount != 2 || death.Key == 1 || !OwnLosses.HasLaterHealth(health, death.Sequence)) return;
+        var (sets, hp) = OwnLosses.SnapshotOf(health);
+        Send(new CoopSaveUpdate {
+            TargetId = player.Id, Kind = CoopSaveUpdateKind.OwnCreature, Scene = death.Scene, ObjectPath = death.ObjectPath,
+            PartCount = OwnSetPart, Sequence = death.Sequence, Key = sets, Amounts = [hp],
+            Names = OwnLosses.StepOf(health) is { } step ? [step] : []
+        });
+    }
+
+    internal static CoopSaveUpdate? EntryHealthOf(HealthManager health) {
+        var (sets, hp) = OwnLosses.SnapshotOf(health);
+        var pending = OwnLosses.PendingStepOf(health);
+        if (health.isDead && (pending == null || !OwnCreatures.IsMarkedDead(health.gameObject)) ||
+            !health.gameObject.activeInHierarchy && sets == 0) return null;
+        var word = WordOfHealth(health, OwnSetPart, sets, hp);
+        word.Sequence = OwnCreatures.DeathsOf(health.gameObject);
+        if (pending != null) word.Names = [pending];
+        return word;
+    }
+
+    /// <summary>
+    /// The word of the health of a creature that every game runs by itself (see <see cref="TellOfHealth"/>).
+    /// </summary>
+    private static CoopSaveUpdate WordOfHealth(HealthManager health, ushort part, ushort sets, int amount) {
+        var (scene, path) = OwnCreatures.PathOf(health.gameObject)!.Value;
+        return new CoopSaveUpdate {
+            Kind = CoopSaveUpdateKind.OwnCreature,
+            Scene = scene,
+            ObjectPath = path,
+            PartCount = part,
+            Key = sets,
+            Amounts = [amount]
+        };
+    }
+
+    private static string StepName(string fsmName, string stateName) => $"{fsmName}/{stateName}";
+
+    private static void TakeHealthSet(HealthManager health, CoopSaveUpdate update) {
+        var step = update.StateName.Length > 0 ? StepName(update.FsmName, update.StateName) : null;
+        var sets = (ushort) update.Key;
+        string? revival = null;
+        if (step == null) {
+            var phase = OwnLosses.SnapshotOf(health).Sets;
+            if (OwnLosses.IsEarlierLife(health, update.Sequence) || sets < phase) return;
+            if (update.Names is [var name]) revival = name;
+            else if (sets == phase) revival = OwnLosses.StepOf(health);
+        }
+        OwnLosses.TakeSet(health, sets, update.Amounts[0], step, revival);
     }
 
     private void TellPendingDeath(ClientPlayerData player, CoopSaveUpdate word) {
@@ -123,6 +177,9 @@ internal partial class CoopSave {
         } else if (word.Values is { Count: >= 4 }) {
             SendLyingDead(player, word.Scene, word.ObjectPath, word.Sequence, word.Values[0], word.Values[1],
                 word.Values[2], word.Values[3]);
+            if (_unmadeRevivals.TryGetValue((word.Scene, word.ObjectPath), out var waiting)) {
+                waiting[player.Id] = (player, player.Movement.EntryOrder);
+            }
         }
     }
 

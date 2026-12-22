@@ -46,9 +46,15 @@ internal static class CreatureReplaySnapshotCheck {
             WaveOpensBetweenDeaths();
             ResetDuringEntry();
             NewDeathDuringRevival();
+            DeathBeforeHealthStartup();
+            DeferredLifeOrdering();
+            TwoDeathsBeforeStartup();
+            EntryBeforeNativeRefill();
+            DeathCountAtEntry();
         } finally {
             OwnCreatures.Summons.Clear();
             OwnCreatures.ClearDeaths();
+            OwnLosses.Clear();
         }
         Console.WriteLine("Creature replay snapshot passed: nested copy, replacement, handoff and pending deaths.");
     }
@@ -275,6 +281,306 @@ internal static class CreatureReplaySnapshotCheck {
         OwnCreatures.MarkAlive(creature);
         save.TickDeaths();
         Expect(calls == 1 && OwnCreatures.DeathsOf(creature) == 2, "A second death was lost during revival.");
+    }
+
+    private static void DeathBeforeHealthStartup() {
+        var failures = new List<string>();
+        foreach (var start in new[] { "before-entry", "before-death", "after-death" }) {
+            foreach (var deathKey in new[] { 0UL, 2UL }) {
+                var save = new CoopSave(1);
+                var sender = new CoopSave(2);
+                var health = new HealthManager { hp = 100, hasSpecialDeath = true };
+                var creature = health.gameObject;
+                creature.WaitingForWave = true;
+                var death = Death(creature, "early-death", 2);
+                death.Sequence = 1;
+                death.Key = deathKey;
+                death.Part = ThrownThings.NoPlayer;
+                death.Values = deathKey == 0 ? [1, 2, 1, 0, 0, 0, 1, 0, 0, 1] : [1, 2, 1, 0, 0, 0];
+                health.hasStarted = start == "before-entry";
+                OwnLosses.TakeSet(health, 4, 50, null);
+                OwnLosses.TakeOff(health, 5, 5);
+                Expect(save.DeferDeath(sender, health, death), "The death did not wait for the arena wave.");
+                save.OnBecomeSceneHost();
+                var played = 0;
+                save.OnCreatureWord = (_, word) => {
+                    if (!save.ReceiveDeath(sender, health, word)) return;
+                    played++;
+                };
+                health.hasStarted = start != "after-death";
+                creature.WaitingForWave = false;
+                save.TickDeaths();
+                var atDeath = OwnLosses.SnapshotOf(health);
+                Expect(atDeath == OwnLosses.SnapshotOf(health), "Repeated corpse snapshots consumed queued health.");
+                health.hasStarted = true;
+                OwnLosses.UpdateStarting();
+                OwnLosses.BeforeDamage(health);
+                OwnLosses.PutBack(health, 50);
+                if (played != 1 || health.hp != 0 || atDeath != (4, 0) || !OwnCreatures.IsMarkedDead(creature)) {
+                    failures.Add($"start={start}, key={deathKey}, plays={played}, snapshot={atDeath}, hp={health.hp}");
+                }
+                OwnCreatures.MarkAlive(creature);
+                health.hp = 80;
+                var sent = OwnLosses.SetAnew(health, "Revive", true);
+                Expect(sent == 80 && health.hp == 75 && OwnLosses.SetsOf(health) == 5,
+                    "A valid revival must preserve the next phase's damage.");
+                Expect(!save.ReceiveDeath(sender, health, death) && health.hp == 75,
+                    "An old death was applied again after revival.");
+            }
+        }
+        var revived = new HealthManager { hp = 100, hasSpecialDeath = true };
+        OwnLosses.TakeSet(revived, 4, 50, null);
+        OwnLosses.ApplyDeath(revived, 1);
+        OwnLosses.TakeSet(revived, 5, 80, "Refill");
+        OwnLosses.TakeOff(revived, 7, 5);
+        revived.hasStarted = true;
+        OwnLosses.UpdateStarting();
+        Expect(revived.hp == 73 && OwnLosses.SetsOf(revived) == 5, "Death discarded a later refill and its damage.");
+        foreach (var refillFirst in new[] { true, false }) {
+            foreach (var running in new[] { false, true }) {
+                var room = new CoopSave(1);
+                var peer = new CoopSave(2);
+                var target = new HealthManager { hp = 100, hasStarted = running, hasSpecialDeath = true };
+                var creature = target.gameObject;
+                creature.WaitingForWave = true;
+                var word = Death(creature, "refill-order", 2);
+                word.Sequence = 1;
+                word.Values = [1, 2, 1, 0, 0, 0, 1, 0, 0, 1];
+                OwnLosses.TakeSet(target, 4, 50, null);
+                if (refillFirst) OwnLosses.TakeSet(target, 5, 80, "Refill");
+                room.DeferDeath(peer, target, word);
+                if (!refillFirst) OwnLosses.TakeSet(target, 5, 80, "Refill");
+                OwnLosses.TakeOff(target, 7, 5);
+                room.OnCreatureWord = (_, death) => room.ReceiveDeath(peer, target, death);
+                creature.WaitingForWave = false;
+                room.TickDeaths();
+                target.hasStarted = true;
+                OwnLosses.BeforeDamage(target);
+                OwnLosses.UpdateStarting();
+                if (target.hp != (refillFirst ? 0 : 73) || OwnLosses.SetsOf(target) != 5) {
+                    failures.Add($"refillFirst={refillFirst}, running={running}, hp={target.hp}");
+                }
+            }
+        }
+        var reset = new HealthManager { hp = 100 };
+        OwnLosses.TakeSet(reset, 4, 50, null);
+        OwnLosses.ApplyDeath(reset, 1);
+        OwnLosses.Clear();
+        reset.hasStarted = true;
+        reset.hp = 100;
+        OwnLosses.UpdateStarting();
+        Expect(OwnLosses.SnapshotOf(reset) == (0, 100), "Old corpse health survived a room reset.");
+        Expect(failures.Count == 0, "A previous health snapshot undid a death: " + string.Join("; ", failures));
+    }
+
+    private static void DeathCountAtEntry() {
+        var target = new GameObject();
+        OwnCreatures.SetDeaths(target, 1);
+        Expect(OwnCreatures.TakeDeath(target, 2), "The next death must advance the life.");
+        OwnCreatures.SetDeaths(target, 1);
+        Expect(OwnCreatures.DeathsOf(target) == 2 && !OwnCreatures.TakeDeath(target, 2),
+            "An old entry snapshot allowed the second death to play twice.");
+        OwnCreatures.SetDeaths(target, 4);
+        Expect(OwnCreatures.DeathsOf(target) == 4 && OwnCreatures.TakeDeath(target, 5),
+            "An entrant could not catch up with a later life.");
+    }
+
+    private static void DeferredLifeOrdering() {
+        var failures = new List<string>();
+        foreach (var leads in new[] { false, true }) {
+            foreach (var timing in new[] { "before-start", "during-death", "after-update" }) {
+                var twice = new HealthManager { hp = 100, hasStarted = timing != "before-start" };
+                OwnLosses.TakeSet(twice, 4, 50, null);
+                OwnLosses.WaitForDeath(twice, 1);
+                OwnLosses.TakeSet(twice, 5, 80, "Control/Refill");
+                OwnLosses.TakeOff(twice, 7, 5);
+                OwnLosses.ApplyDeath(twice, 1);
+                if (timing == "after-update") OwnLosses.UpdateStarting();
+                twice.hp = 80;
+                var first = OwnLosses.SetAnew(twice, "Control/Refill", leads);
+                if (first != null || OwnLosses.SnapshotOf(twice) != (5, 73)) {
+                    failures.Add($"first leads={leads} {timing} {OwnLosses.SnapshotOf(twice)} sent={first}");
+                }
+                twice.hasStarted = true;
+                OwnLosses.UpdateStarting();
+                if (twice.hp != 73) failures.Add($"restored {timing} {twice.hp}");
+                twice.hp = 80;
+                var second = OwnLosses.SetAnew(twice, "Control/Refill", leads);
+                if (twice.hp != 80 || second != (leads ? 80 : (int?) null) || OwnLosses.SetsOf(twice) != (leads ? 6 : 5)) {
+                    failures.Add($"second leads={leads} {timing} {OwnLosses.SnapshotOf(twice)} sent={second}");
+                }
+            }
+        }
+        foreach (var scenario in new[] { "summon", "replace", "early", "running" }) {
+            var host = new CoopSave(1);
+            var sender = new CoopSave(2);
+            var entrant = new CoopSave(3);
+            var health = new HealthManager { hp = 100, hasSpecialDeath = true, hasStarted = scenario == "running" };
+            var creature = health.gameObject;
+            var path = "%" + scenario;
+            var control = creature.AddMachine("Control");
+            var death = Death(creature, path, 2);
+            death.Sequence = 1;
+            death.Key = scenario == "replace" ? 2UL : 0UL;
+            death.Values = [1, 2, 1, 0, 0, 0, 1, 0, 0, 1];
+            var refill = Death(creature, path, 25);
+            refill.Key = 5;
+            refill.FsmName = "Control";
+            refill.StateName = "Refill";
+            refill.Amounts = [80];
+            OwnLosses.TakeSet(health, 4, 50, null);
+            creature.WaitingForWave = true;
+            if (scenario == "summon") {
+                Expect(host.DeferSummon(sender, death) && host.DeferSummon(sender, refill),
+                    "The two messages must wait for the same summon.");
+            } else {
+                host.DeferDeath(sender, health, death);
+                if (scenario == "early") {
+                    health.hp = 80;
+                    OwnLosses.SetAnew(health, "Control/Refill", false);
+                }
+                OwnLosses.TakeSet(health, 5, 80, "Control/Refill");
+            }
+            host.OnBecomeSceneHost();
+            OwnLosses.TakeOff(health, 7, 5);
+            if (scenario == "replace") {
+                var real = Death(creature, path, 2);
+                real.Sequence = 1;
+                real.Values = [.. death.Values];
+                host.DeferDeath(sender, health, real);
+            }
+            if (!host.SendEntryDeath(entrant, creature, "Nest", path) || host.Sent.Count != 2 ||
+                host.Sent.Dequeue() is not { PartCount: 2, Key: 2, Sequence: 1 } corpse ||
+                host.Sent.Dequeue() is not { PartCount: 25, Key: 5, Amounts: [73], TargetId: 3 } snapshot) {
+                failures.Add($"{scenario} incomplete entry");
+            } else {
+                var newcomer = new HealthManager { hp = 100, hasStarted = true, hasSpecialDeath = true };
+                OwnCreatures.Summons[("Nest", path)] = newcomer.gameObject;
+                Expect(entrant.ReceiveDeath(host, newcomer, corpse), "Entry death did not play.");
+                OwnLosses.TakeOff(newcomer, 7, 5);
+                entrant.ReceiveSummon(snapshot);
+                if (newcomer.hp != 73) failures.Add($"{scenario} entry {newcomer.hp}");
+                OwnLosses.TakeOff(newcomer, 3, 5);
+                newcomer.hp = 80;
+                OwnLosses.SetAnew(newcomer, "Control/Refill", false);
+                if (newcomer.hp != 70) failures.Add($"{scenario} entry refill {newcomer.hp}");
+                entrant.ReceiveSummon(snapshot);
+                newcomer.hp = 80;
+                if (OwnLosses.SetAnew(newcomer, "Control/Refill", true) != 80) {
+                    failures.Add($"{scenario} repeated entry rearmed a consumed step");
+                }
+                entrant.ReceiveSummon(snapshot);
+                if (OwnLosses.SnapshotOf(newcomer) != (6, 80)) failures.Add($"{scenario} phase regressed");
+                var nextDeath = Death(newcomer.gameObject, path, 2);
+                nextDeath.Sequence = 2;
+                Expect(entrant.ReceiveDeath(host, newcomer, nextDeath), "Second death did not play.");
+                Expect(!entrant.ReceiveDeath(host, newcomer, corpse), "Entry corpse replayed over the second death.");
+                entrant.ReceiveSummon(snapshot);
+                if (newcomer.hp != 0) failures.Add($"{scenario} resurrected from a stale snapshot");
+                var queued = new HealthManager { hp = 30, hasStarted = true };
+                OwnCreatures.Summons[("Nest", path)] = queued.gameObject;
+                queued.gameObject.WaitingForWave = true;
+                Expect(entrant.DeferDeath(host, queued, nextDeath), "The next wave did not wait.");
+                entrant.ReceiveSummon(snapshot);
+                if (queued.hp != 30) failures.Add($"{scenario} overwrote a later pending death");
+                OwnCreatures.Summons[("Nest", path)] = creature;
+            }
+            control.Fsm.ActiveState = new HutongGames.PlayMaker.FsmState("Idle");
+            host.OnCreatureWord = (_, word) => {
+                if (!host.DeferDeath(sender, health, word)) host.ReceiveDeath(sender, health, word);
+            };
+            host.TickSummons();
+            creature.WaitingForWave = false;
+            host.TickDeaths();
+            var projected = OwnLosses.SnapshotOf(health);
+            health.hasStarted = true;
+            OwnLosses.UpdateStarting();
+            OwnLosses.UpdateStarting();
+            if (projected != (5, 73) || health.hp != 73 || OwnCreatures.DeathsOf(creature) != 1) {
+                failures.Add($"{scenario} projected={projected} after={health.hp}");
+            }
+        }
+        Expect(failures.Count == 0, string.Join(", ", failures));
+    }
+
+    private static void TwoDeathsBeforeStartup() {
+        var host = new CoopSave(1);
+        var sender = new CoopSave(2);
+        var health = new HealthManager { hasStarted = true, hasSpecialDeath = true, hp = 100 };
+        var creature = health.gameObject;
+        var control = creature.AddMachine("Control");
+        const string path = "%two-lives";
+        for (ulong number = 1; number <= 2; number++) {
+            var death = Death(creature, path, 2);
+            death.Sequence = number;
+            var refill = Death(creature, path, 25);
+            refill.Key = number + 4;
+            refill.FsmName = "Control";
+            refill.StateName = "Refill";
+            refill.Amounts = [80];
+            Expect(host.DeferSummon(sender, death) && host.DeferSummon(sender, refill),
+                "Deaths and refills should wait for the summon.");
+        }
+        host.OnBecomeSceneHost();
+        OwnLosses.TakeOff(health, 7, 6);
+        control.Fsm.ActiveState = new HutongGames.PlayMaker.FsmState("Idle");
+        var sent = 0;
+        host.OnCreatureWord = (_, word) => {
+            if (!host.ReceiveDeath(sender, health, word)) return;
+            health.hp = 80;
+            if (OwnLosses.SetAnew(health, "Control/Refill", true) != null) sent++;
+            OwnCreatures.MarkAlive(creature);
+        };
+        host.TickSummons();
+        OwnLosses.UpdateStarting();
+        Expect(sent == 0 && OwnCreatures.DeathsOf(creature) == 2 && OwnLosses.SnapshotOf(health) == (6, 73),
+            $"Two queued lives produced {OwnLosses.SnapshotOf(health)} and {sent} extra refills.");
+    }
+
+    private static void EntryBeforeNativeRefill() {
+        var failures = new List<string>();
+        foreach (var timing in new[] { "before", "after", "corpse", "alive", "consumed" }) {
+            var host = new HealthManager { hasStarted = true, hp = 50 };
+            var peer = new HealthManager { hasStarted = true, hp = 50 };
+            var client = new CoopSave(3);
+            var path = "%late-" + timing;
+            OwnCreatures.Summons[("Nest", path)] = host.gameObject;
+            var died = timing is "corpse" or "alive";
+            if (died) OwnLosses.WaitForDeath(host, 1);
+            OwnLosses.TakeSet(host, 5, 80, "Control/Refill");
+            OwnLosses.TakeOff(host, 7, 5);
+            if (died) {
+                OwnCreatures.TakeDeath(host.gameObject, 1);
+                OwnLosses.ApplyDeath(host, 1);
+                OwnLosses.UpdateStarting();
+                host.isDead = timing == "corpse";
+                OwnCreatures.TakeDeath(peer.gameObject, 1);
+                OwnLosses.ApplyDeath(peer, 1);
+            } else {
+                OwnLosses.TakeSet(peer, 5, 80, "Control/Refill");
+                OwnLosses.TakeOff(peer, 7, 5);
+            }
+            if (timing == "after") Refill(host, false);
+            if (timing == "consumed") Refill(peer, false);
+            var snapshot = CoopSave.EntryHealthOf(host);
+            if (snapshot == null) {
+                failures.Add($"{timing} no health");
+                continue;
+            }
+            OwnCreatures.Summons[("Nest", path)] = peer.gameObject;
+            client.ReceiveSummon(snapshot);
+            if (timing != "after") Refill(host, true);
+            Refill(peer, false);
+            if (host.hp != 73 || peer.hp != (timing == "consumed" ? 80 : 73)) {
+                failures.Add($"{timing} {host.hp}/{peer.hp}");
+            }
+        }
+        Expect(failures.Count == 0, string.Join(", ", failures));
+
+        static void Refill(HealthManager health, bool leads) {
+            health.hp = 80;
+            OwnLosses.SetAnew(health, "Control/Refill", leads);
+        }
     }
 
     private static void Expect(bool condition, string message) {

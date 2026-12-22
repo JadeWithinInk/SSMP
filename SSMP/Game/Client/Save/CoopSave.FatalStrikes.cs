@@ -18,7 +18,12 @@ internal partial class CoopSave {
 
     private bool TakeCreatureDeath(ClientPlayerData player, HealthManager health, CoopSaveUpdate update, out uint strike) {
         strike = RememberFatalStrike(player, health, update);
-        return OwnCreatures.TakeDeath(health.gameObject, update.Sequence);
+        if (OwnLosses.IsEarlierLife(health, update.Sequence) ||
+            !OwnCreatures.TakeDeath(health.gameObject, update.Sequence)) return false;
+        PrepareDeathPose(player, health, update);
+        // Clear health before the first death step can mistake the old HP for a revival.
+        OwnLosses.ApplyDeath(health, update.Sequence);
+        return true;
     }
 
     private static uint FatalStrike(CoopSaveUpdate update) =>

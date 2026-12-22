@@ -69,6 +69,8 @@ internal static class OwnLosses {
         /// yet, or null (see <see cref="TakeSet"/>).
         /// </summary>
         public (ushort Sets, int To, string? Step)? ToStart;
+        public (ulong Number, ushort Sets)? DeferredDeath;
+        public string? SetStep;
     }
 
     /// <summary>
@@ -96,12 +98,13 @@ internal static class OwnLosses {
 
     internal static (ushort Sets, int Hp) SnapshotOf(HealthManager health) {
         if (!Keeps.TryGetValue(health, out var kept)) return (0, health.hp);
-        if (kept.ToStart is not { } pending) return (kept.Sets, health.hp);
-        var hp = HealthAfterSet(health.hp, kept, pending.To, pending.Step);
+        var (phase, hp) = kept.ToStart is { } pending
+            ? (pending.Sets, HealthAfterSet(health.hp, kept, pending.To, pending.Step))
+            : (kept.Sets, health.hp);
         foreach (var (sets, amount) in kept.Owed) {
-            if (sets == pending.Sets) hp = Mathf.Max(hp - amount, LeastHealth);
+            if (sets == phase) hp = Mathf.Max(hp - amount, LeastHealth);
         }
-        return (pending.Sets, hp);
+        return (phase, hp);
     }
 
     private static int HealthAfterSet(int had, Kept kept, int to, string? step) =>
@@ -162,6 +165,47 @@ internal static class OwnLosses {
         }
     }
 
+    internal static void WaitForDeath(HealthManager health, ulong number) {
+        var kept = KeptOf(health);
+        if (kept.DeferredDeath is { } earlier && earlier.Number >= number) return;
+        kept.DeferredDeath = (number, kept.ToStart?.Sets ?? kept.Sets);
+    }
+
+    internal static bool HasLaterHealth(HealthManager health, ulong death) =>
+        Keeps.TryGetValue(health, out var kept) && kept.DeferredDeath is { } waiting &&
+        waiting.Number == death && unchecked((short) ((kept.ToStart?.Sets ?? kept.Sets) - waiting.Sets)) > 0;
+
+    internal static bool IsEarlierLife(HealthManager health, ulong number) =>
+        number < OwnCreatures.DeathsOf(health.gameObject) ||
+        Keeps.TryGetValue(health, out var kept) && kept.DeferredDeath?.Number > number;
+
+    internal static string? StepOf(HealthManager health) =>
+        Keeps.TryGetValue(health, out var kept) ? kept.SetStep : null;
+
+    internal static string? PendingStepOf(HealthManager health) {
+        if (!Keeps.TryGetValue(health, out var kept)) return null;
+        var step = kept.ToStart is { } pending ? pending.Step : kept.Late;
+        return kept.Early?.Step == step ? null : step;
+    }
+
+    internal static void ApplyDeath(HealthManager health, ulong number) {
+        if (Keeps.TryGetValue(health, out var kept)) {
+            if (HasLaterHealth(health, number)) {
+                var (phase, hp) = SnapshotOf(health);
+                var step = PendingStepOf(health);
+                kept.Early = null;
+                kept.Late = null;
+                kept.Owed.RemoveAll(owed => owed.Sets <= phase);
+                kept.ToStart = (phase, hp, step);
+                Starting.Add(health);
+            } else {
+                TakeSet(health, kept.ToStart?.Sets ?? kept.Sets, 0, null);
+            }
+            if (kept.DeferredDeath?.Number <= number) kept.DeferredDeath = null;
+        }
+        health.hp = 0;
+    }
+
     /// <summary>
     /// Notes that the game gave a creature its health anew here. Where the word of that came before, it has what that
     /// told, but for what it lost since. In the scene host's game, how much it was given, which the others are to be
@@ -172,13 +216,22 @@ internal static class OwnLosses {
     /// <param name="leads">Whether this game is the scene host's.</param>
     public static int? SetAnew(HealthManager health, string step, bool leads) {
         var kept = KeptOf(health);
-        if (leads) {
+        if (kept.ToStart?.Step == step && kept.Early?.Step != step) {
+            if (!health.hasStarted) {
+                kept.Early = (step, health.hp, kept.Lost);
+                return null;
+            }
+            BeforeDamage(health);
+        }
+
+        if (leads && kept.Late != step) {
             var given = health.hp;
             if (kept.Told != null || kept.ToStart != null) kept.Told = given;
             kept.Sets = kept.ToStart?.Sets ?? kept.Sets;
             kept.ToStart = null;
             kept.Early = null;
             kept.Late = null;
+            kept.SetStep = step;
             kept.Sets++;
             kept.Lost = 0;
             TakeOwed(health, kept);
@@ -211,13 +264,18 @@ internal static class OwnLosses {
     /// <param name="to">The health that it was given there.</param>
     /// <param name="step">The step of a state machine that gave it to it, or null for the health that it has there as
     /// the local player comes into the room.</param>
-    public static void TakeSet(HealthManager health, ushort sets, int to, string? step) {
+    /// <param name="revival">The step that restored health after a death included in the entry snapshot.</param>
+    public static void TakeSet(HealthManager health, ushort sets, int to, string? step, string? revival = null) {
         var kept = KeptOf(health);
 
         // What came before the word of a member who comes in is in it
         if (step == null) {
             kept.Owed.RemoveAll(owed => owed.Sets <= sets);
+            if (kept.Sets != sets || kept.SetStep != revival || kept.Late != null || kept.ToStart != null) {
+                step = revival;
+            }
         }
+        kept.SetStep = step ?? revival;
 
         if (health.hasStarted) {
             kept.ToStart = null;

@@ -87,6 +87,6 @@ internal static partial class OwnCreatures {
     /// game played before the local player came in.
     /// </summary>
     public static void SetDeaths(GameObject creature, ulong deaths) {
-        Deaths[creature] = deaths;
+        if (deaths > DeathsOf(creature)) Deaths[creature] = deaths;
     }
 }

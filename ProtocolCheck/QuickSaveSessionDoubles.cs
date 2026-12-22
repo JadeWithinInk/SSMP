@@ -1,3 +1,5 @@
+extern alias production;
+
 using SSMP.Networking.Client;
 using SSMP.Networking.Packet.Data;
 
@@ -76,7 +78,11 @@ namespace SSMP.Networking.Packet.Data {
 }
 
 namespace SSMP.Game.Client {
-    internal sealed record ClientPlayerData(ushort Id, string SaveKey, string Room, string Username);
+    internal sealed record ClientPlayerData(ushort Id, string SaveKey, string Room, string Username) {
+        internal production::SSMP.Game.Client.RemoteMovement Movement { get; } = new();
+        internal long LastRoomOrder { get; set; }
+        internal bool IsInLocalScene { get; set; } = true;
+    }
 }
 
 namespace SSMP.Game.Client.Save {
@@ -87,6 +93,7 @@ namespace SSMP.Game.Client.Save {
         private readonly HashSet<ushort> _checkedMembers = new();
         private readonly FakeNet _netClient = new();
         private Func<bool>? IsHosting => () => id == 0;
+        internal Func<bool>? IsLeavingOnDebugTrip { get; set; }
         private string LocalKey => "member-" + id;
         private string? _prepared;
         internal string State { get; set; } = "";

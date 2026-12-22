@@ -76,6 +76,7 @@ namespace SSMP.Game.Client.Save {
     }
 
     internal partial class CoopSave {
+        private static void PrepareDeathPose(ClientPlayerData player, HealthManager health, CoopSaveUpdate update) { }
         internal bool ReceiveDeath(CoopSave sender, HealthManager health, CoopSaveUpdate update) =>
             TakeCreatureDeath(sender.Self, health, update, out _);
 
@@ -140,8 +141,7 @@ namespace SSMP.Game.Client.Save {
 
         private void TakeWordOfHealth(ClientPlayerData player, CoopSaveUpdate update) {
             if (OwnCreatures.FindPath(update.Scene, update.ObjectPath)?.Health is not { } health) return;
-            var step = update.StateName.Length > 0 ? $"{update.FsmName}/{update.StateName}" : null;
-            OwnLosses.TakeSet(health, (ushort) update.Key, update.Amounts[0], step);
+            TakeHealthSet(health, update);
         }
     }
 }
