@@ -881,6 +881,7 @@ internal class CoopAttackCheck {
     /// </summary>
     private void Judge(float now) {
         _here.RemoveAll(ours => Expired(ours.Time, now, local: true));
+        _ownGaps.RemoveAll(gap => ForgetRemote(gap.To, now, false));
         foreach (var pair in _partners) {
             var partner = pair.Value;
             partner.Theirs.RemoveAll(theirs => {
@@ -888,7 +889,7 @@ internal class CoopAttackCheck {
                     partner.Count--;
                     return true;
                 }
-                return Expired(theirs.Time + partner.Offset, now, local: false);
+                return ForgetRemote(theirs.Time + partner.Offset, now, theirs.Done);
             });
             if (!partner.Game.Diagnostic.Ready) {
                 continue;
@@ -920,7 +921,7 @@ internal class CoopAttackCheck {
             var expected = at + partner.Lag;
             Appearance? found = null;
             var nearest = float.MaxValue;
-            var waiting = false;
+            var waiting = !CanPair(at, now, window, _ownGaps, _dropped > 0 ? _batchStart : null);
             for (var i = FirstHereFrom(at - window); i < _here.Count; i++) {
                 var ours = _here[i];
                 if (ours.Time > at + window) {
@@ -929,11 +930,8 @@ internal class CoopAttackCheck {
 
                 if (ours.PairHash != theirs.PairHash || ours.IsDoneFor(id)) continue;
                 if (found == null && !waiting) {
-                    waiting = theirs.DeferredFrom < now - KeepTime || _deferred.Contains(ours) ||
+                    waiting = _deferred.Contains(ours) ||
                               partner.Game.MissingBefore(theirs.Batch, ours.Time, window, _visitStart);
-                    if (waiting) {
-                        theirs.DeferredFrom = System.Math.Min(theirs.DeferredFrom, ours.Time);
-                    }
                 }
                 if (waiting) {
                     _deferred.Add(ours);
@@ -963,8 +961,7 @@ internal class CoopAttackCheck {
                 continue;
             }
 
-            if (at >= _visitStart + window && WindowKept(at, window, now) && !IsInGap(_ownGaps, at, window) &&
-                !(_dropped > 0 && at >= _batchStart - window)) {
+            if (at >= _visitStart + window && WindowKept(at, window, now)) {
                 OnOnlyThere(id, partner, theirs, at, now);
             }
         }
@@ -1006,7 +1003,7 @@ internal class CoopAttackCheck {
             if (WindowKept(ours.Time, window, now) && !_deferred.Contains(ours) &&
                 partner.Coverage.Covers(ours.Time, window, partner.Offset)) {
                 ours.SetDoneFor(id);
-                OnOnlyHere(id, partner, ours);
+                OnOnlyHere(id, partner, ours, now);
             }
         }
     }
@@ -1014,19 +1011,25 @@ internal class CoopAttackCheck {
     internal static bool Expired(float at, float now, bool local) =>
         at < now - KeepTime - (local ? BaseWindow + MaxRoundTrip : 0f);
 
+    internal static bool ForgetRemote(float at, float now, bool done) =>
+        at < now - KeepTime - (done ? 0f : 2 * (BaseWindow + MaxRoundTrip));
+
     internal static bool WindowKept(float at, float window, float now) => at - window >= now - KeepTime;
 
     /// <summary>
-    /// Whether a time falls in one of the times that a game's words did not cover in full, by that game's clock.
+    /// An unpaired old attack can still compete with a newer one for the same local candidate.
     /// </summary>
-    private static bool IsInGap(List<(float From, float To)> gaps, float time, float window) {
+    internal static bool CanPair(
+        float time, float now, float window, List<(float From, float To)> gaps, float? incompleteFrom
+    ) {
+        if (Expired(time, now, local: false) || time >= incompleteFrom - window) return false;
         foreach (var (from, to) in gaps) {
             if (time >= from - window && time <= to + window) {
-                return true;
+                return false;
             }
         }
 
-        return false;
+        return true;
     }
 
     #endregion
@@ -1036,7 +1039,7 @@ internal class CoopAttackCheck {
     /// <summary>
     /// Writes down a thing that came up here and not in the game of a member: in full the first time in the visit.
     /// </summary>
-    private void OnOnlyHere(ushort id, Partner partner, Appearance ours) {
+    private void OnOnlyHere(ushort id, Partner partner, Appearance ours, float now) {
         if (Count(partner.OnlyHere, ours.Name) > 1) {
             return;
         }
@@ -1049,7 +1052,7 @@ internal class CoopAttackCheck {
             .AppendLine().Append("    ").Append(ours.Context);
         AppendNearest(
             partner.Theirs, ours.NameHash, ours.Time - partner.Offset - partner.Lag, ours.Place,
-            $"in {NameOf(id)}'s game"
+            $"in {NameOf(id)}'s game", since: now - KeepTime - partner.Offset
         );
         AppendRunner();
         Logger.Info(_builder.ToString());
@@ -1113,12 +1116,14 @@ internal class CoopAttackCheck {
     /// Adds to a line of the log the thing counted under the same name on the other side that came up nearest to when
     /// it would have, which tells a thing that came up late from one that did not come up at all.
     /// </summary>
-    private void AppendNearest<T>(List<T> list, uint nameHash, float time, Vector2 place, string where, int first = 0)
+    private void AppendNearest<T>(
+        List<T> list, uint nameHash, float time, Vector2 place, string where, int first = 0, float since = float.MinValue
+    )
         where T : class, ISeen {
         T? nearest = null;
         for (var i = first; i < list.Count; i++) {
             var seen = list[i];
-            if (seen.NameHash == nameHash &&
+            if (seen.Time >= since && seen.NameHash == nameHash &&
                 (nearest == null || System.Math.Abs(seen.Time - time) < System.Math.Abs(nearest.Time - time))) {
                 nearest = seen;
             }
@@ -1370,7 +1375,6 @@ internal class CoopAttackCheck {
     /// </summary>
     private sealed class TheirAppearance(uint pairHash, uint nameHash, float time, Vector2 place, uint batch) : ISeen {
         public uint Batch { get; } = batch;
-        public float DeferredFrom { get; set; } = float.MaxValue;
 
         /// <inheritdoc />
         public uint PairHash { get; } = pairHash;

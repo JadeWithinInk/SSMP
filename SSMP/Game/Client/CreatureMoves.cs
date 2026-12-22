@@ -135,10 +135,11 @@ internal static class CreatureMoves {
             Tracks[fsm] = track;
             WatchFrames();
             Start(track, stateName, now);
+            var initialTarget = TargetOf(track);
             if (ShouldWrite()) {
                 Write(
                     $"[Creatures] '{track.Name}' '{track.Machine}' is first seen in '{stateName}' at " +
-                    $"({track.From.x:F1}, {track.From.y:F1}){CauseOf(fsm, stateName)}{About(track)}"
+                    $"({track.From.x:F1}, {track.From.y:F1}){CauseOf(fsm, stateName)}{About(track, initialTarget)}"
                 );
             }
             return;
@@ -148,6 +149,7 @@ internal static class CreatureMoves {
             return;
         }
 
+        var target = TargetOf(track);
         if (ShouldWrite()) {
             var at = (Vector2) track.Body.transform.position;
             Grow(track, at);
@@ -161,7 +163,7 @@ internal static class CreatureMoves {
                 $"[Creatures] '{track.Name}' '{track.Machine}': '{track.State}' {now - track.Since:F2} s, " +
                 $"({track.From.x:F1}, {track.From.y:F1}) to ({at.x:F1}, {at.y:F1}), " +
                 $"x {track.Min.x:F1}..{track.Max.x:F1}, y {track.Min.y:F1}..{track.Max.y:F1}; " +
-                $"then '{stateName}'{CauseOf(fsm, stateName)}{About(track)}{timing}"
+                $"then '{stateName}'{CauseOf(fsm, stateName)}{About(track, target)}{timing}"
             );
         }
 
@@ -252,12 +254,11 @@ internal static class CreatureMoves {
         return way + told + blow;
     }
 
-    /// <summary>
-    /// The health of a creature and whom it goes after, for the log.
-    /// </summary>
-    private static string About(Track track) {
+    private static GameObject? TargetOf(Track track) => track.Own != null ? GamePatcher.TargetOf(track.Own) : null;
+
+    private static string About(Track track, GameObject? player) {
         var health = track.Health != null ? $", hp {track.Health.hp}" : "";
-        var target = track.Own != null && GamePatcher.TargetOf(track.Own) is { } player
+        var target = player != null
             ? player == (HeroController.SilentInstance is { } hero ? hero.gameObject : null)
                 ? ", after the local player"
                 : $", after {player.name}"

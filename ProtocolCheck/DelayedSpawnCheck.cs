@@ -172,6 +172,18 @@ namespace ProtocolCheck {
                 !AttackCheck.LagSummary(1, 0).Contains("0 ms")) {
                 throw new InvalidOperationException("Only a matched pair can establish zero lag.");
             }
+            if (AttackCheck.CanPair(1.9f, 4, .62f, [(1, 2)], null) ||
+                AttackCheck.CanPair(2.625f, 4, .625f, [(1, 2)], null) ||
+                AttackCheck.CanPair(1.9f, 4, .62f, [], 2) ||
+                !AttackCheck.CanPair(2.626f, 4, .625f, [(1, 2)], null)) {
+                throw new InvalidOperationException("A local cutoff must not shift an attack onto the next volley.");
+            }
+            if (!AttackCheck.CanPair(2.119f, 21.95f, .62f, [], null) ||
+                AttackCheck.CanPair(1.9f, 21.95f, .62f, [], null) ||
+                AttackCheck.ForgetRemote(1.9f, 21.95f, false) || !AttackCheck.ForgetRemote(1.9f, 21.95f, true) ||
+                !AttackCheck.ForgetRemote(1.9f, 26.11f, false)) {
+                throw new InvalidOperationException("Only an actual expired competitor can reserve the earlier candidate.");
+            }
         }
     }
 }
