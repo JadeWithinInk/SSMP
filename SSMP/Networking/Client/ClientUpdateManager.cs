@@ -233,6 +233,9 @@ internal class ClientUpdateManager : UpdateManager<ServerUpdatePacket, ServerUpd
     /// </summary>
     public void SetPlayerDisconnect() {
         lock (Lock) {
+            DeferReplayUntilDisconnect();
+            QueuePendingCombat();
+            CurrentUpdatePacket.OrderedWithCoopEvents = true;
             CurrentUpdatePacket.SetSendingPacketData(ServerUpdatePacketId.PlayerDisconnect, new EmptyData());
         }
     }
@@ -261,6 +264,7 @@ internal class ClientUpdateManager : UpdateManager<ServerUpdatePacket, ServerUpd
         };
 
         lock (Lock) {
+            QueuePendingCombat();
             CurrentUpdatePacket.SetSendingPacketData(ServerUpdatePacketId.PlayerEnterScene, enterSceneData);
         }
     }
@@ -271,6 +275,7 @@ internal class ClientUpdateManager : UpdateManager<ServerUpdatePacket, ServerUpd
     /// <param name="sceneName">The name of the scene that the player left.</param>
     public void SetLeftScene(string sceneName) {
         lock (Lock) {
+            QueuePendingCombat();
             var pending = CurrentUpdatePacket.SendingData;
             if (pending.TryGetValue(ServerUpdatePacketId.PlayerEnterScene, out var entry) &&
                 entry is ServerPlayerEnterScene arrival && arrival.NewSceneName == sceneName) {

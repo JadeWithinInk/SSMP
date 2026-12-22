@@ -302,6 +302,10 @@ internal abstract class UpdateManager<TOutgoing, TPacketId>
     /// and still belong to the same run of numbers (see <see cref="ReliableNumbering"/>).
     /// </summary>
     private const int MostKeptToSendAgain = 8192;
+    private const int DisconnectReplayBytes = 2 * UpdatePacket<TPacketId>.MaxFrameLength;
+
+    private enum UdpDisconnect { None, Pending, Replayed }
+    private volatile UdpDisconnect _udpDisconnect;
 
     /// <summary>
     /// How long, in milliseconds, packets with reliable data that arrived before one sent earlier are held for it while
@@ -829,12 +833,31 @@ internal abstract class UpdateManager<TOutgoing, TPacketId>
         return new TOutgoing { QuickEpoch = QuickEpoch.Value, ReliableDataSet = _reliableDataSet };
     }
 
-    protected void QueueOrderedPacket(TPacketId id, IPacketData data) {
-        if (CurrentUpdatePacket.HasPayload) {
-            var limit = ActiveDatagramLimit;
-            _directQueue.Schedule(CurrentUpdatePacket, limit > 0 ? limit : UpdatePacket<TPacketId>.MaxFrameLength);
-            CurrentUpdatePacket = NextPacket();
+    private bool IsUdpDisconnect(TOutgoing? packet) =>
+        RequiresReliability && packet is ServerUpdatePacket upload &&
+        upload.SendingData.ContainsKey(ServerUpdatePacketId.PlayerDisconnect);
+
+    protected void DeferReplayUntilDisconnect() {
+        if (RequiresReliability && _udpDisconnect == UdpDisconnect.None) {
+            _udpDisconnect = UdpDisconnect.Pending;
         }
+    }
+
+    private void QueueCurrentPacket() {
+        var limit = ActiveDatagramLimit;
+        _directQueue.Schedule(CurrentUpdatePacket, limit > 0 ? limit : UpdatePacket<TPacketId>.MaxFrameLength);
+        CurrentUpdatePacket = NextPacket();
+    }
+
+    protected void QueuePendingCombat(ushort? playerId = null) {
+        if (DirectUpdateQueue<TOutgoing, TPacketId>.HasCombat(CurrentUpdatePacket, playerId)) {
+            QueueCurrentPacket();
+            RequestPromptSend();
+        }
+    }
+
+    protected void QueueOrderedPacket(TPacketId id, IPacketData data) {
+        if (CurrentUpdatePacket.HasPayload) QueueCurrentPacket();
 
         var packet = new TOutgoing { QuickEpoch = QuickEpoch.Value, OrderedWithCoopEvents = true };
         packet.SetSendingPacketData(id, data);
@@ -981,7 +1004,7 @@ internal abstract class UpdateManager<TOutgoing, TPacketId>
         Logger.Debug("Stopping UDP updates, sending last packet");
         // TODO: Split "flush final packet" from teardown so disconnect/shutdown does not depend on a synchronous
         // TODO: transport write on the caller thread.
-        CreateAndSendPacket();
+        CreateAndSendPacket(final: true);
         _sendThread = null;
         _cancellationTokenSource?.Dispose();
         _cancellationTokenSource = null;
@@ -1039,7 +1062,9 @@ internal abstract class UpdateManager<TOutgoing, TPacketId>
             }
         }
 
-        _reliabilityManager?.ResendOvertaken(packet.Ack, packet.AckField);
+        if (_udpDisconnect == UdpDisconnect.None) {
+            _reliabilityManager?.ResendOvertaken(packet.Ack, packet.AckField);
+        }
 
         _congestionManager?.OnReceivePacket();
         lock (Lock) {
@@ -1057,13 +1082,13 @@ internal abstract class UpdateManager<TOutgoing, TPacketId>
     /// sequence-based retransmission for the other packets.
     /// Automatically fragments packets that exceed MTU size.
     /// </summary>
-    private void CreateAndSendPacket() {
+    private void CreateAndSendPacket(bool final = false) {
         if (_pendingSplit != null) {
             SendSplit(_pendingSplit);
         }
 
         // Before the packet is made, so that what a lost packet carried goes again with this one
-        if (RequiresReliability) {
+        if (RequiresReliability && _udpDisconnect == UdpDisconnect.None) {
             _reliabilityManager?.ResendTimedOut();
         }
 
@@ -1076,7 +1101,8 @@ internal abstract class UpdateManager<TOutgoing, TPacketId>
             if (limit > 0) {
                 _directQueue.Schedule(current, limit);
                 var movement = _directQueue.MovementCount;
-                count = System.Math.Min(_directQueue.Count, movement + DirectUpdateQueue<TOutgoing, TPacketId>.FramesPerTurn);
+                count = final ? _directQueue.Count :
+                    System.Math.Min(_directQueue.Count, movement + DirectUpdateQueue<TOutgoing, TPacketId>.FramesPerTurn);
                 if (_directQueue.Count > count) RequestPromptSend();
             } else if (_directQueue.Count > 0) {
                 if (current.HasPayload) {
@@ -1129,6 +1155,10 @@ internal abstract class UpdateManager<TOutgoing, TPacketId>
     private bool TrySendUpdate(TOutgoing packetToSend, bool realtime, bool isolateErrors = true) {
         var rawPacket = new Packet.Packet();
         lock (Lock) {
+            if (_udpDisconnect != UdpDisconnect.None && packetToSend.ContainsResentData) {
+                packetToSend.DropPendingResends();
+                if (!packetToSend.HasPayload) return true;
+            }
             if (packetToSend.QuickEpoch != QuickEpoch.Value) {
                 packetToSend.ChangeQuickEpoch(QuickEpoch.Value);
                 if (!packetToSend.HasPayload) {
@@ -1196,7 +1226,7 @@ internal abstract class UpdateManager<TOutgoing, TPacketId>
             }
         }
 
-        SendNumbered(rawPacket.ToArray(), packetToSend.ReliableHeaderAt, numbered, realtime);
+        SendNumbered(rawPacket.ToArray(), packetToSend, numbered, realtime);
         return true;
     }
 
@@ -1207,16 +1237,17 @@ internal abstract class UpdateManager<TOutgoing, TPacketId>
     /// other.
     /// </summary>
     /// <param name="raw">The packet as it is sent.</param>
-    /// <param name="headerAt">Where its numbering goes.</param>
+    /// <param name="packet">The update that was serialized.</param>
     /// <param name="reliable">Whether it carries reliable data.</param>
     /// <param name="realtime">Whether to send this independent movement frame before pending replays.</param>
-    private void SendNumbered(byte[] raw, int headerAt, bool reliable, bool realtime) {
+    private void SendNumbered(byte[] raw, TOutgoing packet, bool reliable, bool realtime) {
         // Held for all of it, so that what goes again and what goes now reach the transport in the order of their
         // numbers, whichever thread sends
         lock (_transportSendLock) {
+            byte[]? prepared;
             try {
                 if (!realtime) {
-                    SendAgainIfAsked();
+                    SendAgainIfAsked(packet);
                 }
             } catch {
                 lock (_reliableLock) {
@@ -1224,15 +1255,22 @@ internal abstract class UpdateManager<TOutgoing, TPacketId>
                 }
                 throw;
             } finally {
-                StampAndKeep(raw, headerAt, reliable);
+                prepared = StampAndKeep(raw, packet, reliable);
             }
 
-            SendWhole(raw, reliable);
+            if (prepared != null) SendWhole(prepared, reliable);
             if (realtime) SendAgainIfAsked();
         }
     }
 
-    private void StampAndKeep(byte[] raw, int headerAt, bool reliable) {
+    private byte[]? StampAndKeep(byte[] raw, TOutgoing packet, bool reliable) {
+        if (_udpDisconnect != UdpDisconnect.None && packet.ContainsResentData) {
+            if (packet.SendingData.Count == 0) return null;
+            var fresh = new Packet.Packet();
+            packet.WriteUpdate(fresh, allowSplit: false, skipResends: true);
+            raw = fresh.ToArray();
+        }
+        var headerAt = packet.ReliableHeaderAt;
         lock (_reliableLock) {
             var flags = WhatWasTakenIn(out var ack);
             if (reliable) {
@@ -1245,6 +1283,7 @@ internal abstract class UpdateManager<TOutgoing, TPacketId>
                 KeepToSendAgain(new KeptReliable(_lastReliableSent, raw, headerAt));
             }
         }
+        return raw;
     }
 
     /// <summary>
@@ -1320,7 +1359,15 @@ internal abstract class UpdateManager<TOutgoing, TPacketId>
     /// as many in one message as the transport carries: each message waits for the lock of Steam's networking, which
     /// is slow while a link is being made.
     /// </summary>
-    private void SendAgainIfAsked() {
+    private void SendAgainIfAsked(TOutgoing? packet = null) {
+        var state = _udpDisconnect;
+        if (state == UdpDisconnect.Replayed) return;
+        var disconnect = state == UdpDisconnect.Pending;
+        if (disconnect) {
+            if (!IsUdpDisconnect(packet)) return;
+            _udpDisconnect = UdpDisconnect.Replayed;
+        }
+
         List<KeptReliable>? again = null;
         string why;
         NumberingFlags flags;
@@ -1330,16 +1377,24 @@ internal abstract class UpdateManager<TOutgoing, TPacketId>
                 return;
             }
 
-            var all = _sendAgainNow != null;
-            why = _sendAgainNow ?? (_sendAgainAsked
-                ? "the other side asked for them"
-                : "their acknowledgement timed out");
+            var all = disconnect || _sendAgainNow != null;
+            why = _sendAgainNow ?? (disconnect ? "the UDP client is disconnecting" :
+                _sendAgainAsked ? "the other side asked for them" : "their acknowledgement timed out");
             _sendAgainNow = null;
             _sendAgainAsked = false;
 
             var now = DateTime.UtcNow;
             var udpTimeout = RequiresReliability ? _rttTracker?.RetransmitTimeout(CurrentSendRate) : null;
+            KeptReliable? last = null;
+            if (disconnect) {
+                foreach (var kept in _keptToSendAgain) last = kept;
+            }
+            var remaining = DisconnectReplayBytes - (last?.Raw.Length ?? 0);
             foreach (var kept in _keptToSendAgain) {
+                if (last != null && kept != last) {
+                    if (kept.Raw.Length > remaining) continue;
+                    remaining -= kept.Raw.Length;
+                }
                 if (all || kept.DueAgain(now, udpTimeout)) {
                     kept.SentAgain(now);
                     (again ??= []).Add(kept);
@@ -1363,6 +1418,7 @@ internal abstract class UpdateManager<TOutgoing, TPacketId>
             ReliableNumbering.Stamp(kept.Raw, kept.HeaderAt, flags, kept.Number, ack);
             bytes += kept.Raw.Length;
             if (togetherLength + kept.Raw.Length > bundleLimit) {
+                if (_udpDisconnect == UdpDisconnect.Pending) return;
                 messages += SendTogether(together, togetherLength);
                 togetherLength = 0;
             }
@@ -1371,6 +1427,7 @@ internal abstract class UpdateManager<TOutgoing, TPacketId>
             togetherLength += kept.Raw.Length;
         }
 
+        if (_udpDisconnect == UdpDisconnect.Pending) return;
         messages += SendTogether(together, togetherLength);
 
         // A packet goes again as soon as it is due while the other side asks, which can be one every send, so this is
@@ -1887,6 +1944,7 @@ internal abstract class UpdateManager<TOutgoing, TPacketId>
         lock (Lock) {
             _receivedSequences = default;
             _localSequence = 0;
+            _udpDisconnect = UdpDisconnect.None;
             _directQueue.Clear();
             _pendingSplit = null;
             QuickEpoch.Set(0);

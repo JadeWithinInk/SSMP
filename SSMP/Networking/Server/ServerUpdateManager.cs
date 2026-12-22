@@ -124,6 +124,7 @@ internal class ServerUpdateManager : UpdateManager<ClientUpdatePacket, ClientUpd
     /// <param name="timedOut">Whether the player timed out or disconnected normally.</param>
     public void AddPlayerDisconnectData(ushort id, string username, bool timedOut = false) {
         lock (Lock) {
+            QueuePendingCombat(id);
             var playerDisconnect =
                 FindOrCreatePacketData<ClientPlayerDisconnect>(id, ClientUpdatePacketId.PlayerDisconnect);
             playerDisconnect.Username = username;
@@ -194,6 +195,7 @@ internal class ServerUpdateManager : UpdateManager<ClientUpdatePacket, ClientUpd
     /// <param name="sceneName">The name of the scene that the player left.</param>
     public void AddPlayerLeaveSceneData(ushort id, string sceneName) {
         lock (Lock) {
+            QueuePendingCombat(id);
             var playerLeaveScene =
                 FindOrCreatePacketData<ClientPlayerLeaveScene>(id, ClientUpdatePacketId.PlayerLeaveScene);
             playerLeaveScene.SceneName = sceneName;
@@ -208,6 +210,7 @@ internal class ServerUpdateManager : UpdateManager<ClientUpdatePacket, ClientUpd
     /// <param name="superseded">Pending movement fields replaced by the scene entry.</param>
     public void AddPlayerRoomData(ushort id, string sceneName, PlayerUpdateType superseded) {
         lock (Lock) {
+            QueuePendingCombat(id);
             FindOrCreatePacketData<ClientPlayerRoom>(id, ClientUpdatePacketId.PlayerRoom).SceneName = sceneName;
             if (superseded != PlayerUpdateType.None &&
                 CurrentUpdatePacket.TryGetSendingPacketData(ClientUpdatePacketId.PlayerUpdate, out var data)) {

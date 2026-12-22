@@ -297,6 +297,23 @@ internal sealed class DirectUpdateQueue<TPacket, TId>
 
     private enum EventLane { Combat, HostSave, Ordered, SavePart, QuickControl }
 
+    internal static bool HasCombat(TPacket packet, ushort? playerId) {
+        var (_, save, hit) = packet.DirectUpdateIds;
+        return ContainsCombat(hit) || ContainsCombat(save);
+
+        bool ContainsCombat(TId id) {
+            if (!packet.SendingData.TryGetValue(id, out var data) || data is not RawPacketDataCollection events) {
+                return false;
+            }
+            foreach (CoopEvent item in events.DataInstances) {
+                if ((playerId == null || item.PlayerId == playerId) && LaneFor(item) == EventLane.Combat) {
+                    return true;
+                }
+            }
+            return false;
+        }
+    }
+
     private static EventLane LaneFor(IPacketData item) => item switch {
         CoopHitUpdate or CoopSaveUpdate {
             Kind: CoopSaveUpdateKind.CreatureDeath or CoopSaveUpdateKind.OwnCreature
