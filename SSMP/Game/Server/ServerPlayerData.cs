@@ -7,13 +7,14 @@ namespace SSMP.Game.Server;
 
 internal class ServerPlayerData {
     private long _entryOrder = long.MinValue;
+    private long _departureOrder = long.MinValue;
     private long _positionOrder = long.MinValue;
     private long _scaleOrder = long.MinValue;
     private long _mapPositionOrder = long.MinValue;
     private long _mapIconOrder = long.MinValue;
 
     internal void ResetSpatialState() {
-        _entryOrder = _positionOrder = _scaleOrder = _mapPositionOrder = _mapIconOrder = long.MinValue;
+        _entryOrder = _departureOrder = _positionOrder = _scaleOrder = _mapPositionOrder = _mapIconOrder = long.MinValue;
         Position = MapPosition = null;
         Scale = false;
     }
@@ -21,7 +22,7 @@ internal class ServerPlayerData {
     internal bool EnterScene(ServerPlayerEnterScene entry, out PlayerUpdateType superseded) {
         superseded = PlayerUpdateType.None;
         var order = entry.OriginalOrder;
-        if (order <= _entryOrder) return false;
+        if (order <= _entryOrder || order < _departureOrder) return false;
         _entryOrder = order;
         RoomsEntered = entry.Visit;
         CurrentScene = entry.NewSceneName;
@@ -44,6 +45,12 @@ internal class ServerPlayerData {
         return true;
     }
 
+    internal bool AcceptDeparture(long order) {
+        if (order <= _entryOrder || order <= _departureOrder) return false;
+        _departureOrder = order;
+        return true;
+    }
+
     internal bool ApplyMapIcon(PlayerMapUpdate icon) {
         if (icon.OriginalOrder <= _mapIconOrder) return false;
         _mapIconOrder = icon.OriginalOrder;
@@ -53,7 +60,7 @@ internal class ServerPlayerData {
 
     internal PlayerUpdateType ApplyUpdate(PlayerUpdate update) {
         var fields = PlayerUpdateType.None;
-        var order = update.ReceivedOrder;
+        var order = update.ReceivedOrder ?? 0;
         if (update.HasUpdate(PlayerUpdateType.Position) && order > _positionOrder) {
             Position = update.Position;
             _positionOrder = order;

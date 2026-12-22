@@ -1,6 +1,5 @@
 using SSMP.Game.Client.Skin;
 using SSMP.Internals;
-using SSMP.Util;
 using UnityEngine;
 
 namespace SSMP.Game.Client;
@@ -34,17 +33,7 @@ internal class ClientPlayerData {
 
     public GameObject? PlayerObject { get; set; }
 
-    /// <summary>
-    /// Which positions of this player are newer than the one they are standing at. Kept for as long as they are
-    /// known, across rooms.
-    /// </summary>
-    public PositionSequence PositionSequence => _positionSequence ??= new PositionSequence($"player {Username}");
-
-    /// <summary>
-    /// Backing field for <see cref="PositionSequence"/>, made when it is first asked for so that it can be named
-    /// after the player rather than before their name is known.
-    /// </summary>
-    private PositionSequence? _positionSequence;
+    internal RemoteMovement Movement { get; } = new();
 
     public string Skin {
         get;

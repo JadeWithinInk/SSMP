@@ -7,6 +7,9 @@ namespace SSMP.Networking.Packet.Data;
 /// Packet data for the client-bound player enter scene data.
 /// </summary>
 internal class ClientPlayerEnterScene : GenericClientData {
+    public long OriginalOrder { get; set; }
+    public int OriginalOffset { get; set; }
+
     /// <summary>
     /// The scene that the player entered. The server only knows which scene a player is in once they said so, so a
     /// player who has just left a scene is still told about players entering it for a moment; the name is what lets
@@ -64,6 +67,11 @@ internal class ClientPlayerEnterScene : GenericClientData {
 /// Packet data for the client player already in scene data.
 /// </summary>
 internal class ClientPlayerAlreadyInScene : IOrderedStateUpdate {
+    internal RawPacketDataCollection? Departures { get; set; }
+
+    internal bool Leaves(ushort id) => Departures?.DataInstances.Exists(data =>
+        data is ClientPlayerLeaveScene leave && leave.Id == id && leave.SceneName == SceneName) == true;
+
     /// <inheritdoc />
     public bool IsReliable => true;
 

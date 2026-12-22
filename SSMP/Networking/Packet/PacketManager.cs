@@ -143,6 +143,12 @@ internal class PacketManager(IPacketHandlerRegistryDispatcher? clientDispatcher 
 
     public void HandleClientUpdatePacket(ClientUpdatePacket packet, QuickEpochFence fence) {
         var packetData = packet.GetPacketData();
+        if (packetData.TryGetValue(ClientUpdatePacketId.PlayerEnterScene, out var entryData) &&
+            entryData is PacketDataCollection<ClientPlayerEnterScene> entries) {
+            foreach (ClientPlayerEnterScene entry in entries.DataInstances) {
+                entry.OriginalOrder = packet.ReceivedOrder + entry.OriginalOffset;
+            }
+        }
         if (packet.ContainsResentData && packetData.TryGetValue(ClientUpdatePacketId.PlayerRoom, out var roomData) &&
             roomData is PacketDataCollection<ClientPlayerRoom> rooms) {
             SceneReentryOrder.OrderRooms(rooms.DataInstances, static room => ((ClientPlayerRoom) room).OriginalOffset);
@@ -153,7 +159,8 @@ internal class PacketManager(IPacketHandlerRegistryDispatcher? clientDispatcher 
             ClientUpdatePacketId.CoopSaveUpdate,
             ClientUpdatePacketId.CoopHitUpdate,
             groupByPlayerId: true,
-            (Registry: _clientUpdateRegistry, Packet: packet, Fence: fence, Reentries: FindSceneReentries(packetData)),
+            (Registry: _clientUpdateRegistry, Packet: packet, Fence: fence, Reentries: FindSceneReentries(packetData),
+             Departures: packetData.GetValueOrDefault(ClientUpdatePacketId.PlayerLeaveScene) as RawPacketDataCollection),
             static (state, id, data) => {
                 if (data is ClientPlayerEnterScene entry &&
                     state.Reentries?.TryGetValue(entry.Id, out var entering) == true && entering.Entry == entry) {
@@ -164,7 +171,6 @@ internal class PacketManager(IPacketHandlerRegistryDispatcher? clientDispatcher 
                 // one arriving after a newer one is visible on the screen, as the other player snapping backwards
                 // over ground they had already covered.
                 if (data is PlayerUpdate playerUpdate) {
-                    playerUpdate.ReceivedSequence = state.Packet.Sequence;
                     playerUpdate.ReceivedOrder = state.Packet.ReceivedOrder;
                 } else if (data is PlayerMapUpdate icon) {
                     icon.OriginalOrder = state.Packet.ReceivedOrder + icon.OriginalOffset;
@@ -172,6 +178,12 @@ internal class PacketManager(IPacketHandlerRegistryDispatcher? clientDispatcher 
                     room.OriginalOrder = state.Packet.ReceivedOrder + room.OriginalOffset;
                 } else if (data is IOrderedStateUpdate ordered) {
                     data = state.Packet.LatestOrderedState(id, ordered);
+                    if (data is ClientPlayerAlreadyInScene roster) {
+                        roster.Departures = state.Departures;
+                        foreach (var member in roster.PlayerEnterSceneList) {
+                            member.OriginalOrder = roster.OriginalOrder;
+                        }
+                    }
                 }
 
                 var guard = state.Packet.CrossesQuickLoad(id, data) ? null : state.Fence;

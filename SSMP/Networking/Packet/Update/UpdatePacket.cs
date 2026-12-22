@@ -28,7 +28,13 @@ internal abstract class UpdatePacket<TPacketId> : BasePacket<TPacketId> where TP
     internal bool HasCoopEvents {
         get {
             foreach (var data in NormalPacketData.Values) {
-                if (data is PacketDataCollection<CoopSaveUpdate> { DataInstances.Count: > 0 } or
+                if (data is ServerPlayerEnterScene or ServerPlayerLeaveScene or ClientPlayerAlreadyInScene or HostTransfer or
+                    PacketDataCollection<PlayerConnect> { DataInstances.Count: > 0 } or
+                    PacketDataCollection<ClientPlayerDisconnect> { DataInstances.Count: > 0 } or
+                    PacketDataCollection<ClientPlayerEnterScene> { DataInstances.Count: > 0 } or
+                    PacketDataCollection<ClientPlayerLeaveScene> { DataInstances.Count: > 0 } or
+                    PacketDataCollection<ClientPlayerRoom> { DataInstances.Count: > 0 } or
+                    PacketDataCollection<CoopSaveUpdate> { DataInstances.Count: > 0 } or
                     PacketDataCollection<BattleSceneUpdate> { DataInstances.Count: > 0 } or
                     PacketDataCollection<BossRoomUpdate> { DataInstances.Count: > 0 } or
                     PacketDataCollection<CoopHitUpdate> { DataInstances.Count: > 0 }) {

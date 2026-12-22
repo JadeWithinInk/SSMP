@@ -269,10 +269,16 @@ internal class ClientUpdateManager : UpdateManager<ServerUpdatePacket, ServerUpd
     /// </summary>
     /// <param name="sceneName">The name of the scene that the player left.</param>
     public void SetLeftScene(string sceneName) {
-        var leaveSceneData = new ServerPlayerLeaveScene { SceneName = sceneName };
-
         lock (Lock) {
-            CurrentUpdatePacket.SetSendingPacketData(ServerUpdatePacketId.PlayerLeaveScene, leaveSceneData);
+            var pending = CurrentUpdatePacket.SendingData;
+            if (pending.TryGetValue(ServerUpdatePacketId.PlayerEnterScene, out var entry) &&
+                entry is ServerPlayerEnterScene arrival && arrival.NewSceneName == sceneName) {
+                pending.Remove(ServerUpdatePacketId.PlayerEnterScene);
+            }
+            if (!pending.ContainsKey(ServerUpdatePacketId.PlayerLeaveScene)) {
+                CurrentUpdatePacket.SetSendingPacketData(ServerUpdatePacketId.PlayerLeaveScene,
+                    new ServerPlayerLeaveScene { SceneName = sceneName });
+            }
         }
     }
 
