@@ -21,7 +21,7 @@ namespace SSMP.Game.Client.Save;
 /// stood unharmed in the other, is over before anyone can see it, and the state of the room that
 /// <see cref="CoopStateCheck"/> compares is the same again after it. So each game writes down every thing that can
 /// hurt a player as it comes up, sends what it wrote down to the members in the room every second, and writes to the
-/// log what came up in one game only, or in another place in each. Nothing of the game is changed.
+/// log what could not be paired, or came up in another place in each. Nothing of the game is changed.
 ///
 /// A thing that can hurt a player is a DamageHero, which the game keeps a list of (DamageHero._damageHeroes); it comes
 /// up when it, its object and its collider are all switched on, after being off for more than a moment. Each thing has
@@ -773,19 +773,19 @@ internal class CoopAttackCheck {
             var dropped = reader.ReadUInt16();
             var roundTrip = reader.ReadUInt16();
 
-            if (!_memberGames.TryGetValue(update.PlayerId, out var game) || game.RunId != runId) {
-                game = new MemberGame(runId);
-                _memberGames[update.PlayerId] = game;
+            if (!_memberGames.TryGetValue(update.PlayerId, out var game)) {
+                _memberGames[update.PlayerId] = game = new MemberGame(runId);
+            } else if (game.RunId != runId) {
+                if (!game.ChangeRun(runId)) {
+                    return;
+                }
                 _partners.Remove(update.PlayerId);
+                _otherScenes.Remove(update.PlayerId);
             }
 
-            game.RoundTrip = roundTrip;
-            game.ClockReadings.Enqueue(Time.unscaledTime - sentAt);
-            if (game.ClockReadings.Count > ClockReadings) {
-                game.ClockReadings.Dequeue();
+            if (!game.Take(seq, Time.unscaledTime - sentAt, roundTrip)) {
+                return;
             }
-
-            game.Offset = game.ClockReadings.Min();
 
             var names = reader.ReadUInt16();
             for (var i = 0; i < names; i++) {
@@ -793,7 +793,7 @@ internal class CoopAttackCheck {
                 game.Names[hash] = reader.ReadString();
             }
 
-            if (_visitScene == null) {
+            if (_visitScene == null || sentAt + game.Offset < _visitStart) {
                 return;
             }
 
@@ -803,26 +803,7 @@ internal class CoopAttackCheck {
             }
 
             if (!_partners.TryGetValue(update.PlayerId, out var partner)) {
-                partner = new Partner(game, start);
-                _partners[update.PlayerId] = partner;
-            }
-
-            if (!partner.Seqs.Add(seq)) {
-                return;
-            }
-
-            // Each word of a visit starts where the one before ended, so one that starts later followed a time that the
-            // member's game did not watch the room, or watched it and threw away what it had not sent yet as it stopped
-            if (partner.Batches > 0 && start > partner.CoveredUntil + 0.001f) {
-                partner.Gaps.Add((partner.CoveredUntil, start));
-            }
-
-            partner.Batches++;
-            partner.Start = System.Math.Min(partner.Start, start);
-            partner.CoveredUntil = System.Math.Max(partner.CoveredUntil, sentAt);
-            if (dropped > 0) {
-                partner.Gaps.Add((start, sentAt));
-                partner.Dropped += dropped;
+                _partners[update.PlayerId] = partner = new Partner(game);
             }
 
             var count = reader.ReadUInt16();
@@ -834,6 +815,7 @@ internal class CoopAttackCheck {
                 partner.Theirs.Add(new TheirAppearance(pairHash, nameHash, time, place));
                 partner.Count++;
             }
+            partner.Coverage.Record(start, sentAt, dropped);
         } catch (Exception e) {
             Fail($"Could not read what came up in the game of a member:\n{e}");
         }
@@ -875,10 +857,6 @@ internal class CoopAttackCheck {
     private void Judge(float now) {
         foreach (var pair in _partners) {
             var partner = pair.Value;
-            if (partner.Batches == 0) {
-                continue;
-            }
-
             var window = WindowWith(partner);
             JudgeTheirs(pair.Key, partner, now, window);
             JudgeOurs(pair.Key, partner, now, window);
@@ -891,8 +869,7 @@ internal class CoopAttackCheck {
     /// <summary>
     /// Pairs each thing that came up in the game of a member, once all that can pair with it here came up, with the one
     /// of the same name here that came up nearest to when the member's things usually come up here, and writes down a
-    /// pair that came up far apart; one that nothing here pairs with came up only there. One from before this game
-    /// watched the room, or from a time this game's word could not carry all of, is left alone.
+    /// pair that came up far apart. Unmatched things are only reported for times fully watched and kept here.
     /// </summary>
     private void JudgeTheirs(ushort id, Partner partner, float now, float window) {
         foreach (var theirs in partner.Theirs) {
@@ -936,7 +913,7 @@ internal class CoopAttackCheck {
                 continue;
             }
 
-            if (at >= _visitStart + window && !IsInGap(_ownGaps, at, window) &&
+            if (at >= _visitStart + window && at - window >= now - KeepTime && !IsInGap(_ownGaps, at, window) &&
                 !(_dropped > 0 && at >= _batchStart - window)) {
                 OnOnlyThere(id, partner, theirs, at);
             }
@@ -967,19 +944,17 @@ internal class CoopAttackCheck {
     /// the member's game watched the room, or from a time its words did not cover in full, is left alone.
     /// </summary>
     private void JudgeOurs(ushort id, Partner partner, float now, float window) {
-        var covered = partner.CoveredUntil + partner.Offset;
         foreach (var ours in _here) {
             if (ours.IsDoneFor(id)) {
                 continue;
             }
 
-            if (covered < ours.Time + window || now < ours.Time + 2f * window + JudgeInterval) {
+            if (now < ours.Time + 2f * window + JudgeInterval) {
                 break;
             }
 
-            ours.SetDoneFor(id);
-            var theirTime = ours.Time - partner.Offset;
-            if (theirTime >= partner.Start + window && !IsInGap(partner.Gaps, theirTime, window)) {
+            if (partner.Coverage.Covers(ours.Time, window, partner.Offset)) {
+                ours.SetDoneFor(id);
                 OnOnlyHere(id, partner, ours);
             }
         }
@@ -1011,8 +986,8 @@ internal class CoopAttackCheck {
         }
 
         _builder.Clear();
-        _builder.Append("[Attacks] Only in this game in ").Append(_visitScene).Append(", not in ").Append(NameOf(id))
-            .Append("'s: ").Append(ours.Name)
+        _builder.Append("[Attacks] Unmatched here in ").Append(_visitScene).Append(" against ").Append(NameOf(id))
+            .Append(": ").Append(ours.Name)
             .AppendLine().Append("    came up at ").Append(Where(ours.Place)).Append(", ")
             .Append(Seconds(ours.Time - _visitStart)).Append(" into the visit")
             .AppendLine().Append("    ").Append(ours.Context);
@@ -1034,8 +1009,8 @@ internal class CoopAttackCheck {
         }
 
         _builder.Clear();
-        _builder.Append("[Attacks] Only in ").Append(NameOf(id)).Append("'s game in ").Append(_visitScene)
-            .Append(", not in this one: ").Append(name)
+        _builder.Append("[Attacks] Unmatched in ").Append(NameOf(id)).Append("'s game in ").Append(_visitScene)
+            .Append(": ").Append(name)
             .AppendLine().Append("    came up there at ").Append(Where(theirs.Place)).Append(", about ")
             .Append(Seconds(at - _visitStart)).Append(" into the visit by this game's clock");
         AppendNearest(_here, theirs.NameHash, at + partner.Lag, theirs.Place, "here");
@@ -1094,7 +1069,7 @@ internal class CoopAttackCheck {
 
         _builder.AppendLine().Append("    ");
         if (nearest == null) {
-            _builder.Append("nothing under that name came up ").Append(where).Append(" in the last ")
+            _builder.Append("nothing under that name recorded ").Append(where).Append(" in the last ")
                 .Append(Seconds(KeepTime));
             return;
         }
@@ -1150,16 +1125,15 @@ internal class CoopAttackCheck {
             _builder.Clear();
             _builder.Append("[Attacks] Left ").Append(scene).Append(" after ").Append(Seconds(now - _visitStart))
                 .Append(" with ").Append(NameOf(pair.Key)).Append(": ").Append(_visitCount).Append(" came up here, ")
-                .Append(partner.Count).Append(" there, ").Append(partner.Matched).Append(" of them in both; things ")
-                .Append("there usually came up here ").Append(Milliseconds(partner.Lag))
-                .Append(" later by the clocks set side by side");
-            if (partner.Dropped > 0 || _visitDropped > 0) {
-                _builder.Append("; too many to send: ").Append(_visitDropped).Append(" here, ").Append(partner.Dropped)
-                    .Append(" there");
+                .Append(partner.Count).Append(" there, ").Append(partner.Matched).Append(" matched within the window; ")
+                .Append(LagSummary(partner.Matched, partner.Lag));
+            if (partner.Coverage.Dropped > 0 || _visitDropped > 0) {
+                _builder.Append("; too many to send: ").Append(_visitDropped).Append(" here, ")
+                    .Append(partner.Coverage.Dropped).Append(" there");
             }
 
-            AppendTally("only in this game", partner.OnlyHere);
-            AppendTally($"only in {NameOf(pair.Key)}'s game", partner.OnlyThere);
+            AppendTally("unmatched in this game", partner.OnlyHere);
+            AppendTally($"unmatched in {NameOf(pair.Key)}'s game", partner.OnlyThere);
             if (partner.Moved.Count > 0) {
                 _builder.AppendLine().Append("    in another place in each:");
                 foreach (var moved in partner.Moved.OrderByDescending(moved => moved.Value.Count).Take(MaxListed)) {
@@ -1183,6 +1157,10 @@ internal class CoopAttackCheck {
         _otherScenes.Clear();
         _namesSent.Clear();
     }
+
+    internal static string LagSummary(int matched, float lag) => matched == 0
+        ? "lag unknown (no matched pairs)"
+        : $"things there usually came up here {Milliseconds(lag)} later by the clocks set side by side";
 
     /// <summary>
     /// Adds a tally of names to the line of the end of a visit, the most counted first.
@@ -1369,11 +1347,15 @@ internal class CoopAttackCheck {
     /// <summary>
     /// What is known of the game of a member beyond a visit, for as long as that run of it lasts.
     /// </summary>
-    private sealed class MemberGame(uint runId) {
+    internal sealed class MemberGame(uint runId) {
+        private readonly HashSet<uint> _retiredRuns = [];
+        private uint _latest;
+        private ulong _seen;
+
         /// <summary>
         /// The number that the run of the member's game puts on its words.
         /// </summary>
-        public uint RunId { get; } = runId;
+        public uint RunId { get; private set; } = runId;
 
         /// <summary>
         /// The text of its names, by their hashes.
@@ -1388,18 +1370,89 @@ internal class CoopAttackCheck {
         /// <summary>
         /// What the clock of this game is ahead of the member's by, as a word took the least time on the way.
         /// </summary>
-        public float Offset { get; set; }
+        public float Offset { get; private set; }
 
         /// <summary>
         /// The time that words take from the member's game to the server and back, as its last word said, in ms.
         /// </summary>
-        public int RoundTrip { get; set; }
+        public int RoundTrip { get; private set; }
+
+        public bool ChangeRun(uint run) {
+            if (run == RunId || _retiredRuns.Contains(run)) {
+                return false;
+            }
+            _retiredRuns.Add(RunId);
+            RunId = run;
+            Names.Clear();
+            ClockReadings.Clear();
+            _seen = 0;
+            return true;
+        }
+
+        public bool Take(uint seq, float reading, int roundTrip) {
+            const int width = sizeof(ulong) * 8;
+            var advance = _seen == 0 ? width : unchecked((int) (seq - _latest));
+            if (advance > 0) {
+                _seen = (advance < width ? _seen << advance : 0) | 1;
+                _latest = seq;
+                RoundTrip = roundTrip;
+            } else {
+                if (advance <= -width || (_seen & (1UL << -advance)) != 0) {
+                    return false;
+                }
+                _seen |= 1UL << -advance;
+            }
+
+            ClockReadings.Enqueue(reading);
+            if (ClockReadings.Count > CoopAttackCheck.ClockReadings) {
+                ClockReadings.Dequeue();
+            }
+            Offset = ClockReadings.Min();
+            return true;
+        }
+    }
+
+    internal sealed class BatchCoverage {
+        private readonly List<(float From, float To)> _ranges = [];
+        public int Dropped { get; private set; }
+
+        public void Record(float start, float end, int dropped) {
+            if (dropped > 0) {
+                Dropped += dropped;
+                return;
+            }
+
+            var i = _ranges.Count;
+            while (i > 0 && _ranges[i - 1].To >= start) {
+                var range = _ranges[--i];
+                if (range.From > end) {
+                    continue;
+                }
+                start = System.Math.Min(start, range.From);
+                end = System.Math.Max(end, range.To);
+                _ranges.RemoveAt(i);
+            }
+            _ranges.Insert(i, (start, end));
+        }
+
+        public bool Covers(float time, float window, float offset = 0f) {
+            for (var i = _ranges.Count - 1; i >= 0; i--) {
+                var (from, to) = _ranges[i];
+                if (to + offset - window < time) {
+                    break;
+                }
+                if (from + offset + window < time) {
+                    return true;
+                }
+            }
+            return false;
+        }
     }
 
     /// <summary>
     /// What the game of a member said came up in the room, and what the comparison with it found.
     /// </summary>
-    private sealed class Partner(MemberGame game, float start) {
+    private sealed class Partner(MemberGame game) {
         /// <summary>
         /// What is known of the member's game beyond the visit.
         /// </summary>
@@ -1410,36 +1463,12 @@ internal class CoopAttackCheck {
         /// </summary>
         public float Offset => Game.Offset;
 
-        /// <summary>
-        /// When the member's game began to watch the room, as far as its words say, by its clock.
-        /// </summary>
-        public float Start { get; set; } = start;
-
-        /// <summary>
-        /// Until when the member's words cover what came up, by its clock.
-        /// </summary>
-        public float CoveredUntil { get; set; } = start;
-
-        /// <summary>
-        /// The numbers of the words taken, so that one that comes twice is taken once.
-        /// </summary>
-        public HashSet<uint> Seqs { get; } = [];
-
-        /// <summary>
-        /// How many words of this room came.
-        /// </summary>
-        public int Batches { get; set; }
+        public BatchCoverage Coverage { get; } = new();
 
         /// <summary>
         /// What came up in the member's game and is yet to be compared, or was compared a short while ago.
         /// </summary>
         public List<TheirAppearance> Theirs { get; } = [];
-
-        /// <summary>
-        /// The times that the member's words did not cover in full, by the clock of its game: words that could not
-        /// carry all that came up, and times between words while it did not watch the room.
-        /// </summary>
-        public List<(float From, float To)> Gaps { get; } = [];
 
         /// <summary>
         /// How much later than in the member's game, by the clocks set side by side, the things of the last pairs
@@ -1457,11 +1486,6 @@ internal class CoopAttackCheck {
         /// How many things came up in the member's game in the room, as its words carried them.
         /// </summary>
         public int Count { get; set; }
-
-        /// <summary>
-        /// How many things that came up its words could not carry.
-        /// </summary>
-        public int Dropped { get; set; }
 
         /// <summary>
         /// How many things came up in both games.

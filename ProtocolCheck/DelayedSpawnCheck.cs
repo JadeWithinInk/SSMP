@@ -3,6 +3,7 @@ extern alias production;
 using HutongGames.PlayMaker;
 using HutongGames.PlayMaker.Actions;
 using SSMP.Game.Client.Save;
+using AttackCheck = production::SSMP.Game.Client.Save.CoopAttackCheck;
 using FsmRollCounts = production::SSMP.Game.Client.Save.FsmRollCounts;
 using SharedDice = production::SSMP.Game.Client.Save.SharedDice;
 using ThrownThings = production::SSMP.Game.Client.Save.ThrownThings;
@@ -62,7 +63,8 @@ namespace ProtocolCheck {
                     throw new InvalidOperationException("A nearby volley must not swap columns or hide a lone mismatch.");
                 }
             }
-            Console.WriteLine("Delayed spawn passed: fixed delays, per-volley counts, room snapshots and volley pairing.");
+            CheckAttackBatches();
+            Console.WriteLine("Delayed spawn passed: fixed delays, per-volley counts, room snapshots, volley pairing and attack batches.");
 
             int[] CheckVolley(Dictionary<int, int> counts, int expected) {
                 var result = new int[14];
@@ -75,6 +77,56 @@ namespace ProtocolCheck {
                     result[i] = ThrownThings.Seed("Belltown_Shrine/Spinner Boss", slot, round);
                 }
                 return result;
+            }
+        }
+
+        private static void CheckAttackBatches() {
+            var game = new AttackCheck.MemberGame(17);
+            var visit = new AttackCheck.BatchCoverage();
+            if (!game.Take(1, .1f, 20) || game.Take(1, -.2f, 300) ||
+                game.ClockReadings.Count != 1 || game.Offset != .1f || game.RoundTrip != 20) {
+                throw new InvalidOperationException("A repeated batch must not qualify or move the shared clock.");
+            }
+
+            visit.Record(0, 1, 0);
+            visit.Record(2, 3, 0);
+            visit.Record(3, 4, 0);
+            if (visit.Covers(1.5f, .6f) || visit.Covers(2.5f, .6f) || visit.Covers(2.625f, .625f) ||
+                !visit.Covers(3, .6f) || visit.Covers(12.625f, .625f, 10)) {
+                throw new InvalidOperationException("Leave local attacks near a missing batch available for pairing.");
+            }
+
+            if (!game.Take(3, .2f, 40) || !game.Take(2, 1.2f, 30) || game.Take(2, 2, 90) ||
+                game.RoundTrip != 40 || game.Offset != .1f) {
+                throw new InvalidOperationException("A late batch counts once without replacing the newest RTT.");
+            }
+            visit.Record(1, 2, 0);
+            if (!visit.Covers(1.5f, .6f) || !visit.Covers(2.5f, .6f) || !visit.Covers(12.625f, .625f, 10)) {
+                throw new InvalidOperationException("The missing batch must join the coverage on both sides.");
+            }
+
+            var next = new AttackCheck.BatchCoverage();
+            next.Record(2, 3, 0);
+            next.Record(0, 1, 0);
+            next.Record(1, 2, 1);
+            if (next.Covers(1.5f, .6f) || next.Covers(.5f, .6f) || next.Dropped != 1 || game.Take(3, 0, 0)) {
+                throw new InvalidOperationException("A new visit has fresh coverage, but cannot replay old batches.");
+            }
+
+            game.Names[1] = "Spike";
+            if (!game.ChangeRun(18) || game.Names.Count != 0 || !game.Take(1, 2, 50) || game.ChangeRun(17) ||
+                game.RunId != 18 || game.Offset != 2 || game.ClockReadings.Count != 1) {
+                throw new InvalidOperationException("A new run restarts the sequence and clock only once.");
+            }
+            var wrap = new AttackCheck.MemberGame(19);
+            if (!wrap.Take(uint.MaxValue - 1, .2f, 20) || !wrap.Take(0, .3f, 30) ||
+                !wrap.Take(uint.MaxValue, .4f, 40) || wrap.Take(uint.MaxValue, 0, 0) ||
+                wrap.Take(uint.MaxValue - 63, 0, 0) || wrap.RoundTrip != 30 || wrap.Offset != .2f) {
+                throw new InvalidOperationException("Sequence wrap must preserve the recent batches and the clock.");
+            }
+            if (!AttackCheck.LagSummary(0, 0).Contains("unknown") || AttackCheck.LagSummary(0, 0).Contains("0 ms") ||
+                !AttackCheck.LagSummary(1, 0).Contains("0 ms")) {
+                throw new InvalidOperationException("Only a matched pair can establish zero lag.");
             }
         }
     }
