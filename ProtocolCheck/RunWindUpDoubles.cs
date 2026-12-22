@@ -56,7 +56,8 @@ namespace SSMP.Game.Client.Save {
     }
     internal static class SharedDice {
         internal static List<int> RollCounts(GameObject creature) => creature.RunRolls;
-        internal static bool SameRollsOf(Fsm fsm, List<int> here, List<int> there) => here.SequenceEqual(there);
+        internal static bool SameRollsOf(Fsm fsm, List<int> here, List<int> there) =>
+            production::SSMP.Game.Client.Save.FsmRollCounts.SameOwned([5], here, there);
     }
     internal partial class CoopSave {
         private const float OwnCreatureNear = 3f;
@@ -71,6 +72,7 @@ namespace SSMP.Game.Client.Save {
         private static GameObject? AimedAtHere(GameObject actor) => actor.RunTarget;
         private static void TraceRunStop(Fsm fsm, CoopSaveUpdate step, float x, float vx) { }
         internal void RunLocallyAfterHit(Fsm fsm) => _ownWays.Add(fsm);
+        internal void OnRunPacket(Fsm fsm, CoopSaveUpdate step) => CatchUpBehind(fsm, step);
         internal void AdvanceRun(Fsm fsm) {
             if (_keptOwnSteps.TryGetValue(fsm, out var queue)) {
                 var first = queue.Peek();

@@ -48,13 +48,16 @@ internal static class RunWindUpCheck {
             var host = new CoopSave(1);
             peer.Role(false);
             var body = new Rigidbody2D { position = new(start, 55), linearVelocity = new(speed, 0) };
-            var actor = new GameObject { AimBody = body, RunTarget = target };
+            var actor = new GameObject { AimBody = body, RunTarget = target, RunRolls = [5, 1, 8, 3] };
             var fsm = actor.AddMachine("Control").Fsm;
             var owner = new FsmOwnerDefault(actor);
             var attack = new FsmEvent("ATTACK");
+            var leapClip = new tk2dSpriteAnimationClip { frames = [new(), new(), new()] };
             var windUp = new FsmState("Stomp Leap Antic",
                 new SetVelocity2d { gameObject = owner, x = new("", false) },
-                new Tk2dPlayAnimationWithEvents { animationCompleteEvent = FsmEvent.Finished }
+                new Tk2dPlayAnimationWithEvents {
+                    animationCompleteEvent = FsmEvent.Finished, _sprite = new() { CurrentClip = leapClip, ClipFps = 12 }
+                }
             ) { Transitions = [new("Stomp Leap Aim", "FINISHED")] };
             var run = new FsmState("Run To Stomp",
                 new SetVelocityByScale { gameObject = owner },
@@ -66,7 +69,7 @@ internal static class RunWindUpCheck {
             fsm.Initialized = true;
             var message = new CoopSaveUpdate {
                 Kind = CoopSaveUpdateKind.OwnCreature, FsmName = "Control", PartnerKey = run.Name, StateName = windUp.Name,
-                Part = 3, TargetId = 2, Values = [stop, 55, 1, 0, 0, speed, 0, 1, 2, 0]
+                Part = 3, TargetId = 2, Values = [stop, 55, 1, 0, 0, speed, 0, 1, 2, 0], Amounts = [5, 1, 8, 4]
             };
             switch (scenario) {
                 case "not there": body.position = new(99.9f, 55); break;
@@ -98,12 +101,12 @@ internal static class RunWindUpCheck {
                 case "other speed": message.Values[5] = float.PositiveInfinity; break;
                 case "no animator": windUp.Actions[1].Enabled = false; break;
             }
-            peer.KeepForTest(fsm, host, message);
             fsm.NativeTransition = () => {
                 if (peer.ReachForTest(fsm, fsm.ActiveStateName) != message) errors.Add("Did not consume the original step.");
                 body.linearVelocity = default;
             };
             var physics = 0;
+            var queued = false;
             for (var tick = 0; tick <= duration * hz; tick++) {
                 while ((physics + 1) * hz <= tick * 50) {
                     physics++;
@@ -111,6 +114,12 @@ internal static class RunWindUpCheck {
                 }
                 var at = body.position;
                 if ((float) tick / hz < received) continue;
+                if (!queued) {
+                    queued = true;
+                    peer.KeepForTest(fsm, host, message);
+                    peer.OnRunPacket(fsm, message);
+                    if (fsm.ActiveState != run) errors.Add("Re-entered the machine while enqueueing a host step.");
+                }
                 peer.AdvanceRun(fsm);
                 if (body.position != at) errors.Add("The run snapped to the host.");
                 if ((at.x - stop) * speed < 0 && fsm.ActiveState != run) errors.Add("Stopped before reaching the cue.");
@@ -123,6 +132,9 @@ internal static class RunWindUpCheck {
                 errors.Add($"Run {start} toward {stop} at {hz} Hz, stopped at {body.position.x:F2} in {fsm.ActiveStateName}.");
             } else {
                 maxOverrun = Math.Max(maxOverrun, Math.Abs(body.position.x - stop));
+                if (CoopSave.WindUpProgress(windUp, "Stomp Leap Aim") != (0f, .25f)) {
+                    errors.Add("The stop lost the full wind-up before aiming.");
+                }
                 stopped++;
             }
         }
