@@ -56,6 +56,7 @@
 
 ### 回归用例
 
+- 用 `--combat-health-baseline` 检查同一生命的多来源致死击和交叉命中，用 `--creature-replay-snapshot` 检查等波、抓捕、复活中接任与后来者的死亡快照。实测让敌人剩 3 点血，两人分别打 3 点和 1 点，再试两人都致死。逐端核对实际死亡回调、碎片、图鉴和共享进度，按攻击者连接区分相同编号。
 - 用 `--combat-survey` 核对同组件的嵌套 `RunFSM` 和原版伤害条件，用 `--delayed-spawn` 核对乱序、截断和跨房攻击配对。`damage-gate-sample` 记录帧末条件，首次可伤仍需物理碰撞证据。诊断时钟的去重和缺批处理不得改变拼刀、护盾及组合技使用的时钟。
 - 用 `--creature-step-targets` 与 `--fsm-roll-counts` 核对竹节虫后退和歌唱朝圣者待机的随机冷却。入场前的计数与实际抽取增量分别放在 `Amounts` 和 `WishValues`。实测时分别在同态和异态进房后换主，观察下一轮是否多抽或漏抽相邻的等待。
 - 用 `--boss-party` 核对控制器切换中漏收的 `BATTLE START` 和 `JUDGE DEFEATED`，用 `--scene-handoff` 核对原参战者恢复席位后先收到开战、再收到本场胜利确认。让已有击败记录的 A 先回房，B 发出胜利后 C 再起身，核对 A 的确认与大厅放行。

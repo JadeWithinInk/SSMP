@@ -471,11 +471,11 @@ internal static class CombatHealthBaselineCheck {
     }
 
     private static void PendingSummonDeath() {
-        foreach (var present in new[] { true, false }) {
+        foreach (var path in new[] { "%sleeping", "%not-made", "%sleeping|Shield" }) {
             var save = new CoopSave(1);
             var sender = new CoopSave(2);
             var late = new CoopSave(3);
-            var path = present ? "%sleeping" : "%not-made";
+            var present = path != "%not-made";
             var health = new HealthManager();
             var control = health.gameObject.AddMachine("Control");
             if (present) OwnCreatures.Summons[("Nest", path)] = health.gameObject;

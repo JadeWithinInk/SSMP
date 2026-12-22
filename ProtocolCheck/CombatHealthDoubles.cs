@@ -47,7 +47,10 @@ namespace SSMP.Game.Client.Entity {
         internal readonly record struct SummonMaker(string Place, string Fsm, string State, int Action, string Under);
         internal static GameObject? MakeSummonAsTold(string place, SummonMaker maker) => throw new NotSupportedException();
         internal static readonly Dictionary<(string Scene, string Place), GameObject> Summons = new();
-        internal static GameObject? Find(string scene, string place) => place.Contains('|') ? null : FindPath(scene, place);
+        internal static GameObject? Find(string scene, string place) {
+            var target = FindPath(scene, place);
+            return place.Contains('|') && target?.Machines.Count == 0 ? null : target;
+        }
         internal static GameObject? FindPath(string scene, string place) => Summons.GetValueOrDefault((scene, place));
         internal static (string Scene, string Path)? PathOf(GameObject thing) {
             foreach (var pair in Summons) {
