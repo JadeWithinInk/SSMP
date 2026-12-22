@@ -36,7 +36,8 @@ internal static partial class CoopEventOrderCheck {
         CheckUdpDisconnectReplayLimit();
         CheckUdpDisconnectReplayReset();
         CheckDisconnectDuringWrite();
-        CheckDisconnectWithEncodedResend();
+        CheckDisconnectWithEncodedResend(fail: false);
+        CheckDisconnectWithEncodedResend(fail: true);
     }
 
     private static void ForwardCombatAtDeparture(
@@ -353,7 +354,7 @@ internal static partial class CoopEventOrderCheck {
         Require(failures.Count == 0, string.Join(Environment.NewLine, failures));
     }
 
-    private static void CheckDisconnectWithEncodedResend() {
+    private static void CheckDisconnectWithEncodedResend(bool fail) {
         var wire = new CapturingTransport(true) { HandlesFragmentation = true };
         var sender = new ClientUpdateManager { Transport = wire };
         SetField(sender, "_isUpdating", true);
@@ -370,12 +371,18 @@ internal static partial class CoopEventOrderCheck {
         wire.AfterWrite = () => {
             wire.AfterWrite = null;
             sender.SetPlayerDisconnect();
+            if (fail) throw new IOException("Interrupted retransmission on disconnect");
         };
-        Flush(sender);
+        try {
+            Flush(sender);
+            Require(!fail, "The simulated write failure did not reach the sender.");
+        } catch (System.Reflection.TargetInvocationException e) when (fail && e.InnerException is IOException) {
+        }
         sender.StopUpdates();
         var frames = wire.Frames.SelectMany(Read<ServerUpdatePacket, ServerUpdatePacketId>).ToList();
         var numbers = frames.Select(frame => (int) frame.ReliableNumber).ToList();
-        Require(numbers.SequenceEqual([1, 3, 1, 2, 3, 4]) && frames.All(frame => !frame.ContainsResentData),
+        int[] expected = fail ? [1, 1, 2, 3, 4] : [1, 3, 1, 2, 3, 4];
+        Require(numbers.SequenceEqual(expected) && frames.All(frame => !frame.ContainsResentData),
             $"An encoded detail displaced a pending hit on exit: [{string.Join(",", numbers)}].");
         var receiver = new ServerUpdateManager { TransportClient = new CapturingTransport(true) };
         var dispatched = new List<int>();

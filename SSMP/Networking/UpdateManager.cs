@@ -1244,6 +1244,7 @@ internal abstract class UpdateManager<TOutgoing, TPacketId>
         // Held for all of it, so that what goes again and what goes now reach the transport in the order of their
         // numbers, whichever thread sends
         lock (_transportSendLock) {
+            byte[]? prepared;
             try {
                 if (!realtime) {
                     SendAgainIfAsked(packet);
@@ -1252,23 +1253,24 @@ internal abstract class UpdateManager<TOutgoing, TPacketId>
                 lock (_reliableLock) {
                     _sendAgainNow ??= "the previous replay was interrupted";
                 }
-                StampAndKeep(raw, packet.ReliableHeaderAt, reliable);
                 throw;
+            } finally {
+                prepared = StampAndKeep(raw, packet, reliable);
             }
 
-            if (_udpDisconnect != UdpDisconnect.None && packet.ContainsResentData) {
-                if (packet.SendingData.Count == 0) return;
-                var fresh = new Packet.Packet();
-                packet.WriteUpdate(fresh, allowSplit: false, skipResends: true);
-                raw = fresh.ToArray();
-            }
-            StampAndKeep(raw, packet.ReliableHeaderAt, reliable);
-            SendWhole(raw, reliable);
+            if (prepared != null) SendWhole(prepared, reliable);
             if (realtime) SendAgainIfAsked();
         }
     }
 
-    private void StampAndKeep(byte[] raw, int headerAt, bool reliable) {
+    private byte[]? StampAndKeep(byte[] raw, TOutgoing packet, bool reliable) {
+        if (_udpDisconnect != UdpDisconnect.None && packet.ContainsResentData) {
+            if (packet.SendingData.Count == 0) return null;
+            var fresh = new Packet.Packet();
+            packet.WriteUpdate(fresh, allowSplit: false, skipResends: true);
+            raw = fresh.ToArray();
+        }
+        var headerAt = packet.ReliableHeaderAt;
         lock (_reliableLock) {
             var flags = WhatWasTakenIn(out var ack);
             if (reliable) {
@@ -1281,6 +1283,7 @@ internal abstract class UpdateManager<TOutgoing, TPacketId>
                 KeepToSendAgain(new KeptReliable(_lastReliableSent, raw, headerAt));
             }
         }
+        return raw;
     }
 
     /// <summary>
