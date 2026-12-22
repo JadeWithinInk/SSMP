@@ -19,8 +19,6 @@ internal partial class CoopSave {
     private Vector2 _tetherOrigin;
     private Vector2 _tetherVelocity;
     private bool _releaseTetherKey;
-    private bool _canOfferTether;
-    private float _blockedUntil;
     private bool _tetherError;
 
     private bool FreeForPair(HeroController hero, bool running = false) {
@@ -76,7 +74,6 @@ internal partial class CoopSave {
     }
 
     private void TrackTether(HeroController hero) {
-        _blockedUntil = 0f;
         _tetherHero = hero;
         _tetherHealth = PlayerData.instance.health + PlayerData.instance.healthBlue;
         hero.OnTakenDamage += BreakTether;
@@ -111,7 +108,6 @@ internal partial class CoopSave {
     }
 
     private void TickTether(HeroController hero, bool enabled, float now) {
-        _canOfferTether = false;
         var held = CoopHeld();
         if (!held) _releaseTetherKey = false;
         var incoming = enabled && _tether.Mode == TetherMode.Idle ? FindIncomingNeedle(hero, now) : null;
@@ -150,7 +146,6 @@ internal partial class CoopSave {
                             StopTether();
                             BeginCarry(hero);
                             _carryView.CatchFromTether(hero.gameObject, target);
-                            _carryHintUntil = now + 2f;
                             return;
                         }
                     }
@@ -182,14 +177,11 @@ internal partial class CoopSave {
         }
 
         if (_releaseTetherKey || actions.Cast.IsPressed || actions.Attack.IsPressed || actions.Jump.WasPressed) return;
-        _canOfferTether = held && hero.cState.onGround && hero.CheckTouchingGround() &&
+        var canOffer = held && hero.cState.onGround && hero.CheckTouchingGround() &&
             Mathf.Abs(hero.rb2d.linearVelocity.x) < .2f;
-        if (_canOfferTether && actions.Up.IsPressed && !actions.Down.IsPressed) {
+        if (canOffer && actions.Up.IsPressed && !actions.Down.IsPressed) {
             _releaseTetherKey = true;
-            if (FindNeedleTarget(hero, now) is not { } target) {
-                _blockedUntil = now + 1f;
-                return;
-            }
+            if (FindNeedleTarget(hero, now) is not { } target) return;
             _tetherOrigin = hero.rb2d.position;
             _tether.Offer(target, now);
             TrackTether(hero);
@@ -272,21 +264,5 @@ internal partial class CoopSave {
         } else {
             _tetherView.Clear();
         }
-    }
-
-    private bool ShowTetherPrompt(HeroController hero) {
-        if (_tetherView.Recovering) {
-            _actionHud.Hide();
-            return true;
-        }
-        if (_tether.Mode == TetherMode.Idle && Time.unscaledTime >= _blockedUntil) return false;
-        var key = ActionKey(_modSettings.Keybinds.CoopAction);
-        var text = _tether.Mode switch {
-            TetherMode.Offer or TetherMode.Anchor => Lang.Pick($"Pulling · {key} to cancel", $"飞针牵引 · {key} 取消"),
-            TetherMode.Request or TetherMode.Pull => Lang.Pick($"Jump or {key} to break free", $"跳跃或 {key} 挣脱"),
-            _ => Lang.Pick("No teammate available to pull", "没有可牵引的队友")
-        };
-        _actionHud.Show(hero.gameObject, text);
-        return true;
     }
 }

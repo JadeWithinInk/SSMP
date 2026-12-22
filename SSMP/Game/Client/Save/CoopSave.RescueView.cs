@@ -8,7 +8,6 @@ using Logger = SSMP.Logging.Logger;
 namespace SSMP.Game.Client.Save;
 
 internal partial class CoopSave {
-    private readonly RescueGuideHud _rescueGuides = new();
     private readonly RescueWatch _rescueWatch = new();
     private readonly List<ushort> _rescueViewIds = [];
     private CameraController? _watchCamera;
@@ -16,11 +15,7 @@ internal partial class CoopSave {
     private Transform? _watchVignetteParent;
     private Vector2 _watchReturn;
     private bool _frozeWatchCamera;
-    private bool _watchPrompt;
-    private (string Name, bool Multiple)? _watchLine;
     private bool _viewErrorReported;
-
-    internal bool ShowsRescueGuide(ushort id) => _rescueGuides.Shows(id);
 
     private bool TryRescueProgress(ushort id, out int hits, out int needed) {
         hits = needed = 0;
@@ -39,7 +34,7 @@ internal partial class CoopSave {
                 global::GameManager.SilentInstance is not { IsInSceneTransition: false } game ||
                 GameCameras.SilentInstance is not { IsInCinematic: false } cameras ||
                 cameras.mainCamera == null || HeroController.SilentInstance == null) {
-                ResetRescueView();
+                StopRescueWatch();
                 return;
             }
 
@@ -52,47 +47,22 @@ internal partial class CoopSave {
                     DrawCocoonCrawl(target.Cocoon, member.Crawl, crawl);
                 }
             }
-            if (_rescue != null) {
-                _rescueGuides.Hide();
-                if (_rescue is { Outcome: RescueOutcome.Waiting, ScreenBack: true, Chase: false } pending &&
-                    pending.Scene == room && Time.frameCount - pending.HeldFrame <= 2 && cameras.cameraController != null) {
-                    var canCrawl = crawl && !pending.KnockedOut && _rescueOwnCocoon != null;
-                    var playing = !game.isPaused && !game.playerData.isInventoryOpen &&
-                        Application.isFocused && !CoopMessageBox.IsOpen && !UiManager.EnteringCommand &&
-                        !_modSettings.Keybinds.CoopLeave.IsPressed && EncounterDps.Paused?.Invoke() != true;
-                    UpdateRescueWatch(cameras.cameraController, playing, canCrawl);
-                    if (_rescueOwnCocoon != null) {
-                        if (canCrawl && playing && _rescueWatch.Target == null) TickCocoonCrawl(pending, cameras.mainCamera);
-                        DrawCocoonCrawl(_rescueOwnCocoon, pending.Crawl, canCrawl);
-                    }
-                } else {
-                    StopRescueWatch();
+            if (_rescue is { Outcome: RescueOutcome.Waiting, ScreenBack: true, Chase: false } pending &&
+                pending.Scene == room && Time.frameCount - pending.HeldFrame <= 2 && cameras.cameraController != null) {
+                var canCrawl = crawl && !pending.KnockedOut && _rescueOwnCocoon != null;
+                var playing = !game.isPaused && !game.playerData.isInventoryOpen &&
+                    Application.isFocused && !CoopMessageBox.IsOpen && !UiManager.EnteringCommand &&
+                    !_modSettings.Keybinds.CoopLeave.IsPressed && EncounterDps.Paused?.Invoke() != true;
+                UpdateRescueWatch(cameras.cameraController, playing, canCrawl);
+                if (_rescueOwnCocoon != null) {
+                    if (canCrawl && playing && _rescueWatch.Target == null) TickCocoonCrawl(pending, cameras.mainCamera);
+                    DrawCocoonCrawl(_rescueOwnCocoon, pending.Crawl, canCrawl);
                 }
-                return;
+            } else {
+                StopRescueWatch();
             }
-
-            StopRescueWatch();
-            if (game.isPaused || game.playerData.isInventoryOpen || HudGlobalHide.IsHidden || !cameras.IsHudVisible ||
-                UiManager.UiGameObject == null) {
-                _rescueGuides.Hide();
-                return;
-            }
-            foreach (var target in _rescueTargets.Values) {
-                if (target.Scene == room && target.Cocoon != null && target.Cocoon.activeInHierarchy &&
-                    _playerData.ContainsKey(target.PlayerId)) {
-                    _rescueViewIds.Add(target.PlayerId);
-                }
-            }
-            _rescueViewIds.Sort();
-            _rescueGuides.Begin(cameras.mainCamera, UiManager.UiGameObject);
-            foreach (var id in _rescueViewIds) {
-                if (!TryRescueProgress(id, out var hits, out var needed)) continue;
-                _rescueGuides.Show(id, _playerData[id].Username, hits, needed, cameras.mainCamera,
-                    _rescueTargets[id].Cocoon);
-            }
-            _rescueGuides.End();
         } catch (Exception e) {
-            ResetRescueView();
+            StopRescueWatch();
             ReportRescueViewError(e);
         }
     }
@@ -115,21 +85,12 @@ internal partial class CoopSave {
         var actions = InputHandler.Instance.inputActions;
         var step = actions.Right.WasPressed ? 1 : actions.Left.WasPressed ? -1 : 0;
         _rescueWatch.Update(_rescueViewIds, playing, actions.Jump.IsPressed, step);
-        _watchPrompt = true;
         if (_rescueWatch.Target is not { } target) {
             ReleaseWatchCamera();
-            _watchLine = null;
-            _uiManager.MinigamePrompt.Show(!crawl
-                ? Lang.Pick("Jump to watch a teammate", "按跳跃键观战队友")
-                : _rescueViewIds.Count == 0
-                    ? Lang.Pick("Left/right to crawl · Up to hop · Attack to wiggle", "左右蠕动 · 上轻蹦 · 攻击晃动")
-                    : Lang.Pick("Left/right to crawl · Up to hop · Attack to wiggle · Jump to watch",
-                        "左右蠕动 · 上轻蹦 · 攻击晃动 · 跳跃观战"));
             return;
         }
 
-        var player = _playerData[target];
-        var position = player.PlayerObject!.transform.position;
+        var position = _playerData[target].PlayerObject!.transform.position;
         if (!float.IsFinite(position.x) || !float.IsFinite(position.y)) {
             StopRescueWatch();
             return;
@@ -159,14 +120,6 @@ internal partial class CoopSave {
             var at = _rescueWatch.FollowVignette(new(local.x, local.y, local.z), new(offset.x, offset.y));
             _watchVignette.localPosition = new Vector3(at.X, at.Y, at.Z);
         }
-
-        var line = (player.Username, _rescueViewIds.Count > 1);
-        if (_watchLine == line) return;
-        _watchLine = line;
-        var name = player.Username.Replace('<', '‹').Replace('>', '›').Replace('\n', ' ').Replace('\r', ' ');
-        _uiManager.MinigamePrompt.Show(_rescueViewIds.Count > 1
-            ? Lang.Pick($"Watching {name} · Left/right to switch · Jump to return", $"观战 {name} · 左右换人 · 跳跃返回")
-            : Lang.Pick($"Watching {name} · Jump to return", $"观战 {name} · 跳跃返回"));
     }
 
     private void ReleaseWatchCamera() {
@@ -201,19 +154,6 @@ internal partial class CoopSave {
     private void StopRescueWatch() {
         _rescueWatch.Reset();
         ReleaseWatchCamera();
-        if (!_watchPrompt) return;
-        _watchPrompt = false;
-        _watchLine = null;
-        try {
-            _uiManager.MinigamePrompt.Hide();
-        } catch (Exception e) {
-            ReportRescueViewError(e);
-        }
-    }
-
-    private void ResetRescueView() {
-        StopRescueWatch();
-        _rescueGuides.Hide();
     }
 
     private void ReportRescueViewError(Exception error) {

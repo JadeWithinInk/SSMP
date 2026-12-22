@@ -1602,13 +1602,6 @@ internal partial class CoopSave {
     #region Roster
 
     /// <summary>
-    /// The name of the key or button that gives up on waiting to be pulled back up after a death. Taken from the
-    /// binding that is actually in force rather than written out, so that rebinding it no longer leaves every prompt
-    /// naming a key that does nothing.
-    /// </summary>
-    private string LeaveKeyName => PromptKeyName(_modSettings.Keybinds.CoopLeave);
-
-    /// <summary>
     /// What a prompt should tell the player to press. Someone holding a gamepad is told the button, because the key
     /// of a keyboard they are not touching is worse than useless to them: it reads as though the way out is a key
     /// they cannot reach. Someone on a keyboard is told the key.
