@@ -1747,7 +1747,7 @@ internal partial class CoopSave {
     /// </summary>
     private bool HasNewcomer(CoopSaveMarker marker) {
         foreach (var player in _playerData.Values) {
-            if (player.SaveKey.Length > 0 && !IsMember(player, marker)) {
+            if (!player.Replaced && player.SaveKey.Length > 0 && !IsMember(player, marker)) {
                 return true;
             }
         }
@@ -1916,7 +1916,7 @@ internal partial class CoopSave {
     /// The other players on the server, in the order of their IDs.
     /// </summary>
     private List<ClientPlayerData> GetOthersOnServer() {
-        return _playerData.Values.OrderBy(player => player.Id).ToList();
+        return ClientPlayerData.InSession(_playerData);
     }
 
     #endregion
@@ -2298,7 +2298,7 @@ internal partial class CoopSave {
             }
 
             foreach (var player in _playerData.Values) {
-                if (player.SaveKey == key && _matchTaken.Add(player.Id)) {
+                if (!player.Replaced && player.SaveKey == key && _matchTaken.Add(player.Id)) {
                     players[i] = player;
                     break;
                 }
@@ -2312,7 +2312,7 @@ internal partial class CoopSave {
             }
 
             foreach (var player in _playerData.Values) {
-                if (player.Username == name && _matchTaken.Add(player.Id)) {
+                if (!player.Replaced && player.Username == name && _matchTaken.Add(player.Id)) {
                     players[i] = player;
                     break;
                 }
