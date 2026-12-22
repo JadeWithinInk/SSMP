@@ -11,6 +11,8 @@ using production::SSMP.Networking.Packet;
 using production::SSMP.Networking.Packet.Data;
 using production::SSMP.Networking.Packet.Update;
 using production::SSMP.Networking.Server;
+using production::SSMP.Ui;
+using SessionPlayer = production::SSMP.Game.Client.ClientPlayerData;
 using production::SSMP.Util;
 
 namespace ProtocolCheck;
@@ -19,6 +21,10 @@ internal static partial class CoopEventOrderCheck {
     public static void RunSceneHandoff() {
         CheckOldConnectionTimeout();
         CheckReopenDuringBroadcast();
+        CheckJoinDuringDisconnect();
+        CheckRejoinWhileTimeoutDispatches();
+        CheckWaitingRoomReplacement();
+        CheckOverlappingSaveMembers();
         CheckRepeatedSceneEntries();
         CheckConnectionAndEntryOrder();
         foreach (var legacy in new[] { false, true }) {
@@ -80,6 +86,8 @@ internal static partial class CoopEventOrderCheck {
         NetServerClient.ResetIds();
         using var current = room.Add("current", "arena", true);
         Require(current.Id == previous.Id, "Reopening a lobby must reuse the first player ID in this check.");
+        Require(!room.Network.OnClientDisconnect(previous.Id, previous.ConnectionToken) && room.Network.IsCurrent(current),
+            "A pending close detached the new owner of the ID.");
         var timeouts = 0;
         room.Network.ClientTimeoutEvent += _ => timeouts++;
         var timeout = typeof(NetServer).GetMethod("HandleClientTimeout", BindingFlags.Instance | BindingFlags.NonPublic)!;
@@ -105,14 +113,14 @@ internal static partial class CoopEventOrderCheck {
         var first = room.Players.Keys.First(id => id != old.Id) == one.Id ? one : two;
         NetServerClient? replacement = null;
         try {
-            FlushDuringBroadcast(first.UpdateManager, (first == one ? two : one).UpdateManager,
+            FlushFirstDuringBroadcast(first.UpdateManager, (first == one ? two : one).UpdateManager,
                 () => typeof(NetServer).GetMethod("HandleClientTimeout", BindingFlags.Instance | BindingFlags.NonPublic)!
                     .Invoke(room.Network, [old]),
                 () => {
                     room.Players.Clear();
                     NetServerClient.ResetIds();
                     replacement = room.Add("current", "arena", true);
-                });
+                }).GetAwaiter().GetResult();
             Require(replacement?.Id == old.Id && room.Players.TryGetValue(old.Id, out var player) &&
                     player.IsSceneHost && player.CurrentScene == "arena", "An old broadcast cleared a reopened lobby.");
         } finally {
@@ -337,6 +345,192 @@ internal static partial class CoopEventOrderCheck {
 
     private enum DisconnectCause { Disconnect, Timeout, Reconnect }
 
+    private static void CheckOverlappingSaveMembers() {
+        var failures = new List<string>();
+        foreach (var (name, key) in new[] { ("peer", "key"), ("renamed", "key"), ("peer", "different") }) {
+            foreach (var oldId in new ushort[] { 1, 65534 }) {
+                var group = new Dictionary<ushort, SessionPlayer>();
+                var host = new SessionPlayer { Id = 0, Username = "host", SaveKey = "other" };
+                var old = new SessionPlayer { Id = oldId, Username = "peer", SaveKey = "key" };
+                var next = new SessionPlayer { Id = 2, Username = name, SaveKey = key };
+                host.Join(group);
+                old.Join(group);
+                next.Join(group);
+                var members = SessionPlayer.InSession(group);
+                if (!members.SequenceEqual([host, next]) || !ReferenceEquals(group[oldId], old)) {
+                    failures.Add($"{oldId} to {next.Id} ({name}/{key}) gave {members.Count} seats");
+                }
+                group.Remove(oldId);
+                Require(SessionPlayer.InSession(group).SequenceEqual([host, next]), "Cleanup removed the replacement.");
+            }
+        }
+        Require(failures.Count == 0, string.Join(Environment.NewLine, failures));
+    }
+
+    private static void CheckWaitingRoomReplacement() {
+        var errors = new List<string>();
+        foreach (var legacy in new[] { false, true }) {
+            foreach (var order in new[] { "together", "join-first", "leave-first" }) {
+                var room = new HandoffRoom(legacy);
+                using var observer = room.Add("host", "arena", true);
+                var roster = new WaitingRoomRoster();
+                roster.Open("host");
+                roster.Join(1, "peer");
+                roster.Ready(1, true);
+                var resend = 0;
+                var dispatcher = new PendingDispatcher();
+                var packets = new PacketManager(dispatcher);
+                packets.RegisterClientUpdatePacketHandler<PlayerConnect>(ClientUpdatePacketId.PlayerConnect, joined => {
+                    if (roster.Join(joined.Id, joined.Username)) resend++;
+                });
+                packets.RegisterClientUpdatePacketHandler<ClientPlayerDisconnect>(ClientUpdatePacketId.PlayerDisconnect,
+                    gone => roster.Leave(gone.Id));
+                var sender = observer.UpdateManager;
+                if (order == "leave-first") {
+                    sender.AddPlayerDisconnectData(1, "peer");
+                    Flush(sender);
+                }
+                sender.AddPlayerConnectData(2, "peer", "save");
+                if (order == "join-first") Flush(sender);
+                if (order != "leave-first") sender.AddPlayerDisconnectData(1, "peer");
+                Flush(sender);
+                room.DispatchReplies(observer, packets, dispatcher);
+                roster.Ready(1, true);
+                roster.Leave(9);
+                if (resend != 1 || roster.Members(true) is not [{ Name: "host", Ready: true }, { Name: "peer", Ready: false }]) {
+                    errors.Add($"UDP={legacy}, {order}: ready responses={resend}, names={string.Join(",", roster.Members(true).Select(m => m.Name))}");
+                }
+                roster.Ready(2, true);
+                if (roster.Members(true) is not [_, { Ready: true }]) errors.Add("New readiness was lost.");
+            }
+        }
+        Require(errors.Count == 0, string.Join(Environment.NewLine, errors));
+    }
+
+    private static void CheckRejoinWhileTimeoutDispatches() {
+        const BindingFlags Flags = BindingFlags.Instance | BindingFlags.NonPublic;
+        foreach (var legacy in new[] { false, true }) {
+            var room = new HandoffRoom(legacy);
+            using var old = room.Add("runner", "arena", true);
+            using var observer = room.Add("peer", "arena");
+            using var replacement = room.AddLink("runner");
+            Require(typeof(NetServer).GetMethod("DetachClient", Flags)!.Invoke(room.Network, [old]) is true,
+                "Timeout did not detach the previous connection.");
+            var joined = room.Join(replacement);
+            Require(joined.ConnectionResult == ServerConnectionResult.Accepted &&
+                    joined.PlayerInfos.All(player => player.Id != old.Id), "The stale connection blocked a rejoin.");
+            typeof(ServerManager).GetMethod("OnClientTimeout", Flags)!.Invoke(room.Server, [old]);
+            Require(!room.Players.ContainsKey(old.Id) && room.Players[observer.Id].IsSceneHost &&
+                    room.Network.IsCurrent(replacement), "Timeout cleanup lost the successor or new connection.");
+            foreach (var link in new[] { observer, replacement }) {
+                var dispatcher = new PendingDispatcher();
+                var packets = new PacketManager(dispatcher);
+                var left = new List<ClientPlayerDisconnect>();
+                packets.RegisterClientUpdatePacketHandler<ClientPlayerDisconnect>(ClientUpdatePacketId.PlayerDisconnect, left.Add);
+                Flush(link.UpdateManager);
+                room.DispatchReplies(link, packets, dispatcher);
+                Require(link == observer ? left is [{ TimedOut: true } gone] && gone.Id == old.Id : left.Count == 0,
+                    $"Unexpected previous departure count {left.Count} for {link.Id}, new={replacement.Id}, UDP={legacy}.");
+            }
+        }
+    }
+
+    private static void CheckJoinDuringDisconnect() {
+        var errors = new List<string>();
+        foreach (var legacy in new[] { false, true }) {
+            foreach (var timeout in new[] { false, true }) {
+                var context = $"UDP={legacy}, timeout={timeout}";
+                var room = new HandoffRoom(legacy);
+                using var leaving = room.Add("old", "arena", true);
+                using var peer = room.Add("peer", "arena");
+                using var before = room.AddLink("before");
+                var early = room.Join(before);
+                var old = room.Players[leaving.Id];
+                old.HasMapIcon = true;
+                room.Players[peer.Id].HasMapIcon = true;
+                var first = room.Players.Keys.First(id => id != leaving.Id) == peer.Id ? peer : before;
+                var second = first == peer ? before : peer;
+                var party = (BossParty) FindField(room.Server, "_bossParty").GetValue(room.Server)!;
+                using var fresh = room.AddLink("fresh");
+                using var returning = room.AddLink("old");
+                ServerInfo joined, rejoined;
+                var broadcast = FlushFirstDuringBroadcast(first.UpdateManager, second.UpdateManager,
+                    () => room.Disconnect(leaving, timeout), () =>
+                        Require(Monitor.TryEnter(party, TimeSpan.FromSeconds(3)), $"Broadcast held the party lock ({context})."));
+                try {
+                    Require(SpinWait.SpinUntil(() => !old.IsSceneHost, TimeSpan.FromSeconds(3)) &&
+                            room.Players.ContainsKey(old.Id), $"Missed the interval before removal ({context}).");
+                    joined = room.Join(fresh);
+                    rejoined = room.Join(returning);
+                } finally {
+                    Monitor.Exit(party);
+                    broadcast.GetAwaiter().GetResult();
+                }
+
+                var dispatcher = new PendingDispatcher();
+                var packets = new PacketManager(dispatcher);
+                var left = new List<ClientPlayerDisconnect>();
+                packets.RegisterClientUpdatePacketHandler<ClientPlayerDisconnect>(ClientUpdatePacketId.PlayerDisconnect, left.Add);
+                Flush(before.UpdateManager);
+                room.DispatchReplies(before, packets, dispatcher);
+                Require(early.PlayerInfos.Any(p => p.Id == old.Id) && left is [{ IsReliable: true } gone] &&
+                        gone.Id == old.Id && gone.TimedOut == timeout, $"Early join lost the departure ({context}).");
+                Require(!room.Players.ContainsKey(old.Id) && room.Players[peer.Id].IsSceneHost,
+                    $"The remaining scene member did not take over ({context}).");
+                using var after = room.AddLink("after");
+                var late = room.Join(after);
+                var roster = joined.PlayerInfos.Select(p => p.Id).ToHashSet();
+                if (joined.PlayerInfos.Count != 2 || !roster.SetEquals([peer.Id, before.Id])) {
+                    errors.Add($"Fresh roster [{string.Join(",", joined.PlayerInfos.Select(p => p.Username))}] ({context})");
+                }
+                if (rejoined.ConnectionResult != ServerConnectionResult.Accepted) {
+                    errors.Add($"Rejoin rejected: {rejoined.ConnectionRejectedMessage} ({context})");
+                } else {
+                    Require(rejoined.PlayerInfos.Count == 3 && rejoined.PlayerInfos.All(p => p.Id != old.Id) &&
+                            rejoined.PlayerInfos.Any(p => p.Id == fresh.Id), $"Bad rejoin roster ({context}).");
+                    Require(late.PlayerInfos.Count == 4 && late.PlayerInfos.Single(p => p.Username == "old").Id == returning.Id,
+                        $"The new connection was lost after cleanup ({context}).");
+                }
+
+                var icons = new List<PlayerMapUpdate>();
+                var freshPackets = new PacketManager(dispatcher);
+                freshPackets.RegisterClientUpdatePacketHandler<PlayerMapUpdate>(ClientUpdatePacketId.PlayerMapUpdate, icons.Add);
+                freshPackets.RegisterClientUpdatePacketHandler<PlayerConnect>(ClientUpdatePacketId.PlayerConnect,
+                    p => roster.Add(p.Id));
+                freshPackets.RegisterClientUpdatePacketHandler<ClientPlayerDisconnect>(ClientUpdatePacketId.PlayerDisconnect,
+                    p => roster.Remove(p.Id));
+                Flush(fresh.UpdateManager);
+                room.DispatchReplies(fresh, freshPackets, dispatcher);
+                if (icons is not [{ HasIcon: true } icon] || icon.Id != peer.Id) errors.Add($"Wrong map icons ({context})");
+
+                foreach (var link in new[] { before, returning, after, fresh }) {
+                    if (!room.Players.ContainsKey(link.Id)) continue;
+                    var wire = new CapturingTransport(legacy);
+                    var sender = new ClientUpdateManager { Transport = wire };
+                    sender.SetEnterSceneData("arena", new(1, 0), false, 0, 1);
+                    Flush(sender);
+                    room.Deliver(link, wire.Frames.Single());
+                    if (link != fresh) continue;
+                    sender.SetBossRoomUpdate(new BossRoomUpdate {
+                        Kind = BossRoomUpdateKind.RequestParty, SceneName = "arena", Visit = 1, Path = "Boss Scene",
+                        Peers = roster.ToArray()
+                    });
+                    Flush(sender);
+                    room.Deliver(link, wire.Frames[^1]);
+                }
+                if (!party.Waiting) {
+                    errors.Add($"Boss request failed for {fresh.Id}, peers [{string.Join(",", roster)}], " +
+                               $"players [{string.Join(",", room.Players.Keys)}] ({context})");
+                    continue;
+                }
+                using var waiting = room.AddLink("waiting");
+                Require(room.Join(waiting).WaitingForBoss && !room.Players.ContainsKey(waiting.Id),
+                    $"The next player bypassed the fight ({context}).");
+            }
+        }
+        Require(errors.Count == 0, string.Join(Environment.NewLine, errors));
+    }
+
     private static void CheckDisconnect(bool legacy, DisconnectCause reason, bool host) {
         var room = new HandoffRoom(legacy);
         using var departing = room.Add("guest", "arena", host);
@@ -352,10 +546,10 @@ internal static partial class CoopEventOrderCheck {
 
         var first = players.First(p => p.Key == peer.Id || p.Key == observer.Id).Key == peer.Id ? peer : observer;
         var second = first == peer ? observer : peer;
-        FlushDuringBroadcast(first.UpdateManager, second.UpdateManager, Disconnect,
+        FlushFirstDuringBroadcast(first.UpdateManager, second.UpdateManager, Disconnect,
             reason == DisconnectCause.Timeout ? () => typeof(ServerManager)
                 .GetMethod("OnPlayerDisconnect", BindingFlags.Instance | BindingFlags.NonPublic)!
-                .Invoke(room.Server, [departing.Id]) : null);
+                .Invoke(room.Server, [departing.Id]) : null).GetAwaiter().GetResult();
 
         Require(!players.ContainsKey(departing.Id) && !held.ContainsKey(departing.Id) &&
                 room.Network.GetUpdateManagerForClient(departing.Id) == null && !old.IsSceneHost && old.CurrentScene == "",
@@ -368,21 +562,12 @@ internal static partial class CoopEventOrderCheck {
         CheckRecipient(elsewhere);
 
         void Disconnect() {
-            const BindingFlags Flags = BindingFlags.Instance | BindingFlags.NonPublic;
             if (replacement != null) {
-                var result = new ServerInfo();
-                var info = new ClientInfo { Username = "guest", AuthKey = "guest", HandshakeVersion = ModVersion.HandshakeVersion };
-                typeof(ServerManager).GetMethod("OnConnectionRequest", Flags)!.Invoke(room.Server, [replacement, info, result]);
+                var result = room.Join(replacement);
                 Require(result.ConnectionResult == ServerConnectionResult.Accepted && players.ContainsKey(replacement.Id),
                     $"Reconnect failed to replace the old player ({context}).");
-            } else if (reason == DisconnectCause.Timeout) {
-                typeof(NetServer).GetMethod("HandleClientTimeout", Flags)!.Invoke(room.Network, [departing]);
             } else {
-                var wire = new CapturingTransport(legacy);
-                var sender = new ClientUpdateManager { Transport = wire };
-                sender.SetPlayerDisconnect();
-                Flush(sender);
-                room.Deliver(departing, wire.Frames.Single());
+                room.Disconnect(departing, reason == DisconnectCause.Timeout);
             }
         }
 
@@ -416,7 +601,7 @@ internal static partial class CoopEventOrderCheck {
         }
     }
 
-    private static void FlushDuringBroadcast(ServerUpdateManager first, ServerUpdateManager second, Action disconnect,
+    private static Task FlushFirstDuringBroadcast(ServerUpdateManager first, ServerUpdateManager second, Action disconnect,
         Action? simultaneousLeave = null) {
         const BindingFlags Flags = BindingFlags.Instance | BindingFlags.NonPublic;
         var type = typeof(ServerUpdateManager).BaseType!;
@@ -437,8 +622,9 @@ internal static partial class CoopEventOrderCheck {
                 simultaneousLeave?.Invoke();
             }
         }
-        broadcast.GetAwaiter().GetResult();
+        if (!queued) broadcast.GetAwaiter().GetResult();
         Require(queued, "The first peer did not get a disconnect before the second peer was released.");
+        return broadcast;
     }
 
     private static void CheckOverlappingVisits() {
@@ -601,6 +787,28 @@ internal static partial class CoopEventOrderCheck {
             var link = new NetServerClient(new CapturingTransport(_legacy) { Identity = name }, _packets);
             _links[link.Id] = link;
             return link;
+        }
+
+        internal ServerInfo Join(NetServerClient link) {
+            var name = link.TransportClient.GetUniqueIdentifier();
+            var info = new ClientInfo { Username = name, AuthKey = name, HandshakeVersion = ModVersion.HandshakeVersion };
+            var result = new ServerInfo();
+            typeof(ServerManager).GetMethod("OnConnectionRequest", BindingFlags.Instance | BindingFlags.NonPublic)!
+                .Invoke(Server, [link, info, result]);
+            return result;
+        }
+
+        internal void Disconnect(NetServerClient link, bool timeout) {
+            if (timeout) {
+                typeof(NetServer).GetMethod("HandleClientTimeout", BindingFlags.Instance | BindingFlags.NonPublic)!
+                    .Invoke(Network, [link]);
+                return;
+            }
+            var wire = new CapturingTransport(_legacy);
+            var sender = new ClientUpdateManager { Transport = wire };
+            sender.SetPlayerDisconnect();
+            Flush(sender);
+            Deliver(link, wire.Frames.Single());
         }
 
         internal NetServerClient Add(string name, string scene, bool host = false) {

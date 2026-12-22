@@ -7,6 +7,7 @@ namespace SSMP.Game.Server;
 
 internal class ServerPlayerData {
     internal object? ConnectionToken { get; init; }
+    internal bool Disconnecting { get; set; }
     private long _entryOrder = long.MinValue;
     private long _departureOrder = long.MinValue;
     private long _positionOrder = long.MinValue;

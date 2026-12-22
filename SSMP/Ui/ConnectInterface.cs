@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.Net;
 using System.Net.Sockets;
 using SSMP.Game;
+using SSMP.Game.Client;
 using SSMP.Game.Settings;
 using SSMP.Networking.Client;
 using SSMP.Networking.Matchmaking;
@@ -510,7 +511,7 @@ internal partial class ConnectInterface {
     /// <summary>
     /// Everyone in while the waiting room is up, the local player first.
     /// </summary>
-    private readonly List<string> _waitingRoomPlayers = [];
+    private readonly WaitingRoomRoster _waitingRoomPlayers = new();
 
     /// <summary>
     /// Whether the host is still waiting, so that leaving the tab and coming back shows the waiting room again
@@ -586,11 +587,6 @@ internal partial class ConnectInterface {
     /// Whether the local player has said they are ready to choose a save.
     /// </summary>
     private bool _waitingRoomLocalReady;
-
-    /// <summary>
-    /// The other players who have said they are ready, by name.
-    /// </summary>
-    private readonly HashSet<string> _waitingRoomReadyNames = [];
 
     /// <summary>
     /// Whether the room has already sent everyone off to choose their saves, so that it happens once.
@@ -1446,7 +1442,7 @@ internal partial class ConnectInterface {
     /// <param name="entryDetail">The lobby ID or the port that they get in with, shown in the room.</param>
     private void ShowHostWaitingRoom(WaitingRoomEntry entry, string entryDetail) {
         ClearJoinAttempt();
-        OpenWaitingRoom(entry, entryDetail, [_usernameInput.GetInput()]);
+        OpenWaitingRoom(entry, entryDetail, []);
     }
 
     /// <summary>
@@ -1455,25 +1451,21 @@ internal partial class ConnectInterface {
     /// other cannot see.
     /// </summary>
     /// <param name="others">The players already on the server.</param>
-    public void ShowJoinWaitingRoom(IReadOnlyList<string> others) {
-        var players = new List<string> { _usernameInput.GetInput() };
-        players.AddRange(others);
-        OpenWaitingRoom(WaitingRoomEntry.Joined, "", players);
+    public void ShowJoinWaitingRoom(IEnumerable<ClientPlayerData> others) {
+        OpenWaitingRoom(WaitingRoomEntry.Joined, "", others);
     }
 
     /// <summary>
     /// Puts the waiting room on screen with the given players, nobody ready yet.
     /// </summary>
-    private void OpenWaitingRoom(WaitingRoomEntry entry, string entryDetail, List<string> players) {
+    private void OpenWaitingRoom(WaitingRoomEntry entry, string entryDetail, IEnumerable<ClientPlayerData> players) {
         _waitingRoomActive = true;
         _waitingRoomEntry = entry;
         _waitingRoomEntryDetail = entryDetail;
         _waitingRoomLocalReady = false;
         _waitingRoomProceeded = false;
-        _waitingRoomReadyNames.Clear();
-
-        _waitingRoomPlayers.Clear();
-        _waitingRoomPlayers.AddRange(players);
+        _waitingRoomPlayers.Open(_usernameInput.GetInput());
+        foreach (var player in players) _waitingRoomPlayers.Join(player.Id, player.Username);
 
         ShowRoomTab();
         RefreshWaitingRoom();
@@ -1487,15 +1479,7 @@ internal partial class ConnectInterface {
             return;
         }
 
-        // By position, not by name: the local player is always put in first, and two players who happened to pick the
-        // same name would otherwise both be read as the local one, so one of them pressing ready would count for both
-        var members = new List<WaitingRoomMember>();
-        for (var i = 0; i < _waitingRoomPlayers.Count; i++) {
-            var name = _waitingRoomPlayers[i];
-            members.Add(
-                new WaitingRoomMember(name, i == 0 ? _waitingRoomLocalReady : _waitingRoomReadyNames.Contains(name))
-            );
-        }
+        var members = _waitingRoomPlayers.Members(_waitingRoomLocalReady);
 
         _waitingRoomPanel.SetRoom(members, _waitingRoomLocalReady, _waitingRoomEntry, _waitingRoomEntryDetail);
 
@@ -1524,20 +1508,10 @@ internal partial class ConnectInterface {
     /// <summary>
     /// The other player said they are ready, or took it back.
     /// </summary>
-    /// <param name="username">The name of the player whose readiness changed.</param>
+    /// <param name="id">The connection whose readiness changed.</param>
     /// <param name="ready">Whether they are ready now.</param>
-    public void OnPartnerReadyChanged(string username, bool ready) {
-        if (!_waitingRoomActive) {
-            return;
-        }
-
-        if (ready) {
-            _waitingRoomReadyNames.Add(username);
-        } else {
-            _waitingRoomReadyNames.Remove(username);
-        }
-
-        RefreshWaitingRoom();
+    public void OnPartnerReadyChanged(ushort id, bool ready) {
+        if (_waitingRoomActive && _waitingRoomPlayers.Ready(id, ready)) RefreshWaitingRoom();
     }
 
     /// <summary>
@@ -1550,8 +1524,7 @@ internal partial class ConnectInterface {
         _waitingRoomLocalReady = false;
         _waitingRoomProceeded = false;
         _waitingRoomLobbyId = default;
-        _waitingRoomPlayers.Clear();
-        _waitingRoomReadyNames.Clear();
+        _waitingRoomPlayers.Open("");
         _waitingRoomPanel.Hide();
 
         // Whatever the open tab shows without a room comes back, however the room closed: the room had hidden it
@@ -1601,8 +1574,8 @@ internal partial class ConnectInterface {
     /// <summary>
     /// Adds a player that joined to the waiting room, if one is up.
     /// </summary>
-    /// <param name="username">The name of the player that joined.</param>
-    public void OnPlayerJoined(string username) {
+    /// <param name="player">The player that joined.</param>
+    public void OnPlayerJoined(ClientPlayerData player) {
         // Past the room, choosing a save or playing, so ready for whoever joins now, who waits in a room of their own
         // for everyone in it to be ready: they waited for this player forever, as one who joined again after dropping
         // out did (USER 10-25: "如果有三个玩家，两个玩家先点准备，进游戏了，第三个玩家就会卡住吗？")
@@ -1611,11 +1584,7 @@ internal partial class ConnectInterface {
             return;
         }
 
-        if (_waitingRoomPlayers.Contains(username)) {
-            return;
-        }
-
-        _waitingRoomPlayers.Add(username);
+        if (!_waitingRoomPlayers.Join(player.Id, player.Username)) return;
 
         // Someone came, so whatever Steam said of friends to invite is past
         HideNoInviteNote();
@@ -1632,15 +1601,9 @@ internal partial class ConnectInterface {
     /// <summary>
     /// Takes a player that left back out of the waiting room, if one is up.
     /// </summary>
-    /// <param name="username">The name of the player that left.</param>
-    public void OnPlayerLeft(string username) {
-        if (!_waitingRoomActive || !_waitingRoomPlayers.Remove(username)) {
-            return;
-        }
-
-        // Their readiness leaves with them, or a player who readied up and then dropped would still be counted
-        _waitingRoomReadyNames.Remove(username);
-        RefreshWaitingRoom();
+    /// <param name="id">The connection that left.</param>
+    public void OnPlayerLeft(ushort id) {
+        if (_waitingRoomActive && _waitingRoomPlayers.Leave(id)) RefreshWaitingRoom();
     }
 
     /// <summary>
