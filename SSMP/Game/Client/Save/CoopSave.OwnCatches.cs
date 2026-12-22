@@ -498,7 +498,10 @@ internal partial class CoopSave {
     /// first or one after it, as a member who comes in while it plays the catch is put there, it is kept off this
     /// game's player (see <see cref="KeepOut"/>; review: put into the slash of that boss, they were cut by it).
     /// </summary>
-    private void EnterOwnState(Action<Fsm, FsmState> orig, Fsm fsm, FsmState toState) {
+    private void EnterOwnState(Action<Fsm, FsmState> orig, Fsm fsm, FsmState toState, bool fromSnapshot = false) {
+        if (!fromSnapshot) {
+            SharedDice.ForgetLimitEntry(fsm, toState);
+        }
         if (Logging.CombatSurvey.Enabled) FinishSurveyWait(fsm, "local_transition");
         GoOnFromCheck(fsm);
         if (_ownLeaps.TryGetValue(fsm, out var leap)) {

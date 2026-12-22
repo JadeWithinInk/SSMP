@@ -8,6 +8,7 @@ using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using HutongGames.PlayMaker;
 using HutongGames.PlayMaker.Actions;
+using SSMP.Networking.Packet.Data;
 using SSMP.Util;
 using UnityEngine;
 using Logger = SSMP.Logging.Logger;
@@ -201,6 +202,10 @@ internal static partial class SharedDice {
             }
 
             yield return (onEnter, new Action<Action<FsmStateAction>, FsmStateAction>(OnRollingActionEnter));
+        }
+
+        if (Entity.TimeLimit.RandomEntry(typeof(Walker).Assembly.GetType("TimeLimitSetRandom")) is { } random) {
+            yield return (random, new Action<Action<FsmStateAction>, FsmStateAction>(OnRandomLimitEnter));
         }
 
         var delayed = typeof(SpawnObjectFromGlobalPoolDelay).GetMethod("OnEnter", flags);
@@ -432,7 +437,7 @@ internal static partial class SharedDice {
 
         if (!MachineRollers.TryGetValue(fsm, out var rollers)) {
             rollers = [TellRoller(machine)];
-            AddActionRollers(fsm, machine, rollers);
+            AddActionRollers(fsm, WithoutClone(machine.gameObject.name), MachineKeys.Of(machine), rollers);
             MachineRollers.Add(fsm, rollers);
         }
 
@@ -443,15 +448,20 @@ internal static partial class SharedDice {
     /// Adds the numbers of the actions of the states of a state machine, and of the state machines that they run, under
     /// which their object counts their rolls (see <see cref="Identify(FsmStateAction, PlayMakerFSM)"/>).
     /// </summary>
-    private static void AddActionRollers(HutongGames.PlayMaker.Fsm fsm, PlayMakerFSM machine, HashSet<int> rollers) {
+    private static void AddActionRollers(
+        HutongGames.PlayMaker.Fsm fsm, string owner, string machine, HashSet<int> rollers
+    ) {
         foreach (var state in fsm.States) {
-            foreach (var action in state.Actions) {
-                rollers.Add(Identify(action, machine));
+            if (state == null) continue;
+            var count = state.IsInitialized && state.ActionsLoaded
+                ? state.Actions.Length : state.ActionData?.ActionNames?.Count ?? 0;
+            for (var i = 0; i < count; i++) {
+                rollers.Add(Identify(owner, machine, state.Name, i));
             }
         }
 
         foreach (var run in fsm.SubFsmList) {
-            AddActionRollers(run, machine, rollers);
+            AddActionRollers(run, owner, machine, rollers);
         }
     }
 
@@ -564,17 +574,58 @@ internal static partial class SharedDice {
     /// Restore passive machines along with this machine. Siblings that send steps have their own snapshots.
     /// </summary>
     public static void SetRollCountsAtJoin(
-        GameObject gameObject, HutongGames.PlayMaker.Fsm fsm, List<int> counts, bool matchedEntry
+        GameObject gameObject, HutongGames.PlayMaker.Fsm fsm, CoopSaveUpdate update, bool matchedEntry,
+        ISet<string>? restored = null
     ) {
+        var named = NamedRollers[gameObject];
         var matched = matchedEntry ? OwnRollersOf(fsm) : null;
-        FsmRollCounts.RestoreSnapshot(NamedRollers[gameObject].Times, OthersRollers(fsm), matched, counts);
+        List<int>? sinceEntry = null;
+        int? skipped = null;
+        if ((restored != null || fsm.ActiveStateName == update.StateName) &&
+            fsm.GetState(update.StateName) is { } state &&
+            Entity.TimeLimit.RestoreEntry(fsm.Name, state, restored, update.Amounts, ref named.LimitEntries)
+                is >= 0 and var slot) {
+            sinceEntry = update.WishValues;
+            if (restored != null) {
+                skipped = Identify(WithoutClone(gameObject.name), MachineKeys.Of(fsm.FsmComponent), state.Name, slot);
+            }
+        }
+        FsmRollCounts.RestoreSnapshot(named.Times, OthersRollers(fsm), matched, update.Amounts, sinceEntry, skipped);
+    }
+
+    public static void ForgetLimitEntry(HutongGames.PlayMaker.Fsm fsm, FsmState state) {
+        if (NamedRollers.TryGetValue(fsm.GameObject, out var named)) {
+            named.LimitEntries?.Remove(state);
+        }
+    }
+
+    private static void OnRandomLimitEnter(Action<FsmStateAction> orig, FsmStateAction self) {
+        if (Entity.OwnCreatures.Count == 0 || self.Fsm is not { Initialized: true, FsmComponent: { } machine } fsm ||
+            machine == null || machine.Fsm != fsm || !Entity.OwnCreatures.Has(machine.gameObject) ||
+            Entity.OwnCreatures.RunsInEachGame(machine) || self.State is not { } state ||
+            Entity.TimeLimit.RandomSlot(fsm.Name, state) is not (>= 0 and var slot) || state.Actions[slot] != self) {
+            orig(self);
+            return;
+        }
+
+        var owner = machine.gameObject;
+        RollByName(owner, Entity.OwnCreatures.RollName(owner));
+        var named = NamedRollers[owner];
+        (named.LimitEntries ??= [])[state] = new Entity.TimeLimit.RollEntry(
+            FsmRollCounts.Encode(named.Times), FromSnapshot: false
+        );
+        RollNamed(orig, self, machine, named);
     }
 
     /// <summary>
     /// Replaying a state uses its entry-time rolls. Passive machines need their current counts instead.
     /// </summary>
-    public static List<int> WithOwnFrom(HutongGames.PlayMaker.Fsm fsm, List<int> own, List<int> rest) {
-        return OwnRollersOf(fsm) is { } rollers ? FsmRollCounts.AtStateEntry(rollers, own, rest) : rest;
+    public static List<int> WithOwnFrom(HutongGames.PlayMaker.Fsm fsm, List<int>? own, List<int> rest) {
+        if (fsm.ActiveState is { } state && NamedRollers.TryGetValue(fsm.GameObject, out var named) &&
+            named.LimitEntries?.TryGetValue(state, out var entry) == true) {
+            own = entry.ForSnapshot(own);
+        }
+        return own != null && OwnRollersOf(fsm) is { } rollers ? FsmRollCounts.AtStateEntry(rollers, own, rest) : rest;
     }
 
     /// <summary>
@@ -1013,12 +1064,7 @@ internal static partial class SharedDice {
         // So does an object of the room that was given a name to roll under
         if (NamedRollers.Count > 0 && self.Fsm?.FsmComponent is { } namedFsm && namedFsm != null &&
             NamedRollers.TryGetValue(namedFsm.gameObject, out var named)) {
-            var roller = Identify(self, namedFsm);
-            named.Times.TryGetValue(roller, out var times);
-            named.Times[roller] = times + 1;
-            ThrownThings.Rolling(
-                SeedFor(named.Name, named.Table, roller, times, namedFsm.gameObject), EnterCall(orig, self)
-            );
+            RollNamed(orig, self, namedFsm, named);
             return;
         }
 
@@ -1059,6 +1105,14 @@ internal static partial class SharedDice {
         }
 
         orig(self);
+    }
+
+    private static void RollNamed(
+        Action<FsmStateAction> orig, FsmStateAction self, PlayMakerFSM machine, NamedRoller named
+    ) {
+        var roller = Identify(self, machine);
+        var times = FsmRollCounts.NextRoll(named.Times, roller);
+        ThrownThings.Rolling(SeedFor(named.Name, named.Table, roller, times, machine.gameObject), EnterCall(orig, self));
     }
 
     /// <summary>
@@ -1445,6 +1499,8 @@ internal static partial class SharedDice {
         /// each of its state machines told under it (see <see cref="TellRoller"/>).
         /// </summary>
         public Dictionary<int, int> Times { get; } = new();
+
+        public Dictionary<FsmState, Entity.TimeLimit.RollEntry>? LimitEntries;
 
         /// <summary>
         /// How many songs it began (see <see cref="RollForSong"/>).

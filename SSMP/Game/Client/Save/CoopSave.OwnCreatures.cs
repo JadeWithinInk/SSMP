@@ -847,7 +847,7 @@ internal partial class CoopSave {
                     var entering = _wayInStep!;
                     FollowsSilkLookAsTold(machine, toState, entering, _stepsHost);
                     using var skipped = TimeLimit.BeforeEntry(toState, restoredLimits);
-                    EnterOwnState(orig, self, toState);
+                    EnterOwnState(orig, self, toState, fromSnapshot: restoredLimits != null);
                 } finally {
                     LetPutBack(keptOn, true);
                 }
@@ -907,7 +907,7 @@ internal partial class CoopSave {
             SeeTargetAsTold(self, through);
             try {
                 using var skipped = TimeLimit.BeforeEntry(toState, restoredLimits);
-                EnterOwnState(orig, self, toState);
+                EnterOwnState(orig, self, toState, fromSnapshot: restoredLimits != null);
             } finally {
                 OwnCreatures.SeeTargetHere();
             }
@@ -2248,9 +2248,8 @@ internal partial class CoopSave {
         var thing = machine.gameObject;
         var last = _ownSteps.TryGetValue(fsm, out var steps) && steps.Count > 0 ? steps[^1] : (OwnStep?) null;
         var now = SharedDice.RollCounts(thing);
-        var counts = last is { } step && step.State == state.Name
-            ? SharedDice.WithOwnFrom(fsm, step.Counts, now)
-            : now;
+        var entry = last is { } step && step.State == state.Name ? step.Counts : null;
+        var counts = SharedDice.WithOwnFrom(fsm, entry, now);
         var update = OwnCreatureUpdate(
             machine,
             new OwnStep(state.Name, counts, thing.transform.position, thing.transform.localScale.x),
@@ -2258,6 +2257,9 @@ internal partial class CoopSave {
         );
         update.TargetId = player.Id;
         update.PartCount = OwnToldPart;
+        if (TimeLimit.RandomSlot(fsm.Name, state) >= 0) {
+            update.WishValues = SharedDice.CountsAheadOf(fsm, now, counts);
+        }
         if (CombatSurvey.Enabled) TracePatrol(fsm, "sent");
 
         // The player whose move it is in here, which their own follows as it goes into it (see FollowExtractAsTold)
@@ -2785,7 +2787,7 @@ internal partial class CoopSave {
             if (update.PartCount == OwnToldPart) {
                 // This machine already played its entry. Only machines without their own snapshot still need updating.
                 SharedDice.RollByName(creature, OwnCreatures.RollName(creature));
-                SharedDice.SetRollCountsAtJoin(creature, fsm, update.Amounts, matchedEntry: true);
+                SharedDice.SetRollCountsAtJoin(creature, fsm, update, matchedEntry: true);
                 if ((took.OwnWay || update.Values.Count <= OwnHealthValue) &&
                     PatrolSnapshot.ExtraValues(fsm, creature.scene.name, creature.name) is { } patrol) {
                     using var reader = new BinaryReader(new MemoryStream(update.Bytes));
@@ -3249,14 +3251,15 @@ internal partial class CoopSave {
             creature.transform.localScale = scale;
         }
 
-        if (update.PartCount == OwnToldPart) {
-            SharedDice.SetRollCountsAtJoin(creature, fsm, update.Amounts, matchedEntry: false);
-        } else {
+        if (update.PartCount != OwnToldPart) {
             SharedDice.SetRollCountsOf(creature, fsm, update.Amounts);
         }
 
         SharedDice.SetSong(creature, (int) update.Values[4]);
         worked.ApplyTo(fsm, restoredLimits: snapshotEntry);
+        if (update.PartCount == OwnToldPart) {
+            SharedDice.SetRollCountsAtJoin(creature, fsm, update, matchedEntry: false, snapshotEntry);
+        }
         if (snapshotEntry != null && update.StateName == "Shift") {
             PatrolSnapshot.BeforeEntry(fsm, creature.scene.name, creature.name, update.StateName, worked.Names);
         }

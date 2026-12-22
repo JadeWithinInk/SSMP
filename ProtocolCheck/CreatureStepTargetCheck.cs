@@ -1,8 +1,15 @@
+extern alias production;
+
 using HutongGames.PlayMaker;
 using HutongGames.PlayMaker.Actions;
+using production::SSMP.Networking.Packet;
+using production::SSMP.Networking.Packet.Data;
 using SSMP.Game.Client.Entity;
 using SSMP.Game.Client.Save;
 using FsmReader = SSMP.Game.Client.Entity.Action.FsmReader;
+using FsmRollCounts = production::SSMP.Game.Client.Save.FsmRollCounts;
+using SharedDice = production::SSMP.Game.Client.Save.SharedDice;
+using ThrownThings = production::SSMP.Game.Client.Save.ThrownThings;
 
 namespace ProtocolCheck;
 
@@ -40,6 +47,7 @@ internal static class CreatureStepTargetCheck {
         CheckPickedRing();
         CheckTimeLimits();
         CheckSnapshotEntry();
+        CheckRandomLimits();
         var pick = new FsmState("Pick",
             Copy("Too early", "Nearest"), new Find("Nearest"), Copy("Platform", "Nearest"), Copy("Floor", "Platform"),
             Copy("Explicit", "Floor"), Copy("Reused", "Floor"), new Find("Reused", byPlayer: false),
@@ -80,8 +88,8 @@ internal static class CreatureStepTargetCheck {
         Expect(ToldValues.InheritedTargetsAt(fsm, "Recover", "Slam", true, LooksAtPlayer, PicksByPlayer) == null,
             "A step out of a different state must not supply inherited fields");
         CheckHistory();
-        Console.WriteLine("Creature step targets passed: deadlines, inherited floor, picked ring, local reselection, " +
-                          "repeated slams and ordering.");
+        Console.WriteLine("Creature step targets passed: randomized cooldowns, deadlines, inherited floor, " +
+                          "picked ring, local reselection, repeated slams and ordering.");
 
         void Receive(int number, int rolls, int hostFloor) {
             if (!history.TryRecord("host", "arena", "boss", "control", number, "Slam", number, out _)) {
@@ -181,6 +189,129 @@ internal static class CreatureStepTargetCheck {
             if (check.Enabled && until > 10f) return ("Pause", until, 0, 0);
             return ("Run Back", set.Enabled ? 13f : until, set.Enabled ? 1 : 0, waitRandom.Enabled ? 1 : 0);
         }
+    }
+
+    private static void CheckRandomLimits() {
+        const string retreat = "Next Run Back Time", owner = "Stick Insect", scene = "Shellwood_15/Stick Insect";
+        var check = new TimeLimitCheck(new(retreat));
+        var set = new TimeLimitSetRandom(new(retreat), new("Min"), new("Max"));
+        var wait = new FsmStateAction();
+        var state = new FsmState("Run Back", new(), check, set, new(), new(), new(), new(), new(), new(), wait);
+        var slot = TimeLimit.RandomSlot("Attack", state);
+        Expect(TimeLimit.RandomEntry(null) == null && TimeLimit.RandomEntry(typeof(TimeLimitRandomBool)) == null &&
+               TimeLimit.RandomEntry(set.GetType())?.Name == "OnEnter" && slot == 2,
+            "Hook the available setter only and identify its actual slot.");
+        var timer = SharedDice.Identify(owner, "Attack", state.Name, slot);
+        var pause = SharedDice.Identify(owner, "Attack", state.Name, 9);
+        var sibling = SharedDice.Identify(owner, "Control", state.Name, 2);
+        HashSet<int> attack = [timer, pause];
+        var host = new Dictionary<int, int> { [timer] = 2, [pause] = 4, [sibling] = 3 };
+        var entry = FsmRollCounts.Encode(host);
+        var hostDelay = Draw(host, timer);
+        var hostWait = Draw(host, pause);
+        var now = FsmRollCounts.Encode(host);
+        var snapshot = new CoopSaveUpdate {
+            Kind = CoopSaveUpdateKind.OwnCreature, PartCount = 9, StateName = state.Name,
+            Amounts = FsmRollCounts.AtStateEntry(attack, entry, now),
+            WishValues = SharedDice.CountsAhead(now, entry)
+        };
+        var packet = new Packet();
+        snapshot.WriteData(packet);
+        var incoming = new CoopSaveUpdate(new Packet(packet.ToArray()));
+        var guest = new Dictionary<int, int> { [sibling] = 7 };
+        HashSet<string> limits = [retreat];
+        var skipped = TimeLimit.RandomSlot("Attack", state, limits);
+        FsmRollCounts.RestoreSnapshot(guest, [sibling], null, incoming.Amounts, incoming.WishValues,
+            SharedDice.Identify(owner, "Attack", state.Name, skipped));
+        using (TimeLimit.BeforeEntry(state, limits)) {
+            Expect(!check.Enabled && !set.Enabled && wait.Enabled && Draw(guest, pause) == hostWait,
+                "The adjacent WaitRandom must replay the host's entry roll.");
+        }
+        Expect(guest[timer] == host[timer] && guest[pause] == host[pause] && guest[sibling] == 7,
+            $"Joined Run Back counts differ: cooldown {guest[timer]}/{host[timer]}, wait {guest[pause]}/{host[pause]}.");
+        Expect(FsmRollCounts.SameOwned(attack, entry, incoming.Amounts) &&
+               SharedDice.CountsAhead(incoming.Amounts, entry).Count == 0,
+            "Match the original entry without adding the same rolls again on an own-way step.");
+        FsmRollCounts.RestoreSnapshot(guest, [sibling], attack, incoming.Amounts, incoming.WishValues);
+        Expect(guest[timer] == 3 && guest[pause] == 5, "Matching a locally played entry must preserve both draws.");
+        for (var i = 0; i < 2; i++) {
+            FsmRollCounts.RestoreSnapshot(guest, [sibling], null, incoming.Amounts, incoming.WishValues);
+            Expect(guest[timer] == 3 && guest[pause] == 5 && guest[sibling] == 7,
+                "Staying in Run Back must restore both draws once, even without a local step.");
+        }
+        var promoted = FsmRollCounts.Encode(guest);
+        var failures = new List<string>();
+        foreach (var (cooldown, waits) in new[] { (4, 6), (1, 2) }) {
+            var local = FsmRollCounts.Encode(new() { [timer] = cooldown, [pause] = waits });
+            Expect(!FsmRollCounts.SameOwned(attack, local, incoming.Amounts), "Expected a different local occurrence.");
+            Dictionary<FsmState, TimeLimit.RollEntry>? entries = new() { [state] = new(local, FromSnapshot: false) };
+            Expect(TimeLimit.RestoreEntry("Attack", state, null, incoming.Amounts, ref entries) == 2,
+                "Staying in a different occurrence must adopt the host's entry.");
+            var relayed = FsmRollCounts.AtStateEntry(attack, entries![state].ForSnapshot(local), promoted);
+            var changes = SharedDice.CountsAhead(promoted, relayed);
+            var watching = new Dictionary<int, int> { [sibling] = 11 };
+            FsmRollCounts.RestoreSnapshot(watching, [sibling], null, relayed, changes);
+            if (watching[timer] != 3 || watching[pause] != 5) {
+                failures.Add($"local {cooldown}/{waits} -> staying {watching[timer]}/{watching[pause]}");
+            }
+            FsmRollCounts.RestoreSnapshot(watching, [sibling], null, relayed, changes, timer);
+            int waitSeed;
+            using (TimeLimit.BeforeEntry(state, limits)) {
+                Expect(!set.Enabled && wait.Enabled, "Only WaitRandom replays on forced entry.");
+                waitSeed = Draw(watching, pause);
+            }
+            if (!changes.SequenceEqual(incoming.WishValues) || !FsmRollCounts.SameOwned(attack, relayed, entry) ||
+                watching[timer] != 3 || watching[pause] != 5 || waitSeed != hostWait ||
+                FsmRollCounts.Decode(relayed)[sibling] != 7 || watching[sibling] != 11) {
+                failures.Add($"local {cooldown}/{waits} -> observer {watching[timer]}/{watching[pause]}");
+            }
+            Expect(TimeLimit.RestoreEntry("Attack", state, new HashSet<string>(), incoming.Amounts, ref entries) == -1 &&
+                   entries?.ContainsKey(state) == false, "An unrestored limit must not reuse the previous entry.");
+            Expect(TimeLimit.RestoreEntry("Attack", state, limits, [], ref entries) == 2 &&
+                   entries![state].ForSnapshot(local).Count == 0,
+                "A fresh entry can have zero prior rolls.");
+            var nextEntry = new TimeLimit.RollEntry(promoted, FromSnapshot: false);
+            Expect(nextEntry.ForSnapshot(local) == local && nextEntry.ForSnapshot(null) == promoted,
+                "The next ordinary entry must honor its current local step, including later corrections.");
+        }
+        Expect(failures.Count == 0, "Promoted Run Back must relay 2/4 -> 3/5: " + string.Join(", ", failures));
+        var next = Draw(guest, timer);
+        Expect(next == Draw(host, timer) && hostDelay != next,
+            "The next ordinary entry must use the same new cooldown seed.");
+
+        FsmRollCounts.ReplaceOwned(guest, attack, entry);
+        using (TimeLimit.BeforeEntry(state, null)) {
+            Expect(check.Enabled && set.Enabled && Draw(guest, timer) == hostDelay && Draw(guest, pause) == hostWait,
+                "An ordinary step must replay both actual draws from the entry counts.");
+        }
+        FsmRollCounts.RestoreSnapshot(guest, [sibling], null, entry, SharedDice.CountsAhead(entry, entry), timer);
+        Expect(guest[timer] == 2 && guest[pause] == 4,
+            "A rejected retreat must not consume an unused cooldown or wait.");
+        var idle = new FsmState("Battle Idle", new(), new(), new(), new(), new(), new(), new(), new(),
+            new TimeLimitSetRandom(new("Next Attack Time"), new("Min"), new("Max")));
+        Expect(TimeLimit.RandomSlot("Attack", idle) == 8 && TimeLimit.RandomSlot("Attack", idle, limits) == -1 &&
+               TimeLimit.RandomSlot("Control", state) == -1 && TimeLimit.RandomSlot("Attack", null) == -1,
+            "Distinguish the pilgrim's cooldown, unrelated variables and sibling machines.");
+        var attackTime = SharedDice.Identify("Song Pilgrim 03", "Attack", idle.Name, 8);
+        const string pilgrim = "Song_01/Song Pilgrim 03";
+        host.Clear();
+        guest.Clear();
+        var first = Draw(host, attackTime, pilgrim);
+        FsmRollCounts.RestoreSnapshot(guest, [], null, [], SharedDice.CountsAhead(FsmRollCounts.Encode(host), []),
+            attackTime);
+        Expect(guest[attackTime] == 1 && Draw(guest, attackTime, pilgrim) == Draw(host, attackTime, pilgrim) &&
+               first == ThrownThings.Seed(pilgrim, attackTime, 0),
+            "An empty entry still needs the pilgrim's first completed draw.");
+        state.IsSequence = true;
+        Expect(TimeLimit.RandomSlot("Attack", state) == -1, "Leave sequential states to the game.");
+        state.IsSequence = false;
+        set.Enabled = false;
+        Expect(TimeLimit.RandomSlot("Attack", state) == -1, "Disabled actions never roll.");
+        state.ActionsLoaded = false;
+        Expect(TimeLimit.RandomSlot("Attack", state) == -1, "Do not load a dormant template.");
+
+        static int Draw(Dictionary<int, int> times, int key, string name = scene) =>
+            ThrownThings.Seed(name, key, FsmRollCounts.NextRoll(times, key));
     }
 
     private static void CheckPickedRing() {

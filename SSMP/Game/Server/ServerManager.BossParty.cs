@@ -56,11 +56,18 @@ internal abstract partial class ServerManager {
     private void ResumeParty(ServerPlayerData player) {
         if (!_bossParty.Waiting || _playerData.Values.Any(other => other.PendingRescue != 0 &&
                 SceneOf(other.CurrentScene) == player.CurrentScene)) return;
-        foreach (var (path, number) in _bossParty.Resume(SeatOf(player))) {
-            _netServer.GetUpdateManagerForClient(player.Id)?.AddBossRoomUpdateData(new BossRoomUpdate {
+        foreach (var (path, number, victory) in _bossParty.Resume(SeatOf(player))) {
+            var recipient = _netServer.GetUpdateManagerForClient(player.Id);
+            recipient?.AddBossRoomUpdateData(new BossRoomUpdate {
                 Kind = BossRoomUpdateKind.PartyStarted, Visit = player.RoomsEntered, Path = path,
                 SceneName = player.CurrentScene, Fight = number
             });
+            if (victory.Length > 0) {
+                recipient?.AddBossRoomUpdateData(new BossRoomUpdate {
+                    Kind = BossRoomUpdateKind.PartyFinished, Visit = player.RoomsEntered, Path = path,
+                    SceneName = player.CurrentScene, Fight = number, VariableName = victory
+                });
+            }
         }
     }
 
@@ -101,7 +108,8 @@ internal abstract partial class ServerManager {
             var seat = update.Kind == BossRoomUpdateKind.PartyFinished ? RetainedSeat(sender) : SeatOf(sender);
             if (seat.Scene != update.SceneName) return true;
             if (update.Kind == BossRoomUpdateKind.PartyFinished) {
-                if (update.VariableName.Length > 0 && _bossParty.Includes(update.Fight, seat)) {
+                if (!_bossParty.Includes(update.Fight, seat, update.Path)) return true;
+                if (update.VariableName.Length > 0) {
                     foreach (var peer in _playerData.Values) {
                         var recipient = RetainedSeat(peer);
                         if (peer.Id != id && _bossParty.Includes(update.Fight, recipient)) {
@@ -112,7 +120,7 @@ internal abstract partial class ServerManager {
                         }
                     }
                 }
-                _bossParty.Finish(seat, update.Fight, RemainingSeats());
+                _bossParty.Finish(seat, update.Fight, RemainingSeats(), update.VariableName);
                 ReleaseWaitingPlayers();
             } else if (update.Kind == BossRoomUpdateKind.RequestParty && _quickLoad == null) {
                 var number = _bossParty.Request(seat, update.Path, update.Peers, _playerData.Values.Select(SeatOf).ToArray());

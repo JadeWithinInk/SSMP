@@ -87,7 +87,8 @@ internal sealed class CoopSaveUpdate : CoopEvent {
 
     /// <summary>
     /// The packed states of the wishes and rumours in <see cref="WishNames"/>. For the progress of wishes and for what
-    /// the sender carries for them, the index of each target.
+    /// the sender carries for them, the index of each target. For a creature snapshot with a random cooldown, pairs
+    /// of action keys and rolls since the state entry recorded in <see cref="Amounts"/>.
     /// </summary>
     public List<int> WishValues { get; set; } = null!;
 

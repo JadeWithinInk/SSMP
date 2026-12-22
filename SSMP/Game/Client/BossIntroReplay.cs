@@ -11,6 +11,27 @@ internal sealed class BossIntroReplay {
 
     internal bool HasPending => _waiting.Count != 0;
 
+    internal static bool CanDeliver(bool active, bool switching) => active && !switching;
+
+    internal static bool RememberMissed(string eventName, List<string>? taken, HashSet<string> missed) {
+        if (taken?.Contains(eventName) == true) {
+            return false;
+        }
+        missed.Add(eventName);
+        return true;
+    }
+
+    internal static bool RememberTaken(string eventName, List<string> taken, HashSet<string>? missed,
+        bool active = true, bool switching = false) {
+        if (!CanDeliver(active, switching)) return false;
+        missed?.Remove(eventName);
+        if (taken.Contains(eventName)) {
+            return false;
+        }
+        taken.Add(eventName);
+        return true;
+    }
+
     internal void Receive(BossRoomUpdate update, uint visit, Func<BossRoomUpdate, bool> apply) {
         if (update.Visit != visit) {
             return;

@@ -6,7 +6,9 @@ namespace SSMP.Game.Server;
 /// <summary>The server owns the fight across scene-host transfers. A new connection never inherits a seat.</summary>
 internal sealed class BossParty {
     internal readonly record struct Seat(ushort Id, uint Visit, string Scene);
-    private sealed record Fight(ulong Number, string Scene, string Path, Seat[] Seats, bool Interrupted = false);
+    private sealed record Fight(ulong Number, string Scene, string Path, Seat[] Seats, bool Interrupted = false) {
+        internal string Victory = "";
+    }
     private readonly List<Fight> _fights = [];
     private readonly Dictionary<(Seat, string), ulong> _completed = new();
     private ulong _sequence;
@@ -34,27 +36,28 @@ internal sealed class BossParty {
         return _sequence;
     }
 
-    internal bool Includes(ulong number, Seat player) =>
-        _fights.Any(fight => fight.Number == number && fight.Seats.Contains(player));
+    internal bool Includes(ulong number, Seat player, string? path = null) =>
+        _fights.Any(fight => fight.Number == number && (path == null || path == fight.Path) && fight.Seats.Contains(player));
 
     internal bool CanReplay(ulong number, Seat player) => number == 0 || Includes(number, player) ||
         _completed.Any(entry => entry.Key.Item1 == player && entry.Value == number);
 
-    internal IEnumerable<(string Path, ulong Number)> Resume(Seat player) {
+    internal IEnumerable<(string Path, ulong Number, string Victory)> Resume(Seat player) {
         foreach (var fight in _fights) {
             var index = System.Array.FindIndex(fight.Seats, seat => seat.Id == player.Id);
-            if (!fight.Interrupted && fight.Scene == player.Scene && index >= 0) {
+            if (!fight.Interrupted && fight.Scene == player.Scene && index >= 0 && fight.Seats[index] != player) {
                 fight.Seats[index] = player;
-                yield return (fight.Path, fight.Number);
+                yield return (fight.Path, fight.Number, fight.Victory);
             }
         }
     }
 
-    internal void Finish(Seat sender, ulong number, Seat[] remaining) {
+    internal void Finish(Seat sender, ulong number, Seat[] remaining, string victory = "") {
         var fight = _fights.Find(f => f.Number == number && f.Seats.Contains(sender));
         if (fight == null) {
             return;
         }
+        if (fight.Victory.Length == 0) fight.Victory = victory;
         _completed[(sender, fight.Path)] = number;
         Prune(remaining);
     }
