@@ -143,24 +143,31 @@ internal sealed partial class SilkComboView() : SilkMesh("SSMP silk resonance", 
 
     private void Sever(float beat, float t) {
         var pull = SmoothStep(0f, 1f, beat);
-        var cut = SmoothStep(0f, 1f, (beat - 1f) / 2.1f);
-        var flash = 1f - cut;
+        var release = Clamp01((beat - 1f) / 2.2f);
+        var travel = release * (2f - release);
+        var recoil = .49f * Sin(PI * release);
+        var flash = beat < 1f ? 0f : 1f - SmoothStep(0f, 1f, (beat - 1f) / 1.35f);
+        var tension = .48f * (1f - pull);
+        var fade = 1f - SmoothStep(0f, 1f, (t - .44f) / .46f);
+        var front = beat < 1f ? 1f - .64f * pull : travel;
+        var light = beat < 1f ? .65f * (1f - pull) : 4f * travel * (1f - travel);
         for (var side = -1; side <= 1; side += 2) {
             for (var i = 0; i <= 40; i++) {
-                var u = i / 40f;
-                var bow = Sin(PI * u) * (.34f * (1f - pull) + .46f * cut);
-                Path[i] = _axis * ((2f * u - 1f) * _half) + _normal * (side * bow);
+                var x = i / 20f - 1f;
+                var wave = 1f - SmoothStep(0f, 1f, Abs(Abs(x) - .8f * travel) / .48f);
+                var bow = (1f - x * x) * (tension + recoil * wave);
+                Path[i] = _axis * (x * _half) + _normal * (side * bow);
             }
-            Thread(41, .064f, Gold, 1f - t);
-            var front = _axis * (side * _half * cut);
-            Glow(front, _axis, _normal, 1.6f, .53f, Gold, 1f - t);
-            Glint(front, _axis, _normal, .47f, White, 1f - t);
+            Thread(41, .064f, Gold, fade * (.55f + .45f * pull));
+            var point = _axis * (side * _half * front);
+            Glow(point, _axis, _normal, 1.18f, .35f, Gold, light);
+            Glint(point, _axis, _normal, .37f, White, light);
         }
         Path[0] = -_axis * _half;
         Path[1] = Vector3.zero;
         Path[2] = _axis * _half;
-        Thread(3, .28f, Gold, pull * flash, .62f);
-        Stroke(3, .11f, White, pull * flash, .62f);
+        Thread(3, .28f, Gold, flash, .62f);
+        Stroke(3, .11f, White, flash, .62f);
     }
 
     private static void Chime(ComboForm form, Vector3 centre, bool burst, int stitchIndex = 0) {
