@@ -379,6 +379,7 @@ internal static class CoopHostSync {
 
             MergeFields();
             LeaveBench();
+            LeavePrison();
             var takenByHost = MergeWorld();
             MergeQuests();
             MergeJournal();
@@ -475,6 +476,30 @@ internal static class CoopHostSync {
 
             _merged["atBench"] = false;
             _report.HostFields++;
+        }
+
+        private void LeavePrison() {
+            const string prisonCrest = "Cloakless";
+            if ((string?) _merged["CurrentCrestID"] == prisonCrest) {
+                if ((string?) _host["CurrentCrestID"] == prisonCrest && !Bool(_host, "slab_cloak_battle_completed")) {
+                    return;
+                }
+
+                var previous = (string?) _merged["PreviousCrestID"];
+                _merged["CurrentCrestID"] = string.IsNullOrEmpty(previous) || previous == prisonCrest ? "Hunter" : previous;
+                _merged["PreviousCrestID"] = "";
+                _report.HostFields++;
+            }
+
+            ReturnStoredCurrency("TempGeoStore", "geo");
+            ReturnStoredCurrency("TempShellShardStore", "ShellShards");
+        }
+
+        private void ReturnStoredCurrency(string stored, string carried) {
+            if (Int(_merged, stored) is var amount and > 0) {
+                _merged[carried] = Int(_merged, carried) + amount;
+                _merged[stored] = 0;
+            }
         }
 
         /// <summary>

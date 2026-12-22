@@ -77,6 +77,7 @@ internal static class HostSyncCheck {
         CheckPermanentProgress(rules);
         CheckUpgradeSources(rules);
         CheckPouchAlternatives(rules);
+        CheckPrison(rules);
         Console.WriteLine("Bay and permanent host save sync passed.");
     }
 
@@ -265,6 +266,49 @@ internal static class HostSyncCheck {
             Amount(second["playerData"]!, "Broken SilkShot") != 0 ||
             !JToken.DeepEquals(second, CoopHostSync.Merge(host, second, rules, out _))) {
             throw new Exception("Repeated an alternate pouch reward or restored a spent Silkshot component.");
+        }
+    }
+
+    private static void CheckPrison(CoopHostSyncData rules) {
+        var failures = new List<string>();
+
+        void Check(string name, string hostCrest, bool won, JObject guest, string crest, int geo, int storedGeo) {
+            var host = new JObject {
+                ["playerData"] = new JObject {
+                    ["CurrentCrestID"] = hostCrest, ["slab_cloak_battle_completed"] = won, ["respawnScene"] = "Host_Room",
+                    ["geo"] = 999, ["TempGeoStore"] = 888,
+                    ["ToolEquips"] = JObject.Parse("""
+                        {"savedData":[{"Name":"Hunter_v2","Data":{"IsUnlocked":true}}]}
+                        """)
+                }
+            };
+            var original = guest.DeepClone();
+            var merged = CoopHostSync.Merge(host, new JObject { ["playerData"] = guest }, rules, out _)!;
+            var data = merged["playerData"]!;
+            if ((string?) data["CurrentCrestID"] != crest || (int?) data["geo"] != geo ||
+                (int?) data["TempGeoStore"] != storedGeo || (int?) data["ShellShards"] != geo * 2 ||
+                (int?) data["TempShellShardStore"] != storedGeo * 2 || (string?) data["respawnScene"] != "Host_Room" ||
+                !JToken.DeepEquals(original, guest) ||
+                !JToken.DeepEquals(merged, CoopHostSync.Merge(host, merged, rules, out _))) {
+                failures.Add($"{name}: {data["CurrentCrestID"]}, {data["geo"]}, {data["TempGeoStore"]}");
+            }
+        }
+
+        JObject Guest(string crest, string? previous, int geo, int storedGeo) => new() {
+            ["CurrentCrestID"] = crest, ["PreviousCrestID"] = previous, ["slab_cloak_battle_completed"] = false,
+            ["geo"] = geo, ["TempGeoStore"] = storedGeo, ["ShellShards"] = geo * 2, ["TempShellShardStore"] = storedGeo * 2
+        };
+
+        Check("both imprisoned", "Cloakless", false, Guest("Cloakless", "Reaper", 5, 100), "Cloakless", 5, 100);
+        Check("host never caught", "Reaper", false, Guest("Cloakless", "Reaper", 5, 100), "Reaper", 105, 0);
+        Check("host already escaped", "Reaper", true, Guest("Cloakless", "Reaper", 5, 100), "Reaper", 105, 0);
+        Check("only the host imprisoned", "Cloakless", false, Guest("Reaper", "", 5, 0), "Reaper", 5, 0);
+        Check("crest replaced by the host's version", "Reaper", false, Guest("Cloakless", "Hunter", 5, 100), "Hunter_v2", 105, 0);
+        Check("no crest to go back to", "Reaper", false, Guest("Cloakless", null, 5, 100), "Hunter_v2", 105, 0);
+        Check("clothes back without the money", "Reaper", true, Guest("Reaper", "Reaper", 5, 100), "Reaper", 105, 0);
+
+        if (failures.Count > 0) {
+            throw new Exception("The prison state did not follow the host: " + string.Join("; ", failures));
         }
     }
 }
