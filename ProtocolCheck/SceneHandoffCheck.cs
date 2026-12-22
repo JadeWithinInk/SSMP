@@ -20,7 +20,58 @@ internal static partial class CoopEventOrderCheck {
         CheckRepeatedSceneEntries();
         CheckSceneHandoff(permanentDeath: false);
         CheckSceneHandoff(permanentDeath: true);
-        Console.WriteLine("Scene handoff passed: room departure and permanent-death dispatch, successor and observer notifications.");
+        CheckSplitReentry();
+        CheckSceneChangeAcrossLoad();
+        CheckPendingRole(transferAfterEntry: false);
+        CheckPendingRole(transferAfterEntry: true);
+        foreach (var destination in new[] { "empty", "occupied", "arena", "" }) {
+            CheckLateSceneResend(destination);
+            foreach (var legacy in new[] { true, false }) {
+                foreach (var host in new[] { true, false }) {
+                    foreach (var split in new[] { false, true }) {
+                        CheckSceneChange(legacy, host, split, destination);
+                    }
+                }
+            }
+        }
+        Console.WriteLine("Scene handoff passed: departures, re-entry, reordered transitions, permanent death and role dispatch.");
+    }
+
+    private static void CheckPendingRole(bool transferAfterEntry) {
+        var room = new HandoffRoom(true);
+        using var oldHost = room.Add("host", "arena", true);
+        using var first = room.Add("first", "arena");
+        using var second = room.Add("second", "arena");
+        Leave(oldHost);
+        var successor = room.Players[first.Id].IsSceneHost ? first : second;
+        var peer = successor == first ? second : first;
+        Leave(successor, returnToArena: true);
+        if (transferAfterEntry) Leave(peer);
+
+        var dispatcher = new PendingDispatcher();
+        var packets = new PacketManager(dispatcher);
+        var authority = new SceneAuthority();
+        packets.RegisterClientUpdatePacketHandler<ClientPlayerAlreadyInScene>(ClientUpdatePacketId.PlayerAlreadyInScene,
+            roster => Apply(roster.SceneHost, roster.OriginalOrder, false));
+        packets.RegisterClientUpdatePacketHandler<HostTransfer>(ClientUpdatePacketId.SceneHostTransfer,
+            role => Apply(!role.Demote, role.OriginalOrder, true));
+        Flush(successor.UpdateManager);
+        room.DispatchReplies(successor, packets, dispatcher);
+        Require(room.Players[successor.Id].IsSceneHost == transferAfterEntry && authority.Role == transferAfterEntry,
+            $"Same-frame re-entry expected host={transferAfterEntry}, received host={authority.Role}.");
+
+        void Apply(bool host, long order, bool transfer) {
+            if (authority.CanApply(order, transfer)) authority.Set(host, order, transfer);
+        }
+
+        void Leave(NetServerClient link, bool returnToArena = false) {
+            var wire = new CapturingTransport(true);
+            var sender = new ClientUpdateManager { Transport = wire };
+            sender.SetLeftScene("arena");
+            if (returnToArena) sender.SetEnterSceneData("arena", new(3, 0), true, 0, 2);
+            Flush(sender);
+            room.Deliver(link, wire.Frames.Single());
+        }
     }
 
     private static void CheckRepeatedSceneEntries() {
@@ -61,27 +112,205 @@ internal static partial class CoopEventOrderCheck {
         protected override bool IsRoomHost(ServerPlayerData player) => false;
     }
 
+    private sealed class HandoffRoom {
+        private readonly PacketManager _packets = new();
+        private readonly ConcurrentDictionary<ushort, NetServerClient> _links;
+        private readonly bool _legacy;
+        internal readonly ConcurrentDictionary<ushort, ServerPlayerData> Players = new();
+
+        internal HandoffRoom(bool legacy) {
+            _legacy = legacy;
+            var network = new NetServer(_packets);
+            _links = (ConcurrentDictionary<ushort, NetServerClient>) FindField(network, "_clientsById").GetValue(network)!;
+            // Install only the live packet handlers, without loading server config or opening a socket.
+            var manager = (HandoffServer) RuntimeHelpers.GetUninitializedObject(typeof(HandoffServer));
+            InitializeBossParty(manager);
+            SetField(manager, "_playerData", Players);
+            SetField(manager, "_netServer", network);
+            SetField(manager, "_packetManager", _packets);
+            typeof(ServerManager).GetMethod("RegisterPacketHandlers", BindingFlags.Instance | BindingFlags.NonPublic)!
+                .Invoke(manager, null);
+        }
+
+        internal NetServerClient Add(string name, string scene, bool host = false) {
+            var link = new NetServerClient(new CapturingTransport(_legacy), _packets);
+            _links[link.Id] = link;
+            Players[link.Id] = new ServerPlayerData(link.Id, name, name, "") {
+                CurrentScene = scene, RoomsEntered = 1, IsSceneHost = host
+            };
+            return link;
+        }
+
+        internal void Deliver(NetServerClient sender, byte[] bytes, Action? afterDispatch = null) {
+            var ingress = sender.UpdateManager;
+            foreach (var frame in Read<ServerUpdatePacket, ServerUpdatePacketId>(bytes)) {
+                ingress.OnReceivePacket<ServerUpdatePacket, ServerUpdatePacketId>(frame);
+                foreach (var ready in ingress.TakeInOrder<ServerUpdatePacket, ServerUpdatePacketId>(frame)) {
+                    _packets.HandleServerUpdatePacket(sender.Id, ready, ingress.QuickEpoch);
+                    afterDispatch?.Invoke();
+                }
+            }
+        }
+
+        internal void DispatchReplies(NetServerClient target, PacketManager packets, PendingDispatcher dispatcher) {
+            var recipient = new ClientUpdateManager { Transport = new CapturingTransport(_legacy) };
+            foreach (var frame in OvertakeAndDuplicate(((CapturingTransport) target.TransportClient).Frames)) {
+                Receive(recipient, packets, frame);
+            }
+            dispatcher.Drain();
+        }
+    }
+
+    private static void CheckSceneChange(bool legacy, bool host, bool split, string destination) {
+        var room = new HandoffRoom(legacy);
+        using var mover = room.Add("mover", "arena", host);
+        using var peer = room.Add("peer", "arena", !host);
+        using var resident = room.Add("resident", "occupied", true);
+        var player = room.Players[mover.Id];
+        var upload = new CapturingTransport(legacy);
+        var sender = new ClientUpdateManager { Transport = upload };
+        SetField(sender, "_localSequence", ushort.MaxValue);
+        sender.SetLeftScene("arena");
+        if (split) Flush(sender);
+        if (destination == "") {
+            sender.SetEnterSceneData("passing", new(1, 0), false, 0, 2);
+            sender.SetLeftScene("passing");
+        } else {
+            sender.SetEnterSceneData(destination, new(2, 0), true, 0, 2);
+        }
+        Flush(sender);
+
+        var context = $"UDP={legacy}, host={host}, split={split}, target='{destination}'";
+        if (split) {
+            room.Deliver(mover, upload.Frames[1]);
+            Require(player.CurrentScene == "arena" && player.IsSceneHost == host && player.RoomsEntered == 1,
+                $"The second packet bypassed the missing departure ({context}).");
+        }
+        foreach (var wire in OvertakeAndDuplicate(upload.Frames)) {
+            room.Deliver(mover, wire, () => Flush(peer.UpdateManager));
+        }
+        var expectedHost = destination == "empty";
+        Require(player.CurrentScene == destination && player.IsSceneHost == expectedHost &&
+                player.RoomsEntered == (destination == "" ? 1 : 2) &&
+                room.Players[peer.Id].IsSceneHost && room.Players[resident.Id].IsSceneHost,
+            $"Wrong handoff ({context}): scene='{player.CurrentScene}', host={player.IsSceneHost}, " +
+            $"visit={player.RoomsEntered}, peerHost={room.Players[peer.Id].IsSceneHost}.");
+
+        var dispatcher = new PendingDispatcher();
+        var handlers = new PacketManager(dispatcher);
+        var seen = new List<string>();
+        handlers.RegisterClientUpdatePacketHandler<ClientPlayerLeaveScene>(ClientUpdatePacketId.PlayerLeaveScene,
+            leave => seen.Add($"left {leave.SceneName}"));
+        handlers.RegisterClientUpdatePacketHandler<ClientPlayerEnterScene>(ClientUpdatePacketId.PlayerEnterScene,
+            entry => seen.Add($"entered {entry.SceneName}"));
+        var transfers = new List<HostTransfer>();
+        handlers.RegisterClientUpdatePacketHandler<HostTransfer>(ClientUpdatePacketId.SceneHostTransfer, transfers.Add);
+        room.DispatchReplies(peer, handlers, dispatcher);
+        Require(seen.SequenceEqual(destination == "arena" ? ["left arena", "entered arena"] : ["left arena"]) &&
+                (host ? transfers is [{ SceneName: "arena", Demote: false }] : transfers.Count == 0),
+            $"Wrong peer dispatch ({context}): {string.Join(", ", seen)}, transfers={transfers.Count}.");
+
+        var roles = new List<ClientPlayerAlreadyInScene>();
+        var responses = new PacketManager(dispatcher);
+        responses.RegisterClientUpdatePacketHandler<ClientPlayerAlreadyInScene>(ClientUpdatePacketId.PlayerAlreadyInScene,
+            roles.Add);
+        Flush(mover.UpdateManager);
+        room.DispatchReplies(mover, responses, dispatcher);
+        Require(destination == "" ? roles.Count == 0 :
+                roles.Count == 1 && roles[0].SceneName == destination && roles[0].SceneHost == expectedHost,
+            $"Wrong role for the entering player ({context}).");
+    }
+
+    private static void CheckSceneChangeAcrossLoad() {
+        var room = new HandoffRoom(true);
+        using var mover = room.Add("mover", "arena", true);
+        using var peer = room.Add("peer", "arena");
+        var player = room.Players[mover.Id];
+        var upload = new CapturingTransport(true);
+        var sender = new ClientUpdateManager { Transport = upload };
+        sender.SetLeftScene("arena");
+        sender.SetEnterSceneData("passing", new(1, 0), false, 0, 2);
+        sender.SetLeftScene("passing");
+        sender.SetEnterSceneData("next", new(2, 0), false, 0, 3);
+        Flush(sender);
+        var pending = Read<ServerUpdatePacket, ServerUpdatePacketId>(upload.Frames.Single()).Single().GetPacketData();
+        Require(pending[ServerUpdatePacketId.PlayerLeaveScene] is ServerPlayerLeaveScene { SceneName: "arena" } &&
+                pending[ServerUpdatePacketId.PlayerEnterScene] is ServerPlayerEnterScene { NewSceneName: "next", Visit: 3 },
+            "Rapid room changes must retain the first departure and last arrival.");
+
+        sender.SetLeftScene("next");
+        sender.BeginQuickEpoch(7);
+        mover.UpdateManager.BeginQuickEpoch(7);
+        player.ResetSpatialState();
+        room.Deliver(mover, upload.Frames[0]);
+        Require(player.CurrentScene == "arena" && player.IsSceneHost && !room.Players[peer.Id].IsSceneHost,
+            "The previous world handed off a room after quick-load.");
+        sender.SetEnterSceneData("restored", new(3, 0), true, 0, 4);
+        Flush(sender);
+        room.Deliver(mover, upload.Frames[^1]);
+        Require(player.CurrentScene == "restored" && player.IsSceneHost && room.Players[peer.Id].IsSceneHost,
+            "A fresh visit after quick-load did not hand off the old room.");
+    }
+
+    private static void CheckLateSceneResend(string destination) {
+        var room = new HandoffRoom(true);
+        using var mover = room.Add("mover", "arena", true);
+        using var peer = room.Add("peer", "arena");
+        using var resident = room.Add("resident", "occupied", true);
+        var player = room.Players[mover.Id];
+        var upload = new CapturingTransport(true);
+        var sender = new ClientUpdateManager { Transport = upload };
+        SetField(sender, "_localSequence", (ushort) 1);
+        var lost = new ServerUpdatePacket { Sequence = 0 };
+        if (destination != "") {
+            lost.SetSendingPacketData(ServerUpdatePacketId.PlayerLeaveScene,
+                new ServerPlayerLeaveScene { SceneName = "arena" });
+            sender.SetEnterSceneData(destination, new(3, 0), true, 0, 3);
+        } else {
+            lost.SetSendingPacketData(ServerUpdatePacketId.PlayerEnterScene, new ServerPlayerEnterScene {
+                NewSceneName = "arena", Position = new(2, 0), Visit = 2
+            });
+            sender.SetLeftScene("arena");
+        }
+        Flush(sender);
+        room.Deliver(mover, upload.Frames.Single());
+        sender.ResendReliableData(lost);
+        Flush(sender);
+        room.Deliver(mover, upload.Frames[^1]);
+        Require(player.CurrentScene == destination && player.IsSceneHost == (destination == "empty") &&
+                room.Players[peer.Id].IsSceneHost && room.Players[resident.Id].IsSceneHost,
+            $"Late UDP resend ({destination}): scene='{player.CurrentScene}', host={player.IsSceneHost}, " +
+            $"peerHost={room.Players[peer.Id].IsSceneHost}.");
+    }
+
+    private static void CheckSplitReentry() {
+        var wire = new CapturingTransport(true);
+        var server = new ServerUpdateManager { Transport = wire };
+        server.AddPlayerLeaveSceneData(1, "arena");
+        Flush(server);
+        server.AddPlayerEnterSceneData(1, "arena", new(1, 0), true, 0);
+        Flush(server);
+        var dispatcher = new PendingDispatcher();
+        var packets = new PacketManager(dispatcher);
+        var recipient = new ClientUpdateManager { Transport = new CapturingTransport(true) };
+        var seen = new List<string>();
+        packets.RegisterClientUpdatePacketHandler<ClientPlayerLeaveScene>(ClientUpdatePacketId.PlayerLeaveScene,
+            _ => seen.Add("leave"));
+        packets.RegisterClientUpdatePacketHandler<ClientPlayerEnterScene>(ClientUpdatePacketId.PlayerEnterScene,
+            _ => seen.Add("enter"));
+        foreach (var frame in OvertakeAndDuplicate(wire.Frames)) Receive(recipient, packets, frame);
+        dispatcher.Drain();
+        Require(seen.SequenceEqual(["leave", "enter"]), $"Wrong peer re-entry order: {string.Join(", ", seen)}.");
+    }
+
     private static void CheckSceneHandoff(bool permanentDeath) {
         const string room = "arena";
-        var packets = new PacketManager();
-        var network = new NetServer(packets);
-        var players = new ConcurrentDictionary<ushort, ServerPlayerData>();
-        // Install only the live packet handlers, without loading server config or opening a socket.
-        var manager = (HandoffServer) RuntimeHelpers.GetUninitializedObject(typeof(HandoffServer));
-        InitializeBossParty(manager);
-        SetField(manager, "_playerData", players);
-        SetField(manager, "_netServer", network);
-        SetField(manager, "_packetManager", packets);
-        typeof(ServerManager).GetMethod("RegisterPacketHandlers", BindingFlags.Instance | BindingFlags.NonPublic)!
-            .Invoke(manager, null);
-
-        var links = (ConcurrentDictionary<ushort, NetServerClient>) FindField(network, "_clientsById").GetValue(network)!;
-        using var departing = AddPlayer("departing", room);
-        using var firstPeer = AddPlayer("peer1", room);
-        using var secondPeer = AddPlayer("peer2", room);
-        using var elsewhere = AddPlayer("elsewhere", "bench");
-        players[departing.Id].IsSceneHost = true;
-        players[elsewhere.Id].IsSceneHost = true;
+        var session = new HandoffRoom(false);
+        var players = session.Players;
+        using var departing = session.Add("departing", room, true);
+        using var firstPeer = session.Add("peer1", room);
+        using var secondPeer = session.Add("peer2", room);
+        using var elsewhere = session.Add("elsewhere", "bench", true);
 
         var upload = new CapturingTransport(false);
         var sender = new ClientUpdateManager { Transport = upload };
@@ -94,14 +323,8 @@ internal static partial class CoopEventOrderCheck {
         }
         Flush(sender);
 
-        var ingress = departing.UpdateManager;
         foreach (var bytes in upload.Frames) {
-            foreach (var frame in Read<ServerUpdatePacket, ServerUpdatePacketId>(bytes)) {
-                ingress.OnReceivePacket<ServerUpdatePacket, ServerUpdatePacketId>(frame);
-                foreach (var ready in ingress.TakeInOrder<ServerUpdatePacket, ServerUpdatePacketId>(frame)) {
-                    packets.HandleServerUpdatePacket(departing.Id, ready, ingress.QuickEpoch);
-                }
-            }
+            session.Deliver(departing, bytes);
         }
 
         Require(players[departing.Id].DiedForGood == permanentDeath &&
@@ -117,15 +340,6 @@ internal static partial class CoopEventOrderCheck {
         CheckRole(successor, initiallyHost: false, expected: true);
         CheckRole(observer, initiallyHost: false, expected: false);
         CheckRole(elsewhere, initiallyHost: true, expected: null);
-
-        NetServerClient AddPlayer(string name, string scene) {
-            var link = new NetServerClient(new CapturingTransport(false), packets);
-            links[link.Id] = link;
-            players[link.Id] = new ServerPlayerData(link.Id, name, name, "") {
-                CurrentScene = scene, RoomsEntered = 1
-            };
-            return link;
-        }
 
         static void CheckRole(NetServerClient client, bool initiallyHost, bool? expected) {
             var authority = new SceneAuthority();

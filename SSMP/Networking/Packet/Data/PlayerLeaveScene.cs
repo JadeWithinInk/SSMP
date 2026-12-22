@@ -33,7 +33,9 @@ internal class ClientPlayerLeaveScene : GenericClientData {
 /// <summary>
 /// Packet data for the server-bound player left scene data.
 /// </summary>
-internal class ServerPlayerLeaveScene : IPacketData {
+internal class ServerPlayerLeaveScene : IOrderedStateUpdate {
+    public long OriginalOrder { get; set; }
+
     /// <inheritdoc />
     public bool IsReliable => true;
 

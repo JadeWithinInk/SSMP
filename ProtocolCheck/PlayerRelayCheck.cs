@@ -324,6 +324,10 @@ internal static class PlayerRelayCheck {
                 relay.Accepted == PlayerUpdateType.None,
             "The entry resend replaced newer movement or admitted data from the previous room.");
 
+        relay.Deliver(entry);
+        Require(relay.Player.Position?.X == 7 && relay.Player.MapPosition?.X == 8,
+            "The late numbered original of a resent entry replaced newer movement.");
+
         relay.Deliver(relay.Send(sender => {
             sender.SetEnterSceneData("C", new(9, 0), false, 2, 2);
             sender.UpdatePlayerPosition(new(0, 0), Vector2.Zero);

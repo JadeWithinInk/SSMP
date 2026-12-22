@@ -178,6 +178,13 @@ internal class ServerUpdateManager : UpdateManager<ClientUpdatePacket, ClientUpd
         }
     }
 
+    internal void ClearPendingSceneRole() {
+        lock (Lock) {
+            CurrentUpdatePacket.SendingData.Remove(ClientUpdatePacketId.PlayerAlreadyInScene);
+            CurrentUpdatePacket.SendingData.Remove(ClientUpdatePacketId.SceneHostTransfer);
+        }
+    }
+
     /// <summary>
     /// Add player leave scene data to the current packet.
     /// </summary>

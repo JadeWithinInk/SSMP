@@ -338,6 +338,10 @@ internal abstract partial class ServerManager {
             return;
         }
 
+        if (playerData.CurrentScene.Length != 0 && playerData.AcceptDeparture(playerEnterScene.OriginalOrder)) {
+            HandlePlayerLeaveScene(id, false);
+        }
+
         PlayerUpdateType superseded;
         lock (_bossParty) {
             if (!playerData.EnterScene(playerEnterScene, out superseded)) {
@@ -442,7 +446,10 @@ internal abstract partial class ServerManager {
             return;
         }
 
-        HandlePlayerLeaveScene(id, false, false, playerLeaveScene.SceneName);
+        if (playerData.AcceptDeparture(playerLeaveScene.OriginalOrder) &&
+            SceneOf(playerData.CurrentScene) == playerLeaveScene.SceneName) {
+            HandlePlayerLeaveScene(id, false);
+        }
     }
 
     /// <summary>
@@ -556,35 +563,25 @@ internal abstract partial class ServerManager {
     /// <param name="id">The ID of the player that left the scene.</param>
     /// <param name="disconnected">Whether the player disconnected from the server.</param>
     /// <param name="timeout">Whether the disconnect was due to connection timeout.</param>
-    /// <param name="sceneName">The name of the scene that the player left (if known from a received packet), or null
-    /// if no such name is known.</param>
-    private void HandlePlayerLeaveScene(ushort id, bool disconnected, bool timeout = false, string? sceneName = null) {
+    private void HandlePlayerLeaveScene(ushort id, bool disconnected, bool timeout = false) {
         if (!_playerData.TryGetValue(id, out var playerData)) {
             Logger.Warn($"Handling player leave scene (dc: {disconnected}) for ID {id}, but player is not in mapping");
             return;
         }
 
-        sceneName ??= playerData.CurrentScene;
-
-        if (!disconnected && sceneName.Length == 0) {
+        var room = playerData.CurrentScene;
+        if (!disconnected && room.Length == 0) {
             Logger.Warn($"Handling player leave scene for ID {id}, but there was no last scene registered");
             return;
         }
 
-        Logger.Info($"Handling player leave scene (dc: {disconnected}) for ID {id}, left scene: {sceneName}");
+        Logger.Info($"Handling player leave scene (dc: {disconnected}) for ID {id}, left scene: {room}");
 
-        // A player who died for good in a room that is over leaves it as it is kept for them (EndRoom)
-        var room = playerData.CurrentScene.StartsWith(sceneName + EndedRoomMark, StringComparison.Ordinal)
-            ? playerData.CurrentScene
-            : sceneName;
-
-        // If the current scene of the player is the one being left, we can set it to an empty string
-        // It can happen that enter scene data arrives earlier than the leave scene packet, in which case this will
-        // not be true, and we don't want to set the current scene (which is now already something else) to empty
-        if (playerData.CurrentScene == room) {
-            playerData.CurrentScene = "";
-            SendPlayerRoom(id, "");
+        if (!disconnected) {
+            _netServer.GetUpdateManagerForClient(id)?.ClearPendingSceneRole();
         }
+        playerData.CurrentScene = "";
+        SendPlayerRoom(id, "");
 
         var username = playerData.Username;
 

@@ -7,13 +7,14 @@ namespace SSMP.Game.Server;
 
 internal class ServerPlayerData {
     private long _entryOrder = long.MinValue;
+    private long _departureOrder = long.MinValue;
     private long _positionOrder = long.MinValue;
     private long _scaleOrder = long.MinValue;
     private long _mapPositionOrder = long.MinValue;
     private long _mapIconOrder = long.MinValue;
 
     internal void ResetSpatialState() {
-        _entryOrder = _positionOrder = _scaleOrder = _mapPositionOrder = _mapIconOrder = long.MinValue;
+        _entryOrder = _departureOrder = _positionOrder = _scaleOrder = _mapPositionOrder = _mapIconOrder = long.MinValue;
         Position = MapPosition = null;
         Scale = false;
     }
@@ -21,7 +22,7 @@ internal class ServerPlayerData {
     internal bool EnterScene(ServerPlayerEnterScene entry, out PlayerUpdateType superseded) {
         superseded = PlayerUpdateType.None;
         var order = entry.OriginalOrder;
-        if (order <= _entryOrder) return false;
+        if (order <= _entryOrder || order < _departureOrder) return false;
         _entryOrder = order;
         RoomsEntered = entry.Visit;
         CurrentScene = entry.NewSceneName;
@@ -41,6 +42,12 @@ internal class ServerPlayerData {
         }
         AnimationId = entry.AnimationClipId;
         DiedForGood = Down = false;
+        return true;
+    }
+
+    internal bool AcceptDeparture(long order) {
+        if (order <= _entryOrder || order <= _departureOrder) return false;
+        _departureOrder = order;
         return true;
     }
 
