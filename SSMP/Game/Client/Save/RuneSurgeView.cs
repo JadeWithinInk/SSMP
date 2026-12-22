@@ -1,4 +1,6 @@
 using System.Collections.Generic;
+using HutongGames.PlayMaker.Actions;
+using SSMP.Util;
 using UnityEngine;
 using static UnityEngine.Mathf;
 
@@ -25,8 +27,29 @@ internal sealed partial class SilkComboView {
             _rune.Draw(pose);
             Finish();
             _rune.Visibility.ApplyRuneSurge(caster, pose);
+            if (_sounded != true && pose.Age >= RuneSurge.Vent) {
+                _sounded = true;
+                if (pose.Age - RuneSurge.Vent < 8f) PlayRuneWave(pose.Centre);
+            }
         } catch (System.Exception error) {
             Fail(error);
+        }
+    }
+
+    private static void PlayRuneWave(Vector2 centre) {
+        try {
+            var hero = HeroController.SilentInstance;
+            if (hero == null || hero.silkSpecialFSM == null ||
+                hero.silkSpecialFSM.GetStateOrNull("Initial Silk Cost") is not { } state) return;
+            foreach (var action in state.Actions) {
+                if (action is not PlayAudioEvent sound || sound.audioClip.Value is not AudioClip clip || clip == null)
+                    continue;
+                new AudioEvent { Clip = clip, PitchMin = 1.18f, PitchMax = 1.18f, Volume = .35f }
+                    .SpawnAndPlayOneShot(centre);
+                return;
+            }
+        } catch (System.Exception error) {
+            SSMP.Logging.Logger.Warn($"Rune wave sound unavailable: {error.Message}");
         }
     }
 
