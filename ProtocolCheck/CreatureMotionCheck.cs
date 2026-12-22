@@ -70,6 +70,12 @@ internal static class CreatureMotionCheck {
             "Keep the destination and the next wind-up.");
         Require(CreatureMotion.SupersededTravel([(1, charge), (2, end)], 1, charge, 3f, _ => true).Count == 0,
             "Movement cannot be confirmed by another sender.");
+        var earlier = charge.Copy();
+        earlier.PlayerId = 2;
+        var following = end.Copy();
+        following.PlayerId = 1;
+        Require(Skipped([earlier, following]).Count == 0,
+            "The last sender cannot confirm a previous host's movement during catch replay.");
         CheckCatchReplay();
         CheckFlight();
         CheckBayAttacks();
@@ -213,9 +219,11 @@ internal static class CreatureMotionCheck {
             ("Charge Break", "Charge"), ("Charge", "Charge Strike"), ("Charge Strike", "Combo Strike Finisher"),
             ("Combo Strike Finisher", "Pose"), ("Pose", "Idle")
         ];
-        Require(CreatureMotion.ReplayStart(queued, played, name => name == "Charge") == 0,
+        var source = new production::SSMP.Game.Client.ClientPlayerData { Id = 1, Username = "source" };
+        Require(CreatureMotion.ReplayStart(queued.Select(step => (source, step)).ToList(), played, name => name == "Charge") == 0,
             "The previous charge must not consume the crossup.");
-        Require(CreatureMotion.ReplayStart([reversal, reversal.Copy()], [("Crossup Antic", "Charge")], _ => true) == 1,
+        Require(CreatureMotion.ReplayStart([(source, reversal), (source, reversal.Copy())],
+            [("Crossup Antic", "Charge")], _ => true) == 1,
             "Each local entrance can only consume one occurrence.");
         Require(CreatureStepOrder.FindLocalStep(played, "Charge", x => x.State, _ => true, _ => true,
             x => CreatureMotion.SameEntrance(x.From, reversal)) == -1,

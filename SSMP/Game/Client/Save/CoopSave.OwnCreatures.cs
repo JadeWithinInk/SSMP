@@ -900,7 +900,7 @@ internal partial class CoopSave {
         // fast as it went before it was sent on its way: the shield that a boss throws flew off the way of its last
         // flight, and the boss, which comes out where the shield is, 16.4 from where it came out there (the user's log
         // of 11-29, 20:44:12.880)
-        if (self.LastTransition == null && self.ActiveState == toState) {
+        if (StartsOwnMachine(self, toState)) {
             _statesBehind.Remove(self);
             SharedDice.RollByName(creature, OwnCreatures.RollName(creature));
             EnterOwnState(orig, self, toState);

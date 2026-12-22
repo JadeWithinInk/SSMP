@@ -16,6 +16,7 @@ namespace ProtocolCheck {
                 CheckDelayedSilkLook();
                 CheckDepartedTarget();
                 CheckFinished();
+                CheckRestart();
             } finally {
                 OwnCreatures.SceneRole = oldRole;
             }
@@ -192,6 +193,25 @@ namespace ProtocolCheck {
             Expect(calls == 1 && save.HeldCount == 0, "A resumed FSM must re-evaluate its original wait once.");
         }
 
+        private static void CheckRestart() {
+            foreach (var (switching, newWait) in new[] { (true, false), (false, false), (true, true) }) {
+                var save = new CoopSave(1);
+                var fsm = Machine("restart").Fsm;
+                var entries = 0;
+                fsm.Reenter = _ => entries++;
+                save.HoldForHost(fsm);
+                fsm.IsSwitchingState = switching;
+                Expect(save.EnterStart(fsm), "An entry with no transition should use the original start branch.");
+                entries++;
+                if (newWait) save.HoldForHost(fsm);
+                fsm.IsSwitchingState = false;
+                save.OnBecomeSceneHost();
+                save.ResumeHolds(true);
+                Expect(entries == (switching && !newWait ? 1 : 2),
+                    $"Same-state restart: switching={switching}, new wait={newWait}, entries={entries}.");
+            }
+        }
+
         private static void Expect(bool condition, string failure) {
             if (!condition) throw new InvalidOperationException(failure);
         }
@@ -267,6 +287,7 @@ namespace SSMP.Game.Client.Save {
         private void KeepOut(Fsm fsm, FsmState state) => _keptOut.Add(fsm, state);
 
         internal void HoldForHost(Fsm fsm) => _heldOwnSteps[fsm] = fsm.ActiveStateName;
+        internal bool EnterStart(Fsm fsm) => StartsOwnMachine(fsm, fsm.ActiveState!);
         internal int HeldCount => _heldOwnSteps.Count;
         internal void ResumeHolds(bool? host, bool connected = true) {
             OwnCreatures.SceneRole = () => host;

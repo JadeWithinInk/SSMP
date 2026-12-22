@@ -1072,9 +1072,7 @@ internal partial class CoopSave {
             return false;
         }
 
-        leap.Latest = update;
-        leap.Host = player;
-        leap.Steps.Add(update);
+        leap.Steps.Add((player, update));
         Logger.Info(
             $"[Own creatures] '{leap.Place}' went to '{update.StateName}' of '{fsm.Name}' in {player.Username}'s " +
             $"game, which waits until its {leap.What} is through here"
@@ -1150,11 +1148,11 @@ internal partial class CoopSave {
                 var left = leap.Steps.GetRange(past, leap.Steps.Count - past);
                 Logger.Info(
                     $"[Own creatures] '{leap.Place}' is through its {leap.What} here, and goes in this frame through " +
-                    $"the {left.Count} of the {leap.Steps.Count} step(s) of {host.Username}'s game that came " +
+                    $"the {left.Count} of the {leap.Steps.Count} step(s) that came " +
                     "meanwhile after the last into a state that it went through here, to the latest: " +
-                    string.Join(", ", left.Select(each => $"'{each.StateName}'"))
+                    string.Join(", ", left.Select(each => $"{each.Player.Id}:'{each.Step.StateName}'"))
                 );
-                GoThroughInAFrame(pair.Key, host, left);
+                GoThroughInAFrame(pair.Key, left);
             }
 
             if (generation == _creatureReplayGeneration && pair.Key.GameObject != null) {
@@ -1173,17 +1171,15 @@ internal partial class CoopSave {
     /// the scene host's next dive, past the states that turn her round, stop her rings and aim her dive (the user's log
     /// of 12-01, 20:35:35.234).
     /// </summary>
-    private void GoThroughInAFrame(Fsm fsm, ClientPlayerData host, List<CoopSaveUpdate> steps) {
+    private void GoThroughInAFrame(Fsm fsm, List<(ClientPlayerData Player, CoopSaveUpdate Step)> steps) {
         _keptOwnSteps.TryGetValue(fsm, out var kept);
-        var pending = steps.Select(step => (host.Id, step));
-        if (kept != null) {
-            pending = kept.Select(each => (each.Player.Id, each.Step)).Concat(pending);
-        }
-        var skipped = CompletedTravel(fsm, pending, host.Id, steps[0], (kept?.Count ?? 0) + steps.Count, "leap");
+        var arrivals = steps.Select(each => (each.Player.Id, each.Step)).ToList();
+        var pending = kept == null ? arrivals : kept.Select(each => (each.Player.Id, each.Step)).Concat(arrivals);
+        var skipped = CompletedTravel(fsm, pending, steps[0].Player.Id, steps[0].Step, (kept?.Count ?? 0) + steps.Count, "leap");
         var previousWarning = _audibleWindUp;
-        var canPlay = WindUpGuard(fsm, steps.Select(step => (host.Id, step)).ToList(), skipped);
+        var canPlay = WindUpGuard(fsm, arrivals, skipped);
         var lastOf = new Dictionary<(string, string, bool), CoopSaveUpdate>();
-        foreach (var step in steps) {
+        foreach (var (_, step) in steps) {
             lastOf[(step.ObjectPath, step.FsmName, step.PartCount == OwnPickPart)] = step;
         }
 
@@ -1198,7 +1194,7 @@ internal partial class CoopSave {
                 TakeKeptSteps(fsm, skipped: skipped);
             }
 
-            foreach (var step in steps) {
+            foreach (var (host, step) in steps) {
                 if (generation != _creatureReplayGeneration) {
                     break;
                 }
@@ -1634,13 +1630,13 @@ internal partial class CoopSave {
         /// The latest step of the scene host's creature that came meanwhile, which the creature here goes on from once
         /// it is through.
         /// </summary>
-        public CoopSaveUpdate? Latest;
+        public CoopSaveUpdate? Latest => Steps.Count == 0 ? null : Steps[^1].Step;
 
         /// <summary>
         /// The steps of the scene host's creature that came meanwhile, as they came, which the creature here goes
         /// through in a frame to the latest once it is through (see UpdateOwnLeaps).
         /// </summary>
-        public readonly List<CoopSaveUpdate> Steps = [];
+        public readonly List<(ClientPlayerData Player, CoopSaveUpdate Step)> Steps = [];
 
         /// <summary>
         /// Ordered entrances distinguish successive attacks that share the same destination state.
@@ -1650,6 +1646,6 @@ internal partial class CoopSave {
         /// <summary>
         /// The game that the step came from.
         /// </summary>
-        public ClientPlayerData? Host;
+        public ClientPlayerData? Host => Steps.Count == 0 ? null : Steps[^1].Player;
     }
 }

@@ -62,13 +62,13 @@ internal static class CreatureMotion {
         string.IsNullOrEmpty(from) || step.PartnerKey.Length == 0 || step.PartnerKey == from;
 
     internal static int ReplayStart(
-        IReadOnlyList<CoopSaveUpdate> steps, IReadOnlyList<(string? From, string State)> played,
+        IReadOnlyList<(ClientPlayerData Player, CoopSaveUpdate Step)> steps, IReadOnlyList<(string? From, string State)> played,
         Predicate<string> isAttack
     ) {
         var past = 0;
         var next = 0;
         for (var i = 0; i < steps.Count && next < played.Count; i++) {
-            var step = steps[i];
+            var step = steps[i].Step;
             for (var j = next; j < played.Count; j++) {
                 var local = played[j];
                 if (local.State != step.StateName ||
@@ -133,7 +133,8 @@ internal static class CreatureMotion {
         var skipped = new HashSet<CoopSaveUpdate>();
         var pending = new List<CoopSaveUpdate>();
         foreach (var (sender, step) in steps) {
-            if (sender != host || step.Kind != CoopSaveUpdateKind.OwnCreature || step.Scene != first.Scene ||
+            if (sender != host || step.PlayerId != first.PlayerId ||
+                step.Kind != CoopSaveUpdateKind.OwnCreature || step.Scene != first.Scene ||
                 step.ObjectPath != first.ObjectPath || step.FsmName != first.FsmName ||
                 step.PartCount != 0 || step.Sequence != 0 || step.Key != 0 || step.Names.Count != 0 ||
                 step.Values.Count != 10 || step.PartnerKey.Length == 0 || step.PartnerKey == step.StateName) {

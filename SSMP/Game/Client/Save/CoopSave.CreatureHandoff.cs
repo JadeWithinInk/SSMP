@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using HutongGames.PlayMaker;
 using SSMP.Game.Client.Entity;
 using SSMP.Networking.Packet.Data;
 using SSMP.Util;
@@ -9,6 +10,12 @@ namespace SSMP.Game.Client.Save;
 using Fsm = HutongGames.PlayMaker.Fsm;
 
 internal partial class CoopSave {
+    private bool StartsOwnMachine(Fsm fsm, FsmState state) {
+        if (fsm.LastTransition != null || fsm.ActiveState != state) return false;
+        if (fsm.IsSwitchingState) _heldOwnSteps.Remove(fsm);
+        return true;
+    }
+
     /// <summary>
     /// The state machines of creatures that every game runs by itself that wait here for a step of the scene host's,
     /// with the state each waits in (see OnOwnCreatureStep).

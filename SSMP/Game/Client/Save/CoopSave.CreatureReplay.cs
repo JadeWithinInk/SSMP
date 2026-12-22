@@ -171,8 +171,6 @@ internal partial class CoopSave {
         _cameInFrame.Clear();
         foreach (var leap in _ownLeaps.Values) {
             leap.Steps.Clear();
-            leap.Latest = null;
-            leap.Host = null;
         }
 
         _creatureRecovery.Clear();
