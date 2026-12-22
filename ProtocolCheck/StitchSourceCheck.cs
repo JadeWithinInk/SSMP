@@ -11,6 +11,7 @@ internal static class StitchSourceCheck {
         var previousHero = HeroController.instance;
         var previousEvent = Fsm.EventData;
         var time = Time.unscaledTime;
+        var roomFreezes = GameManager.instance.RoomFreezes;
         var failures = new List<string>();
         var hits = new CoopHits();
         try {
@@ -19,13 +20,15 @@ internal static class StitchSourceCheck {
                          "collision", "direct", "direct-v2", "salt bomb", "projectile", "fireball", "thrown", "body",
                          "terrain", "dead", "disabled", "remote", "replay", "other blow", "assist", "other skill",
                          "other state", "other event", "stale state", "stale action", "delayed", "cancel", "exception",
-                         "other fighter", "detached", "offline", "nested"
+                         "wrong action", "detached", "offline", "nested", "prawn", "nested blast", "other template",
+                         "other layer", "nonzero", "no owner"
                      }) Check(mode);
         } finally {
             hits.PrepareStitch();
             HeroController.instance = previousHero;
             Fsm.EventData = previousEvent;
             Time.unscaledTime = time;
+            GameManager.instance.RoomFreezes = roomFreezes;
         }
         if (failures.Count > 0) throw new InvalidOperationException(string.Join(Environment.NewLine, failures));
         Console.WriteLine("Stitch sources passed: native collision, both event senders, guard filters and cleanup.");
@@ -44,7 +47,12 @@ internal static class StitchSourceCheck {
             var blade = mode == "body" ? crab.gameObject : new GameObject { TestName = "Slash Hit", CreatureOwner = crab.gameObject };
             if (mode != "body") blade.transform.parent = crab.gameObject.transform;
             var attack = blade.DamageSource = new DamageHero { gameObject = blade, damageDealt = 0 };
-            var sender = blade.AddMachine("hornet_multi_wounder").Fsm;
+            var sender = blade.AddMachine(mode == "other template" ? "Trap" : "hornet_multi_wounder").Fsm;
+            blade.layer = (int) PhysLayers.ENEMY_ATTACK;
+            if (mode is "prawn" or "nested blast" or "other template" or "other layer" or "nonzero" or "no owner") {
+                attack.canClashTink = false;
+                blade.layer = (int) PhysLayers.ENEMIES;
+            }
             FsmStateAction send = mode == "direct-v2" ? new SendEventByNameV2() : new SendEventByName();
             var contact = new FsmState("Cross Stitch Parry", send);
             send.Fsm = sender;
@@ -68,13 +76,21 @@ internal static class StitchSourceCheck {
                 case "stale state": sender.ActiveState = new FsmState("Idle"); break;
                 case "stale action": send.Fsm = skill; break;
                 case "delayed": ((SendEventByName) send).delay.Value = .1f; break;
-                case "other fighter": ((SendEventByName) send).sendEvent = new("DAMAGE"); break;
+                case "wrong action": ((SendEventByName) send).sendEvent = new("DAMAGE"); break;
+                case "nested blast":
+                    blade.transform.parent = new GameObject().transform;
+                    blade.transform.parent.parent = crab.transform;
+                    break;
+                case "other layer": blade.layer = (int) PhysLayers.ENEMY_ATTACK; break;
+                case "nonzero": attack.damageDealt = 1; break;
+                case "no owner": blade.transform.parent = null; break;
                 case "detached": blade.transform.parent = null; break;
             }
             var reported = new List<DamageHero>();
             hits.SuccessfulStitch = reported.Add;
             var played = 0;
             var matching = mode is "collision" or "direct" or "direct-v2" or "nested";
+            var freezesEnemy = matching || mode == "prawn";
             var interrupted = new InvalidOperationException("Native switch failed.");
             void Enter() => hits.SwitchStitch(skill, strike, (fsm, state) => {
                 played++;
@@ -88,7 +104,7 @@ internal static class StitchSourceCheck {
                 fsm.ActiveState = state;
                 Fsm.EventData = new FsmEventData();
                 var freeze = hits.FreezeStitch();
-                if (freeze.Owner != (matching ? crab.gameObject : null) || !freeze.Half || freeze.Id == 0) {
+                if (freeze.Owner != (freezesEnemy ? crab.gameObject : null) || !freeze.Half || freeze.Id == 0) {
                     failures.Add($"{mode}: wrong melee owner or timing during the local freeze.");
                 }
             });
@@ -101,19 +117,23 @@ internal static class StitchSourceCheck {
             if (played != 1 || (matching ? !reported.SequenceEqual([attack]) : reported.Count != 0) || !hits.Restored) {
                 failures.Add($"{mode}: plays={played} reports={reported.Count} restored={hits.Restored}.");
             }
-            if (matching && hits.Freezes.TryDequeue(out var packet)) CheckReceiver(packet, crab.gameObject.name);
-            else if (matching || hits.Freezes.Count != 0) failures.Add($"{mode}: unexpected freeze count.");
+            if (freezesEnemy && hits.Freezes.TryDequeue(out var packet)) CheckReceiver(packet, crab.gameObject.name);
+            else if (freezesEnemy || hits.Freezes.Count != 0) failures.Add($"{mode}: unexpected freeze count.");
             hits.Freezes.Clear();
         }
 
         void CheckReceiver(CoopHitUpdate packet, string path) {
-            if (packet is not { Kind: CoopHitKind.Freeze, Took: 150, Tag: "1:Slash", Hit.Length: 12 } ||
+            if (packet is not { Kind: CoopHitKind.Freeze, Index: 4, Responder: "creature-hitstop",
+                Took: 150, Tag: "1:Slash", Hit.Length: 12 } ||
                 packet.Path != path || packet.Strike == 0 || hits.Freezes.Count != 0) {
                 failures.Add("Wrong monster, timing or packet count for a parry.");
                 return;
             }
             var start = Time.unscaledTime;
-            foreach (var scenario in new[] { "normal", "late", "another move", "other phase", "tween", "dead", "cancel" }) {
+            foreach (var scenario in new[] {
+                         "normal", "late", "another move", "other phase", "tween", "dead", "cancel", "wrong room",
+                         "invalid type", "disabled", "room freeze"
+                     }) {
                 var peer = new CoopHits();
                 var health = new HealthManager { hp = 65, hasStarted = true, isDead = scenario == "dead" };
                 var actor = peer.PeerCreature = health.gameObject;
@@ -123,8 +143,16 @@ internal static class StitchSourceCheck {
                 control.ActiveState = new FsmState(scenario == "another move" ? "Idle" : "Slash") { RealStartTime = 9.6f };
                 var copy = packet.Copy();
                 if (scenario == "other phase") copy.Sets++;
+                if (scenario == "wrong room") copy.Scene = "other";
+                if (scenario == "invalid type") copy.Index = byte.MaxValue;
+                if (scenario is "disabled" or "room freeze") peer.LocalHitstop = false;
+                if (scenario == "room freeze") copy.Responder = "parry";
+                var before = GameManager.instance.RoomFreezes;
                 Time.unscaledTime = start + (scenario == "late" ? .16f : .05f);
                 peer.ReceiveFreeze(copy);
+                if (GameManager.instance.RoomFreezes - before != (scenario == "room freeze" ? 1 : 0)) {
+                    failures.Add($"Unexpected room freeze: {scenario}.");
+                }
                 peer.ApplyFreezes();
                 var active = scenario is "normal" or "cancel";
                 if (actor.Frozen != active) failures.Add($"Wrong peer pause: {scenario}.");

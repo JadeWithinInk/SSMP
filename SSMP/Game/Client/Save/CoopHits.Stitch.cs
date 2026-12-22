@@ -22,13 +22,14 @@ internal partial class CoopHits {
         }
 
         var previous = _parryAttack;
+        var guard = source.canClashTink;
         _parryAttack = source.gameObject;
         try {
             SwitchDuringHit(orig, self, toState);
         } finally {
             _parryAttack = previous;
         }
-        if (self.ActiveState == toState && source != null) SuccessfulStitch?.Invoke(source);
+        if (guard && self.ActiveState == toState && source != null) SuccessfulStitch?.Invoke(source);
     }
 
     private DamageHero? DirectStitchSource(Fsm skill, FsmState clash) {
@@ -43,8 +44,12 @@ internal partial class CoopHits {
                 SendEventByNameV2 { sendEvent.Value: "PARRIED", delay.Value: < .001f })) return null;
 
         var attack = sender.GameObject;
-        return attack != null && attack.TryGetComponent<DamageHero>(out var source) && CoopSave.MeleeEnemy(source) != null
-            ? source : null;
+        if (attack == null || !attack.TryGetComponent<DamageHero>(out var source) ||
+            CoopSave.AttachedEnemy(source) is not { } enemy) return null;
+        if (source.canClashTink) return source;
+        return sender.Name == "hornet_multi_wounder" && state.Name == "Cross Stitch Parry" &&
+               attack.layer == (int) PhysLayers.ENEMIES && source.damageDealt == 0 &&
+               attack.transform.parent == enemy.transform ? source : null;
     }
 
     private bool TrySendStitch(Action<PlayMakerFSM, string> orig, PlayMakerFSM self, string eventName) {

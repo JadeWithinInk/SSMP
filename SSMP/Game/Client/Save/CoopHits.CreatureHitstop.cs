@@ -8,6 +8,7 @@ using SSMP.Networking.Packet.Data;
 using UnityEngine;
 using UnityEngine.SceneManagement;
 using Diag = SSMP.Logging.Diag;
+using Logger = SSMP.Logging.Logger;
 
 namespace SSMP.Game.Client.Save;
 
@@ -73,6 +74,36 @@ internal partial class CoopHits {
         public readonly float Started = control.Fsm.ActiveState!.RealStartTime;
         public float Until = until;
         public Still? Still;
+    }
+
+    /// <summary>
+    /// Stands this game still for a clash or a parry of the player of another member in this room as their game stood
+    /// still for it (see <see cref="TellFreeze"/>), from when the word comes, for as long as there.
+    /// </summary>
+    private void FreezeAsTold(CoopHitUpdate update) {
+        var type = (FreezeMomentTypes) update.Index;
+        if (update.Scene != SceneManager.GetActiveScene().name || !Enum.IsDefined(typeof(FreezeMomentTypes), type)) {
+            return;
+        }
+
+        if (update.Responder == CreatureMoment) {
+            if (_localClashHitstop()) {
+                ReceiveCreatureHitstop(update);
+            }
+            return;
+        }
+
+        if (_localClashHitstop()) {
+            Diag.Log($"freeze from player {update.PlayerId}'s {update.Responder} left out: {type}");
+            return;
+        }
+
+        Logger.Info(
+            $"[Strikes] {update.Scene}: the {update.Responder} of player {update.PlayerId} stands this game still " +
+            $"too ({type})"
+        );
+        Diag.Log($"freeze from player {update.PlayerId}'s {update.Responder}: {type} hero='{Diag.HeroClip()}'");
+        global::GameManager.instance.FreezeMoment(type, null);
     }
 
     private void ReceiveCreatureHitstop(CoopHitUpdate update) {

@@ -21,9 +21,9 @@ namespace UnityEngine.SceneManagement {
 }
 
 namespace GlobalEnums {
-    internal enum FreezeMomentTypes { BossStun }
-    internal enum PhysLayers { PROJECTILES = 14 }
-    internal enum HazardType { ENEMY, SPIKES }
+    internal enum FreezeMomentTypes { BossStun = 4 }
+    internal enum PhysLayers { ENEMIES = 11, PROJECTILES = 12, ENEMY_ATTACK = 22 }
+    internal enum HazardType { ENEMY = 1, SPIKES = 2 }
 }
 
 internal sealed class FireballProjectile;
@@ -81,7 +81,9 @@ namespace SSMP.Game.Client.Save {
             internal float? ClashClockOffset(ushort player, uint run) => run == RunId ? 0f : null;
         }
         private readonly TestClashClock _attackCheck = new();
-        private bool KeepsClashLocal => HasMembers;
+        internal bool LocalHitstop { get; set; } = true;
+        private bool _localClashHitstop() => LocalHitstop;
+        private bool KeepsClashLocal => LocalHitstop && HasMembers;
         internal readonly Queue<CoopHitUpdate> Freezes = new();
         internal GameObject? PeerCreature;
         private GameObject? FindPlace(CoopHitUpdate hit) => PeerCreature?.name == hit.Path ? PeerCreature : null;
@@ -100,7 +102,7 @@ namespace SSMP.Game.Client.Save {
             Freezes.Enqueue(received);
             return true;
         }
-        internal void ReceiveFreeze(CoopHitUpdate hit) => ReceiveCreatureHitstop(hit);
+        internal void ReceiveFreeze(CoopHitUpdate hit) => FreezeAsTold(hit);
         internal void ApplyFreezes() => UpdateCreatureHitstops();
         internal void LeaveAttack(Fsm fsm) => ReleaseBeforeCreatureStep(fsm);
         internal float? HoldUntil(GameObject actor) => _clashHolds.GetValueOrDefault(actor)?.Until;
