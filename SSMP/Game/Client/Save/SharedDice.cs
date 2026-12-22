@@ -581,16 +581,22 @@ internal static partial class SharedDice {
         var matched = matchedEntry ? OwnRollersOf(fsm) : null;
         List<int>? sinceEntry = null;
         int? skipped = null;
-        if (update.WishValues.Count > 0 && (restored != null || fsm.ActiveStateName == update.StateName) &&
+        if ((restored != null || fsm.ActiveStateName == update.StateName) &&
             fsm.GetState(update.StateName) is { } state &&
-            Entity.TimeLimit.RandomSlot(fsm.Name, state, restored) is >= 0 and var slot) {
-            (named.LimitEntries ??= [])[state] = update.Amounts;
+            Entity.TimeLimit.RestoreEntry(fsm.Name, state, restored, update.Amounts, ref named.LimitEntries)
+                is >= 0 and var slot) {
             sinceEntry = update.WishValues;
             if (restored != null) {
                 skipped = Identify(WithoutClone(gameObject.name), MachineKeys.Of(fsm.FsmComponent), state.Name, slot);
             }
         }
         FsmRollCounts.RestoreSnapshot(named.Times, OthersRollers(fsm), matched, update.Amounts, sinceEntry, skipped);
+    }
+
+    public static void ForgetLimitEntry(HutongGames.PlayMaker.Fsm fsm, FsmState state) {
+        if (NamedRollers.TryGetValue(fsm.GameObject, out var named)) {
+            named.LimitEntries?.Remove(state);
+        }
     }
 
     private static void OnRandomLimitEnter(Action<FsmStateAction> orig, FsmStateAction self) {
@@ -605,7 +611,9 @@ internal static partial class SharedDice {
         var owner = machine.gameObject;
         RollByName(owner, Entity.OwnCreatures.RollName(owner));
         var named = NamedRollers[owner];
-        (named.LimitEntries ??= [])[state] = FsmRollCounts.Encode(named.Times);
+        (named.LimitEntries ??= [])[state] = new Entity.TimeLimit.RollEntry(
+            FsmRollCounts.Encode(named.Times), FromSnapshot: false
+        );
         RollNamed(orig, self, machine, named);
     }
 
@@ -613,8 +621,9 @@ internal static partial class SharedDice {
     /// Replaying a state uses its entry-time rolls. Passive machines need their current counts instead.
     /// </summary>
     public static List<int> WithOwnFrom(HutongGames.PlayMaker.Fsm fsm, List<int>? own, List<int> rest) {
-        if (own == null && fsm.ActiveState is { } state && NamedRollers.TryGetValue(fsm.GameObject, out var named)) {
-            named.LimitEntries?.TryGetValue(state, out own);
+        if (fsm.ActiveState is { } state && NamedRollers.TryGetValue(fsm.GameObject, out var named) &&
+            named.LimitEntries?.TryGetValue(state, out var entry) == true) {
+            own = entry.ForSnapshot(own);
         }
         return own != null && OwnRollersOf(fsm) is { } rollers ? FsmRollCounts.AtStateEntry(rollers, own, rest) : rest;
     }
@@ -1491,7 +1500,7 @@ internal static partial class SharedDice {
         /// </summary>
         public Dictionary<int, int> Times { get; } = new();
 
-        public Dictionary<FsmState, List<int>>? LimitEntries;
+        public Dictionary<FsmState, Entity.TimeLimit.RollEntry>? LimitEntries;
 
         /// <summary>
         /// How many songs it began (see <see cref="RollForSong"/>).

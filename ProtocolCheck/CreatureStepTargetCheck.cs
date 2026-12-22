@@ -240,10 +240,41 @@ internal static class CreatureStepTargetCheck {
                 "Staying in Run Back must restore both draws once, even without a local step.");
         }
         var promoted = FsmRollCounts.Encode(guest);
-        var relayed = FsmRollCounts.AtStateEntry(attack, incoming.Amounts, promoted);
-        Expect(SharedDice.CountsAhead(promoted, relayed).SequenceEqual(incoming.WishValues) &&
-               FsmRollCounts.Decode(relayed)[sibling] == 7,
-            "A new scene host must be able to relay the original entry with current sibling counts.");
+        var failures = new List<string>();
+        foreach (var (cooldown, waits) in new[] { (4, 6), (1, 2) }) {
+            var local = FsmRollCounts.Encode(new() { [timer] = cooldown, [pause] = waits });
+            Expect(!FsmRollCounts.SameOwned(attack, local, incoming.Amounts), "Expected a different local occurrence.");
+            Dictionary<FsmState, TimeLimit.RollEntry>? entries = new() { [state] = new(local, FromSnapshot: false) };
+            Expect(TimeLimit.RestoreEntry("Attack", state, null, incoming.Amounts, ref entries) == 2,
+                "Staying in a different occurrence must adopt the host's entry.");
+            var relayed = FsmRollCounts.AtStateEntry(attack, entries![state].ForSnapshot(local), promoted);
+            var changes = SharedDice.CountsAhead(promoted, relayed);
+            var watching = new Dictionary<int, int> { [sibling] = 11 };
+            FsmRollCounts.RestoreSnapshot(watching, [sibling], null, relayed, changes);
+            if (watching[timer] != 3 || watching[pause] != 5) {
+                failures.Add($"local {cooldown}/{waits} -> staying {watching[timer]}/{watching[pause]}");
+            }
+            FsmRollCounts.RestoreSnapshot(watching, [sibling], null, relayed, changes, timer);
+            int waitSeed;
+            using (TimeLimit.BeforeEntry(state, limits)) {
+                Expect(!set.Enabled && wait.Enabled, "Only WaitRandom replays on forced entry.");
+                waitSeed = Draw(watching, pause);
+            }
+            if (!changes.SequenceEqual(incoming.WishValues) || !FsmRollCounts.SameOwned(attack, relayed, entry) ||
+                watching[timer] != 3 || watching[pause] != 5 || waitSeed != hostWait ||
+                FsmRollCounts.Decode(relayed)[sibling] != 7 || watching[sibling] != 11) {
+                failures.Add($"local {cooldown}/{waits} -> observer {watching[timer]}/{watching[pause]}");
+            }
+            Expect(TimeLimit.RestoreEntry("Attack", state, new HashSet<string>(), incoming.Amounts, ref entries) == -1 &&
+                   entries?.ContainsKey(state) == false, "An unrestored limit must not reuse the previous entry.");
+            Expect(TimeLimit.RestoreEntry("Attack", state, limits, [], ref entries) == 2 &&
+                   entries![state].ForSnapshot(local).Count == 0,
+                "A fresh entry can have zero prior rolls.");
+            var nextEntry = new TimeLimit.RollEntry(promoted, FromSnapshot: false);
+            Expect(nextEntry.ForSnapshot(local) == local && nextEntry.ForSnapshot(null) == promoted,
+                "The next ordinary entry must honor its current local step, including later corrections.");
+        }
+        Expect(failures.Count == 0, "Promoted Run Back must relay 2/4 -> 3/5: " + string.Join(", ", failures));
         var next = Draw(guest, timer);
         Expect(next == Draw(host, timer) && hostDelay != next,
             "The next ordinary entry must use the same new cooldown seed.");

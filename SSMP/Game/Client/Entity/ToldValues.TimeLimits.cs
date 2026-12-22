@@ -43,6 +43,23 @@ internal readonly record struct TimeLimit(float Seconds) {
             action.GetType().FullName == "TimeLimitSetRandom" && VariableOf(action) == target);
     }
 
+    internal readonly record struct RollEntry(List<int> Counts, bool FromSnapshot) {
+        internal List<int> ForSnapshot(List<int>? local) => FromSnapshot ? Counts : local ?? Counts;
+    }
+
+    internal static int RestoreEntry(
+        string machine, FsmState state, ISet<string>? restored, List<int> counts,
+        ref Dictionary<FsmState, RollEntry>? entries
+    ) {
+        var slot = RandomSlot(machine, state, restored);
+        if (slot >= 0) {
+            (entries ??= [])[state] = new RollEntry(counts, FromSnapshot: true);
+        } else {
+            entries?.Remove(state);
+        }
+        return slot;
+    }
+
     private static string? VariableOf(FsmStateAction action) {
         var type = action.GetType();
         var field = type.FullName switch {
