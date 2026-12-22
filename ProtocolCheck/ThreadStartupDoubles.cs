@@ -1,6 +1,11 @@
 using SSMP.Game.Client.Entity;
 using UnityEngine;
 
+internal sealed class PlayerData {
+    internal static PlayerData instance { get; } = new();
+    internal bool blackThreadWorld { get; set; }
+}
+
 internal sealed class BlackThreadState : MonoBehaviour {
     internal readonly HealthManager healthManager = new() { hp = 28, initHp = 28, hasStarted = true };
     internal GameObject gameObject => healthManager.gameObject;

@@ -126,8 +126,14 @@ internal static class OwnLosses {
     internal static int? BeforeFirstThreading(HealthManager health) {
         if (health.isDead || health.hp <= LeastHealth || OwnCreatures.IsMarkedDead(health.gameObject)) return null;
         if (!Keeps.TryGetValue(health, out var kept)) return health.hp;
-        if (kept.Told != null || kept.Sets != 0 || kept.Early != null || kept.ToStart != null) return null;
+        if (kept.ToStart != null) return null;
         return kept.BeforeFirstLoss ?? health.hp;
+    }
+
+    internal static void AppliedFirstThreading(HealthManager health, int increase) {
+        if (increase != 0 && Keeps.TryGetValue(health, out var kept) && kept.Early is { } early) {
+            kept.Early = (early.Step, early.To + increase, early.LostBefore);
+        }
     }
 
     internal static bool HasOriginalHealth(HealthManager health) =>
@@ -235,6 +241,7 @@ internal static class OwnLosses {
     /// <param name="leads">Whether this game is the scene host's.</param>
     public static int? SetAnew(HealthManager health, string step, bool leads) {
         var kept = KeptOf(health);
+        kept.BeforeFirstLoss = null;
         if (kept.ToStart?.Step == step && kept.Early?.Step != step) {
             if (!health.hasStarted) {
                 kept.Early = (step, health.hp, kept.Lost);
@@ -244,6 +251,7 @@ internal static class OwnLosses {
         }
 
         if (leads && kept.Late != step) {
+            OwnThreads.LocalSet(health);
             var given = health.hp;
             if (kept.Told != null || kept.ToStart != null) kept.Told = given;
             kept.Sets = kept.ToStart?.Sets ?? kept.Sets;
@@ -258,6 +266,7 @@ internal static class OwnLosses {
         }
 
         if (kept.Late != step || kept.Told is not { } told) {
+            OwnThreads.LocalSet(health);
             kept.Early = (step, health.hp, kept.Lost);
             return null;
         }
@@ -329,6 +338,7 @@ internal static class OwnLosses {
         kept.Sets = sets;
         kept.Told = to;
         kept.Lost = 0;
+        kept.BeforeFirstLoss = null;
         TakeOwed(health, kept);
         OwnThreads.TookHealth(health.gameObject);
     }

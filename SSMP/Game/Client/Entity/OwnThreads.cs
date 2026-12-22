@@ -150,13 +150,19 @@ internal static class OwnThreads {
             if (health != null) health.hp = hp;
             throw;
         }
-        if (told || before == null) {
-            health.hp = hp;
-        } else {
-            health.hp -= before.Value - hp;
-        }
+        var increase = !told && before is { } basis ? health.hp - basis : 0;
+        health.hp = hp + increase;
+        if (isFirst) OwnLosses.AppliedFirstThreading(health, increase);
 
         AfterSetUp(state, thread, role);
+        if (thread.InitialSet is { } set) {
+            thread.InitialSet = null;
+            if (!_resumingLocally && role == true && !health.isDead && !OwnCreatures.IsMarkedDead(state.gameObject) &&
+                set.Key == OwnLosses.SetsOf(health)) {
+                set.Amounts[0] += increase;
+                SendToRoomMembers?.Invoke(set);
+            }
+        }
         return true;
     }
 
@@ -292,9 +298,21 @@ internal static class OwnThreads {
             : sqrDistance;
     }
 
+    internal static bool DeferInitialSet(HealthManager health, CoopSaveUpdate word) {
+        if (!health.gameObject.TryGetComponent<BlackThreadState>(out var state) || !AwaitingSetup(state) ||
+            state.singFsm == null || !OwnCreatures.Has(health.gameObject)) return false;
+        ThreadOf(state).InitialSet = word;
+        return true;
+    }
+
     internal static bool AwaitingSetup(GameObject creature) =>
-        creature.TryGetComponent<BlackThreadState>(out var state) && state.isActiveAndEnabled && !state.isThreaded &&
-        (!state.hasStarted || state.isBlackThreadWorld && state.singFsm != null) &&
+        creature.TryGetComponent<BlackThreadState>(out var state) && AwaitingSetup(state);
+
+    private static bool AwaitingSetup(BlackThreadState state) =>
+        state.isActiveAndEnabled && !state.isThreaded &&
+        (state.hasStarted ? state.isBlackThreadWorld && state.singFsm != null :
+            PlayerData.instance is { blackThreadWorld: true } &&
+            global::GameManager.instance.GetCurrentMapZoneEnum() != GlobalEnums.MapZone.MEMORY) &&
         (!state.didStart || Threads.TryGetValue(state, out var thread) && thread.Waits);
 
     /// <summary>
@@ -490,6 +508,13 @@ internal static class OwnThreads {
         }
     }
 
+    internal static void LocalSet(HealthManager health) {
+        if (Threads.Count == 0 || !health.gameObject.TryGetComponent<BlackThreadState>(out var state) ||
+            !Threads.TryGetValue(state, out var thread)) return;
+        thread.HealthTold = false;
+        if (thread.Waits) thread.HealthBefore = health.hp;
+    }
+
     /// <summary>
     /// Notes that a creature took the health that it has in the scene host's game, as a member who comes in does,
     /// for CoopSave.OwnCreatures: that health has the game's doubling of one that turns in it already, which a setup
@@ -664,5 +689,6 @@ internal static class OwnThreads {
 
         /// <inheritdoc cref="HealthBefore"/>
         public bool HealthTold;
+        public CoopSaveUpdate? InitialSet;
     }
 }

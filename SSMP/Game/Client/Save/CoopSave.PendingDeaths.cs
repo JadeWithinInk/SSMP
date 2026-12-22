@@ -8,6 +8,12 @@ namespace SSMP.Game.Client.Save;
 
 internal partial class CoopSave {
     private const ulong OwnLyingDeadKey = 2;
+    internal const int OwnHealthValue = 11;
+
+    internal static bool RestoresCreatureEntry(GameObject creature, CoopSaveUpdate update, bool hasHealth) =>
+        update.Values.Count > OwnHealthValue ||
+        hasHealth && update.PartCount == OwnToldPart && update.Values.Count == OwnHealthValue && OwnCreatures.Has(creature);
+
     private ulong _creatureReplayGeneration;
 
     /// <summary>

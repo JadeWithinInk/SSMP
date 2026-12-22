@@ -134,12 +134,6 @@ internal partial class CoopSave {
     private const int OwnShownValue = 10;
 
     /// <summary>
-    /// Where in the values of an update of a creature that every game runs by itself its health is, which a member who
-    /// has just come into the room is told with it (see TellOwnState).
-    /// </summary>
-    internal const int OwnHealthValue = 11;
-
-    /// <summary>
     /// The most steps that a state machine takes through the states between on its way into a step of the scene host's
     /// (see WalkInto).
     /// </summary>
@@ -2297,7 +2291,8 @@ internal partial class CoopSave {
 
         // The rocks that a fight lets fall have no health, and never die (see OwnCreatures)
         var hasHealth = creature.TryGetComponent<HealthManager>(out var health);
-        if (hasHealth && update.PartCount == OwnToldPart && update.Values.Count > OwnHealthValue &&
+        var fullEntry = RestoresCreatureEntry(creature, update, hasHealth);
+        if (hasHealth && update.PartCount == OwnToldPart && fullEntry &&
             OwnLosses.IsEarlierLife(health, update.Sequence)) return;
 
         // One that is not out here yet dies here as it comes out, and one of a wave of an arena once the wave called
@@ -2694,7 +2689,7 @@ internal partial class CoopSave {
                 // This machine already played its entry. Only machines without their own snapshot still need updating.
                 SharedDice.RollByName(creature, OwnCreatures.RollName(creature));
                 SharedDice.SetRollCountsAtJoin(creature, fsm, update, matchedEntry: true);
-                if ((took.OwnWay || update.Values.Count <= OwnHealthValue) &&
+                if ((took.OwnWay || !fullEntry) &&
                     PatrolSnapshot.ExtraValues(fsm, creature.scene.name, creature.name) is { } patrol) {
                     using var reader = new BinaryReader(new MemoryStream(update.Bytes));
                     ToldValues.Read(reader).ApplyTo(fsm, patrol);
@@ -2762,7 +2757,7 @@ internal partial class CoopSave {
             // what the state works with there, as at a step that it takes as it comes (see PutAtSceneHostsStep): the
             // creature it fights, if it fights the room's creatures (see CoopSave.OwnFighters), and the point of its
             // round that a flyer makes for, which its own picked anew from the start of the round
-            if (newest && update.Values.Count > OwnHealthValue) {
+            if (newest && fullEntry) {
                 using var reader = new BinaryReader(new MemoryStream(update.Bytes));
                 ToldValues.Read(reader).ApplyTo(fsm);
                 SharedDice.PutPastPicks(reader, fsm);

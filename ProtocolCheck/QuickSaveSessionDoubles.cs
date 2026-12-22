@@ -15,7 +15,7 @@ namespace UnityEngine {
 }
 
 namespace GlobalEnums {
-    internal enum MapZone { NONE, DOCKS }
+    internal enum MapZone { NONE, DOCKS, MEMORY }
 }
 namespace TeamCherry.Localization {
     internal static class Language {
@@ -32,7 +32,8 @@ internal sealed class GameManager {
     internal static GameManager UnsafeInstance => instance;
     internal readonly GameMap gameMap = new();
     internal string sceneName => "DifferentScene";
-    internal GlobalEnums.MapZone GetCurrentMapZoneEnum() => GlobalEnums.MapZone.NONE;
+    internal GlobalEnums.MapZone Zone { get; set; }
+    internal GlobalEnums.MapZone GetCurrentMapZoneEnum() => Zone;
     internal static string GetFormattedMapZoneStringV2(GlobalEnums.MapZone zone) =>
         TeamCherry.Localization.Language.Selected == 0 ? "Deep Docks" : "深坞";
     internal static GameManager instance { get; } = new();
