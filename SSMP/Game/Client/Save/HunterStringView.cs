@@ -209,7 +209,6 @@ internal sealed partial class SilkComboView {
                 Arc(start, a + bow * .17f, b + bow * .14f, tip, .061f, fade);
                 Arc(start, a - bow * 1.77f, b - bow * .85f, tip + bow * .46f, .036f, fade);
             }
-            Scatter(Vector2.zero, t, 5, fade);
         }
     }
 }
