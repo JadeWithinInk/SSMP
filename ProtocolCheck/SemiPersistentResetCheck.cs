@@ -29,6 +29,9 @@ internal static partial class CoopEventOrderCheck {
             ForwardResets(main, legacy, limit, "aRb", bulk: true);
             CheckMovementAtReset(legacy, limit);
         }
+        CheckMovementAtReset(false, DirectLimit, 0);
+        CheckMovementAtReset(false, 0, DirectLimit);
+        CheckEntryAtReset();
         CheckLegacyReset();
         CheckResetEpoch(main);
         Console.WriteLine("Bench and death resets passed: same-tick order, loss, duplicates, movement, " +
@@ -119,7 +122,31 @@ internal static partial class CoopEventOrderCheck {
         }
     }
 
-    private static void CheckMovementAtReset(bool legacy, int limit) {
+    private static void CheckEntryAtReset() {
+        var up = new CapturingTransport(false);
+        var down = new CapturingTransport(false);
+        var sender = new ClientUpdateManager { Transport = up };
+        var server = new ServerUpdateManager { Transport = down };
+        sender.SetEnterSceneData("arena", new(1, 0), false, 1, 1);
+        server.AddPlayerEnterSceneData(Sender, "arena", new(1, 0), false, 1);
+        sender.SetSemiPersistentReset();
+        server.AddSemiPersistentResetData(Sender);
+        up.ActiveDatagramLimit = down.ActiveDatagramLimit = DirectLimit;
+        sender.UpdatePlayerPosition(new(2, 0), Vector2.Zero);
+        server.QueuePlayerUpdate(Sender, new PlayerUpdate { Position = new(2, 0) }, PlayerUpdateType.Position);
+        Flush(sender);
+        Flush(server);
+        var sent = up.Frames.SelectMany(Read<ServerUpdatePacket, ServerUpdatePacketId>).ToList();
+        var relayed = down.Frames.SelectMany(Read<ClientUpdatePacket, ClientUpdatePacketId>).ToList();
+        Require(sent.Count == 3 && relayed.Count == 3 &&
+                sent[0].GetPacketData().ContainsKey(ServerUpdatePacketId.PlayerEnterScene) &&
+                relayed[0].GetPacketData().ContainsKey(ClientUpdatePacketId.PlayerEnterScene) &&
+                sent[^1].GetPacketData().ContainsKey(ServerUpdatePacketId.PlayerUpdate) &&
+                relayed[^1].GetPacketData().ContainsKey(ClientUpdatePacketId.PlayerUpdate),
+            "Direct movement overtook the preceding room entry while resetting.");
+    }
+
+    private static void CheckMovementAtReset(bool legacy, int limit, int? next = null) {
         var up = new CapturingTransport(legacy) { ActiveDatagramLimit = limit };
         var down = new CapturingTransport(legacy) { ActiveDatagramLimit = limit };
         var sender = new ClientUpdateManager { Transport = up };
@@ -128,6 +155,7 @@ internal static partial class CoopEventOrderCheck {
         server.QueuePlayerUpdate(Sender, new PlayerUpdate(), PlayerUpdateType.Position);
         sender.SetSemiPersistentReset();
         server.AddSemiPersistentResetData(Sender);
+        up.ActiveDatagramLimit = down.ActiveDatagramLimit = next ?? limit;
         sender.UpdatePlayerPosition(new Vector2(1, 0), Vector2.Zero);
         server.QueuePlayerUpdate(Sender, new PlayerUpdate { Position = new Vector2(1, 0) }, PlayerUpdateType.Position);
         Flush(sender);
@@ -140,6 +168,12 @@ internal static partial class CoopEventOrderCheck {
         static void Check<TPacket, TId>(CapturingTransport wire, TId reset, TId player)
             where TPacket : UpdatePacket<TId>, new() where TId : Enum {
             var frames = wire.Frames.SelectMany(Read<TPacket, TId>).ToList();
+            var positions = frames.Select(frame => frame.GetPacketData().GetValueOrDefault(player))
+                .OfType<IPacketData>().Select(data => data is PacketDataCollection<PlayerUpdate> group
+                    ? (PlayerUpdate) group.DataInstances.Single() : (PlayerUpdate) data)
+                .Select(update => update.Position.X).ToArray();
+            Require(positions.SequenceEqual([0f, 1f]),
+                $"{typeof(TId).Name} sent the wrong movement order around reset: {string.Join(",", positions)}.");
             Require(frames.Count(f => f.GetPacketData().ContainsKey(reset)) == 1 &&
                     frames.Any(f => f.GetPacketData().ContainsKey(player)) &&
                     frames.All(f => f.GetPacketData().Count == 1 &&

@@ -832,11 +832,7 @@ internal abstract class UpdateManager<TOutgoing, TPacketId>
     protected void QueueOrderedPacket(TPacketId id, IPacketData data) {
         if (CurrentUpdatePacket.HasPayload) {
             var limit = ActiveDatagramLimit;
-            if (limit > 0) {
-                _directQueue.Schedule(CurrentUpdatePacket, limit);
-            } else {
-                _directQueue.EnqueueBarrier(CurrentUpdatePacket, holdsMovement: false);
-            }
+            _directQueue.Schedule(CurrentUpdatePacket, limit > 0 ? limit : UpdatePacket<TPacketId>.MaxFrameLength);
             CurrentUpdatePacket = NextPacket();
         }
 
