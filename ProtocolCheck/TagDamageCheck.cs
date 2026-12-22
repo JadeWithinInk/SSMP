@@ -93,20 +93,23 @@ namespace ProtocolCheck {
                 var poison = new DamageTag("Poison", 1f, 1f);
                 var zap = new DamageTag("Zap", 0.4f, 0.3f);
                 var salt = new DamageTag("Salt", 0.8f, 1f);
-                foreach (var (tag, other, local, offset, blow) in new[] {
-                             (poison, 2, 1, 750, true), (poison, 2, 2, 750, true), (zap, 1, 1, 300, true),
-                             (salt, 1, 1, 100, false), (poison, 2, 1, 1250, false), (poison, 2, 0, 500, false)
+                foreach (var (tag, other, local, offset, peerBlow, localBlow) in new[] {
+                             (poison, 2, 1, 750, true, true), (poison, 2, 2, 750, true, true),
+                             (zap, 1, 1, 300, true, true), (salt, 1, 1, 100, false, false),
+                             (poison, 2, 1, 1250, false, false), (poison, 2, 0, 500, false, false),
+                             (poison, 3, 2, 750, false, true), (poison, 2, 3, 750, true, false)
                          }) {
                     foreach (var first in new[] { true, false }) {
-                        var alone = Play(tag, 0, local, offset, blow, first);
-                        var shared = Play(tag, other, local, offset, blow, first);
+                        var alone = Play(tag, 0, local, offset, peerBlow, localBlow, first);
+                        var shared = Play(tag, other, local, offset, peerBlow, localBlow, first);
                         if (alone != shared || alone.Count != (local > 0 ? local : tag.TotalHitLimit)) {
                             failures.Add($"{tag.name} {other}/{local} remoteFirst={first} expected {alone}, got {shared}");
                         }
                     }
                 }
 
-                ThreePlayers(poison);
+                ThreePlayers(poison, pendingRemoval: false);
+                ThreePlayers(poison, pendingRemoval: true);
                 RefreshAndRoom(poison);
             } finally {
                 Time.timeAsDouble = before;
@@ -117,7 +120,7 @@ namespace ProtocolCheck {
         }
 
         private static (int Count, string Times, int Hp, int Layers) Play(
-            DamageTag tag, int other, int local, int offset, bool blow, bool remoteFirst
+            DamageTag tag, int other, int local, int offset, bool peerBlow, bool localBlow, bool remoteFirst
         ) {
             var hits = new CoopHits();
             var target = new HealthManager { hp = 100 };
@@ -127,30 +130,31 @@ namespace ProtocolCheck {
                 Time.timeAsDouble = ms / 1000d;
                 if (other > 0 && ms == (remoteFirst ? 0 : offset)) {
                     if (target.tagDamageTaker?.taggedDamage.ContainsKey(tag) != true) starts++;
-                    hits.Put(target, tag, other, false, blow);
+                    hits.Put(target, tag, other, false, peerBlow);
                 }
                 if (ms == (remoteFirst ? offset : 0)) {
                     if (target.tagDamageTaker?.taggedDamage.ContainsKey(tag) != true) starts++;
-                    hits.Put(target, tag, local, true, blow);
+                    hits.Put(target, tag, local, true, localBlow);
                     layers = target.tagDamageTaker!.taggedDamage[tag].Stacked;
                 }
 
                 hits.Tick(target, tag);
             }
 
-            if (target.tagDamageTaker!.Began != starts || !hits.SentTags.SequenceEqual(blow ? [] : new[] { true })) {
+            if (target.tagDamageTaker!.Began != starts || !hits.SentTags.SequenceEqual(localBlow ? [] : new[] { true })) {
                 throw new InvalidOperationException("Tag animation or announcement repeated.");
             }
             return (hits.SentTicks.Count, string.Join(",", hits.SentTicks), target.hp, layers);
         }
 
-        private static void ThreePlayers(DamageTag poison) {
+        private static void ThreePlayers(DamageTag poison, bool pendingRemoval) {
             var hits = new CoopHits();
             var target = new HealthManager { hp = 100 };
             Time.timeAsDouble = 0;
             hits.Put(target, poison, 3, false, false);
             Time.timeAsDouble = 0.5;
             hits.Put(target, poison, 2, false, true);
+            target.tagDamageTaker!.taggedDamage[poison].RemoveAfterNextHit = pendingRemoval;
             Time.timeAsDouble = 1;
             hits.Put(target, poison, 1, true, true);
             hits.Tick(target, poison);
