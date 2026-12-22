@@ -70,6 +70,7 @@ internal static class OwnLosses {
         /// </summary>
         public (ushort Sets, int To, string? Step)? ToStart;
         public (ulong Number, ushort Sets)? DeferredDeath;
+        public string? SetStep;
     }
 
     /// <summary>
@@ -174,6 +175,9 @@ internal static class OwnLosses {
         Keeps.TryGetValue(health, out var kept) && kept.DeferredDeath is { } waiting &&
         waiting.Number >= death && unchecked((short) ((kept.ToStart?.Sets ?? kept.Sets) - waiting.Sets)) > 0;
 
+    internal static string? StepOf(HealthManager health) =>
+        Keeps.TryGetValue(health, out var kept) ? kept.SetStep : null;
+
     internal static void ApplyDeath(HealthManager health, ulong number) {
         if (Keeps.TryGetValue(health, out var kept)) {
             if (HasLaterHealth(health, number)) {
@@ -209,12 +213,14 @@ internal static class OwnLosses {
             kept.ToStart = null;
             kept.Early = null;
             kept.Late = null;
+            kept.SetStep = step;
             kept.Sets++;
             kept.Lost = 0;
             TakeOwed(health, kept);
             return given;
         }
 
+        if (kept.ToStart?.Step == step) BeforeDamage(health);
         if (kept.Late != step || kept.Told is not { } told) {
             kept.Early = (step, health.hp, kept.Lost);
             return null;
@@ -241,13 +247,16 @@ internal static class OwnLosses {
     /// <param name="to">The health that it was given there.</param>
     /// <param name="step">The step of a state machine that gave it to it, or null for the health that it has there as
     /// the local player comes into the room.</param>
-    public static void TakeSet(HealthManager health, ushort sets, int to, string? step) {
+    /// <param name="revival">The step that restored health after a death included in the entry snapshot.</param>
+    public static void TakeSet(HealthManager health, ushort sets, int to, string? step, string? revival = null) {
         var kept = KeptOf(health);
 
         // What came before the word of a member who comes in is in it
         if (step == null) {
             kept.Owed.RemoveAll(owed => owed.Sets <= sets);
+            step = revival;
         }
+        kept.SetStep = step;
 
         if (health.hasStarted) {
             kept.ToStart = null;

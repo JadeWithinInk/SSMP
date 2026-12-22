@@ -385,6 +385,19 @@ internal static class CreatureReplaySnapshotCheck {
 
     private static void DeferredLifeOrdering() {
         var failures = new List<string>();
+        var twice = new HealthManager { hp = 100, hasStarted = true };
+        OwnLosses.TakeSet(twice, 4, 50, null);
+        OwnLosses.WaitForDeath(twice, 1);
+        OwnLosses.TakeSet(twice, 5, 80, "Control/Refill");
+        OwnLosses.TakeOff(twice, 7, 5);
+        OwnLosses.ApplyDeath(twice, 1);
+        twice.hp = 80;
+        OwnLosses.SetAnew(twice, "Control/Refill", false);
+        if (twice.hp != 73) failures.Add($"first refill {twice.hp}");
+        OwnLosses.UpdateStarting();
+        twice.hp = 80;
+        OwnLosses.SetAnew(twice, "Control/Refill", false);
+        if (twice.hp != 80) failures.Add($"second refill {twice.hp}");
         foreach (var scenario in new[] { "summon", "replace", "early", "running" }) {
             var host = new CoopSave(1);
             var sender = new CoopSave(2);
@@ -424,9 +437,21 @@ internal static class CreatureReplaySnapshotCheck {
                 host.DeferDeath(sender, health, real);
             }
             if (!host.SendEntryDeath(entrant, creature, "Nest", path) || host.Sent.Count != 2 ||
-                host.Sent.Dequeue() is not { PartCount: 2, Key: 2, Sequence: 1 } ||
-                host.Sent.Dequeue() is not { PartCount: 25, Key: 5, Amounts: [73], TargetId: 3 }) {
+                host.Sent.Dequeue() is not { PartCount: 2, Key: 2, Sequence: 1 } corpse ||
+                host.Sent.Dequeue() is not { PartCount: 25, Key: 5, Amounts: [73], TargetId: 3 } snapshot) {
                 failures.Add($"{scenario} incomplete entry");
+            } else {
+                var newcomer = new HealthManager { hp = 100, hasStarted = true, hasSpecialDeath = true };
+                OwnCreatures.Summons[("Nest", path)] = newcomer.gameObject;
+                Expect(entrant.ReceiveDeath(host, newcomer, corpse), "Entry death did not play.");
+                OwnLosses.TakeOff(newcomer, 7, 5);
+                entrant.ReceiveSummon(snapshot);
+                if (newcomer.hp != 73) failures.Add($"{scenario} entry {newcomer.hp}");
+                OwnLosses.TakeOff(newcomer, 3, 5);
+                newcomer.hp = 80;
+                OwnLosses.SetAnew(newcomer, "Control/Refill", false);
+                if (newcomer.hp != 70) failures.Add($"{scenario} entry refill {newcomer.hp}");
+                OwnCreatures.Summons[("Nest", path)] = creature;
             }
             control.Fsm.ActiveState = new HutongGames.PlayMaker.FsmState("Idle");
             host.OnCreatureWord = (_, word) => {

@@ -182,13 +182,6 @@ internal partial class CoopSave {
     }
 
     /// <summary>
-    /// The name of a step of a state machine.
-    /// </summary>
-    private static string StepName(string fsmName, string stateName) {
-        return $"{fsmName}/{stateName}";
-    }
-
-    /// <summary>
     /// Tells the members in the room of the health of a creature that every game runs by itself, from the game that
     /// works it out.
     /// </summary>
@@ -284,8 +277,7 @@ internal partial class CoopSave {
                 TakeOwnLoss(player, health, amount, sets);
                 break;
             case OwnSetPart:
-                var step = update.StateName.Length > 0 ? StepName(update.FsmName, update.StateName) : null;
-                OwnLosses.TakeSet(health, sets, amount, step);
+                TakeHealthSet(health, update);
                 break;
             default:
                 TakeOwnHeal(player, health, amount, sets);

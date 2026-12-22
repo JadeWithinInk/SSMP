@@ -120,10 +120,19 @@ internal partial class CoopSave {
             var (sets, hp) = OwnLosses.SnapshotOf(health);
             Send(new CoopSaveUpdate {
                 TargetId = player.Id, Kind = CoopSaveUpdateKind.OwnCreature, Scene = scene, ObjectPath = place,
-                PartCount = OwnSetPart, Key = sets, Amounts = [hp]
+                PartCount = OwnSetPart, Key = sets, Amounts = [hp],
+                Names = OwnLosses.StepOf(health) is { } step ? [step] : []
             });
         }
         return true;
+    }
+
+    private static string StepName(string fsmName, string stateName) => $"{fsmName}/{stateName}";
+
+    private static void TakeHealthSet(HealthManager health, CoopSaveUpdate update) {
+        var step = update.StateName.Length > 0 ? StepName(update.FsmName, update.StateName) : null;
+        OwnLosses.TakeSet(health, (ushort) update.Key, update.Amounts[0], step,
+            update.Names is [var revival] ? revival : null);
     }
 
     private void TellPendingDeath(ClientPlayerData player, CoopSaveUpdate word) {
