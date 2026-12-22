@@ -52,8 +52,8 @@ internal sealed partial class SilkComboView {
             if (_reach > .004f) {
                 var origin = Clamp(Vector2.Dot(last.Point - centre, _axis), -_reach, _reach);
                 var taut = Max(flash, birth);
+                Spine(origin, since, taut, age);
                 if (snap < .015f) {
-                    Spine(origin, since, taut, age);
                     Wrap(age, taut, birth);
                 } else {
                     Recoil(snap, fade);

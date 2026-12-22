@@ -12,7 +12,6 @@ internal sealed partial class SilkComboView {
         private static readonly Vector2 Centre = Vector2.up * .22f;
         private Vector2 _axis, _normal;
         private float _half;
-        private float _brokenAt = float.PositiveInfinity;
 
         private static float Ease(float t) => SmoothStep(0f, 1f, t);
         private static float Unwind(float t) => 1f - Pow(1f - Clamp01(t), 3f);
@@ -24,16 +23,18 @@ internal sealed partial class SilkComboView {
             _axis = mesh._axis;
             _normal = mesh._normal;
             _half = mesh._half;
+            var since = Time.time - (mesh.BrokenShell?.At ?? float.PositiveInfinity);
             if (show.Phase == ComboPhase.Burst) {
                 var t = age / show.Duration;
                 Open(t, show.Radius, show.CocoonBlock != 0);
+                if (mesh.BrokenShell is { } crack && since is >= 0f and < CocoonCrack.Duration) {
+                    Crack(show.CocoonBlock == 1 ? -1 : 1, crack.Radius, since / CocoonCrack.Duration);
+                }
                 if ((show.Mask & 1) != 0) Transfer(-1, t, false, firstDrift);
                 if ((show.Mask & 2) != 0) Transfer(1, t, show.Mask == 3, secondDrift);
                 return;
             }
 
-            if (show.Mask != 0) _brokenAt = Min(age, _brokenAt);
-            var since = age - _brokenAt;
             var shell = 1f - Ease(since / .12f);
             var weave = Unwind(age / .20f);
             var breath = Sin(age * 8f);
@@ -45,8 +46,8 @@ internal sealed partial class SilkComboView {
                 Wrap(side, age, weave, light);
                 Tie(side, age, weave, light);
             }
-            if (since is >= 0f and < .31f) {
-                Crack(show.Mask == 1 ? -1 : 1, radius, since / .31f);
+            if (since is >= 0f and < CocoonCrack.Duration) {
+                Crack(show.Mask == 1 ? -1 : 1, radius, since / CocoonCrack.Duration);
             }
         }
 

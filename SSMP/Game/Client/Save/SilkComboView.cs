@@ -10,6 +10,7 @@ internal sealed partial class SilkComboView() : SilkMesh("SSMP silk resonance", 
     private bool _failed;
     private TwinStormView? _storm;
     private TwinCocoonView? _cocoon;
+    internal CocoonCrack? BrokenShell { get; set; }
 
     private float _beatAt = float.NegativeInfinity;
     private Vector2? _contact;
@@ -205,6 +206,7 @@ internal sealed partial class SilkComboView() : SilkMesh("SSMP silk resonance", 
         _guard = null;
         _rune = null;
         _cocoon = null;
+        BrokenShell = null;
         _stitchCutAt = float.PositiveInfinity;
         _failed = false;
         _sounded = null;
