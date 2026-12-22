@@ -5,6 +5,7 @@ using production::SSMP.Game.Client.Save;
 using production::SSMP.Networking;
 using production::SSMP.Networking.Client;
 using production::SSMP.Networking.Packet;
+using production::SSMP.Networking.Packet.Connection;
 using production::SSMP.Networking.Packet.Data;
 using production::SSMP.Networking.Packet.Update;
 using production::SSMP.Networking.Server;
@@ -19,6 +20,7 @@ internal static partial class CoopEventOrderCheck {
     private const ushort OtherSender = 20;
 
     public static void Run() {
+        CheckServerStartup();
         CheckSemiPersistentReset();
         foreach (var legacy in new[] { false, true }) {
             ForwardHitHitDeath(legacy, splitAtSource: false);
@@ -41,6 +43,68 @@ internal static partial class CoopEventOrderCheck {
 
         Console.WriteLine("Co-op event order passed: both dispatchers, hit-hit-death across packets, " +
                           "sender identity, wrap, Steam duplicates, legacy UDP retransmission and search compaction.");
+    }
+
+    private static void CheckServerStartup() {
+        var packets = new PacketManager();
+        var network = new NetServer(packets);
+        var server = new HandoffServer(network, packets);
+        server.Initialize();
+        var joined = new TaskCompletionSource<IEncryptedTransportClient>();
+        network.ConnectionRequestEvent += (client, _, info) => {
+            if (info.ConnectionResult == ServerConnectionResult.Accepted) joined.TrySetResult(client.TransportClient);
+        };
+
+        var hello = new ServerConnectionPacket();
+        hello.SetSendingPacketData(ServerConnectionPacketId.ClientInfo, new ClientInfo {
+            Username = "Guest", AuthKey = "guest", HandshakeVersion = ModVersion.HandshakeVersion
+        });
+        var raw = new Packet();
+        hello.CreatePacket(raw);
+        var wire = new CapturingTransport(true);
+        new ClientUpdateManager { Transport = wire }.SetSliceData(0, 0, 1, raw.ToArray());
+        var frame = wire.Frames.Single();
+        var failed = new StartupTransport(frame, fail: true);
+        var retry = new StartupTransport(frame[..1]);
+        try {
+            try {
+                server.Start(0, failed);
+                throw new InvalidOperationException("The transport startup failure was swallowed.");
+            } catch (IOException) {
+            }
+
+            var rolledBack = !network.IsStarted && !LinkWatch.Hosting && failed.Stopped &&
+                             NoHandlers("_serverConnectionRegistry") && NoHandlers("_serverUpdateRegistry");
+            server.Start(0, retry);
+            failed.Client.Receive(frame);
+            retry.Client.Receive(frame[1..]);
+            var received = joined.Task.Wait(TimeSpan.FromSeconds(3)) && joined.Task.Result == retry.Client;
+            Require(rolledBack && received,
+                $"Startup failure rolled back={rolledBack}, handshake across Start delivered to retry={received}.");
+        } finally {
+            server.Stop();
+        }
+        Require(retry.Stopped && !LinkWatch.Hosting, "Stopping a restarted server left its listener active.");
+
+        bool NoHandlers(string field) {
+            var registry = FindField(packets, field).GetValue(packets)!;
+            return FindField(registry, "_handlers").GetValue(registry) is System.Collections.IDictionary { Count: 0 };
+        }
+    }
+
+    private sealed class StartupTransport(byte[] first, bool fail = false) : IEncryptedTransportServer {
+        public event Action<IEncryptedTransportClient>? ClientConnectedEvent;
+        internal readonly CapturingTransport Client = new(true);
+        internal bool Stopped { get; private set; }
+
+        public void Start(int port) {
+            ClientConnectedEvent?.Invoke(Client);
+            Client.Receive(first);
+            if (fail) throw new IOException("Transport failed after receiving data.");
+        }
+
+        public void Stop() => Stopped = ClientConnectedEvent == null;
+        public void DisconnectClient(IEncryptedTransportClient client) { }
     }
 
     private static void CheckBattleOrder(bool legacy) {
@@ -526,10 +590,8 @@ internal static partial class CoopEventOrderCheck {
         public int MaxPacketSize => HandlesFragmentation
             ? UdpMessageFraming.DatagramLimit : ushort.MaxValue + sizeof(ushort);
 
-        public event Action<byte[], int>? DataReceivedEvent {
-            add { }
-            remove { }
-        }
+        public event Action<byte[], int>? DataReceivedEvent;
+        internal void Receive(byte[] data) => DataReceivedEvent?.Invoke(data, data.Length);
 
         public void Connect(string address, int port) { }
         public void Disconnect() { }

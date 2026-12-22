@@ -257,8 +257,12 @@ internal abstract partial class ServerManager {
 
             RegisterPacketHandlers();
 
-            // Start server again with given port
-            _netServer.Start(port, transportServer);
+            try {
+                _netServer.Start(port, transportServer);
+            } catch {
+                DeregisterPacketHandlers();
+                throw;
+            }
         }
     }
 
