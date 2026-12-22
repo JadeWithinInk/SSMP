@@ -513,7 +513,7 @@ internal abstract partial class ServerManager {
                           InternalServerSettings.OnlyBroadcastMapIconWithCompass;
 
         foreach (var (otherId, otherPd) in _playerData) {
-            if (otherId == joinerId || !otherPd.HasMapIcon) {
+            if (otherId == joinerId || otherPd.Disconnecting || !otherPd.HasMapIcon) {
                 continue;
             }
 
@@ -796,11 +796,18 @@ internal abstract partial class ServerManager {
         var timeout = expired != null;
         bool waiting;
         ServerPlayerData? playerData;
+        ServerUpdateManager[] recipients = [];
         lock (_bossParty) {
             if (expired != null && _waitingForBoss.TryGetValue(id, out var joining) && joining.Client != expired) return;
             waiting = _waitingForBoss.Remove(id);
             _playerData.TryGetValue(id, out playerData);
             if (!waiting && expired != null && playerData?.ConnectionToken != expired.ConnectionToken) return;
+            if (!waiting && playerData != null) {
+                if (!timeout && playerData.Disconnecting) return;
+                playerData.Disconnecting = true;
+                recipients = _playerData.Keys.Where(otherId => otherId != id)
+                    .Select(_netServer.GetUpdateManagerForClient).OfType<ServerUpdateManager>().ToArray();
+            }
         }
         if (!timeout && !_netServer.OnClientDisconnect(id)) return;
 
@@ -808,22 +815,12 @@ internal abstract partial class ServerManager {
             return;
         }
 
-        var username = playerData.Username;
-
         // A player who leaves while held up is not said to be back, and whoever gets their ID next starts afresh
         _heldUpTold.TryRemove(id, out _);
 
-        foreach (var idPlayerDataPair in _playerData) {
-            if (idPlayerDataPair.Key == id) {
-                continue;
-            }
-
+        foreach (var recipient in recipients) {
             if (!_playerData.TryGetValue(id, out current) || current != playerData) return;
-            _netServer.GetUpdateManagerForClient(idPlayerDataPair.Key)?.AddPlayerDisconnectData(
-                id,
-                username,
-                timeout
-            );
+            recipient.AddPlayerDisconnectData(id, playerData.Username, timeout);
         }
 
         // Taken out of the mapping by what is called next, and not here. Here was too early: the first thing it does
@@ -1308,6 +1305,7 @@ internal abstract partial class ServerManager {
 
         // Check whether the username is not already in use
         foreach (var existingPlayerData in ConnectedPlayers()) {
+            if (existingPlayerData.Disconnecting) continue;
             if (existingPlayerData.Username.ToLower().Equals(clientInfo.Username.ToLower())) {
                 Logger.Debug("  Client username is already in use, rejected connection");
 
@@ -1350,13 +1348,10 @@ internal abstract partial class ServerManager {
         // Construct the player info to send to the new client in the server info
         var playerInfo = new List<ServerInfo.PlayerInfo>();
 
-        foreach (var idPlayerDataPair in _playerData) {
-            var otherId = idPlayerDataPair.Key;
-            if (otherId == playerData.Id) {
+        foreach (var (otherId, otherPd) in _playerData) {
+            if (otherId == playerData.Id || otherPd.Disconnecting) {
                 continue;
             }
-
-            var otherPd = idPlayerDataPair.Value;
 
             playerInfo.Add(
                 new ServerInfo.PlayerInfo {
@@ -1406,7 +1401,7 @@ internal abstract partial class ServerManager {
         string uniqueIdentifier
     ) {
         var existingPlayer = ConnectedPlayers().FirstOrDefault(playerData =>
-            playerData.Id != netServerClient.Id
+            !playerData.Disconnecting && playerData.Id != netServerClient.Id
             && (string.Equals(playerData.UniqueClientIdentifier, uniqueIdentifier, StringComparison.OrdinalIgnoreCase)
                 || string.Equals(playerData.AuthKey, clientInfo.AuthKey, StringComparison.OrdinalIgnoreCase))
         );
