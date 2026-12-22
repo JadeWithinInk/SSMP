@@ -17,6 +17,8 @@ namespace ProtocolCheck {
                 CheckInvalidations();
                 CheckOwnership();
                 CheckDisabled();
+                CheckLateFinished();
+                CheckUnrelatedAttempt();
             } finally {
                 OwnCreatures.SceneRole = role;
                 Fsm.EventData = data;
@@ -66,7 +68,7 @@ namespace ProtocolCheck {
 
         private static void CheckInvalidations() {
             foreach (var reason in new[] { "changed", "authority", "new-leader", "stale", "dead", "replaced",
-                         "global", "external", "handler", "unloaded", "retargeted", "grab", "restart", "payload" }) {
+                         "global", "external", "unknown", "handler", "unloaded", "retargeted", "grab", "restart", "payload" }) {
                 var (save, health, fsm) = Setup(silk: reason != "grab");
                 var source = fsm.ActiveState!;
                 var way = source.Transitions[0];
@@ -76,7 +78,8 @@ namespace ProtocolCheck {
                 if (reason == "payload") {
                     source.Transitions[0] = way with { ToFsmState = new FsmState("Range In", new GetEventInfo()) };
                 }
-                save.HoldEvent(fsm, reason == "external" ? new GameObject().AddMachine("Other").Fsm : fsm, 0,
+                save.HoldEvent(fsm, reason == "unknown" ? null :
+                    reason == "external" ? new GameObject().AddMachine("Other").Fsm : fsm, 0,
                     pending: reason != "stale");
                 if (reason == "authority") save.AcceptLeader(fsm);
                 save.LostLeader();
@@ -123,6 +126,30 @@ namespace ProtocolCheck {
             fsm.FsmComponent.isActiveAndEnabled = true;
             save.TickLed();
             Expect(fsm.Events.SequenceEqual(["FINISHED"]), "Temporary disable discarded a pending exit.");
+        }
+
+        private static void CheckLateFinished() {
+            foreach (var promoted in new[] { false, true }) {
+                var (save, _, fsm) = Setup(host: !promoted);
+                save.HoldEvent(fsm, fsm, 1);
+                save.LostLeader();
+                save.HoldEvent(fsm, fsm, 0);
+                if (promoted) {
+                    save.Role(true);
+                    save.OnBecomeSceneHost();
+                }
+                save.TickLed();
+                Expect(fsm.Events.SequenceEqual(["NO SILK"]), "Late FINISHED replaced the interrupted NO SILK.");
+            }
+        }
+
+        private static void CheckUnrelatedAttempt() {
+            var (save, _, fsm) = Setup();
+            save.HoldEvent(fsm, fsm, 1, pending: false);
+            save.HoldEvent(fsm, fsm, 0);
+            save.LostLeader();
+            save.TickLed();
+            Expect(fsm.Events.SequenceEqual(["FINISHED"]), "An unrelated SetState hid a later native transition.");
         }
 
         private sealed class GetEventInfo : FsmStateAction;
@@ -197,16 +224,30 @@ namespace SSMP.Game.Client.Save {
             OwnCreatures.SceneRole = () => host;
             _netClient.IsConnected = connected;
         }
-        internal void BeginLook(Fsm fsm) => PlaySilk(fsm, fsm.ActiveState!, new() {
-            PlayerId = 3, TargetId = 1, Part = 2, StateName = fsm.ActiveStateName, Sequence = 17
-        });
+        internal void BeginLook(Fsm fsm) {
+            if (IsSceneHost?.Invoke() == true) {
+                var previous = ThrownThings.CodeOf;
+                try {
+                    ThrownThings.CodeOf = _ => 2;
+                    if (StartsOthersSilkLook(fsm, fsm.ActiveState!, fsm.GameObject) == 0) {
+                        throw new InvalidOperationException("The scene host did not start a led silk move.");
+                    }
+                } finally {
+                    ThrownThings.CodeOf = previous;
+                }
+            } else {
+                PlaySilk(fsm, fsm.ActiveState!, new() {
+                    PlayerId = 3, TargetId = 1, Part = 2, StateName = fsm.ActiveStateName, Sequence = 17
+                });
+            }
+        }
         internal void BeginGrab(Fsm fsm) => FollowLedMove(fsm, [.. fsm.States], null, 2, 1);
         internal void AcceptLeader(Fsm fsm) {
             _ledStep = (fsm, fsm.ActiveStateName);
             if (HoldsInLedMove(fsm, fsm.ActiveState!)) throw new InvalidOperationException("Leader step was held.");
         }
         internal void RestartAt(Fsm fsm) => ForgetSilkExit(fsm);
-        internal void HoldEvent(Fsm fsm, Fsm sender, int index, bool pending = true) {
+        internal void HoldEvent(Fsm fsm, Fsm? sender, int index, bool pending = true) {
             var way = fsm.ActiveState!.Transitions[index];
             fsm.LastTransition = way;
             fsm.Pending = pending ? way.ToFsmState : null;

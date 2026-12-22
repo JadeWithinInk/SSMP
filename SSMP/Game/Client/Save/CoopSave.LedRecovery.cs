@@ -120,7 +120,7 @@ internal partial class CoopSave {
     /// </summary>
     private bool HoldsInLedMove(Fsm fsm, FsmState toState) {
         if (!_ledMoves.TryGetValue(fsm, out var move) || fsm.ActiveState is not { } at || !move.States.Contains(at)) {
-            return false;
+            return HoldsLateFinish(fsm, toState);
         }
 
         var creature = OwnCreatures.Owning(fsm.GameObject) ?? fsm.GameObject;
@@ -148,14 +148,14 @@ internal partial class CoopSave {
             return false;
         }
 
-        if (move.SilkLook && move.Held == null && fsm.IsSwitchingState &&
+        if (move.SilkLook && move.Interrupted == null && fsm.IsSwitchingState &&
             ReferenceEquals(MachineSwitchToStateField?.GetValue(fsm), toState) && fsm.LastTransition is { } way &&
-            (Fsm.EventData?.SentByFsm is { } sender ? sender.GameObject == fsm.GameObject : way.EventName == "FINISHED") &&
+            Fsm.EventData?.SentByFsm is { } sender && sender.GameObject == fsm.GameObject &&
             CanContinueSilk(fsm, at, way, toState)) {
             var source = new FsmEventData {
-                SentByFsm = Fsm.EventData?.SentByFsm,
-                SentByState = Fsm.EventData?.SentByState,
-                SentByAction = Fsm.EventData?.SentByAction
+                SentByFsm = sender,
+                SentByState = Fsm.EventData.SentByState,
+                SentByAction = Fsm.EventData.SentByAction
             };
             move.Interrupted = new SilkExit(at, way, toState, source);
         }
@@ -169,6 +169,18 @@ internal partial class CoopSave {
         }
 
         return true;
+    }
+
+    private bool HoldsLateFinish(Fsm fsm, FsmState toState) {
+        if (!_silkExits.TryGetValue(fsm, out var exit) || exit.From != fsm.ActiveState ||
+            exit.Way.EventName == "FINISHED" || fsm.LastTransition is not { EventName: "FINISHED" } way ||
+            !fsm.IsSwitchingState || !ReferenceEquals(MachineSwitchToStateField?.GetValue(fsm), toState) ||
+            way.ToFsmState != toState || System.Array.IndexOf(exit.From.Transitions, way) < 0 ||
+            Fsm.EventData?.SentByFsm != fsm || OwnCreatures.PlaysSceneHostsStep(fsm)) {
+            return false;
+        }
+        var creature = OwnCreatures.Owning(fsm.GameObject) ?? fsm.GameObject;
+        return !creature.TryGetComponent<HealthManager>(out var health) || !health.isDead && health.hp > 0;
     }
 
     private static bool CanContinueSilk(Fsm fsm, FsmState at, FsmTransition way, FsmState into) {
@@ -260,16 +272,14 @@ internal partial class CoopSave {
     /// the game that leads it, whose steps of it come to the new scene host as to one that has not met it.
     /// </summary>
     private void UpdateLedMoves() {
-        ResumeSilkExits();
-        if (_ledMoves.Count == 0 || IsSceneHost?.Invoke() != true) {
-            return;
-        }
-
-        foreach (var pair in _ledMoves.ToList()) {
-            if (!pair.Value.ByHost) {
-                EndLedMove(pair.Key, pair.Value, "as this game is the scene host now");
+        if (_ledMoves.Count != 0 && IsSceneHost?.Invoke() == true) {
+            foreach (var pair in _ledMoves.ToList()) {
+                if (!pair.Value.ByHost) {
+                    EndLedMove(pair.Key, pair.Value, "as this game is the scene host now");
+                }
             }
         }
+        ResumeSilkExits();
     }
 
     /// <summary>
