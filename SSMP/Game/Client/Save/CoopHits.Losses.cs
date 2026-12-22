@@ -290,6 +290,7 @@ internal partial class CoopHits {
         }
 
         if (!IsAnyMemberInRoom()) {
+            Logging.SceneHandoffTrace.NoMembers(health, localLoss: amount, tagTick: _soloTagTarget == struck);
             return amount;
         }
 

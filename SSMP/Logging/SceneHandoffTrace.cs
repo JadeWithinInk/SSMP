@@ -8,10 +8,12 @@ namespace SSMP.Logging;
 
 internal static class SceneHandoffTrace {
     [System.Diagnostics.Conditional("SSMP_TRACE_SCENE_HANDOFF")]
-    internal static void NoMembers(UnityEngine.Component component, ushort? part = null) {
+    internal static void NoMembers(UnityEngine.Component component, ushort? part = null,
+        int? localLoss = null, bool tagTick = false) {
         if (component is not HealthManager health || health == null ||
             OwnCreatures.PathOf(health.gameObject) is not { } at) return;
-        var kind = part.HasValue ? $"part={part}" : $"attempt strike={CoopHits.LocalStrikeNumber}";
+        var kind = localLoss.HasValue ? $"localLoss={localLoss} tagTick={tagTick}" :
+            part.HasValue ? $"part={part}" : $"attempt strike={CoopHits.LocalStrikeNumber}";
         Logger.Info($"[Scene handoff] health client-no-members source=local selected=[] {kind} " +
                     $"scene='{at.Scene}' object='{at.Path}'");
     }

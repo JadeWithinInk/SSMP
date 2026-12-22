@@ -29,7 +29,7 @@
 
 | 位置 | 核对内容 |
 | --- | --- |
-| `client-no-members` / `client-selected` / `client-snapshot` | 前者记录能定位到共享敌人、但在创建消息前就发现无人同房的尝试。另两项记录同房筛选出的 `selected` 名单或进房快照的单一目标。此时尚未赋序。空名单不会发包，尝试不保证最终造成伤害。 |
+| `client-no-members` / `client-selected` / `client-snapshot` | 前者记录无人同房时能定位到共享敌人的命中尝试、血量通知或本地损血计算。`localLoss` 是返回给原版的计算值，`tagTick` 标明是否在处理本地持续伤害。另两项记录同房筛选出的 `selected` 名单或进房快照的单一目标。此时没有网络顺序号。空名单不会发包，尝试不保证最终造成伤害。 |
 | `client-enqueued` | 本机实际排入的副本和 `order`。多人名单见 `room`。单发或逐人兼容发送见 `target`，后者每人各有一个顺序号。 |
 | `server-route` | `source` 是连接对应的发送者，`serverSceneHost` 是此时登记的角色。`resolved` 是从原始地址筛出的目标。服务端剔除自身、无效和重复成员，不会重新计算同房名单。单独的 `target=65535` 表示全员，名单中的 65535 会被剔除。 |
 | `server-queued` / `server-no-manager` | 逐人看 `recipient`。前者表示该人的发送队列已收下副本，后者表示没有可用管理器，可能已断开或在等候 Boss。入队不能证明到达、回放或扣血。 |
