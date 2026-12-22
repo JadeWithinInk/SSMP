@@ -495,15 +495,7 @@ internal partial class CoopSave {
         }
 
         behind.Add(toState.Name);
-        RestoreCatchActions(fsm, toState);
-
-        // Not on its way on in the move of the catch it is in, which may be of another catch too (see CatchMovesOf)
-        if (!_keptOut.ContainsKey(fsm) && CatchStateOf(fsm, toState) is { } catchState &&
-            !(CatchStateOf(fsm, fsm.ActiveState) is { } inCatch && MoveOf(fsm, inCatch).Contains(toState)) &&
-            !GoesAfterLocalPlayer(fsm.GameObject)) {
-            KeepOut(fsm, catchState);
-            FollowGrab(fsm, catchState);
-        }
+        UpdateCatchProtection(fsm, toState);
 
         var outerStep = _startingCreatureStep;
         _startingCreatureStep = OwnCreatures.Owning(fsm.GameObject);

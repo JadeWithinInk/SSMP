@@ -31,14 +31,15 @@ internal partial class CoopSave {
     private readonly Dictionary<FsmStateAction, (System.Reflection.FieldInfo Field, object? Before)> _pointedAtCaught =
         new();
 
-    private void RestoreCatchActions(Fsm fsm, FsmState toState) {
+    private void UpdateCatchProtection(Fsm fsm, FsmState toState) {
+        bool? localCatch = null;
+        bool CaughtHere() => localCatch ??= CatchesLocalPlayer(fsm, toState, fsm.GameObject);
+
         if (_keptOutTold.TryGetValue(fsm, out var told) &&
-            (!told.States.Contains(toState) || GoesAfterLocalPlayer(fsm.GameObject))) {
+            (!told.States.Contains(toState) || GoesAfterLocalPlayer(fsm.GameObject) || CaughtHere())) {
+            var protectedDirectly = _keptOut.TryGetValue(fsm, out var direct);
             foreach (var action in told.Muted) {
-                if (_keptOut.TryGetValue(fsm, out var direct) && direct.States.Contains(action.State)) {
-                    if (!direct.Muted.Contains(action)) direct.Muted.Add(action);
-                    continue;
-                }
+                if (protectedDirectly && RetainAction(action, direct.States, direct.Muted)) continue;
                 LetLocalPlayerBackIn(action);
             }
 
@@ -50,19 +51,43 @@ internal partial class CoopSave {
         }
 
         if (_keptOut.TryGetValue(fsm, out var kept) &&
-            (CatchesLocalPlayer(fsm, toState, fsm.GameObject) ||
-             !kept.States.Contains(toState) && !KeepOutOfTheAftermath(fsm, toState, kept))) {
+            (CaughtHere() || !kept.States.Contains(toState) && !KeepOutOfTheAftermath(fsm, toState, kept))) {
+            var protectedByLink = _keptOutTold.TryGetValue(fsm, out var linked);
             foreach (var action in kept.Muted) {
-                if (_keptOutTold.TryGetValue(fsm, out var linked) && linked.Muted.Contains(action)) continue;
+                if (protectedByLink && RetainAction(action, linked.States, linked.Muted)) continue;
                 LetLocalPlayerBackIn(action);
             }
 
             _keptOut.Remove(fsm);
             Logger.Info(
                 $"[Own creatures] '{OwnCreatures.PlaceOf(fsm.GameObject)}' is through the catch in '{fsm.Name}' and " +
-                $"goes to '{toState.Name}', with the local player let back in"
+                $"goes to '{toState.Name}'"
             );
         }
+
+        // Not on its way on in the move of the catch it is in, which may be of another catch too (see CatchMovesOf)
+        if (!_keptOut.ContainsKey(fsm) && CatchStateOf(fsm, toState) is { } catchState &&
+            !(CatchStateOf(fsm, fsm.ActiveState) is { } inCatch && MoveOf(fsm, inCatch).Contains(toState)) &&
+            !GoesAfterLocalPlayer(fsm.GameObject) && !CaughtHere()) {
+            KeepOut(fsm, catchState);
+            FollowGrab(fsm, catchState);
+        }
+    }
+
+    private static bool RetainAction(FsmStateAction action, HashSet<FsmState> states, List<FsmStateAction> muted) {
+        if (muted.Contains(action)) return true;
+        if (action.State is { } owner) {
+            if (!states.Contains(owner)) return false;
+        } else {
+            foreach (var state in states) {
+                if (!state.ActionsLoaded || System.Array.IndexOf(state.Actions, action) < 0) continue;
+                muted.Add(action);
+                return true;
+            }
+            return false;
+        }
+        muted.Add(action);
+        return true;
     }
 
     /// <summary>
