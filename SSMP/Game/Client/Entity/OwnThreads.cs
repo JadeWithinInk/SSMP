@@ -130,7 +130,8 @@ internal static class OwnThreads {
         // The blows that it took as it waited came off the health that it starts with, which the game doubles for one
         // that turns, as they did in the scene host's game, which waited less or not at all. The health of the scene
         // host's creature, if it was told meanwhile, is the creature's as it is
-        var told = (thread.Waits || isFirst) && thread.HealthTold;
+        var told = (thread.Waits || isFirst) &&
+                   (thread.HealthTold || health.isDead || OwnCreatures.IsMarkedDead(health.gameObject));
         var hp = health.hp;
         isFirst |= thread.Waits && thread.WaitsFirst;
         thread.Waits = false;
@@ -142,8 +143,13 @@ internal static class OwnThreads {
             SaveThreaded(state.gameObject, thread.Threaded);
         }
 
-        if (before is { } initial && !told) health.hp = initial;
-        orig(state, isFirst);
+        try {
+            if (before is { } initial && !told) health.hp = initial;
+            orig(state, isFirst);
+        } catch {
+            if (health != null) health.hp = hp;
+            throw;
+        }
         if (told || before == null) {
             health.hp = hp;
         } else {

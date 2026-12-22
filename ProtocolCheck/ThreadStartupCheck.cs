@@ -20,6 +20,7 @@ internal static class ThreadStartupCheck {
             CheckEarlyDamage();
             CheckPrewarmedHost();
             CheckEntryBeforeSetup();
+            CheckInterruptedSetup();
         } finally {
             OwnThreads.Clear();
             OwnCreatures.SceneRole = role;
@@ -27,6 +28,32 @@ internal static class ThreadStartupCheck {
             SceneData.instance = scene;
         }
         if (failures.Count != 0) throw new InvalidOperationException(string.Join("; ", failures));
+
+        void CheckInterruptedSetup() {
+            OwnThreads.Clear();
+            OwnLosses.Clear();
+            OwnThreads.SendToRoomMembers = null;
+            OwnCreatures.SceneRole = () => false;
+            SceneData.instance = new();
+            var waiting = new BlackThreadState();
+            waiting.Start();
+            OwnCreatures.TakeDeath(waiting.gameObject, 1);
+            OwnLosses.ApplyDeath(waiting.healthManager, 1);
+            OwnThreads.Take(waiting.gameObject, new CoopSaveUpdate {
+                PartCount = OwnThreads.WordPart, Amounts = [OwnThreads.SetupWord, 1, 255]
+            }, "A");
+            if (waiting.healthManager.hp != 0) failures.Add($"Restored a death to {waiting.healthManager.hp}");
+
+            var struck = new BlackThreadState { force = true };
+            Strike(struck.healthManager);
+            var interrupted = new InvalidOperationException("Native setup interrupted.");
+            try {
+                OwnThreads.SetUp(struck, true, (_, _) => throw interrupted);
+                failures.Add("Suppressed an interrupted native setup");
+            } catch (InvalidOperationException ex) when (ex == interrupted) {
+                if (struck.healthManager.hp != 21) failures.Add($"Rolled back damage to {struck.healthManager.hp}");
+            }
+        }
 
         void CheckEntryBeforeSetup() {
             foreach (var mode in new[] { "hit", "before-awake", "ordinary", "inactive", "stale", "removed" }) {
