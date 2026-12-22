@@ -54,7 +54,7 @@ internal partial class CoopSave {
                 continue;
             }
 
-            if (!component.isActiveAndEnabled || fsm.IsSwitchingState) continue;
+            if (!component.isActiveAndEnabled || !fsm.Active || fsm.IsSwitchingState) continue;
             _heldOwnSteps.Remove(fsm);
             Logger.Info(
                 $"[Own creatures] '{component.gameObject.name}' takes '{pair.Value}' of '{fsm.Name}' again by " +

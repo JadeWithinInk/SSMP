@@ -53,6 +53,8 @@ namespace HutongGames.PlayMaker {
         public string ActiveStateName => ActiveState?.Name ?? "";
         public Fsm? Host { get; init; }
         public bool IsSwitchingState { get; set; }
+        public bool Finished { get; set; }
+        public bool Active => !Finished && ActiveState != null;
         internal Action<string>? Reenter { get; set; }
         internal void SetStateAsItRuns(string state) => Reenter!(state);
         public FsmTransition? LastTransition { get; init; }

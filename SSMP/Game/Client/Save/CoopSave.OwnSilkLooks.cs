@@ -135,7 +135,8 @@ internal partial class CoopSave {
     /// host's game's to lead, and so is one that a member who has just come in is put into, at the look or in the
     /// move after it, whose number they do not have.
     /// </summary>
-    private void FollowsSilkLookAsTold(PlayMakerFSM machine, FsmState toState, CoopSaveUpdate step, ushort host) {
+    private void FollowsSilkLookAsTold(PlayMakerFSM machine, FsmState toState, CoopSaveUpdate step) {
+        var host = step.PlayerId;
         var fsm = machine.Fsm;
         if (_ledMoves.ContainsKey(fsm) || _ownLeaps.ContainsKey(fsm) || LookStateOf(fsm, toState) is not { } look) {
             return;
@@ -171,6 +172,7 @@ internal partial class CoopSave {
         }
 
         var leader = number > 0 ? step.Part : host;
+        if (!_playerData.ContainsKey(leader) || _membersWhoLeftRoom.Contains(leader)) return;
         FollowLedMove(fsm, states, null, leader, number);
         if (looked != null && !atLocalPlayer && !_keptOut.ContainsKey(fsm)) {
             KeepOut(fsm, look);

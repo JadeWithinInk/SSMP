@@ -484,12 +484,6 @@ internal partial class CoopSave {
     private readonly record struct PlayOn(Fsm Fsm, FsmState From, string Step, HashSet<FsmState> Only);
 
     /// <summary>
-    /// The player whose game's step of a creature that every game runs by itself this game took last, as the scene
-    /// host's (see OnOwnCreature).
-    /// </summary>
-    private ushort _stepsHost;
-
-    /// <summary>
     /// The steps that a state machine of a creature that every game runs by itself took here one after another within
     /// one frame, that the members in the room were told with nothing else between them (see
     /// <see cref="RoundsBefore"/>): the state that each left, its state, what another state machine set on it there,
@@ -829,7 +823,7 @@ internal partial class CoopSave {
 
                 try {
                     var entering = _wayInStep!;
-                    FollowsSilkLookAsTold(machine, toState, entering, _stepsHost);
+                    FollowsSilkLookAsTold(machine, toState, entering);
                     using var skipped = TimeLimit.BeforeEntry(toState, restoredLimits);
                     EnterOwnState(orig, self, toState, fromSnapshot: restoredLimits != null);
                 } finally {
@@ -887,7 +881,7 @@ internal partial class CoopSave {
             _ownSteps.Remove(self);
             var restoredLimits = PutBeforeOwnEntry(self, through);
             StartsOwnLeap(machine, toState);
-            FollowsSilkLookAsTold(machine, toState, through, _stepsHost);
+            FollowsSilkLookAsTold(machine, toState, through);
             SeeTargetAsTold(self, through);
             try {
                 using var skipped = TimeLimit.BeforeEntry(toState, restoredLimits);
@@ -2935,7 +2929,6 @@ internal partial class CoopSave {
         }
 
         OwnCreatures.SceneHostsStep = (fsm, update.StateName);
-        _stepsHost = player.Id;
 
         // Where it turns to the player that it goes after and how far it has them is the scene host's game's too
         SeeTargetAsTold(fsm, update);
