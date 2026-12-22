@@ -41,6 +41,11 @@ internal abstract partial class ServerManager {
         var host = _playerData.Values.FirstOrDefault(IsRoomHost);
         if (host != null) {
             _netServer.BeginQuickEpoch(epoch, guests.Append(host.Id), id => {
+                if (id == host.Id) {
+                    lock (_bossParty) {
+                        _bossParty.Clear();
+                    }
+                }
                 if (_playerData.TryGetValue(id, out var player)) player.ResetSpatialState();
             });
         }
@@ -285,6 +290,7 @@ internal abstract partial class ServerManager {
 
     private void ClearRoom() {
         lock (_bossParty) {
+            _quickLoad = null;
             _waitingForBoss.Clear();
             _bossParty.Clear();
         }
@@ -623,6 +629,9 @@ internal abstract partial class ServerManager {
             _playerData.TryRemove(id, out _);
         }
         lock (_bossParty) {
+            if (disconnected && _quickLoad?.Host == playerData) {
+                _quickLoad = null;
+            }
             if (_bossParty.TracksVisits) {
                 _bossParty.Leave(id, _playerData.Values.Select(SeatOf).ToArray(), disconnected);
             }
@@ -1289,7 +1298,7 @@ internal abstract partial class ServerManager {
             clientInfo.AuthKey
         );
         lock (_bossParty) {
-            if (_bossParty.Waiting) {
+            if (BossLobbyClosed) {
                 serverInfo.WaitingForBoss = true;
                 serverInfo.PlayerInfos = [];
                 netServerClient.WaitingForBoss = true;

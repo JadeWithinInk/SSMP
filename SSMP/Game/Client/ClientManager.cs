@@ -529,6 +529,7 @@ internal class ClientManager {
         _netClient.TimeoutEvent += OnTimeout;
         _netClient.UpdateManager.ReceiveResumed += gap => ThreadUtil.RunActionOnMainThread(() => OnReceiveResumed(gap));
         _ownServer = serverManager;
+        _coopSave.HoldBossLobbyForLoad = serverManager.HoldBossLobbyForLoad;
         _netClient.QuickEpochChanged += (epoch, participants) => {
             if (_isHostingServer) {
                 serverManager.BeginQuickEpoch(epoch, participants);

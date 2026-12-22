@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using SSMP.Networking.Packet.Data;
@@ -11,6 +12,24 @@ internal abstract partial class ServerManager {
     }
     private readonly BossParty _bossParty = new();
     private readonly Dictionary<ushort, WaitingPlayer> _waitingForBoss = new();
+    private sealed record QuickLoad(ServerPlayerData Host, bool HoldLobby);
+    private QuickLoad? _quickLoad;
+    private bool BossLobbyClosed => _bossParty.Waiting || _quickLoad is { HoldLobby: true };
+
+    internal Action? HoldBossLobbyForLoad() {
+        lock (_bossParty) {
+            var host = _playerData.Values.FirstOrDefault(IsRoomHost);
+            if (host == null) return null;
+            var load = _quickLoad = new QuickLoad(host, _bossParty.Waiting || _waitingForBoss.Count != 0);
+            return () => {
+                lock (_bossParty) {
+                    if (!ReferenceEquals(_quickLoad, load)) return;
+                    _quickLoad = null;
+                    ReleaseWaitingPlayers();
+                }
+            };
+        }
+    }
 
     private ServerPlayerData[] ConnectedPlayers() {
         lock (_bossParty) {
@@ -32,7 +51,7 @@ internal abstract partial class ServerManager {
     }
 
     private void ReleaseWaitingPlayers() {
-        if (_bossParty.Waiting) {
+        if (BossLobbyClosed) {
             return;
         }
         foreach (var waiting in _waitingForBoss.Values.Where(w => w.Ready).ToArray()) {
@@ -69,7 +88,7 @@ internal abstract partial class ServerManager {
                 }
                 _bossParty.Finish(seat, update.Fight, _playerData.Values.Select(SeatOf).ToArray());
                 ReleaseWaitingPlayers();
-            } else if (update.Kind == BossRoomUpdateKind.RequestParty) {
+            } else if (update.Kind == BossRoomUpdateKind.RequestParty && _quickLoad == null) {
                 var number = _bossParty.Request(seat, update.Path, update.Peers, _playerData.Values.Select(SeatOf).ToArray());
                 if (number != 0) {
                     SendPartyStart(sender, update.Path, number);
