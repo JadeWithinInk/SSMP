@@ -3,6 +3,7 @@
     <ItemGroup>
         <ProjectReference Include="../SSMP/SSMP.csproj" Aliases="production" AdditionalProperties="LangVersion=preview"/>
         <PackageReference Include="Newtonsoft.Json" Version="13.0.3"/>
+        <PackageReference Include="UnityEngine.Modules" Version="6000.0.50" Aliases="unity" PrivateAssets="all"/>
         <Compile Include="../SSMP/Game/Client/Save/SlotContinuation.cs" Link="SlotContinuation.cs"/>
         <Compile Include="../SSMP/Game/Client/Save/UnifiedSlotWrites.cs" Link="UnifiedSlotWrites.cs"/>
         <Compile Include="../SSMP/Game/Client/Save/UnifiedSlotDocument.cs" Link="UnifiedSlotDocument.cs"/>

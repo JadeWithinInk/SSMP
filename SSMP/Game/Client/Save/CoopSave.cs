@@ -25,6 +25,10 @@ namespace SSMP.Game.Client.Save;
 // SSMP.Fsm hides the Fsm type of PlayMaker in this namespace
 using Fsm = HutongGames.PlayMaker.Fsm;
 
+internal sealed class OutOfRoomUpdates : List<CoopSaveUpdate> {
+    internal void ForgetCreatureDeaths() => RemoveAll(update => update.Kind == CoopSaveUpdateKind.CreatureDeath);
+}
+
 /// <summary>
 /// Co-op saves. A save isn't bound to the players it is played with (the user's rules of 2026-10-11): a save becomes a
 /// co-op save when its player hosts a game that someone joins, or joins someone's game with it, and it opens only with
@@ -172,7 +176,7 @@ internal partial class CoopSave {
     /// The updates of other players that came while the loaded save played a scene that is no room, like the cinematic
     /// of a ride, in the order they came. They are taken once the local game is in a room again.
     /// </summary>
-    private readonly List<CoopSaveUpdate> _updatesOutOfRoom = new();
+    private readonly OutOfRoomUpdates _updatesOutOfRoom = new();
 
     /// <summary>
     /// Whether the local player waits for the partner and can't move or get up from their bench.

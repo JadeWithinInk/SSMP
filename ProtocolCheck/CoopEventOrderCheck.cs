@@ -19,6 +19,7 @@ internal static partial class CoopEventOrderCheck {
     private const ushort OtherSender = 20;
 
     public static void Run() {
+        CheckSemiPersistentReset();
         foreach (var legacy in new[] { false, true }) {
             ForwardHitHitDeath(legacy, splitAtSource: false);
             ForwardHitHitDeath(legacy, splitAtSource: true);
@@ -425,10 +426,7 @@ internal static partial class CoopEventOrderCheck {
         dispatcher.Drain();
         Require(seen.Count == 0, "The death must wait for the missing hit.");
 
-        var kept = (System.Collections.IEnumerable) FindField(sender, "_keptToSendAgain").GetValue(sender)!;
-        foreach (var frame in kept) {
-            SetField(frame, "_sentAt", DateTime.UtcNow.AddSeconds(-6));
-        }
+        ExpireReliableFrames(sender);
         outbound.Frames.Clear();
         Flush(sender);
 
@@ -438,6 +436,13 @@ internal static partial class CoopEventOrderCheck {
         dispatcher.Drain();
         Require(seen.SequenceEqual([(Sender, 1u, "hit"), (Sender, 2u, "death")]),
             "Replaying the missing UDP packet must release the later event once.");
+    }
+
+    private static void ExpireReliableFrames(object sender) {
+        var kept = (System.Collections.IEnumerable) FindField(sender, "_keptToSendAgain").GetValue(sender)!;
+        foreach (var frame in kept) {
+            SetField(frame, "_sentAt", DateTime.UtcNow.AddSeconds(-6));
+        }
     }
 
     private static void Capture(PacketManager manager, List<(ushort, uint, string)> seen) {

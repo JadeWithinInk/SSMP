@@ -4,6 +4,7 @@ using System.Diagnostics;
 using System.Linq;
 using System.Threading;
 using SSMP.Logging;
+using SSMP.Networking.Packet;
 using SSMP.Networking.Packet.Update;
 using SSMP.Networking.Transport.Common;
 using SSMP.Networking.Transport.SteamRelay;
@@ -828,6 +829,23 @@ internal abstract class UpdateManager<TOutgoing, TPacketId>
         return new TOutgoing { QuickEpoch = QuickEpoch.Value, ReliableDataSet = _reliableDataSet };
     }
 
+    protected void QueueOrderedPacket(TPacketId id, IPacketData data) {
+        if (CurrentUpdatePacket.HasPayload) {
+            var limit = ActiveDatagramLimit;
+            if (limit > 0) {
+                _directQueue.Schedule(CurrentUpdatePacket, limit);
+            } else {
+                _directQueue.EnqueueBarrier(CurrentUpdatePacket, holdsMovement: false);
+            }
+            CurrentUpdatePacket = NextPacket();
+        }
+
+        var packet = new TOutgoing { QuickEpoch = QuickEpoch.Value, OrderedWithCoopEvents = true };
+        packet.SetSendingPacketData(id, data);
+        _directQueue.EnqueueBarrier(packet, holdsMovement: false);
+        RequestPromptSend();
+    }
+
     /// <summary>
     /// Asks the send loop to send the current packet now rather than on its next beat, for what was just set in it
     /// and should not wait: it goes no sooner than <see cref="SendPacer.MinGap"/> after the last packet, on the send
@@ -1065,7 +1083,9 @@ internal abstract class UpdateManager<TOutgoing, TPacketId>
                 count = System.Math.Min(_directQueue.Count, movement + DirectUpdateQueue<TOutgoing, TPacketId>.FramesPerTurn);
                 if (_directQueue.Count > count) RequestPromptSend();
             } else if (_directQueue.Count > 0) {
-                _directQueue.EnqueueBarrier(current);
+                if (current.HasPayload) {
+                    _directQueue.EnqueueBarrier(current);
+                }
                 count = _directQueue.Count;
             } else {
                 single = current;

@@ -6,7 +6,6 @@ using HutongGames.PlayMaker.Actions;
 using MonoMod.RuntimeDetour;
 using SSMP.Networking.Client;
 using SSMP.Networking.Packet.Data;
-using SSMP.Util;
 using UnityEngine;
 using UnityEngine.SceneManagement;
 using Logger = SSMP.Logging.Logger;
@@ -154,17 +153,20 @@ internal class BenchCoop {
     /// Gets the save key of the local player, which orders the places of more than two players on a bench.
     /// </summary>
     private readonly Func<string> _getLocalKey;
+    private readonly Action _forgetPendingDeaths;
 
     public BenchCoop(
         NetClient netClient,
         Dictionary<ushort, ClientPlayerData> playerData,
         Func<bool> isHosting,
-        Func<string> getLocalKey
+        Func<string> getLocalKey,
+        Action forgetPendingDeaths
     ) {
         _netClient = netClient;
         _playerData = playerData;
         _isHosting = isHosting;
         _getLocalKey = getLocalKey;
+        _forgetPendingDeaths = forgetPendingDeaths;
     }
 
     /// <summary>
@@ -237,18 +239,18 @@ internal class BenchCoop {
     /// </summary>
     /// <param name="data">The data with the ID of the player who rested or died.</param>
     public void OnSemiPersistentReset(GenericClientData data) {
-        // Packets can arrive on the network receive thread, and the scene data belongs to the game's main thread
-        ThreadUtil.RunActionOnMainThread(() => {
-            var gameManager = global::GameManager.instance;
-            if (gameManager == null) {
-                return;
-            }
+        _forgetPendingDeaths();
+        ResetOutsideRoom(data.Id);
+    }
 
-            Logger.Debug(
-                $"Player {data.Id} rested or died, respawning semi-persistent objects outside the current room"
-            );
-            ResetSceneData(gameManager);
-        });
+    protected virtual void ResetOutsideRoom(ushort playerId) {
+        var gameManager = global::GameManager.instance;
+        if (gameManager == null) {
+            return;
+        }
+
+        Logger.Debug($"Player {playerId} rested or died, respawning semi-persistent objects outside the current room");
+        ResetSceneData(gameManager);
     }
 
     /// <summary>
@@ -278,6 +280,7 @@ internal class BenchCoop {
     /// for both players until it is loaded again.
     /// </summary>
     private void OnResetSemiPersistentItems(Action<global::GameManager> orig, global::GameManager self) {
+        _forgetPendingDeaths();
         if (IsOtherPlayerInLocalScene()) {
             ResetSceneData(self);
         } else {

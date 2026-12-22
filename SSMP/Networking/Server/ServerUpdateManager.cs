@@ -291,12 +291,15 @@ internal class ServerUpdateManager : UpdateManager<ClientUpdatePacket, ClientUpd
     }
 
     /// <summary>
-    /// Add data that a player rested at a bench or died, which respawns semi-persistent objects, to the current packet.
+    /// Add data that a player rested at a bench or died, which respawns semi-persistent objects.
     /// </summary>
     /// <param name="id">The ID of the player.</param>
     public void AddSemiPersistentResetData(ushort id) {
         lock (Lock) {
-            FindOrCreatePacketData<GenericClientData>(id, ClientUpdatePacketId.SemiPersistentReset);
+            QueueOrderedPacket(ClientUpdatePacketId.SemiPersistentReset,
+                new PacketDataCollection<ClientSemiPersistentReset> {
+                    DataInstances = { new ClientSemiPersistentReset { Id = id } }
+                });
         }
     }
 

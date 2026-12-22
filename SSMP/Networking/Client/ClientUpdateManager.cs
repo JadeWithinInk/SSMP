@@ -295,17 +295,14 @@ internal class ClientUpdateManager : UpdateManager<ServerUpdatePacket, ServerUpd
     }
 
     /// <summary>
-    /// Set that the player rested at a bench or died, which respawns semi-persistent objects, in the current packet.
+    /// Set that the player rested at a bench or died, which respawns semi-persistent objects.
     /// </summary>
     public void SetSemiPersistentReset() {
         lock (Lock) {
             if (RestoringQuickWorld) {
                 return;
             }
-            CurrentUpdatePacket.SetSendingPacketData(
-                ServerUpdatePacketId.SemiPersistentReset,
-                new ReliableEmptyData()
-            );
+            QueueOrderedPacket(ServerUpdatePacketId.SemiPersistentReset, new ReliableEmptyData());
         }
     }
 
