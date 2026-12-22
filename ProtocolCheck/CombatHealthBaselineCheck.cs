@@ -555,8 +555,8 @@ internal static class CombatHealthBaselineCheck {
                 host.TickSummons();
                 if (scenario is "direct" or "redirect" or "snapshot") {
                     if (!host.Sent.TryDequeue(out var word) || word is not {
-                            PartCount: 25, Sequence: 1, TargetId: 3, Key: 5, Names: ["Control/Refill"], Amounts: [73]
-                        }) failures.Add(scenario);
+                        PartCount: 25, Sequence: 1, TargetId: 3, Key: 5, Names: ["Control/Refill"], Amounts: [73]
+                    }) failures.Add(scenario);
                 }
                 if (host.Sent.Count != 0) failures.Add($"unexpected or repeated snapshot {scenario}");
             }
