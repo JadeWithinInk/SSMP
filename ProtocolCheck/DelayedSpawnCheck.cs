@@ -163,6 +163,11 @@ namespace ProtocolCheck {
                 !AttackCheck.WindowKept(2.625f, .625f, 22)) {
                 throw new InvalidOperationException("Recheck the visit and retention boundaries before reporting.");
             }
+            if (AttackCheck.Expired(1.9f, 21.95f, local: true) || AttackCheck.Expired(2.119f, 21.95f, local: false) ||
+                !AttackCheck.Expired(2.119f, 22.18f, local: false) || AttackCheck.Expired(1.5f, 21.5f, local: false) ||
+                AttackCheck.Expired(1.901f, 24, local: true) || !AttackCheck.Expired(1.899f, 24, local: true)) {
+                throw new InvalidOperationException("A late batch must retain its earlier candidate for one extra window.");
+            }
             if (!AttackCheck.LagSummary(0, 0).Contains("unknown") || AttackCheck.LagSummary(0, 0).Contains("0 ms") ||
                 !AttackCheck.LagSummary(1, 0).Contains("0 ms")) {
                 throw new InvalidOperationException("Only a matched pair can establish zero lag.");

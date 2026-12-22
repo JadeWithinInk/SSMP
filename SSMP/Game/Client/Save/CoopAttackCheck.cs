@@ -860,7 +860,7 @@ internal class CoopAttackCheck {
     /// have it is written to the log.
     /// </summary>
     private void Judge(float now) {
-        _here.RemoveAll(ours => ours.Time < now - KeepTime);
+        _here.RemoveAll(ours => Expired(ours.Time, now, local: true));
         foreach (var pair in _partners) {
             var partner = pair.Value;
             partner.Theirs.RemoveAll(theirs => {
@@ -868,7 +868,7 @@ internal class CoopAttackCheck {
                     partner.Count--;
                     return true;
                 }
-                return theirs.Time + partner.Offset < now - KeepTime;
+                return Expired(theirs.Time + partner.Offset, now, local: false);
             });
             if (!partner.Game.Diagnostic.Ready) {
                 continue;
@@ -945,7 +945,7 @@ internal class CoopAttackCheck {
 
             if (at >= _visitStart + window && WindowKept(at, window, now) && !IsInGap(_ownGaps, at, window) &&
                 !(_dropped > 0 && at >= _batchStart - window)) {
-                OnOnlyThere(id, partner, theirs, at);
+                OnOnlyThere(id, partner, theirs, at, now);
             }
         }
     }
@@ -991,6 +991,9 @@ internal class CoopAttackCheck {
         }
     }
 
+    internal static bool Expired(float at, float now, bool local) =>
+        at < now - KeepTime - (local ? BaseWindow + MaxRoundTrip : 0f);
+
     internal static bool WindowKept(float at, float window, float now) => at - window >= now - KeepTime;
 
     /// <summary>
@@ -1035,7 +1038,7 @@ internal class CoopAttackCheck {
     /// <summary>
     /// Writes down a thing that came up in the game of a member and not here: in full the first time in the visit.
     /// </summary>
-    private void OnOnlyThere(ushort id, Partner partner, TheirAppearance theirs, float at) {
+    private void OnOnlyThere(ushort id, Partner partner, TheirAppearance theirs, float at, float now) {
         var name = partner.Game.Names.TryGetValue(theirs.NameHash, out var text) ? text : $"#{theirs.NameHash:X8}";
         if (Count(partner.OnlyThere, name) > 1) {
             return;
@@ -1046,7 +1049,7 @@ internal class CoopAttackCheck {
             .Append(": ").Append(name)
             .AppendLine().Append("    came up there at ").Append(Where(theirs.Place)).Append(", about ")
             .Append(Seconds(at - _visitStart)).Append(" into the visit by this game's clock");
-        AppendNearest(_here, theirs.NameHash, at + partner.Lag, theirs.Place, "here");
+        AppendNearest(_here, theirs.NameHash, at + partner.Lag, theirs.Place, "here", FirstHereFrom(now - KeepTime));
         AppendRunner();
         Logger.Info(_builder.ToString());
     }
@@ -1090,10 +1093,11 @@ internal class CoopAttackCheck {
     /// Adds to a line of the log the thing counted under the same name on the other side that came up nearest to when
     /// it would have, which tells a thing that came up late from one that did not come up at all.
     /// </summary>
-    private void AppendNearest<T>(List<T> list, uint nameHash, float time, Vector2 place, string where)
+    private void AppendNearest<T>(List<T> list, uint nameHash, float time, Vector2 place, string where, int first = 0)
         where T : class, ISeen {
         T? nearest = null;
-        foreach (var seen in list) {
+        for (var i = first; i < list.Count; i++) {
+            var seen = list[i];
             if (seen.NameHash == nameHash &&
                 (nearest == null || System.Math.Abs(seen.Time - time) < System.Math.Abs(nearest.Time - time))) {
                 nearest = seen;
