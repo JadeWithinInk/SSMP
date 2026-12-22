@@ -14,6 +14,7 @@ namespace ProtocolCheck {
                 CheckNestedReset();
                 CheckKeptSteps();
                 CheckDelayedSilkLook();
+                CheckDepartedTarget();
                 CheckFinished();
             } finally {
                 OwnCreatures.SceneRole = oldRole;
@@ -97,7 +98,7 @@ namespace ProtocolCheck {
             var save = new CoopSave(3);
             var original = ThrownThings.FigureOf;
             var resolved = new List<ushort>();
-            ThrownThings.FigureOf = (_, sender) => {
+            ThrownThings.FigureOf = (_, sender, _) => {
                 resolved.Add(sender);
                 return null;
             };
@@ -127,6 +128,51 @@ namespace ProtocolCheck {
                 Expect(!save.WouldFollow(Machine("disconnected"), delayed),
                     "A move waited for a disconnected sender.");
             } finally {
+                ThrownThings.FigureOf = original;
+            }
+        }
+
+        private static void CheckDepartedTarget() {
+            var original = ThrownThings.FigureOf;
+            var hero = HeroController.instance;
+            try {
+                var save = new CoopSave(3);
+                save.Connect(new CoopSave(1));
+                var hits = new CoopHits();
+                var local = new GameObject();
+                var sender = new GameObject();
+                var other = new GameObject();
+                HeroController.instance = new HeroController(local);
+                hits.RegisterFigure(1, sender);
+                hits.RegisterFigure(4, other);
+                ThrownThings.FigureOf = hits.ResolveTarget;
+                var numbered = new CoopSaveUpdate {
+                    PlayerId = 1, TargetId = 3, Part = 2, StateName = "Spin Antic", Sequence = 15
+                };
+                var gone = Machine("gone");
+                save.WouldFollow(gone, numbered);
+                save.SetLeft(1, true);
+                var remote = Machine("remote");
+                var follows = save.WouldFollow(remote, new CoopSaveUpdate {
+                    PlayerId = 1, TargetId = 3, Part = 4, StateName = "Spin End"
+                });
+                Expect(!save.LeadsSilk(gone) && save.ShieldsLocal(gone) && !follows && save.ShieldsLocal(remote),
+                    $"Departed target became local={save.LeadsSilk(gone)}, protected observer={save.ShieldsLocal(remote)}.");
+                Expect(hits.ResolveTarget(2, 1, 3) == null && hits.ResolveTarget(3, 1, 3) == local &&
+                    hits.ResolveTarget(0, 1, 0) == local && hits.ResolveTarget(4, 1, 3) == other &&
+                    hits.ResolveTarget(ThrownThings.ThrowersPlayer, 1, 3) == sender &&
+                    hits.ResolveTarget(ThrownThings.NoPlayer, 1, 3) == null, "An explicit recipient or target was misidentified.");
+                save.SetLeft(1, false);
+                save.Connect(new CoopSave(2));
+                var loading = Machine("loading");
+                Expect(save.WouldFollow(loading, numbered) && !save.LeadsSilk(loading) && save.ShieldsLocal(loading),
+                    "A registered remote target without a figure must not be mistaken for the local player.");
+                numbered.Part = 3;
+                var own = Machine("own");
+                save.WouldFollow(own, numbered);
+                Expect(save.LeadsSilk(own), "The targeted local hero must still lead the numbered move.");
+            } finally {
+                HeroController.instance = hero;
                 ThrownThings.FigureOf = original;
             }
         }
@@ -176,12 +222,22 @@ namespace SSMP.Game.Client.Entity {
 namespace SSMP.Game.Client.Save {
     using Fsm = HutongGames.PlayMaker.Fsm;
 
+    internal partial class CoopHits {
+        private readonly Dictionary<ushort, GameObject> _playerData = [];
+        private GameObject? FigureOf(ushort id) => _playerData.GetValueOrDefault(id);
+        internal void RegisterFigure(ushort id, GameObject figure) => _playerData[id] = figure;
+        internal GameObject? ResolveTarget(ushort code, ushort thrower, ushort recipient) =>
+            FigureOfThrowTarget(code, thrower, recipient);
+    }
+
     internal partial class CoopSave {
         private const ushort OwnToldPart = 9, OwnStruckPart = 10;
         private readonly Dictionary<Fsm, (ushort Leader, ulong Number)> _ledMoves = [];
         private readonly Dictionary<Fsm, OwnLeap> _ownLeaps = [];
         private readonly Dictionary<Fsm, FsmState> _keptOut = [];
         private readonly HashSet<ushort> _membersWhoLeftRoom = [];
+        internal bool LeadsSilk(PlayMakerFSM machine) => _ownLeaps.ContainsKey(machine.Fsm);
+        internal bool ShieldsLocal(PlayMakerFSM machine) => _keptOut.ContainsKey(machine.Fsm);
         internal void SetLeft(ushort id, bool left) {
             if (left) _membersWhoLeftRoom.Add(id);
             else _membersWhoLeftRoom.Remove(id);

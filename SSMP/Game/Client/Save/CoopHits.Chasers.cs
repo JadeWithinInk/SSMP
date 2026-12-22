@@ -245,7 +245,7 @@ internal partial class CoopHits {
             PutChaserIfFar(mark, reader);
         }
 
-        ThrownThings.TurnTo(mark, FigureOfThrowTarget(code, update.PlayerId));
+        ThrownThings.TurnTo(mark, FigureOfThrowTarget(code, update.PlayerId, update.TargetId));
         mark.Chasing = true;
         mark.ToldChase = true;
         if (step.Length == 0) {

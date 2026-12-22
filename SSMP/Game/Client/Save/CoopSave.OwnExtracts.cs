@@ -263,7 +263,7 @@ internal partial class CoopSave {
         };
         if (leader == ThrownThings.NoPlayer || _ledMoves.ContainsKey(fsm) || ExtractStates(fsm) is not { } states ||
             fsm.GetState(update.StateName) is not { } into || !states.Contains(into) ||
-            ThrownThings.FigureOf?.Invoke(leader, sceneHost.Id) is not { } figure || figure == null ||
+            ThrownThings.FigureOf?.Invoke(leader, sceneHost.Id, update.TargetId) is not { } figure || figure == null ||
             HeroController.SilentInstance is { } own && figure == own.gameObject) {
             return;
         }

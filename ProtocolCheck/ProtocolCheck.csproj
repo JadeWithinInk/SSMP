@@ -51,6 +51,7 @@
         <Compile Include="../SSMP/Game/Client/Save/CreatureReplaySnapshot.cs" Link="CreatureReplaySnapshot.cs"/>
         <Compile Include="../SSMP/Game/Client/Save/CoopSave.CreatureHandoff.cs" Link="CoopSave.CreatureHandoff.cs"/>
         <Compile Include="../SSMP/Game/Client/Save/CoopSave.OwnSilkLooks.cs" Link="CoopSave.OwnSilkLooks.cs"/>
+        <Compile Include="../SSMP/Game/Client/Save/CoopHits.ThrowTargets.cs" Link="CoopHits.ThrowTargets.cs"/>
         <Compile Include="../SSMP/Game/Client/Save/CoopSave.PendingDeaths.cs" Link="CoopSave.PendingDeaths.cs"/>
         <Compile Include="../SSMP/Game/Client/Save/CreatureEntryLooks.cs" Link="CreatureEntryLooks.cs"/>
         <Compile Include="../SSMP/Game/Client/Save/PatrolSnapshot.cs" Link="PatrolSnapshot.cs"/>

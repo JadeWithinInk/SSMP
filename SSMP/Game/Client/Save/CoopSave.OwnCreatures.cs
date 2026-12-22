@@ -3036,7 +3036,7 @@ internal partial class CoopSave {
     /// <param name="update">The step.</param>
     private static bool IsLocalPlayersBlow(ClientPlayerData sceneHost, CoopSaveUpdate update) {
         return HeroController.SilentInstance is { } hero &&
-               ThrownThings.FigureOf?.Invoke((ushort) update.Key, sceneHost.Id) == hero.gameObject;
+               ThrownThings.FigureOf?.Invoke((ushort) update.Key, sceneHost.Id, update.TargetId) == hero.gameObject;
     }
 
     /// <summary>

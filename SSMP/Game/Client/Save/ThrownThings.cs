@@ -84,7 +84,7 @@ internal static class ThrownThings {
     /// The figure of the player that a throw says a thing goes after, by what it says and who threw it, or null for no
     /// one (set by CoopHits).
     /// </summary>
-    public static Func<ushort, ushort, GameObject?>? FigureOf { get; set; }
+    public static Func<ushort, ushort, ushort, GameObject?>? FigureOf { get; set; }
 
     /// <summary>
     /// The round of the scene host's that a machine of the room with a state machine is in, as every game has it,

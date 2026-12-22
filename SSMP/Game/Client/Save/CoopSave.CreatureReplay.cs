@@ -1215,7 +1215,7 @@ internal partial class CoopSave {
 
     private static void TakeWhomItGoesAfter(ClientPlayerData player, GameObject creature, CoopSaveUpdate update) {
         if (update.Part != ThrownThings.NoPlayer &&
-            ThrownThings.FigureOf?.Invoke(update.Part, player.Id) is { } target && target != null) {
+            ThrownThings.FigureOf?.Invoke(update.Part, player.Id, update.TargetId) is { } target && target != null) {
             GamePatcher.TakeSceneHostsTarget(creature, target);
         }
     }

@@ -1061,7 +1061,7 @@ internal partial class CoopSave {
         // 20:53:27.706)
         if (leap is { Moves: not null, Caught: false, Through: false } && update.PartCount == 0 &&
             CatchFirstsOf(fsm).Contains(fsm.GetState(update.StateName)) &&
-            ThrownThings.FigureOf?.Invoke(update.Part, player.Id) is { } caught &&
+            ThrownThings.FigureOf?.Invoke(update.Part, player.Id, update.TargetId) is { } caught &&
             caught != HeroController.SilentInstance?.gameObject) {
             _ownLeaps.Remove(fsm);
             Logger.Info(
@@ -1445,7 +1445,7 @@ internal partial class CoopSave {
         }
 
         PutAtSceneHostsStep(fsm, update, false);
-        if (ThrownThings.FigureOf?.Invoke(update.Part, player.Id) is { } figure && figure != null) {
+        if (ThrownThings.FigureOf?.Invoke(update.Part, player.Id, update.TargetId) is { } figure && figure != null) {
             GamePatcher.GoAfterGrabbed(creature, figure, fsm, MoveOf(fsm, fsm.GetState(into)));
         }
 

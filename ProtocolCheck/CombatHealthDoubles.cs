@@ -72,7 +72,7 @@ namespace SSMP.Game.Client.Save {
         internal const ushort NoPlayer = production::SSMP.Game.Client.Save.ThrownThings.NoPlayer;
         internal const ushort ThrowersPlayer = production::SSMP.Game.Client.Save.ThrownThings.ThrowersPlayer;
         internal static Func<GameObject?, ushort>? CodeOf => null;
-        internal static Func<ushort, ushort, GameObject?>? FigureOf { get; set; }
+        internal static Func<ushort, ushort, ushort, GameObject?>? FigureOf { get; set; }
     }
 
     internal partial class CoopSave {

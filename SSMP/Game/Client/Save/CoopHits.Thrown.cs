@@ -762,27 +762,4 @@ internal partial class CoopHits {
 
         return ThrownThings.NoPlayer;
     }
-
-    /// <summary>
-    /// The player here that a message from another game names (see <see cref="ThrownThings.FigureOf"/>): the figure of
-    /// the player of that game, the figure of another, or this game's player, whose number is not among those of the
-    /// others.
-    /// </summary>
-    /// <param name="code">What the message says.</param>
-    /// <param name="thrower">The player of the game it came from.</param>
-    private GameObject? FigureOfThrowTarget(ushort code, ushort thrower) {
-        switch (code) {
-            case ThrownThings.NoPlayer:
-                return null;
-            case ThrownThings.ThrowersPlayer:
-                return FigureOf(thrower);
-        }
-
-        if (_playerData.ContainsKey(code)) {
-            return FigureOf(code);
-        }
-
-        var hero = HeroController.SilentInstance;
-        return hero != null ? hero.gameObject : null;
-    }
 }
