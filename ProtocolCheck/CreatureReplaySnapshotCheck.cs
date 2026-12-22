@@ -385,19 +385,30 @@ internal static class CreatureReplaySnapshotCheck {
 
     private static void DeferredLifeOrdering() {
         var failures = new List<string>();
-        var twice = new HealthManager { hp = 100, hasStarted = true };
-        OwnLosses.TakeSet(twice, 4, 50, null);
-        OwnLosses.WaitForDeath(twice, 1);
-        OwnLosses.TakeSet(twice, 5, 80, "Control/Refill");
-        OwnLosses.TakeOff(twice, 7, 5);
-        OwnLosses.ApplyDeath(twice, 1);
-        twice.hp = 80;
-        OwnLosses.SetAnew(twice, "Control/Refill", false);
-        if (twice.hp != 73) failures.Add($"first refill {twice.hp}");
-        OwnLosses.UpdateStarting();
-        twice.hp = 80;
-        OwnLosses.SetAnew(twice, "Control/Refill", false);
-        if (twice.hp != 80) failures.Add($"second refill {twice.hp}");
+        foreach (var leads in new[] { false, true }) {
+            foreach (var timing in new[] { "before-start", "during-death", "after-update" }) {
+                var twice = new HealthManager { hp = 100, hasStarted = timing != "before-start" };
+                OwnLosses.TakeSet(twice, 4, 50, null);
+                OwnLosses.WaitForDeath(twice, 1);
+                OwnLosses.TakeSet(twice, 5, 80, "Control/Refill");
+                OwnLosses.TakeOff(twice, 7, 5);
+                OwnLosses.ApplyDeath(twice, 1);
+                if (timing == "after-update") OwnLosses.UpdateStarting();
+                twice.hp = 80;
+                var first = OwnLosses.SetAnew(twice, "Control/Refill", leads);
+                if (first != null || OwnLosses.SnapshotOf(twice) != (5, 73)) {
+                    failures.Add($"first leads={leads} {timing} {OwnLosses.SnapshotOf(twice)} sent={first}");
+                }
+                twice.hasStarted = true;
+                OwnLosses.UpdateStarting();
+                if (twice.hp != 73) failures.Add($"restored {timing} {twice.hp}");
+                twice.hp = 80;
+                var second = OwnLosses.SetAnew(twice, "Control/Refill", leads);
+                if (twice.hp != 80 || second != (leads ? 80 : (int?) null) || OwnLosses.SetsOf(twice) != (leads ? 6 : 5)) {
+                    failures.Add($"second leads={leads} {timing} {OwnLosses.SnapshotOf(twice)} sent={second}");
+                }
+            }
+        }
         foreach (var scenario in new[] { "summon", "replace", "early", "running" }) {
             var host = new CoopSave(1);
             var sender = new CoopSave(2);

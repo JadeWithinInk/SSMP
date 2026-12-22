@@ -185,6 +185,7 @@ internal static class OwnLosses {
                 var step = kept.ToStart is { } pending ? pending.Step : kept.Late;
                 if (kept.Early?.Step == step) step = null;
                 kept.Early = null;
+                kept.Late = null;
                 kept.Owed.RemoveAll(owed => owed.Sets <= phase);
                 kept.ToStart = (phase, hp, step);
                 Starting.Add(health);
@@ -206,7 +207,15 @@ internal static class OwnLosses {
     /// <param name="leads">Whether this game is the scene host's.</param>
     public static int? SetAnew(HealthManager health, string step, bool leads) {
         var kept = KeptOf(health);
-        if (leads) {
+        if (kept.ToStart?.Step == step && kept.Early?.Step != step) {
+            if (!health.hasStarted) {
+                kept.Early = (step, health.hp, kept.Lost);
+                return null;
+            }
+            BeforeDamage(health);
+        }
+
+        if (leads && kept.Late != step) {
             var given = health.hp;
             if (kept.Told != null || kept.ToStart != null) kept.Told = given;
             kept.Sets = kept.ToStart?.Sets ?? kept.Sets;
@@ -220,7 +229,6 @@ internal static class OwnLosses {
             return given;
         }
 
-        if (kept.ToStart?.Step == step) BeforeDamage(health);
         if (kept.Late != step || kept.Told is not { } told) {
             kept.Early = (step, health.hp, kept.Lost);
             return null;
