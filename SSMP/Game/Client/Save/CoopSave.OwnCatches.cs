@@ -476,7 +476,9 @@ internal partial class CoopSave {
     /// first or one after it, as a member who comes in while it plays the catch is put there, it is kept off this
     /// game's player (see <see cref="KeepOut"/>; review: put into the slash of that boss, they were cut by it).
     /// </summary>
-    private void EnterOwnState(Action<Fsm, FsmState> orig, Fsm fsm, FsmState toState, bool fromSnapshot = false) {
+    private void EnterOwnState(
+        Action<Fsm, FsmState> orig, Fsm fsm, FsmState toState, bool fromSnapshot = false, bool fromHost = false
+    ) {
         ForgetSilkExit(fsm);
         if (!fromSnapshot) {
             SharedDice.ForgetLimitEntry(fsm, toState);
@@ -496,7 +498,7 @@ internal partial class CoopSave {
         }
 
         behind.Add(toState.Name);
-        UpdateCatchProtection(fsm, toState);
+        UpdateCatchProtection(fsm, toState, fromHost);
 
         var outerStep = _startingCreatureStep;
         _startingCreatureStep = OwnCreatures.Owning(fsm.GameObject);

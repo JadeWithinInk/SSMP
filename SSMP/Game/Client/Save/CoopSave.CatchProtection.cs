@@ -31,7 +31,10 @@ internal partial class CoopSave {
     private readonly Dictionary<FsmStateAction, (System.Reflection.FieldInfo Field, object? Before)> _pointedAtCaught =
         new();
 
-    private void UpdateCatchProtection(Fsm fsm, FsmState toState) {
+    private static bool IsBarnakControl(Fsm fsm) =>
+        fsm.Name == "Control" && fsm.GameObject.name.StartsWith("Swamp Barnacle", System.StringComparison.Ordinal);
+
+    private void UpdateCatchProtection(Fsm fsm, FsmState toState, bool fromHost = false) {
         bool? localCatch = null;
         bool CaughtHere() => localCatch ??= CatchesLocalPlayer(fsm, toState, fsm.GameObject);
 
@@ -50,7 +53,8 @@ internal partial class CoopSave {
             );
         }
 
-        if (_keptOut.TryGetValue(fsm, out var kept) &&
+        var wasProtected = _keptOut.TryGetValue(fsm, out var kept);
+        if (wasProtected &&
             (CaughtHere() || !kept.States.Contains(toState) && !KeepOutOfTheAftermath(fsm, toState, kept))) {
             var protectedByLink = _keptOutTold.TryGetValue(fsm, out var linked);
             foreach (var action in kept.Muted) {
@@ -65,13 +69,29 @@ internal partial class CoopSave {
             );
         }
 
-        // Not on its way on in the move of the catch it is in, which may be of another catch too (see CatchMovesOf)
-        if (!_keptOut.ContainsKey(fsm) && CatchStateOf(fsm, toState) is { } catchState &&
-            !(CatchStateOf(fsm, fsm.ActiveState) is { } inCatch && MoveOf(fsm, inCatch).Contains(toState)) &&
-            !GoesAfterLocalPlayer(fsm.GameObject) && !CaughtHere()) {
-            KeepOut(fsm, catchState);
-            FollowGrab(fsm, catchState);
+        if (_keptOut.ContainsKey(fsm)) {
+            return;
         }
+
+        if ((wasProtected || fromHost) && toState.Name == "Kill Hornet" && IsBarnakControl(fsm)) {
+            KeepOut(fsm, toState);
+            return;
+        }
+
+        if (CatchStateOf(fsm, toState) is not { } catchState) {
+            return;
+        }
+
+        var replayedGrab = catchState.Name == "Grab Start" && IsBarnakControl(fsm) &&
+                           (fromHost || _ledMoves.TryGetValue(fsm, out var move) && move.States.Contains(toState) &&
+                               !CaughtHere());
+        if (!replayedGrab && (GoesAfterLocalPlayer(fsm.GameObject) || CaughtHere() ||
+            CatchStateOf(fsm, fsm.ActiveState) is { } inCatch && MoveOf(fsm, inCatch).Contains(toState))) {
+            return;
+        }
+
+        KeepOut(fsm, catchState);
+        FollowGrab(fsm, catchState);
     }
 
     private static bool RetainAction(FsmStateAction action, HashSet<FsmState> states, List<FsmStateAction> muted) {

@@ -819,7 +819,7 @@ internal partial class CoopSave {
                     var entering = _wayInStep!;
                     FollowsSilkLookAsTold(machine, toState, entering);
                     using var skipped = TimeLimit.BeforeEntry(toState, restoredLimits);
-                    EnterOwnState(orig, self, toState, fromSnapshot: restoredLimits != null);
+                    EnterOwnState(orig, self, toState, fromSnapshot: restoredLimits != null, fromHost: true);
                 } finally {
                     LetPutBack(keptOn, true);
                 }
@@ -843,7 +843,7 @@ internal partial class CoopSave {
             }
 
             try {
-                EnterOwnState(orig, self, toState);
+                EnterOwnState(orig, self, toState, fromHost: true);
             } finally {
                 if (muted != null) {
                     foreach (var action in muted) {
@@ -879,7 +879,7 @@ internal partial class CoopSave {
             SeeTargetAsTold(self, through);
             try {
                 using var skipped = TimeLimit.BeforeEntry(toState, restoredLimits);
-                EnterOwnState(orig, self, toState, fromSnapshot: restoredLimits != null);
+                EnterOwnState(orig, self, toState, fromSnapshot: restoredLimits != null, fromHost: true);
             } finally {
                 OwnCreatures.SeeTargetHere();
             }

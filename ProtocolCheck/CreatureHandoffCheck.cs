@@ -222,10 +222,67 @@ namespace ProtocolCheck {
                 }
                 CheckLinkedExitOrder(false);
                 CheckLinkedExitOrder(true);
+                CheckBarnak(failures, missing: true);
+                CheckBarnak(failures, missing: false);
             } finally {
                 GamePatcher.TestTarget = original;
             }
             Expect(failures.Count == 0, string.Join(", ", failures));
+        }
+
+        private static void CheckBarnak(List<string> failures, bool missing) {
+            var save = new CoopSave(1);
+            var machine = Machine("Swamp Barnacle (4)");
+            var fsm = machine.Fsm;
+            var grab = new GrabTemplate { Fsm = fsm };
+            var bite = new TakeChompDamage { Fsm = fsm };
+            var disabled = new TakeChompDamage { Fsm = fsm, Enabled = false };
+            var start = new FsmState("Grab Start", grab) { Fsm = fsm };
+            var secondGrab = new GrabTemplate { Fsm = fsm };
+            var swallow = new FsmState("Grab", secondGrab) { Fsm = fsm };
+            var kill = new FsmState("Kill Hornet", bite, disabled) { Fsm = fsm };
+            var beforeKill = new FsmState("Unmuffle Music? 2") {
+                Fsm = fsm, Transitions = [new FsmTransition(kill.Name, "FINISHED") { ToFsmState = kill }]
+            };
+            grab.State = start;
+            secondGrab.State = swallow;
+            bite.State = disabled.State = kill;
+            fsm.States = [start, swallow, beforeKill, kill];
+            save.GrabStart = start;
+            GamePatcher.TestTarget = missing ? null : new GameObject();
+            save.BeginBarnakGrab(fsm, start);
+            save.EnterProtected(fsm, start);
+            if (grab.Enabled || secondGrab.Enabled) {
+                failures.Add($"Observer ran a grab template (missing={missing})");
+            }
+            fsm.ActiveState = beforeKill;
+            GamePatcher.TestTarget = null;
+            save.FinishBarnakGrab(fsm, kill);
+            save.EnterProtected(fsm, kill);
+            if (bite.Enabled || disabled.Enabled) {
+                failures.Add($"Observer took final bite (missing={missing})");
+            }
+            fsm.ActiveState = kill;
+            var idle = new FsmState("Idle");
+            save.EnterProtected(fsm, idle);
+            Expect(!save.ShieldsLocal(machine) && grab.Enabled && secondGrab.Enabled && bite.Enabled && !disabled.Enabled,
+                "Barnak protection did not restore the original actions.");
+            fsm.ActiveState = idle;
+            save.EnterProtected(fsm, swallow, fromHost: true);
+            Expect(!secondGrab.Enabled, "Replaying a swallow after escape must not grab the local player again.");
+            fsm.ActiveState = swallow;
+            save.EnterProtected(fsm, idle);
+            fsm.ActiveState = idle;
+            save.EnterProtected(fsm, kill, fromHost: true);
+            Expect(!bite.Enabled, "A late join at the final bite damaged the observer.");
+            fsm.ActiveState = kill;
+            save.CatchesHere = true;
+            save.EnterProtected(fsm, start);
+            Expect(grab.Enabled && secondGrab.Enabled, "A real local grab must still run.");
+            save.CatchesHere = false;
+            fsm.ActiveState = beforeKill;
+            save.EnterProtected(fsm, kill);
+            Expect(bite.Enabled && !disabled.Enabled, "A local final bite must still run.");
         }
 
         private static void CheckLinkedExitOrder(bool unbound) {
@@ -297,6 +354,8 @@ namespace ProtocolCheck {
 }
 
 namespace HutongGames.PlayMaker.Actions {
+    internal sealed class GrabTemplate : FsmStateAction;
+    internal sealed class TakeChompDamage : FsmStateAction;
     internal sealed class TakeSilk : FsmStateAction;
     internal sealed class AimAtPlayer(GameObject local) : FsmStateAction {
         internal readonly GameObject Local = local;
@@ -330,8 +389,8 @@ namespace SSMP.Game.Client.Entity.Action {
     internal static partial class FsmReader {
         internal static List<FsmStateAction> PlayersOwnActionsOf(Fsm fsm) =>
             fsm.States.SelectMany(s => s.Actions).Where(a => a.Enabled &&
-                (a is TakeSilk || a is AimAtPlayer aim && aim.Target == aim.Local)).ToList();
-        internal static bool RunsSomethingOnThePlayer(FsmStateAction action) => false;
+                (a is TakeSilk or TakeChompDamage || a is AimAtPlayer aim && aim.Target == aim.Local)).ToList();
+        internal static bool RunsSomethingOnThePlayer(FsmStateAction action) => action is GrabTemplate;
         internal static IEnumerable<(Fsm, FsmState)> StatesToldBy(FsmStateAction action) =>
             action is TellOther tell ? [tell.Target] : [];
         internal static (FieldInfo Field, object? Before)? PointAtFigure(FsmStateAction action, GameObject target) {
@@ -393,19 +452,31 @@ namespace SSMP.Game.Client.Save {
             FollowsSilkLookAsTold(machine, fsm.GetState(step.StateName)!, step);
             return _ledMoves.ContainsKey(fsm);
         }
-        private static HashSet<FsmState> MoveOf(Fsm fsm, FsmState first) =>
-            first.Name == "Tick" ? [first] : [.. fsm.States];
+        private static HashSet<FsmState> MoveOf(Fsm fsm, FsmState first) => first.Name switch {
+            "Tick" or "Kill Hornet" => [first],
+            "Grab Start" => [.. fsm.States.Where(s => s.Name != "Kill Hornet")],
+            _ => [.. fsm.States]
+        };
+        internal void BeginBarnakGrab(Fsm fsm, FsmState start) => FollowLedMove(fsm, MoveOf(fsm, start), null, 2, 1);
+        internal void FinishBarnakGrab(Fsm fsm, FsmState kill) {
+            _ledStep = (fsm, kill.Name);
+            if (HoldsInLedMove(fsm, kill) || _ledMoves.ContainsKey(fsm)) {
+                throw new InvalidOperationException("The terminal step must end leadership.");
+            }
+        }
         private static void MeetLedMove(Fsm fsm, ushort leader, ulong number) { }
         internal void Protect(Fsm fsm, FsmState state) => KeepOut(fsm, state);
         internal void PlaySilk(Fsm fsm, FsmState state, CoopSaveUpdate step) =>
             FollowsSilkLookAsTold(fsm.FsmComponent!, state, step);
-        internal void EnterProtected(Fsm fsm, FsmState state) => UpdateCatchProtection(fsm, state);
+        internal void EnterProtected(Fsm fsm, FsmState state, bool fromHost = false) =>
+            UpdateCatchProtection(fsm, state, fromHost);
         internal bool CatchesHere { get; set; }
         internal FsmState? GrabStart { get; set; }
         private bool CatchesLocalPlayer(Fsm fsm, FsmState state, GameObject? creature) => CatchesHere;
         private static bool GoesAfterLocalPlayer(GameObject? creature) => GamePatcher.TestTarget == null;
         private static List<FsmStateAction> GrabNotesPutOutIn(Fsm fsm, HashSet<FsmState> states) => [];
-        private FsmState? CatchStateOf(Fsm fsm, FsmState? state) => GrabStart == state ? GrabStart : null;
+        private FsmState? CatchStateOf(Fsm fsm, FsmState? state) =>
+            GrabStart == state || GrabStart?.Name == "Grab Start" && state?.Name == "Grab" ? GrabStart : null;
         private static void FollowGrab(Fsm fsm, FsmState state) { }
         private static bool KeepOutOfTheAftermath(Fsm fsm, FsmState state,
             (HashSet<FsmState> States, List<FsmStateAction> Muted, FsmState From) kept) => false;
