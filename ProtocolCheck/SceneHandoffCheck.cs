@@ -11,6 +11,7 @@ using production::SSMP.Networking.Packet;
 using production::SSMP.Networking.Packet.Data;
 using production::SSMP.Networking.Packet.Update;
 using production::SSMP.Networking.Server;
+using production::SSMP.Ui;
 using production::SSMP.Util;
 
 namespace ProtocolCheck;
@@ -21,6 +22,7 @@ internal static partial class CoopEventOrderCheck {
         CheckReopenDuringBroadcast();
         CheckJoinDuringDisconnect();
         CheckRejoinWhileTimeoutDispatches();
+        CheckWaitingRoomReplacement();
         CheckRepeatedSceneEntries();
         CheckConnectionAndEntryOrder();
         foreach (var legacy in new[] { false, true }) {
@@ -340,6 +342,46 @@ internal static partial class CoopEventOrderCheck {
     }
 
     private enum DisconnectCause { Disconnect, Timeout, Reconnect }
+
+    private static void CheckWaitingRoomReplacement() {
+        var errors = new List<string>();
+        foreach (var legacy in new[] { false, true }) {
+            foreach (var order in new[] { "together", "join-first", "leave-first" }) {
+                var room = new HandoffRoom(legacy);
+                using var observer = room.Add("host", "arena", true);
+                var roster = new WaitingRoomRoster();
+                roster.Open("host");
+                roster.Join(1, "peer");
+                roster.Ready(1, true);
+                var resend = 0;
+                var dispatcher = new PendingDispatcher();
+                var packets = new PacketManager(dispatcher);
+                packets.RegisterClientUpdatePacketHandler<PlayerConnect>(ClientUpdatePacketId.PlayerConnect, joined => {
+                    if (roster.Join(joined.Id, joined.Username)) resend++;
+                });
+                packets.RegisterClientUpdatePacketHandler<ClientPlayerDisconnect>(ClientUpdatePacketId.PlayerDisconnect,
+                    gone => roster.Leave(gone.Id));
+                var sender = observer.UpdateManager;
+                if (order == "leave-first") {
+                    sender.AddPlayerDisconnectData(1, "peer");
+                    Flush(sender);
+                }
+                sender.AddPlayerConnectData(2, "peer", "save");
+                if (order == "join-first") Flush(sender);
+                if (order != "leave-first") sender.AddPlayerDisconnectData(1, "peer");
+                Flush(sender);
+                room.DispatchReplies(observer, packets, dispatcher);
+                roster.Ready(1, true);
+                roster.Leave(9);
+                if (resend != 1 || roster.Members(true) is not [{ Name: "host", Ready: true }, { Name: "peer", Ready: false }]) {
+                    errors.Add($"UDP={legacy}, {order}: ready responses={resend}, names={string.Join(",", roster.Members(true).Select(m => m.Name))}");
+                }
+                roster.Ready(2, true);
+                if (roster.Members(true) is not [_, { Ready: true }]) errors.Add("New readiness was lost.");
+            }
+        }
+        Require(errors.Count == 0, string.Join(Environment.NewLine, errors));
+    }
 
     private static void CheckRejoinWhileTimeoutDispatches() {
         const BindingFlags Flags = BindingFlags.Instance | BindingFlags.NonPublic;

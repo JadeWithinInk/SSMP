@@ -855,29 +855,28 @@ internal partial class UiManager {
     /// <summary>
     /// Tells the connection UI that a player joined, so a host waiting for them sees it.
     /// </summary>
-    /// <param name="username">The name of the player that joined.</param>
-    public void OnPlayerJoined(string username) => _connectInterface.OnPlayerJoined(username);
+    /// <param name="player">The player that joined.</param>
+    public void OnPlayerJoined(ClientPlayerData player) => _connectInterface.OnPlayerJoined(player);
 
     /// <summary>
     /// Tells the connection UI that a player left.
     /// </summary>
-    /// <param name="username">The name of the player that left.</param>
-    public void OnPlayerLeft(string username) => _connectInterface.OnPlayerLeft(username);
+    /// <param name="id">The connection that left.</param>
+    public void OnPlayerLeft(ushort id) => _connectInterface.OnPlayerLeft(id);
 
     /// <summary>
     /// Shows the waiting room to a player who joined someone else's game, rather than opening their save selection
     /// straight away.
     /// </summary>
     /// <param name="others">The players already on the server.</param>
-    public void ShowJoinWaitingRoom(IReadOnlyList<string> others) => _connectInterface.ShowJoinWaitingRoom(others);
+    public void ShowJoinWaitingRoom(IEnumerable<ClientPlayerData> others) => _connectInterface.ShowJoinWaitingRoom(others);
 
     /// <summary>
     /// Tells the waiting room that the other player said they are ready, or took it back.
     /// </summary>
-    /// <param name="username">The name of the player whose readiness changed.</param>
+    /// <param name="id">The connection whose readiness changed.</param>
     /// <param name="ready">Whether they are ready now.</param>
-    public void OnPartnerReadyChanged(string username, bool ready) =>
-        _connectInterface.OnPartnerReadyChanged(username, ready);
+    public void OnPartnerReadyChanged(ushort id, bool ready) => _connectInterface.OnPartnerReadyChanged(id, ready);
 
     /// <summary>
     /// Handles connect button press.

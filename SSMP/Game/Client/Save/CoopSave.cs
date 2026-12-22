@@ -1352,7 +1352,7 @@ internal partial class CoopSave {
                 // Handled by the menu rather than here: at this point neither player has a save loaded, so there is
                 // nothing about a two-player save to act on yet
                 Logger.Info($"[Room] {player.Username} is {(update.Part != 0 ? "ready" : "not ready")}");
-                _uiManager.OnPartnerReadyChanged(player.Username, update.Part != 0);
+                _uiManager.OnPartnerReadyChanged(player.Id, update.Part != 0);
                 break;
             case CoopSaveUpdateKind.Hello:
                 OnHello(player, update);

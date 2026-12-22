@@ -1055,12 +1055,7 @@ internal class ClientManager {
         // Only now, because the waiting room has to list the players who were here before this client arrived, and
         // those only exist in the dictionary once the loop above has run
         if (_openSaveAfterReady != null) {
-            var names = new List<string>();
-            foreach (var player in _playerData.Values) {
-                names.Add(player.Username);
-            }
-
-            _uiManager.ShowJoinWaitingRoom(names);
+            _uiManager.ShowJoinWaitingRoom(_playerData.Values);
         }
 
         // A two-player save that waits in the menu loads if its partner was on the server already
@@ -1217,7 +1212,7 @@ internal class ClientManager {
             $"Player '{playerConnect.Username}' connected to the server",
             $"{playerConnect.Username} 连上了服务器"
         ));
-        _uiManager.OnPlayerJoined(playerData.Username);
+        _uiManager.OnPlayerJoined(playerData);
         _coopSave.OnPlayerConnect(playerData);
 
         // Their settings, if they came before this
@@ -1277,7 +1272,7 @@ internal class ClientManager {
                 ? Lang.Pick($"Player '{username}' timed out", $"{username} 掉线了")
                 : Lang.Pick($"Player '{username}' disconnected from the server", $"{username} 断开了连接")
         );
-        _uiManager.OnPlayerLeft(username);
+        _uiManager.OnPlayerLeft(id);
         _coopSave.OnPlayerDisconnect(id, username);
     }
 
