@@ -16,6 +16,12 @@ internal static class CreatureMotion {
 
     internal static bool IsEffect(string machine) => machine is "Multicircle" or "Fly Anim";
 
+    internal static bool WaitForWindUp(CoopSaveUpdate step, float played, float length, float now) {
+        if (!(played >= 0f && played < length) || !float.IsFinite(length)) return false;
+        step.WindUpUntil ??= now + (length - played) + 0.25f;
+        return now < step.WindUpUntil;
+    }
+
     private const float JellyLaunchSeconds = .05f;
     private const float JellyMaxTurn = 30f;
 
@@ -81,6 +87,43 @@ internal static class CreatureMotion {
 
     internal static float FacingBeforeExit(float hostScale, bool hostFlips, bool localFlips) =>
         hostFlips == localFlips ? hostScale : -hostScale;
+
+    internal static (CoopSaveUpdate Through, CoopSaveUpdate? Exit) ReplayThrough(
+        IReadOnlyList<(ushort Sender, CoopSaveUpdate Step)> pending, HashSet<CoopSaveUpdate>? skipped,
+        Predicate<string> activatesHit
+    ) {
+        var (host, last) = pending[^1];
+        var next = last;
+        for (var i = pending.Count - 1; i >= 0; i--) {
+            var (sender, step) = pending[i];
+            if (sender != host || step.PlayerId != last.PlayerId ||
+                step.Scene != last.Scene || step.ObjectPath != last.ObjectPath ||
+                step.FsmName != last.FsmName || step.Kind != CoopSaveUpdateKind.OwnCreature ||
+                step.PartCount != 0 || step.Sequence != 0 || step.Key != 0 || step.Names.Count != 0 ||
+                skipped?.Contains(step) == true ||
+                step.PartnerKey.Length == 0 || step.PartnerKey == step.StateName ||
+                IsStand(step.StateName) || step != last && next.PartnerKey != step.StateName) {
+                break;
+            }
+            if (IsAttackWindUp(step.StateName)) {
+                if (step != last && activatesHit(last.StateName)) return (step, next);
+                break;
+            }
+            next = step;
+        }
+        return (last, null);
+    }
+
+    internal static bool IsAttackWindUp(string stateName) {
+        for (var i = stateName.IndexOf("antic", StringComparison.OrdinalIgnoreCase); i >= 0;
+             i = stateName.IndexOf("antic", i + 5, StringComparison.OrdinalIgnoreCase)) {
+            if (i == 0 || !char.IsLetter(stateName[i - 1]) ||
+                char.IsLower(stateName[i - 1]) && char.IsUpper(stateName[i])) {
+                return true;
+            }
+        }
+        return false;
+    }
 
     // A later position confirms completed travel. Keep its destination and any unfinished move after it.
     internal static HashSet<CoopSaveUpdate> SupersededTravel(

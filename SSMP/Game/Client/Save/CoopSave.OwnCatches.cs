@@ -1177,6 +1177,8 @@ internal partial class CoopSave {
             pending = kept.Select(each => (each.Player.Id, each.Step)).Concat(pending);
         }
         var skipped = CompletedTravel(fsm, pending, host.Id, steps[0], (kept?.Count ?? 0) + steps.Count, "leap");
+        var previousWarning = _audibleWindUp;
+        var canPlay = WindUpGuard(fsm, steps.Select(step => (host.Id, step)).ToList(), skipped);
         var lastOf = new Dictionary<(string, string, bool), CoopSaveUpdate>();
         foreach (var step in steps) {
             lastOf[(step.ObjectPath, step.FsmName, step.PartCount == OwnPickPart)] = step;
@@ -1198,13 +1200,16 @@ internal partial class CoopSave {
                     break;
                 }
 
-                if (skipped?.Contains(step) != true) {
+                if (canPlay?.Invoke(host, step) == false) {
+                    KeepOwnStep(fsm, host, step);
+                } else if (skipped?.Contains(step) != true) {
                     OnOwnCreature(host, step, resumingLeap: true);
                 }
             }
         } finally {
             _takingStepsAfterMove = wasTaking;
             _settingOntoLatest = wasSetting;
+            _audibleWindUp = previousWarning;
             _lastSteps.Clear();
             _atLastStep.Clear();
         }
