@@ -123,8 +123,10 @@ internal static class StitchSourceCheck {
         }
 
         void CheckReceiver(CoopHitUpdate packet, string path) {
-            if (packet is not { Kind: CoopHitKind.Freeze, Index: 4, Responder: "creature-hitstop",
-                Took: 150, Tag: "1:Slash", Hit.Length: 12 } ||
+            if (packet is not {
+                Kind: CoopHitKind.Freeze, Index: 4, Responder: "creature-hitstop",
+                Took: 150, Tag: "1:Slash", Hit.Length: 12
+            } ||
                 packet.Path != path || packet.Strike == 0 || hits.Freezes.Count != 0) {
                 failures.Add("Wrong monster, timing or packet count for a parry.");
                 return;
