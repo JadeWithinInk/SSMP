@@ -1,5 +1,6 @@
 using HutongGames.PlayMaker;
 using HutongGames.PlayMaker.Actions;
+using SSMP.Game.Client;
 using SSMP.Game.Client.Entity;
 using SSMP.Game.Client.Save;
 using SSMP.Networking.Packet.Data;
@@ -15,6 +16,7 @@ namespace ProtocolCheck {
                 CheckKeptSteps();
                 CheckDelayedSilkLook();
                 CheckDepartedTarget();
+                CheckCatchProtection();
                 CheckFinished();
                 CheckRestart();
             } finally {
@@ -178,6 +180,50 @@ namespace ProtocolCheck {
             }
         }
 
+        private static void CheckCatchProtection() {
+            var failures = new List<string>();
+            var original = GamePatcher.TestTarget;
+            try {
+                foreach (var localCatch in new[] { false, true }) {
+                    foreach (var missing in new[] { false, true }) {
+                        var save = new CoopSave(3);
+                        var root = Machine("Control").Fsm;
+                        var child = Machine("Silk Suck").Fsm;
+                        var take = new TakeSilk { Fsm = child };
+                        var disabled = new TakeSilk { Fsm = child, Enabled = false };
+                        var local = new GameObject();
+                        var point = new AimAtPlayer { Fsm = child, Target = local };
+                        var tick = new FsmState("Tick", new PlayerdataIntCompare(), take, disabled, point) { Fsm = child };
+                        take.State = disabled.State = point.State = tick;
+                        var range = new FsmState("Range In") { Fsm = child };
+                        child.States = [range, tick];
+                        var start = new FsmState("Spin 0", new TellOther(child, range)) { Fsm = root };
+                        root.States = [start];
+                        var remote = GamePatcher.TestTarget = new GameObject();
+                        save.Protect(root, start);
+                        save.EnterProtected(child, range);
+                        Expect(!take.Enabled && point.Target == remote, "The linked FSM did not protect the observer.");
+                        if (missing || localCatch) GamePatcher.TestTarget = null;
+                        save.PlaySilk(child, tick, new CoopSaveUpdate {
+                            PlayerId = 1, TargetId = 3, Part = 2, StateName = "Tick", Sequence = 15
+                        });
+                        save.CatchesHere = localCatch;
+                        save.EnterProtected(child, tick);
+                        if (take.Enabled != localCatch || disabled.Enabled) {
+                            failures.Add($"Tick enabled={take.Enabled}, lost target={missing}, local catch={localCatch}");
+                        }
+                        save.EnterProtected(child, new FsmState("Exit"));
+                        if (!take.Enabled || disabled.Enabled || !point.Enabled || point.Target != local) {
+                            failures.Add($"Restoration lost original action values (lost={missing}, local={localCatch}).");
+                        }
+                    }
+                }
+            } finally {
+                GamePatcher.TestTarget = original;
+            }
+            Expect(failures.Count == 0, string.Join(", ", failures));
+        }
+
         private static void CheckFinished() {
             var save = new CoopSave(3);
             var fsm = Machine("stopped").Fsm;
@@ -219,6 +265,16 @@ namespace ProtocolCheck {
 }
 
 namespace HutongGames.PlayMaker.Actions {
+    internal sealed class TakeSilk : FsmStateAction;
+    internal sealed class AimAtPlayer : FsmStateAction {
+        internal GameObject? Target;
+    }
+    internal sealed class TellOther(Fsm other, FsmState into) : FsmStateAction {
+        internal (Fsm, FsmState) Target => (other, into);
+    }
+    internal sealed class SetBoolValue : FsmStateAction {
+        internal FsmBool boolVariable = new("grab");
+    }
     internal sealed class GetPlayerDataInt : FsmStateAction {
         public Text intName = new("silk");
     }
@@ -229,13 +285,37 @@ namespace HutongGames.PlayMaker.Actions {
 
 namespace SSMP.Game.Client {
     internal partial class GamePatcher {
-        internal static GameObject? TargetOf(GameObject creature) => null;
+        internal static GameObject? TestTarget;
+        internal static GameObject? TargetOf(GameObject creature) => TestTarget;
+    }
+}
+
+namespace SSMP.Game.Client.Entity.Action {
+    using Fsm = HutongGames.PlayMaker.Fsm;
+    using FieldInfo = System.Reflection.FieldInfo;
+
+    internal static partial class FsmReader {
+        internal static List<FsmStateAction> PlayersOwnActionsOf(Fsm fsm) =>
+            fsm.States.SelectMany(s => s.Actions).Where(a => a.Enabled && a is TakeSilk or AimAtPlayer).ToList();
+        internal static bool RunsSomethingOnThePlayer(FsmStateAction action) => false;
+        internal static IEnumerable<(Fsm, FsmState)> StatesToldBy(FsmStateAction action) =>
+            action is TellOther tell ? [tell.Target] : [];
+        internal static (FieldInfo Field, object? Before)? PointAtFigure(FsmStateAction action, GameObject target) {
+            if (action is not AimAtPlayer aim) return null;
+            var field = typeof(AimAtPlayer).GetField(nameof(AimAtPlayer.Target),
+                System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
+            var before = aim.Target;
+            aim.Target = target;
+            return (field, before);
+        }
+        internal static void PointBack(FsmStateAction action, FieldInfo field, object? before) =>
+            field.SetValue(action, before);
     }
 }
 
 namespace SSMP.Game.Client.Entity {
     internal static partial class OwnCreatures {
-        internal static string PlaceOf(GameObject creature) => creature.name;
+        internal static string PlaceOf(GameObject? creature) => creature!.name;
     }
 }
 
@@ -254,7 +334,6 @@ namespace SSMP.Game.Client.Save {
         private const ushort OwnToldPart = 9, OwnStruckPart = 10;
         private readonly Dictionary<Fsm, (ushort Leader, ulong Number)> _ledMoves = [];
         private readonly Dictionary<Fsm, OwnLeap> _ownLeaps = [];
-        private readonly Dictionary<Fsm, FsmState> _keptOut = [];
         private readonly HashSet<ushort> _membersWhoLeftRoom = [];
         internal bool LeadsSilk(PlayMakerFSM machine) => _ownLeaps.ContainsKey(machine.Fsm);
         internal bool ShieldsLocal(PlayMakerFSM machine) => _keptOut.ContainsKey(machine.Fsm);
@@ -284,7 +363,17 @@ namespace SSMP.Game.Client.Save {
         private void FollowLedMove(Fsm fsm, HashSet<FsmState> states, object? move, ushort leader, ulong number) =>
             _ledMoves[fsm] = (leader, number);
         private static void MeetLedMove(Fsm fsm, ushort leader, ulong number) { }
-        private void KeepOut(Fsm fsm, FsmState state) => _keptOut.Add(fsm, state);
+        internal void Protect(Fsm fsm, FsmState state) => KeepOut(fsm, state);
+        internal void PlaySilk(Fsm fsm, FsmState state, CoopSaveUpdate step) =>
+            FollowsSilkLookAsTold(fsm.FsmComponent!, state, step);
+        internal void EnterProtected(Fsm fsm, FsmState state) => RestoreCatchActions(fsm, state);
+        internal bool CatchesHere { get; set; }
+        private bool CatchesLocalPlayer(Fsm fsm, FsmState state, GameObject? creature) => CatchesHere;
+        private static bool GoesAfterLocalPlayer(GameObject? creature) => GamePatcher.TestTarget == null;
+        private static List<FsmStateAction> GrabNotesPutOutIn(Fsm fsm, HashSet<FsmState> states) => [];
+        private static FsmState? CatchStateOf(Fsm fsm, FsmState state) => null;
+        private static bool KeepOutOfTheAftermath(Fsm fsm, FsmState state,
+            (HashSet<FsmState> States, List<FsmStateAction> Muted, FsmState From) kept) => false;
 
         internal void HoldForHost(Fsm fsm) => _heldOwnSteps[fsm] = fsm.ActiveStateName;
         internal bool EnterStart(Fsm fsm) => StartsOwnMachine(fsm, fsm.ActiveState!);
