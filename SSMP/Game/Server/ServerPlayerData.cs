@@ -53,7 +53,7 @@ internal class ServerPlayerData {
 
     internal PlayerUpdateType ApplyUpdate(PlayerUpdate update) {
         var fields = PlayerUpdateType.None;
-        var order = update.ReceivedOrder;
+        var order = update.ReceivedOrder ?? 0;
         if (update.HasUpdate(PlayerUpdateType.Position) && order > _positionOrder) {
             Position = update.Position;
             _positionOrder = order;

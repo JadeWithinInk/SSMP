@@ -2,6 +2,7 @@ extern alias production;
 
 using production::SSMP.Animation;
 using production::SSMP.Animation.Effects;
+using production::SSMP.Game.Client;
 using production::SSMP.Game.Server;
 using production::SSMP.Math;
 using production::SSMP.Internals;
@@ -26,8 +27,169 @@ internal static class PlayerRelayCheck {
         CheckDashSlashes();
         CheckSceneAndEpoch();
         CheckConnectionAndIcon();
+        CheckDownlink();
         Console.WriteLine("Player relay passed: reordered and wrapped frames, independent fields, mixed events, " +
-                          "scene entry resends and quick-load epochs.");
+                          "scene entry resends, quick-load epochs and queued client-bound movement.");
+    }
+
+    private const PlayerUpdateType Both = PlayerUpdateType.Position | PlayerUpdateType.Scale;
+
+    private static void CheckDownlink() {
+        foreach (var legacy in new[] { true, false }) {
+            foreach (var start in new ushort[] { 99, ushort.MaxValue }) {
+                var link = new Downlink(legacy, start);
+                var gap = link.Send(server => server.AddCoopHitUpdateData(new CoopHitUpdate { Path = "first" }));
+                var held = link.Send(server => {
+                    var attack = new PlayerUpdate { Position = new(1, 0), Velocity = new(-7, 0), MapPosition = new(3, 0) };
+                    var clip = (ushort) AnimationClip.DownstabTear;
+                    attack.AnimationInfos.Add(new AnimationInfo { ClipId = clip, EffectInfo = [16] });
+                    attack.SetClipState(1, clip, 0, null);
+                    server.QueuePlayerUpdate(12, attack,
+                        Both | PlayerUpdateType.MapPosition | PlayerUpdateType.Animation | PlayerUpdateType.ClipState);
+                    server.AddCoopHitUpdateData(new CoopHitUpdate { PlayerId = 12, Path = "second" });
+                });
+                var latest = link.Send(server => server.QueuePlayerUpdate(12,
+                    new PlayerUpdate { Position = new(2, 0), Velocity = new(7, 0), Scale = true }, Both));
+                link.Receive(held);
+                Require(link.Hits.Count == 0 && link.Last == null, "Missing reliable data did not delay the attack.");
+                link.Receive(latest);
+                Require(link.Last?.Velocity.X == 7 && link.Accepted == Both && link.Last.ReceivedOrder == start + 2L,
+                    "Fresh movement waited for a hit or lost its unwrapped order.");
+                link.Receive(gap);
+                link.Receive(held);
+                Require(link.Hits.SequenceEqual(["first", "second"]) && link.Last!.ReceivedOrder == start + 1L &&
+                    link.Last.HasUpdate(PlayerUpdateType.MapPosition) && link.Last.MapPosition.X == 3 &&
+                    link.Last.HasUpdate(PlayerUpdateType.Animation) && link.Last.HasUpdate(PlayerUpdateType.ClipState) &&
+                    link.Last.AnimationInfos.Single().ClipId == (ushort) AnimationClip.DownstabTear,
+                    "Rejecting movement lost the map sample or changed the queued attack.");
+                Require(link.Accepted == PlayerUpdateType.None && link.Player.Position.X == 2 && link.Player.Scale,
+                    $"legacy={legacy}, start={start}: accepted {link.Accepted} after release, " +
+                    $"x={link.Player.Position.X}, scale={link.Player.Scale}.");
+            }
+        }
+        CheckIndependentMovement();
+        CheckEntryMovement(false);
+        CheckEntryMovement(true);
+    }
+
+    private static void CheckIndependentMovement() {
+        var link = new Downlink(false, 80);
+        var earlier = link.Send(server => {
+            server.QueuePlayerUpdate(12, new PlayerUpdate { Position = new(1, 0), Scale = true }, Both);
+            server.QueuePlayerUpdate(13, new PlayerUpdate { Position = new(4, 0), Scale = true }, Both);
+        });
+        link.Receive(link.Send(server => server.QueuePlayerUpdate(12,
+            new PlayerUpdate { Position = new(2, 0) }, PlayerUpdateType.Position)));
+        link.Receive(earlier);
+        Require(link.Player.Position.X == 2 && link.Player.Scale && link.Other.Position.X == 4 && link.Other.Scale,
+            "New movement suppressed an independent turn or a different player.");
+
+        var beforeTurn = link.Send(server => server.QueuePlayerUpdate(12,
+            new PlayerUpdate { Position = new(3, 0), Scale = true }, Both));
+        link.Receive(link.Send(server => server.QueuePlayerUpdate(12, new PlayerUpdate(), PlayerUpdateType.Scale)));
+        link.Receive(beforeTurn);
+        Require(link.Player.Position.X == 3 && !link.Player.Scale && link.Accepted == PlayerUpdateType.Position,
+            "A turn suppressed an independent position or was reversed by the earlier movement.");
+
+        var unstamped = new PlayerUpdate { Position = new(5, 0), Scale = true };
+        unstamped.AddUpdate(Both);
+        Require(link.Player.Apply(unstamped) == Both && link.Player.Apply(link.Last!) == PlayerUpdateType.None,
+            "An unstamped update was rejected or cleared the last observed order.");
+        var reconnected = new Downlink(false, 0);
+        var first = reconnected.Send(server => server.QueuePlayerUpdate(12,
+            new PlayerUpdate { Position = new(6, 0) }, Both));
+        reconnected.Receive(first);
+        Require(reconnected.Player.Position.X == 6 && reconnected.Accepted == Both, "Reconnection rejected frame zero.");
+        reconnected.Receive(first);
+        Require(reconnected.Accepted == PlayerUpdateType.None, "A repeated frame zero was taken as unstamped.");
+    }
+
+    private static void CheckEntryMovement(bool roster) {
+        var link = new Downlink(true, 50);
+        void Enter(ServerUpdateManager server) {
+            if (roster) {
+                server.AddPlayerAlreadyInSceneData([
+                    new ClientPlayerEnterScene { Id = 12, SceneName = "B", Position = new(8, 0), Scale = true }
+                ], false, "B");
+            } else {
+                server.AddPlayerEnterSceneData(12, "B", new(8, 0), true, 1);
+            }
+        }
+
+        var old = link.Send(server => server.QueuePlayerUpdate(12, new PlayerUpdate { Position = new(1, 0) }, Both));
+        link.Receive(link.Send(Enter));
+        link.Receive(old);
+        Require(link.Player.Position.X == 8 && link.Player.Scale && link.Accepted == PlayerUpdateType.None,
+            $"Movement from the previous room crossed the entry baseline (roster={roster}).");
+
+        var missing = Read<ClientUpdatePacket, ClientUpdatePacketId>(link.Send(Enter)).Single();
+        var ahead = link.Send(server => server.QueuePlayerUpdate(12,
+            new PlayerUpdate { Position = new(9, 0) }, PlayerUpdateType.Position));
+        link.Receive(link.Send(server => server.ResendReliableData(missing)));
+        link.Receive(ahead);
+        Require(link.Player.Position.X == 9 && link.Player.Scale,
+            "A resent entry took its carrier's order and suppressed a later position.");
+
+        var delayed = link.Send(Enter);
+        link.Receive(link.Send(server => server.QueuePlayerUpdate(12, new PlayerUpdate(), PlayerUpdateType.Scale)));
+        link.Receive(delayed);
+        Require(link.Player.Position.X == 8 && !link.Player.Scale,
+            "An entry overwrote a newer turn or failed to seed position.");
+        link.Receive(link.Send(server => {
+            Enter(server);
+            server.QueuePlayerUpdate(12, new PlayerUpdate { Position = new(10, 0) }, Both);
+        }));
+        Require(link.Player.Position.X == 10 && !link.Player.Scale && link.Accepted == Both,
+            "Movement queued after entry in the same packet was discarded.");
+    }
+
+    private sealed class Downlink {
+        private readonly CapturingTransport _wire;
+        private readonly ServerUpdateManager _server;
+        private readonly ClientUpdateManager _client;
+        private readonly PacketManager _packets = new(ServerPacketHandlerRegistryDispatcher.Instance);
+        internal RemoteMovement Player { get; } = new();
+        internal RemoteMovement Other { get; } = new();
+        internal PlayerUpdate? Last { get; private set; }
+        internal PlayerUpdateType Accepted { get; private set; }
+        internal List<string> Hits { get; } = [];
+
+        internal Downlink(bool legacy, ushort sequence) {
+            _wire = new CapturingTransport(legacy);
+            _server = new ServerUpdateManager { Transport = _wire };
+            _client = new ClientUpdateManager { Transport = new CapturingTransport(legacy) };
+            if (sequence == ushort.MaxValue) {
+                foreach (var step in new ushort[] { 32767, 65534 }) {
+                    SetField(_server, "_localSequence", step);
+                    Receive(Send(_ => { }));
+                }
+            }
+            SetField(_server, "_localSequence", sequence);
+            _packets.RegisterClientUpdatePacketHandler<PlayerUpdate>(ClientUpdatePacketId.PlayerUpdate, update => {
+                Last = update;
+                Accepted = (update.Id == 12 ? Player : Other).Apply(update);
+            });
+            _packets.RegisterClientUpdatePacketHandler<CoopHitUpdate>(ClientUpdatePacketId.CoopHitUpdate,
+                hit => Hits.Add(hit.Path));
+            _packets.RegisterClientUpdatePacketHandler<ClientPlayerEnterScene>(ClientUpdatePacketId.PlayerEnterScene,
+                Player.Enter);
+            _packets.RegisterClientUpdatePacketHandler<ClientPlayerAlreadyInScene>(
+                ClientUpdatePacketId.PlayerAlreadyInScene, roster => Player.Enter(roster.PlayerEnterSceneList.Single()));
+        }
+
+        internal byte[] Send(Action<ServerUpdateManager> write) {
+            write(_server);
+            Flush(_server);
+            return _wire.Frames[^1];
+        }
+
+        internal void Receive(byte[] wire) {
+            var packet = Read<ClientUpdatePacket, ClientUpdatePacketId>(wire).Single();
+            _client.OnReceivePacket<ClientUpdatePacket, ClientUpdatePacketId>(packet);
+            foreach (var ready in _client.TakeInOrder<ClientUpdatePacket, ClientUpdatePacketId>(packet)) {
+                _packets.HandleClientUpdatePacket(ready, _client.QuickEpoch);
+            }
+        }
     }
 
     private static void CheckMovement(bool legacy, ushort start) {

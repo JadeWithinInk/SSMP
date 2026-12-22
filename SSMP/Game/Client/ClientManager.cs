@@ -1459,11 +1459,8 @@ internal class ClientManager {
 
         playerData.IsInLocalScene = true;
 
-        _playerManager.SpawnPlayer(
-            playerData,
-            enterSceneData.Position,
-            enterSceneData.Scale
-        );
+        playerData.Movement.Enter(enterSceneData);
+        _playerManager.SpawnPlayer(playerData, playerData.Movement.Position, playerData.Movement.Scale);
         _animationManager.UpdatePlayerAnimation(
             id,
             enterSceneData.AnimationClipId,
@@ -1582,21 +1579,18 @@ internal class ClientManager {
     private void OnPlayerUpdate(PlayerUpdate playerUpdate) {
         if (_playerData.TryGetValue(playerUpdate.Id, out var player)) {
             player.HeardAt = Time.unscaledTime;
-        }
 
-        // Update the values of the player objects in the packet
-        if (playerUpdate.HasUpdate(PlayerUpdateType.Position)) {
-            _playerManager.UpdatePosition(
-                playerUpdate.Id, playerUpdate.Position, playerUpdate.Velocity, playerUpdate.ReceivedSequence
-            );
-        }
-
-        if (playerUpdate.HasUpdate(PlayerUpdateType.Scale)) {
-            _playerManager.UpdateScale(playerUpdate.Id, playerUpdate.Scale);
+            var movement = player.Movement.Apply(playerUpdate);
+            if ((movement & PlayerUpdateType.Position) != 0) {
+                _playerManager.UpdatePosition(playerUpdate.Id, playerUpdate.Position, playerUpdate.Velocity);
+            }
+            if ((movement & PlayerUpdateType.Scale) != 0) {
+                _playerManager.UpdateScale(playerUpdate.Id, playerUpdate.Scale);
+            }
         }
 
         if (playerUpdate.HasUpdate(PlayerUpdateType.MapPosition)) {
-            _mapManager.UpdatePlayerIcon(playerUpdate.Id, playerUpdate.MapPosition, playerUpdate.ReceivedOrder);
+            _mapManager.UpdatePlayerIcon(playerUpdate.Id, playerUpdate.MapPosition, playerUpdate.ReceivedOrder ?? 0);
         }
 
         // The clip changes of an update that came after a newer one of the same player are left out, and only their

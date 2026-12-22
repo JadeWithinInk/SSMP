@@ -137,7 +137,6 @@ internal class PredictiveInterpolation : MonoBehaviour {
 
     // Visual Offsets
     private Vector3 _visualOffset;
-    private Vector3 _visualOffsetVelocity;
 
     private Transform _cachedTransform = null!;
 
@@ -181,7 +180,6 @@ internal class PredictiveInterpolation : MonoBehaviour {
         _logicalPosition = _cachedTransform.position;
         _velocity = Vector3.zero;
         _visualOffset = Vector3.zero;
-        _visualOffsetVelocity = Vector3.zero;
         _flow = default;
         TookPosition();
 
@@ -219,19 +217,8 @@ internal class PredictiveInterpolation : MonoBehaviour {
             }
         }
 
-        // 2. Smooth Visual Offsets - Padé Approximation for performance
         if (_visualOffset.x != 0f || _visualOffset.y != 0f || _visualOffset.z != 0f) {
-            var omega = 2f / _adaptedCorrectionTime;
-            var x = omega * dt;
-            var exp = 1f / (1f + x + 0.48f * x * x + 0.235f * x * x * x);
-
-            _visualOffset.x = (_visualOffset.x + _visualOffsetVelocity.x * dt) * exp;
-            _visualOffset.y = (_visualOffset.y + _visualOffsetVelocity.y * dt) * exp;
-            _visualOffset.z = (_visualOffset.z + _visualOffsetVelocity.z * dt) * exp;
-
-            _visualOffsetVelocity.x = (_visualOffsetVelocity.x - omega * _visualOffset.x) * exp;
-            _visualOffsetVelocity.y = (_visualOffsetVelocity.y - omega * _visualOffset.y) * exp;
-            _visualOffsetVelocity.z = (_visualOffsetVelocity.z - omega * _visualOffset.z) * exp;
+            _visualOffset *= PositionCorrection.Remaining(dt, _adaptedCorrectionTime);
         }
 
         // 3. Apply Final State - direct position set
@@ -409,9 +396,6 @@ internal class PredictiveInterpolation : MonoBehaviour {
         // This ensures the object doesn't visually jump when logical position updates.
         _visualOffset = _cachedTransform.position - newPos;
 
-        // FIX: Dampen velocity slightly on new packet to reduce oscillation from SmoothDamp
-        _visualOffsetVelocity *= 0.9f;
-
         // 4. Velocity. One without a speed is the object standing there: it stops at once, and what it went on past
         // the position is smoothed away with the rest
         var speedSq = velocity.sqrMagnitude;
@@ -490,7 +474,6 @@ internal class PredictiveInterpolation : MonoBehaviour {
 
         _velocity = Vector3.zero;
         _visualOffset = Vector3.zero;
-        _visualOffsetVelocity = Vector3.zero;
 
         TookPosition();
 

@@ -345,15 +345,8 @@ internal class PlayerManager {
     /// <param name="id">The ID of the player.</param>
     /// <param name="position">The new position of the player.</param>
     /// <param name="velocity">How fast the player goes there, in units a second.</param>
-    /// <param name="sequence">The sequence number of the packet it arrived in.</param>
-    public void UpdatePosition(ushort id, Math_Vector2 position, Math_Vector2 velocity, ushort sequence) {
+    public void UpdatePosition(ushort id, Math_Vector2 position, Math_Vector2 velocity) {
         if (!_playerData.TryGetValue(id, out var playerData) || !playerData.IsInLocalScene) {
-            return;
-        }
-
-        // An older position arriving after a newer one is thrown away, or the player is put back over ground they
-        // have already covered
-        if (!playerData.PositionSequence.Accepts(sequence, out _)) {
             return;
         }
 

@@ -1,3 +1,6 @@
+extern alias production;
+
+using PositionCorrection = production::SSMP.Fsm.PositionCorrection;
 using SSMP.Fsm;
 using SSMP.Game.Client;
 using SSMP.Networking;
@@ -16,11 +19,49 @@ internal static class PositionSyncCheck {
         CheckPutSomewhere();
         CheckStopByTheClock();
         CheckCadence();
+        CheckVisualCorrection();
 
         Console.WriteLine(
             "Position sync passed: packed speed, per-frame sampling, explicit stop and its repeats, stepped bodies, " +
-            "stop by the clock and quiet links with early packets."
+            "stop by the clock, quiet links, pause, reversal and frame-rate independent correction."
         );
+    }
+
+    private static void CheckVisualCorrection() {
+        static float Step(float offset, float dt, float time) => offset * PositionCorrection.Remaining(dt, time);
+
+        var paused = 1f;
+        for (var i = 0; i < 120; i++) {
+            paused = Step(paused, 0, 0.08f);
+            Check(paused == 1f, "A paused frame moved the player.");
+        }
+        var resumed = Step(paused, 1f / 60, 0.08f);
+        var uninterrupted = Step(1f, 1f / 60, 0.08f);
+        Check(resumed == uninterrupted && resumed is > 0.65f and < 0.67f,
+            $"Pause changed the first correction from {uninterrupted} to {resumed}.");
+
+        foreach (var time in new[] { 0.05f, 0.06f, 0.08f, 0.10f }) {
+            foreach (var fps in new[] { 30, 60, 144, 240 }) {
+                var offset = 1f;
+                for (var frame = 1; frame <= fps; frame++) {
+                    var next = Step(offset, 1f / fps, time);
+                    Check(next >= 0 && next <= offset,
+                        $"{fps} fps, {time}s, frame {frame} crossed the target: {offset} -> {next}.");
+                    offset = next;
+                    if (frame == fps / 6) {
+                        Check(Math.Abs(offset - Step(1f, 1f / 6, time)) < 0.00001f,
+                            $"Correction depends on frame rate at {fps} fps and {time}s.");
+                    }
+                }
+                Check(offset <= 0.00001f, $"A stopped player did not settle at {fps} fps and {time}s.");
+            }
+        }
+
+        var shown = Step(1f, 1f / 144, 0.08f);
+        var target = shown + 0.01f;
+        var reversed = target + Step(shown - target, 1f / 144, 0.08f);
+        Check(reversed > shown && reversed < target,
+            $"The old correction pushed away from the reversed target: {reversed}.");
     }
 
     private static void CheckPackedVelocity() {

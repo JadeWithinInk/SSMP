@@ -26,6 +26,12 @@ internal class ClientUpdatePacket : UpdatePacket<ClientUpdatePacketId> {
         packetId != ClientUpdatePacketId.PlayerUpdate;
 
     protected override void OnReadResend(ushort sequence, Dictionary<ClientUpdatePacketId, IPacketData> data) {
+        if (data.TryGetValue(ClientUpdatePacketId.PlayerEnterScene, out var entryData) &&
+            entryData is PacketDataCollection<ClientPlayerEnterScene> entries) {
+            foreach (ClientPlayerEnterScene entry in entries.DataInstances) {
+                entry.OriginalOffset = ReceivedSequenceWindow.SequenceOffset(sequence, Sequence);
+            }
+        }
         if (data.TryGetValue(ClientUpdatePacketId.PlayerRoom, out var value) &&
             value is PacketDataCollection<ClientPlayerRoom> rooms) {
             foreach (ClientPlayerRoom room in rooms.DataInstances) {

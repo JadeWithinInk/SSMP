@@ -25,13 +25,7 @@ internal class PlayerUpdate : GenericClientData {
     /// </summary>
     public Vector2 Velocity { get; set; } = Vector2.Zero;
 
-    /// <summary>
-    /// The sequence number of the packet this arrived in, filled in on reading rather than sent: it belongs to the
-    /// packet that carried it, and is kept here so that whoever applies the position can tell a newer one from an
-    /// older one on a transport that does not order what it carries.
-    /// </summary>
-    public ushort ReceivedSequence { get; set; }
-    public long ReceivedOrder { get; set; }
+    public long? ReceivedOrder { get; set; }
 
     /// <summary>
     /// The scale of the player.
