@@ -5,6 +5,7 @@ using SSMP.Fsm;
 using SSMP.Game.Client;
 using SSMP.Networking;
 using SSMP.Networking.Packet.Data;
+using PursuitTiming = production::SSMP.Game.Client.Save.PursuitTiming;
 
 namespace ProtocolCheck;
 
@@ -16,6 +17,7 @@ internal static class PositionSyncCheck {
         CheckEveryFrameIsSampled();
         CheckStartAndStop();
         CheckSteppedBody();
+        CheckPursuitTiming();
         CheckPutSomewhere();
         CheckStopByTheClock();
         CheckCadence();
@@ -62,6 +64,18 @@ internal static class PositionSyncCheck {
         var reversed = target + Step(shown - target, 1f / 144, 0.08f);
         Check(reversed > shown && reversed < target,
             $"The old correction pushed away from the reversed target: {reversed}.");
+    }
+
+    private static void CheckPursuitTiming() {
+        var sample = new PursuitTiming(100d, 12d);
+        Check(!sample.Expired(100.4) && sample.LookAhead(12d) == 0f,
+            "A pause must not carry the creature forward.");
+        Check(sample.LookAhead(12.125) * 8f == 1f,
+            "At half speed, a quarter second of real time moves the creature by one unit.");
+        Check(sample.LookAhead(11.993641) == 0f, "A physics tick before receipt must not move the creature back.");
+        Check(sample.LookAhead(12.55) == 0.5f, "Prediction must stop at half a game second.");
+        Check(!sample.Expired(100.599) && sample.Expired(100.6),
+            "The sample must expire after 600 real milliseconds even when game time stops.");
     }
 
     private static void CheckPackedVelocity() {

@@ -11,6 +11,12 @@ namespace SSMP.Game.Client.Save;
 // SSMP.Fsm hides the Fsm type of PlayMaker in this namespace
 using Fsm = HutongGames.PlayMaker.Fsm;
 
+internal readonly record struct PursuitTiming(double ReceivedAt, double GameTime) {
+    internal bool Expired(double realTime) => realTime >= ReceivedAt + 0.6;
+
+    internal float LookAhead(double gameTime) => (float) System.Math.Clamp(gameTime - GameTime, 0d, 0.5);
+}
+
 /// <summary>
 /// The way of a creature that every game runs by itself through a move in which it keeps after a player where they
 /// are, at a distance from them or right at them (see GamePatcher.MovesAfterAPlayer), which goes by the scene host's
@@ -39,17 +45,6 @@ internal partial class CoopSave {
     /// How long the scene host's game waits between its words of where its creatures are in moves after a player.
     /// </summary>
     private const float OwnFollowInterval = 0.15f;
-
-    /// <summary>
-    /// How long a word of where a creature is in a move after a player stands: after it, with no newer one, the
-    /// creature's own actions move it by this game again.
-    /// </summary>
-    private const float OwnFollowLifetime = 0.6f;
-
-    /// <summary>
-    /// How far ahead of the word of where a creature was it goes on, at its speed then, at most.
-    /// </summary>
-    private const float OwnFollowLookAhead = 0.5f;
 
     /// <summary>
     /// How fast a creature makes up the way between where it is and where the scene host's is, as a share of it each
@@ -89,7 +84,7 @@ internal partial class CoopSave {
         string StateName,
         Vector2 Place,
         Vector2 Speed,
-        float CameAt,
+        PursuitTiming Timing,
         bool Over = false
     );
 
@@ -220,7 +215,7 @@ internal partial class CoopSave {
         _ownFollows[moving] = new OwnFollow(
             player.Id, update.Part, update.Sequence, update.FsmName, update.StateName,
             new Vector2(update.Values[0], update.Values[1]), new Vector2(update.Values[2], update.Values[3]),
-            Time.unscaledTime
+            new PursuitTiming(Time.realtimeSinceStartupAsDouble, Time.timeAsDouble)
         );
         if (MachineKeys.FindOn(moving, update.FsmName) is { } machine &&
             GoesBy(_ownFollows[moving], machine.Fsm) &&
@@ -250,7 +245,7 @@ internal partial class CoopSave {
         }
 
         var now = Time.unscaledTime;
-        var there = word.Place + word.Speed * Mathf.Min(now - word.CameAt, OwnFollowLookAhead);
+        var there = word.Place + word.Speed * word.Timing.LookAhead(Time.timeAsDouble);
         var way = there - (Vector2) moving.transform.position;
         NoteFollowing(moving, word, way.magnitude);
         if (moving.TryGetComponent<Recoil>(out var recoil) && recoil.IsRecoiling) {
@@ -268,7 +263,7 @@ internal partial class CoopSave {
     /// here by itself.
     /// </summary>
     private bool GoesBy(OwnFollow word, Fsm fsm) {
-        return !word.Over && Time.unscaledTime - word.CameAt < OwnFollowLifetime &&
+        return !word.Over && !word.Timing.Expired(Time.realtimeSinceStartupAsDouble) &&
                word.FsmName == MachineKeys.Of(fsm) && word.StateName == fsm.ActiveStateName &&
                OwnCreatures.FollowsSceneHost(fsm.GameObject) && !PlaysOwnMove(fsm);
     }
@@ -316,7 +311,7 @@ internal partial class CoopSave {
         }
 
         foreach (var (moving, word) in _ownFollows.ToList()) {
-            if (moving == null || Time.unscaledTime - word.CameAt >= OwnFollowLifetime) {
+            if (moving == null || word.Timing.Expired(Time.realtimeSinceStartupAsDouble)) {
                 _ownFollows.Remove(moving!);
                 EndFollowingHost(moving);
             } else if (MachineKeys.FindOn(moving, word.FsmName) is not { } machine ||
