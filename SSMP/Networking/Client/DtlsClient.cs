@@ -88,7 +88,7 @@ internal class DtlsClient(
         // Prevent UDP WSAECONNRESET (10054) from surfacing as exceptions on Windows when the remote endpoint closes
         try {
             socket.IOControl((IOControlCode) SioUDPConnReset, [0, 0, 0, 0], null);
-        } catch (SocketException e) {
+        } catch (Exception e) when (e is SocketException or PlatformNotSupportedException) {
             // IOControl may not be supported on all platforms, log but continue
             Logger.Debug($"IOControl SioUDPConnReset not supported: {e.Message}");
         }
