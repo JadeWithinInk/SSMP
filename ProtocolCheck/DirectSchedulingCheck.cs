@@ -18,6 +18,20 @@ internal static partial class CoopEventOrderCheck {
 
     public static void RunDirectScheduling() {
         CheckReconnectPacing();
+        foreach (var udp in new[] { false, true }) {
+            CheckBacklog(udp, 0, 67);
+            CheckBacklog(udp, 0, 68);
+            CheckBacklog(udp, 0, 72);
+            CheckForwardedBacklog(udp, 0);
+        }
+        CheckForwardedBacklog(false, 0, 800);
+        CheckBacklog(false, DirectLimit, 72);
+        CheckForwardedBacklog(false, DirectLimit);
+        CheckOverflowBoundaries();
+        CheckOverflowResends();
+        CheckOverflowCollections();
+        CheckInterruptedSplit();
+        CheckInvalidEvent();
         CheckDirectMixedTraffic();
         DispatchMixedSenders(DirectLimit);
         CheckForwardedCombatOrder();
@@ -27,7 +41,7 @@ internal static partial class CoopEventOrderCheck {
         CheckDirectBarriers();
         CheckDownstreamMovement();
         Console.WriteLine("Steam direct scheduling passed: real frames, byte limit, combat order, fair bulk, " +
-                          "sequence wrap, ACK, replay, epoch, scene reentry and relay fallback.");
+                          "sequence wrap, ACK, replay, epoch, scene reentry, oversized relay and UDP updates.");
     }
 
     private static void CheckReconnectPacing() {
@@ -54,10 +68,275 @@ internal static partial class CoopEventOrderCheck {
             .GetMethod(name, BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(sender, null)!;
     }
 
-    private static CoopSaveUpdate HostPart(int part) => new() {
-        Kind = CoopSaveUpdateKind.HostSave, Key = 11, Part = (ushort) part, PartCount = 20,
+    private static CoopSaveUpdate HostPart(int part, ushort total = 20) => new() {
+        Kind = CoopSaveUpdateKind.HostSave, Key = 11, Part = (ushort) part, PartCount = total,
         Bytes = Enumerable.Repeat((byte) part, 900).ToArray()
     };
+
+    private static void CheckBacklog(bool udp, int limit, ushort total) {
+        var wire = new CapturingTransport(udp) { ActiveDatagramLimit = limit, HandlesFragmentation = udp };
+        var sender = new ClientUpdateManager { Transport = wire };
+        var ackWire = new CapturingTransport(udp);
+        var other = new ServerUpdateManager { Transport = ackWire };
+        var barrier = total == 72;
+        if (barrier) {
+            sender.BeginQuickEpoch(42);
+            other.BeginQuickEpoch(42);
+            sender.SetLeftScene("arena");
+            sender.SetEnterSceneData("cave", Vector2.Zero, true, 0, 1);
+            sender.UpdatePlayerPosition(new Vector2(2, 3), Vector2.Zero);
+            sender.SetCoopCheckUpdate(new CoopCheckUpdate { Kind = CoopCheckKind.Attacks, Data = new byte[24] });
+        }
+        for (var i = 0; i < total; i++) {
+            sender.SetCoopSaveUpdate(HostPart(i, total));
+        }
+        sender.SetCoopHitUpdate(new CoopHitUpdate { Scene = "arena", Path = "enemy", Took = 7 });
+        if (barrier) {
+            sender.SetCoopSaveUpdate(new CoopSaveUpdate { Kind = CoopSaveUpdateKind.CreatureDeath });
+        }
+        wire.AfterWrite = () => sender.OnReceivePacket<ClientUpdatePacket, ClientUpdatePacketId>(
+            new ClientUpdatePacket { Sequence = (ushort) (100 + wire.Frames.Count) });
+        Flush(sender);
+        var scenario = $"UDP={udp}, limit={limit}, parts={total}";
+        Require(wire.Frames.Count > 0, $"The first turn silently lost the save and hit: {scenario}.");
+        if (total == 67) {
+            Require(wire.Frames.Single().Length == 64732,
+                $"Expected a 64732-byte mixed frame, got {wire.Frames[0].Length}.");
+        }
+        if (limit > 0) {
+            Require(wire.Frames.Count <= 8, "A split barrier exceeded the direct send budget.");
+            for (var i = 0; i < 10; i++) {
+                Flush(sender);
+            }
+            Require(wire.Frames.All(b => b.Length <= limit), "The oversized barrier bypassed direct scheduling.");
+        }
+        wire.AfterWrite = null;
+        List<ServerUpdatePacket> Payloads() => wire.Frames.SelectMany(Read<ServerUpdatePacket, ServerUpdatePacketId>)
+            .Where(f => f.HasPayload).ToList();
+        var frames = Payloads();
+        for (var i = 0; i < frames.Count; i++) {
+            var frame = frames[i];
+            Require(frame.Sequence == i && frame.ReliableNumber == i + 1 &&
+                    (frame.Numbering & NumberingFlags.Numbered) != 0 && (i == 0 || frame.Ack == 100 + i) &&
+                    frame.QuickEpoch == (barrier ? 42ul : 0ul), $"Numbering, ACK or epoch lost: {scenario}.");
+        }
+        if (barrier) {
+            var first = frames[0].GetPacketData();
+            Require(first.ContainsKey(ServerUpdatePacketId.PlayerLeaveScene) &&
+                    first.ContainsKey(ServerUpdatePacketId.PlayerEnterScene) &&
+                    first.ContainsKey(ServerUpdatePacketId.PlayerUpdate) &&
+                    frames[^1].GetPacketData().ContainsKey(ServerUpdatePacketId.CoopCheckUpdate),
+                $"Room and check must bracket the events: {scenario}.");
+        }
+
+        var packets = new PacketManager();
+        var combat = new List<string>();
+        var saved = new List<int>();
+        packets.RegisterServerUpdatePacketHandler<CoopHitUpdate>(ServerUpdatePacketId.CoopHitUpdate,
+            (_, hit) => combat.Add($"hit{hit.Took}"));
+        packets.RegisterServerUpdatePacketHandler<CoopSaveUpdate>(ServerUpdatePacketId.CoopSaveUpdate, (_, save) => {
+            if (save.Kind == CoopSaveUpdateKind.HostSave) {
+                Require(save.Bytes.Length == 900 && save.Bytes.All(b => b == save.Part) && save.PartCount == total,
+                    "A save part changed during the split.");
+                saved.Add(save.Part);
+            } else {
+                combat.Add(save.Kind.ToString());
+            }
+        });
+        void Deliver(ServerUpdatePacket frame) {
+            other.OnReceivePacket<ServerUpdatePacket, ServerUpdatePacketId>(frame);
+            foreach (var ready in other.TakeInOrder<ServerUpdatePacket, ServerUpdatePacketId>(frame)) {
+                packets.HandleServerUpdatePacket(Sender, ready, other.QuickEpoch);
+            }
+        }
+        foreach (var frame in frames.Skip(1).Reverse()) {
+            Deliver(frame);
+        }
+        Require(saved.Count == 0 && combat.Count == 0, "The missing first frame must hold later reliable events.");
+        sender.ReplayUnacknowledgedOnNextAck();
+        Flush(other);
+        sender.TakeInOrder<ClientUpdatePacket, ClientUpdatePacketId>(
+            Read<ClientUpdatePacket, ClientUpdatePacketId>(ackWire.Frames.Single()).Single());
+        wire.Frames.Clear();
+        Flush(sender);
+        var replay = Payloads();
+        Require(replay.Select(f => (f.Sequence, f.ReliableNumber)).SequenceEqual(
+            frames.Select(f => (f.Sequence, f.ReliableNumber))), $"Missing original frames on replay: {scenario}.");
+        foreach (var frame in replay.Concat(frames)) {
+            Deliver(frame);
+        }
+        Require(saved.SequenceEqual(Enumerable.Range(0, total)) &&
+                combat.SequenceEqual(barrier ? ["hit7", "CreatureDeath"] : ["hit7"]),
+            $"Replay must deliver all parts and ordered combat exactly once: {scenario}.");
+    }
+
+    private static void CheckForwardedBacklog(bool udp, int limit, ushort total = 72) {
+        var wire = new CapturingTransport(udp) { ActiveDatagramLimit = limit, HandlesFragmentation = udp };
+        var server = new ServerUpdateManager { TransportClient = wire };
+        server.AddPlayerLeaveSceneData(Sender, "arena");
+        server.AddPlayerEnterSceneData(Sender, "arena", Vector2.Zero, true, 0);
+        server.AddPlayerRoomData(Sender, "arena", PlayerUpdateType.None);
+        for (var i = 0; i < total; i++) {
+            var part = HostPart(i, total);
+            part.FsmName = "gzip";
+            part.PlayerId = Sender;
+            part.Order = (uint) i;
+            server.AddCoopSaveUpdateData(part);
+        }
+        server.AddCoopHitUpdateData(new CoopHitUpdate { PlayerId = Sender, Order = total, Path = "hit" });
+        server.AddCoopSaveUpdateData(new CoopSaveUpdate {
+            PlayerId = Sender, Order = total + 1u, Kind = CoopSaveUpdateKind.CreatureDeath, ObjectPath = "death"
+        });
+        server.AddCoopCheckUpdateData(new CoopCheckUpdate { Kind = CoopCheckKind.Attacks, Data = new byte[24] });
+        Flush(server);
+        Require(wire.Frames.Count > 0, $"Downstream barrier lost all records: UDP={udp}, limit={limit}.");
+        if (limit > 0) {
+            for (var i = 0; i < 10; i++) {
+                Flush(server);
+            }
+            Require(wire.Frames.All(b => b.Length <= limit), "Oversized downstream barrier bypassed the direct limit.");
+        }
+        var first = Read<ClientUpdatePacket, ClientUpdatePacketId>(wire.Frames[0]).Single().GetPacketData();
+        Require(first.ContainsKey(ClientUpdatePacketId.PlayerEnterScene) &&
+                first.ContainsKey(ClientUpdatePacketId.PlayerLeaveScene) &&
+                first.ContainsKey(ClientUpdatePacketId.PlayerRoom),
+            "A split separated the reentry from its room declaration.");
+        var recipient = new ClientUpdateManager { Transport = new CapturingTransport(udp) };
+        var dispatcher = new PendingDispatcher();
+        var handlers = new PacketManager(dispatcher);
+        var seen = new List<(ushort Player, uint Order, string Name)>();
+        Capture(handlers, seen);
+        foreach (var bytes in OvertakeAndDuplicate(wire.Frames)) {
+            Receive(recipient, handlers, bytes);
+        }
+        dispatcher.Drain();
+        Require(seen.Where(e => e.Name == "").Select(e => (int) e.Order).SequenceEqual(Enumerable.Range(0, total)) &&
+                seen.Where(e => e.Name != "").Select(e => e.Name).SequenceEqual(["hit", "death"]),
+            "The forwarded save parts or hit and death were lost, reordered or repeated.");
+    }
+
+    private static void CheckOverflowBoundaries() {
+        var wire = new CapturingTransport(false);
+        var sender = new ClientUpdateManager { Transport = wire };
+        sender.BeginQuickEpoch(7);
+        void Send(int padding) {
+            wire.Frames.Clear();
+            sender.UpdatePlayerPosition(Vector2.Zero, Vector2.Zero);
+            sender.SetCoopSaveUpdate(HostPart(0, 1));
+            sender.SetCoopHitUpdate(new CoopHitUpdate { Path = "山谷", Hit = new byte[padding] });
+            Flush(sender);
+        }
+        Send(0);
+        var extra = ushort.MaxValue + sizeof(ushort) - wire.Frames.Single().Length;
+        Send(extra);
+        Require(wire.Frames.Single().Length == ushort.MaxValue + sizeof(ushort), "The last legal byte must fit.");
+        Send(extra + 1);
+        var split = wire.Frames.SelectMany(Read<ServerUpdatePacket, ServerUpdatePacketId>).ToArray();
+        Require(split.Length == 3 && split[0].GetPacketData().ContainsKey(ServerUpdatePacketId.PlayerUpdate) &&
+                (split[0].Numbering & NumberingFlags.Numbered) == 0 &&
+                split[1].GetPacketData().ContainsKey(ServerUpdatePacketId.CoopHitUpdate) &&
+                split[2].GetPacketData().ContainsKey(ServerUpdatePacketId.CoopSaveUpdate),
+            "One byte over must send independent movement and combat ahead of bulk.");
+
+        wire.Frames.Clear();
+        for (var i = 0; i < 72; i++) {
+            sender.SetCoopSaveUpdate(HostPart(i, 72));
+        }
+        sender.SetCoopSaveUpdate(new CoopSaveUpdate { Kind = CoopSaveUpdateKind.QuickSession });
+        sender.SetCoopHitUpdate(new CoopHitUpdate());
+        wire.AfterWrite = () => sender.BeginQuickEpoch(8);
+        Flush(sender);
+        var kept = wire.Frames.SelectMany(Read<ServerUpdatePacket, ServerUpdatePacketId>).ToArray();
+        Require(kept.Length == 2 && kept[0].QuickEpoch == 7 && kept[1].QuickEpoch == 8 &&
+                kept[1].ReliableNumber == kept[0].ReliableNumber + 1 &&
+                ((RawPacketDataCollection) kept[1].GetPacketData()[ServerUpdatePacketId.CoopSaveUpdate])
+                .DataInstances.Single() is CoopSaveUpdate { Kind: CoopSaveUpdateKind.QuickSession },
+            "Only quick control can cross a load during the split, without leaving a gap.");
+    }
+
+    private static void CheckOverflowResends() {
+        var wire = new CapturingTransport(true) { HandlesFragmentation = true };
+        var sender = new ClientUpdateManager { Transport = wire };
+        var other = new ServerUpdateManager { Transport = new CapturingTransport(true) };
+        SetField(sender, "_localSequence", (ushort) 10);
+        for (ushort sequence = 8; sequence < 10; sequence++) {
+            var old = new ServerUpdatePacket { Sequence = sequence };
+            var checks = new PacketDataCollection<CoopCheckUpdate>();
+            checks.DataInstances.Add(new CoopCheckUpdate { Kind = CoopCheckKind.Detail, Data = new byte[33000] });
+            old.SetSendingPacketData(ServerUpdatePacketId.CoopCheckUpdate, checks);
+            sender.ResendReliableData(old);
+        }
+        sender.SetCoopHitUpdate(new CoopHitUpdate { Took = 7 });
+        Flush(sender);
+        other.OnReceivePacket<ServerUpdatePacket, ServerUpdatePacketId>(new ServerUpdatePacket { Sequence = 8 });
+        var delivered = new List<ServerUpdatePacket>();
+        foreach (var frame in wire.Frames.SelectMany(Read<ServerUpdatePacket, ServerUpdatePacketId>)) {
+            other.OnReceivePacket<ServerUpdatePacket, ServerUpdatePacketId>(frame);
+            delivered.AddRange(other.TakeInOrder<ServerUpdatePacket, ServerUpdatePacketId>(frame));
+        }
+        Require(delivered.Count == 3 && delivered.All(f => (f.Numbering & NumberingFlags.Numbered) != 0) &&
+                delivered.Count(f => f.GetPacketData().ContainsKey(ServerUpdatePacketId.CoopCheckUpdate)) == 1 &&
+                delivered.Count(f => f.GetPacketData().ContainsKey(ServerUpdatePacketId.CoopHitUpdate)) == 1,
+            "Legacy resends must retain their original sequence for deduplication beside new hits.");
+    }
+
+    private static void CheckOverflowCollections() {
+        var wire = new CapturingTransport(true) { HandlesFragmentation = true };
+        var sender = new ClientUpdateManager { Transport = wire };
+        for (var i = 0; i < 72; i++) {
+            sender.SetBattleSceneUpdate(new BattleSceneUpdate { Path = new string('a', 920) });
+            sender.SetBossRoomUpdate(new BossRoomUpdate { DialogueText = new string('b', 920) });
+            sender.SetCoopCheckUpdate(new CoopCheckUpdate { Kind = CoopCheckKind.Attacks, Data = new byte[920] });
+        }
+        sender.SetCoopHitUpdate(new CoopHitUpdate { Took = 7 });
+        Flush(sender);
+        var records = wire.Frames.SelectMany(Read<ServerUpdatePacket, ServerUpdatePacketId>)
+            .SelectMany(p => p.GetPacketData().Values.Cast<RawPacketDataCollection>())
+            .SelectMany(c => c.DataInstances).ToList();
+        Require(records.Count == 217 && records.Take(72).All(d => d is BattleSceneUpdate) &&
+                records.Skip(72).Take(72).All(d => d is BossRoomUpdate) && records[144] is CoopHitUpdate { Took: 7 } &&
+                records.Skip(145).All(d => d is CoopCheckUpdate),
+            "Large battle, boss or check collections were dropped.");
+    }
+
+    private static void CheckInterruptedSplit() {
+        var wire = new CapturingTransport(false);
+        var sender = new ClientUpdateManager { Transport = wire };
+        for (var i = 0; i < 72; i++) {
+            sender.SetCoopSaveUpdate(HostPart(i, 72));
+        }
+        sender.SetLeftScene("arena");
+        sender.SetCoopHitUpdate(new CoopHitUpdate { Took = 7 });
+        wire.AfterWrite = () => throw new IOException("Simulated write failure");
+        try {
+            Flush(sender);
+            throw new InvalidOperationException("Expected the transport write to fail.");
+        } catch (TargetInvocationException e) when (e.InnerException is IOException) {
+            wire.AfterWrite = null;
+        }
+        sender.SetCoopSaveUpdate(new CoopSaveUpdate { Kind = CoopSaveUpdateKind.CreatureDeath });
+        Flush(sender);
+        var events = wire.Frames.SelectMany(Read<ServerUpdatePacket, ServerUpdatePacketId>)
+            .SelectMany(p => p.GetPacketData().Values.OfType<RawPacketDataCollection>())
+            .SelectMany(c => c.DataInstances).ToList();
+        Require(events.Count == 74 && events[0] is CoopHitUpdate { Took: 7 } &&
+                events[^1] is CoopSaveUpdate { Kind: CoopSaveUpdateKind.CreatureDeath },
+            "A transport failure discarded the rest of a split or let newer events overtake it.");
+    }
+
+    private static void CheckInvalidEvent() {
+        var wire = new CapturingTransport(false);
+        var sender = new ClientUpdateManager { Transport = wire };
+        sender.SetCoopHitUpdate(new CoopHitUpdate { Took = 7 });
+        sender.SetCoopHitUpdate(new CoopHitUpdate { Path = new string('x', 65536) });
+        sender.SetCoopHitUpdate(new CoopHitUpdate { Hit = new byte[65535] });
+        sender.SetCoopHitUpdate(new CoopHitUpdate { Took = 8 });
+        Flush(sender);
+        var hits = wire.Frames.SelectMany(Read<ServerUpdatePacket, ServerUpdatePacketId>)
+            .SelectMany(p => p.GetPacketData().Values.OfType<RawPacketDataCollection>())
+            .SelectMany(c => c.DataInstances).Cast<CoopHitUpdate>();
+        Require(hits.Select(h => h.Took).SequenceEqual([7, 8]), "An invalid hit discarded its valid neighbours.");
+    }
 
     private static void CheckDirectMixedTraffic() {
         var wire = new CapturingTransport(false) { ActiveDatagramLimit = DirectLimit };

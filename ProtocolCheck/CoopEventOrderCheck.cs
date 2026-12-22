@@ -9,6 +9,7 @@ using production::SSMP.Networking.Packet.Data;
 using production::SSMP.Networking.Packet.Update;
 using production::SSMP.Networking.Server;
 using production::SSMP.Networking.Transport.Common;
+using production::SSMP.Networking.Transport.UDP;
 using production::SSMP.Util;
 
 namespace ProtocolCheck;
@@ -502,7 +503,8 @@ internal static partial class CoopEventOrderCheck {
         }
     }
 
-    internal sealed class CapturingTransport(bool legacy) : IReliableTransport, IDirectDatagramTransport, IEncryptedTransportClient {
+    internal sealed class CapturingTransport(bool legacy) : IReliableTransport, IDirectDatagramTransport,
+        IEncryptedTransportClient, ITransportFragmentation {
         public System.Net.IPEndPoint? EndPoint => null;
         public bool IsLocal => false;
         public string ToDisplayString() => "capture";
@@ -515,7 +517,9 @@ internal static partial class CoopEventOrderCheck {
         public bool RequiresReliability => legacy;
         public bool RequiresSequencing => legacy;
         public int? Ping => null;
-        public int MaxPacketSize => ushort.MaxValue;
+        public bool HandlesFragmentation { get; init; }
+        public int MaxPacketSize => HandlesFragmentation
+            ? UdpMessageFraming.DatagramLimit : ushort.MaxValue + sizeof(ushort);
 
         public event Action<byte[], int>? DataReceivedEvent {
             add { }
@@ -529,7 +533,16 @@ internal static partial class CoopEventOrderCheck {
         public void SendReliable(byte[] buffer, int offset, int length) => Capture(buffer, offset, length, true);
 
         private void Capture(byte[] buffer, int offset, int length, bool reliable) {
-            Frames.Add(buffer.AsSpan(offset, length).ToArray());
+            if (HandlesFragmentation) {
+                var receiver = new UdpMessageFraming();
+                byte[]? message = null;
+                new UdpMessageFraming().Send(buffer, offset, length, MaxPacketSize, (data, start, size) => {
+                    message = receiver.Receive(data.AsSpan(start, size), 0);
+                });
+                Frames.Add(message ?? throw new InvalidOperationException("Incomplete UDP message."));
+            } else {
+                Frames.Add(buffer.AsSpan(offset, length).ToArray());
+            }
             ReliableWrites.Add(reliable);
             AfterWrite?.Invoke();
         }

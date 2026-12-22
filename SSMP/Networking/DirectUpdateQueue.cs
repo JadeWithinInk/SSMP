@@ -10,6 +10,7 @@ internal sealed class DirectUpdateQueue<TPacket, TId>
     where TPacket : UpdatePacket<TId>, new()
     where TId : Enum {
     internal const int FramesPerTurn = 8;
+    internal const int MaxFrameLength = ushort.MaxValue + sizeof(ushort);
     private readonly Queue<TPacket> _movement = new();
     private readonly Queue<TPacket> _hostSave = new();
     private readonly Queue<TPacket> _ordered = new();
@@ -64,7 +65,7 @@ internal sealed class DirectUpdateQueue<TPacket, TId>
         }
     }
 
-    public void Schedule(TPacket source, int limit) {
+    public void Schedule(TPacket source, int limit, bool oversized = false) {
         var data = source.SendingData;
         var (player, save, hit) = source.DirectUpdateIds;
         data.TryGetValue(save, out var saves);
@@ -102,34 +103,117 @@ internal sealed class DirectUpdateQueue<TPacket, TId>
         }
 
         // Room entry/leave and the final room declaration are interpreted together at dispatch.
-        if (source.ContainsResentData || before && after && tiedToPlayer && (saves != null || hits != null)) {
-            EnqueueBarrier(source);
-            return;
+        var roomBarrier = before && after && tiedToPlayer && (saves != null || hits != null);
+        if (!oversized && (source.ContainsResentData || roomBarrier)) {
+            if (source.ContainsResentData || FitsFrame(source, MaxFrameLength)) {
+                EnqueueBarrier(source);
+                return;
+            }
+            oversized = true;
         }
 
+        source.OrderedWithCoopEvents |= oversized && source.HasCoopEvents || saves?.IsReliable == true ||
+                                        hits?.IsReliable == true || movement != null && _movementBarrier != null;
         data.Remove(save);
         data.Remove(hit);
-        source.OrderedWithCoopEvents = saves?.IsReliable == true || hits?.IsReliable == true ||
-                                       movement != null && _movementBarrier != null;
+        if (oversized && source.ContainsResentData) {
+            foreach (var resend in source.TakeResends<TPacket>()) {
+                EnqueueBarrier(resend);
+            }
+        }
         TPacket? suffix = null;
         if (before && after && (saves != null || hits != null)) {
             foreach (var id in new List<TId>(data.Keys)) {
-                if (Comparer<TId>.Default.Compare(id, hit) <= 0) continue;
+                if (Comparer<TId>.Default.Compare(id, hit) <= 0 || data[id] is PacketDataCollection<ClientPlayerRoom>) {
+                    continue;
+                }
                 suffix ??= new TPacket { QuickEpoch = source.QuickEpoch, OrderedWithCoopEvents = source.OrderedWithCoopEvents };
                 suffix.SendingData.Add(id, data[id]);
                 data.Remove(id);
             }
         }
-        if (before && source.HasPayload) EnqueueBarrier(source);
+        if (before && source.HasPayload) {
+            QueueSection(source, limit, oversized);
+        }
         if (saves != null || hits != null) {
             var events = new Dictionary<TId, IPacketData>(2);
             if (saves != null) events.Add(save, saves);
             if (hits != null) events.Add(hit, hits);
             QueueEvents(source.QuickEpoch, events, save, hit, limit);
         }
-        if (!before && source.HasPayload) EnqueueBarrier(source);
-        if (suffix != null) EnqueueBarrier(suffix);
+        if (!before && source.HasPayload) {
+            QueueSection(source, limit, oversized);
+        }
+        if (suffix != null) {
+            QueueSection(suffix, limit, oversized);
+        }
         if (Count == 0) _ordered.Enqueue(source);
+    }
+
+    private bool FitsFrame(TPacket packet, int limit) {
+        var remaining = limit - EmptyLength - (packet.QuickEpoch == 0 ? 0 : sizeof(ulong));
+        foreach (var data in packet.SendingData.Values) {
+            remaining -= Measure(data);
+            if (remaining < 0) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private void QueueSection(TPacket source, int limit, bool oversized) {
+        if (!oversized || FitsFrame(source, limit)) {
+            EnqueueBarrier(source);
+            return;
+        }
+
+        var ids = new List<TId>(source.SendingData.Keys);
+        ids.Sort();
+        var group = NewFrame();
+        foreach (var id in ids) {
+            if (source.SendingData[id] is PacketDataCollection<ClientPlayerRoom> rooms) {
+                group.SendingData.Add(id, rooms);
+            }
+        }
+        foreach (var id in ids) {
+            var data = source.SendingData[id];
+            switch (data) {
+                case PacketDataCollection<ClientPlayerRoom>:
+                    break;
+                case PacketDataCollection<BattleSceneUpdate> battle:
+                    Queue(id, battle);
+                    break;
+                case PacketDataCollection<BossRoomUpdate> boss:
+                    Queue(id, boss);
+                    break;
+                case PacketDataCollection<CoopCheckUpdate> checks:
+                    Queue(id, checks);
+                    break;
+                case PacketDataCollection<LinkStatus> links:
+                    Queue(id, links);
+                    break;
+                default:
+                    group.SendingData.Add(id, data);
+                    break;
+            }
+        }
+        if (group.HasPayload) {
+            EnqueueBarrier(group);
+        }
+
+        TPacket NewFrame() => new() {
+            QuickEpoch = source.QuickEpoch, OrderedWithCoopEvents = source.OrderedWithCoopEvents
+        };
+
+        void Queue<T>(TId id, PacketDataCollection<T> collection) where T : IPacketData, new() {
+            if (group.HasPayload) {
+                EnqueueBarrier(group);
+                group = NewFrame();
+            }
+            var frame = NewFrame();
+            frame.SendingData.Add(id, collection);
+            QueueCollection(frame, id, collection, limit, realtime: false);
+        }
     }
 
     private void QueueMovement(TPacket source, TId player, IPacketData data, int limit) {
@@ -137,11 +221,18 @@ internal sealed class DirectUpdateQueue<TPacket, TId>
             _movement.Enqueue(source);
             return;
         }
+        QueueCollection(source, player, players, limit, realtime: true);
+    }
+
+    private void QueueCollection<T>(
+        TPacket source, TId id, PacketDataCollection<T> collection, int limit, bool realtime
+    ) where T : IPacketData, new() {
+        var items = collection.DataInstances;
         var frameBytes = EmptyLength + (source.QuickEpoch == 0 ? 0 : sizeof(ulong)) + sizeof(ushort);
         var bytes = frameBytes;
         var start = 0;
-        for (var i = 0; i < players.DataInstances.Count; i++) {
-            var size = Measure(players.DataInstances[i]);
+        for (var i = 0; i < items.Count; i++) {
+            var size = Measure(items[i]);
             if (i > start && bytes + size > limit) {
                 QueueRange(start, i - start);
                 start = i;
@@ -149,15 +240,28 @@ internal sealed class DirectUpdateQueue<TPacket, TId>
             }
             bytes += size;
         }
-        if (start == 0) _movement.Enqueue(source);
-        else QueueRange(start, players.DataInstances.Count - start);
+        if (start == 0) {
+            Enqueue(source);
+        } else {
+            QueueRange(start, items.Count - start);
+        }
 
         void QueueRange(int index, int count) {
-            var frame = new TPacket { QuickEpoch = source.QuickEpoch };
-            var group = new PacketDataCollection<PlayerUpdate>();
-            group.DataInstances.AddRange(players.DataInstances.GetRange(index, count));
-            frame.SendingData.Add(player, group);
-            _movement.Enqueue(frame);
+            var frame = new TPacket {
+                QuickEpoch = source.QuickEpoch, OrderedWithCoopEvents = source.OrderedWithCoopEvents
+            };
+            var group = new PacketDataCollection<T>();
+            group.DataInstances.AddRange(items.GetRange(index, count));
+            frame.SendingData.Add(id, group);
+            Enqueue(frame);
+        }
+
+        void Enqueue(TPacket packet) {
+            if (realtime) {
+                _movement.Enqueue(packet);
+            } else {
+                EnqueueBarrier(packet);
+            }
         }
     }
 
