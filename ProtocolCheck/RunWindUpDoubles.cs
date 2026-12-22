@@ -69,6 +69,7 @@ namespace SSMP.Game.Client.Save {
         private static bool GivenAPlayer(FsmStateAction action) => action is GetXDistance;
         private bool PlaysOwnMove(Fsm fsm) => _ownLeaps.ContainsKey(fsm);
         private static GameObject? AimedAtHere(GameObject actor) => actor.RunTarget;
+        private static void TraceRunStop(Fsm fsm, CoopSaveUpdate step, float x, float vx) { }
         internal void RunLocallyAfterHit(Fsm fsm) => _ownWays.Add(fsm);
         internal void AdvanceRun(Fsm fsm) {
             if (_keptOwnSteps.TryGetValue(fsm, out var queue)) {

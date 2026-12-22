@@ -32,9 +32,26 @@ internal partial class CoopSave {
             return;
         }
 
+        var motion = "";
+        if (Logging.CombatSurvey.Enabled && step.Values.Count >= 7) {
+            motion = $" hostX={step.Values[0]:F3} hostY={step.Values[1]:F3} hostVx={step.Values[5]:F3}";
+            if (phase == "received" && OwnCreatures.Find(step.Scene, step.ObjectPath) is { } creature &&
+                creature.TryGetComponent<Rigidbody2D>(out var body)) {
+                motion += $" localX={body.position.x:F3} localY={body.position.y:F3} localVx={body.linearVelocity.x:F3}";
+            }
+        }
         Logger.Info(
             $"[CombatFlow] windup-sync {phase} scene='{step.Scene}' object='{step.ObjectPath}' " +
-            $"fsm='{step.FsmName}' from='{step.PartnerKey}' into='{step.StateName}' step={StepNumber(step)}"
+            $"fsm='{step.FsmName}' from='{step.PartnerKey}' into='{step.StateName}' step={StepNumber(step)}{motion}"
+        );
+    }
+
+    private static void TraceRunStop(Fsm fsm, CoopSaveUpdate step, float x, float vx) {
+        if (!Logging.CombatSurvey.Enabled) return;
+        Logger.Info(
+            $"[CombatFlow] run-stop scene='{step.Scene}' object='{step.ObjectPath}' fsm='{step.FsmName}' " +
+            $"into='{step.StateName}' active='{fsm.ActiveStateName}' step={StepNumber(step)} " +
+            $"hostX={step.Values[0]:F3} localX={x:F3} localVx={vx:F3} queued={Time.unscaledTime - step.CameAt:F3}"
         );
     }
 

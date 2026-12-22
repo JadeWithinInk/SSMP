@@ -12,6 +12,10 @@ python tools/summarize_combat.py "D:\captures\host-run" "D:\captures\guest-run"
 
 Steam 自动 UDP 直连的字节数取自该进程收发的游戏载荷。速率的分母是此次观测的总时长，包含大厅与中继时段。手动填写 IP 的连接应另用传输日志取证。强制结束进程可能丢失尚未落盘的批次。
 
+## 停跑和起跳
+
+开启采样后，在会话日志中按场景、怪物路径、FSM 和 `step` 对齐 `windup-sync` 与 `run-stop`。前者的 `hostX`、`hostY`、`hostVx` 来自场景主机进入前摇前的消息。接收端找到刚体时，还会记录收包时的 `localX`、`localY` 和 `localVx`。后者记录客机请求原生停跑前的横坐标、速度、排队秒数和请求后的实际状态 `active`。只有实际进入对应前摇才计作停跑成功。按跑动方向判断是否越过停跑点，另查 `Leap` 时的校正距离。未出现 `run-stop` 时，先查客机是否已自然停下或切换目标。
+
 ## 玩家位置读取抽查
 
 `metrics.csv` 的 `target_action_enter` 记录已登记 FSM 实例进入了哪个目标动作。`player_position_read` 记录取值成功的次数，通过 `instance`、`fsm` 和 `state` 可以回查模板。原版 `GetPosition.DoGetPosition` 仅在读到本机或队友角色根对象的位置后计数，`detail` 末段区分世界坐标和局部坐标。每帧取值的动作可以在一次进入后多次读取。`estimated_camera` 则是 SSMP 用队友坐标推算相机位置的一次改写。原版方法的 IL 与探针不匹配时，日志会提示该项无法观测。两种计数都不能单独证明读数参与了出招。

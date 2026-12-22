@@ -67,6 +67,7 @@ internal partial class CoopSave {
         if (target == null || target != AimedAtHere(fsm.GameObject) ||
             !SharedDice.SameRollsOf(fsm, SharedDice.RollCounts(fsm.GameObject), step.Amounts)) return;
         Stop(fsm, way);
+        TraceRunStop(fsm, step, position.x, speed.x);
 
         static void Stop(Fsm machine, FsmEvent exit) => machine.DoAsItRuns(() => machine.Event(exit));
     }
@@ -149,4 +150,3 @@ internal partial class CoopSave {
         return !creature.TryGetComponent<Rigidbody2D>(out var body) || body.linearVelocity.sqrMagnitude <= 0.01f;
     }
 }
-
