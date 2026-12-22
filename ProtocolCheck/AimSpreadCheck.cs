@@ -65,7 +65,10 @@ namespace HutongGames.PlayMaker.Actions {
 }
 
 namespace UnityEngine {
-    internal sealed class Rigidbody2D;
+    internal sealed class Rigidbody2D {
+        public Vector2 position { get; set; }
+        public Vector2 linearVelocity { get; set; }
+    }
 
     internal sealed partial class GameObject {
         internal Rigidbody2D? AimBody;
