@@ -35,6 +35,7 @@ internal static class SilkComboCheck {
         RunePairing();
         RuneFlight();
         Finish();
+        CoopEventOrderCheck.CheckSilkComboDelivery();
         Console.WriteLine("Silk combos passed: authority, event order, timing, geometry, cooldowns and settlement.");
     }
 
