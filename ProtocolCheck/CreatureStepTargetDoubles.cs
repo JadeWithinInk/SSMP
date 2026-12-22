@@ -4,6 +4,7 @@ namespace HutongGames.PlayMaker {
     internal class FsmStateAction {
         public bool Enabled { get; set; } = true;
         public Fsm? Fsm { get; set; }
+        public FsmState State { get; set; } = null!;
     }
 
     internal sealed record FsmFloat(string Name, bool UseVariable = true);

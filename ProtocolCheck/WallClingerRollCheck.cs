@@ -30,11 +30,11 @@ namespace ProtocolCheck {
 namespace HutongGames.PlayMaker.Actions {
     internal sealed class WallClingerSetMovementState : FsmStateAction {
         internal enum MovementStates { Inactive, Active, MovingUp, MovingDown }
-        internal sealed class State {
+        internal sealed class MovementValue {
             public Enum? Value { get; set; }
         }
 
-        public State MovementState { get; } = new();
+        public MovementValue MovementState { get; } = new();
         public ClimbTarget Target { get; } = new();
     }
 
