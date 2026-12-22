@@ -30,6 +30,7 @@ internal static class CombatHealthBaselineCheck {
             HandoffBeforeSummonStart();
             HandoffWithoutInitialSet();
             PendingSummonDeath();
+            RevivalBeforeCreation();
             LossBetweenStartAndUpdate();
             FirstLocalHit();
             HandoffBeforeFirstUpdate();
@@ -507,6 +508,62 @@ internal static class CombatHealthBaselineCheck {
             Expect(save.TakenSummonWords.SequenceEqual([(ushort) 2]), "The summon must receive its queued death once.");
         }
         Expect(failures.Count == 0, string.Join(", ", failures));
+    }
+
+    private static void RevivalBeforeCreation() {
+        var role = OwnCreatures.SceneRole;
+        var failures = new List<string>();
+        try {
+            foreach (var scenario in new[] { "direct", "redirect", "snapshot", "left", "back", "reused", "lost", "reset" }) {
+                var host = new CoopSave(1);
+                var original = new CoopSave(2);
+                var entrant = new CoopSave(3);
+                host.Connect(entrant);
+                host.Role(true);
+                var path = "%missing-" + scenario;
+                var death = Death(1, 77);
+                death.Scene = "Nest";
+                death.ObjectPath = path;
+                death.Values = [1, 2, 3, 4, 5, 6];
+                if (scenario == "snapshot") host.ReceiveSummon(Snapshot(path, 50));
+                var refill = Snapshot(path, 80);
+                refill.Key = 5;
+                refill.FsmName = "Control";
+                refill.StateName = "Refill";
+                Expect(host.DeferSummon(original, death) && host.DeferSummon(original, refill), "Premature summon.");
+                var hit = scenario == "redirect" ? path + "|Head" : path;
+                if (!host.KeepsSummonLoss("Nest", hit, 7, 5)) OwnLosses.OweToSummon("Nest", hit, 7, 5, false);
+                host.PromoteSummons();
+                host.SendUnmadeDeaths(entrant);
+                Expect(host.Sent.Dequeue() is { PartCount: 2, Sequence: 1, Key: 2 }, "Missing entry corpse.");
+                switch (scenario) {
+                    case "left": entrant.Self.IsInLocalScene = false; break;
+                    case "back": entrant.Self.LastRoomOrder++; break;
+                    case "reused": host.Connect(new CoopSave(3)); break;
+                    case "lost": host.Role(false); break;
+                    case "reset": host.LeaveSummonRoom(); break;
+                }
+                var body = new HealthManager { hp = 100 };
+                body.gameObject.AddMachine("Control");
+                OwnCreatures.Summons[("Nest", path)] = body.gameObject;
+                if (hit != path) {
+                    var head = new HealthManager { sendDamageTo = body };
+                    OwnCreatures.Summons[("Nest", hit)] = head.gameObject;
+                }
+                OwnLosses.TakeOwedToSummon("Nest", path);
+                host.TickSummons();
+                host.TickSummons();
+                if (scenario is "direct" or "redirect" or "snapshot") {
+                    if (!host.Sent.TryDequeue(out var word) || word is not {
+                            PartCount: 25, Sequence: 1, TargetId: 3, Key: 5, Names: ["Control/Refill"], Amounts: [73]
+                        }) failures.Add(scenario);
+                }
+                if (host.Sent.Count != 0) failures.Add($"unexpected or repeated snapshot {scenario}");
+            }
+        } finally {
+            OwnCreatures.SceneRole = role;
+        }
+        Expect(failures.Count == 0, $"Late revival delivery failed: {string.Join(", ", failures)}");
     }
 
     private static void HandoffBeforeSummonStart() {

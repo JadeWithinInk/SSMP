@@ -32,6 +32,7 @@ internal partial class CoopSave {
 
     private void ResetCreatureReplay() {
         _creatureReplayGeneration++;
+        _unmadeRevivals.Clear();
         ClearCreatureSteps();
         _wordsAsItComesOut.Clear();
     }
@@ -115,16 +116,18 @@ internal partial class CoopSave {
         }
         if (PendingDeathOf(creature) is not { } word || word.Scene != scene || word.ObjectPath != place) return false;
         TellPendingDeath(player, word);
-        if (word.PartCount == 2 && word.Key != 1 && creature.GetComponent<HealthManager>() is { } health &&
-            OwnLosses.HasLaterHealth(health, word.Sequence)) {
-            var (sets, hp) = OwnLosses.SnapshotOf(health);
-            Send(new CoopSaveUpdate {
-                TargetId = player.Id, Kind = CoopSaveUpdateKind.OwnCreature, Scene = scene, ObjectPath = place,
-                PartCount = OwnSetPart, Sequence = word.Sequence, Key = sets, Amounts = [hp],
-                Names = OwnLosses.StepOf(health) is { } step ? [step] : []
-            });
-        }
+        if (creature.GetComponent<HealthManager>() is { } health) TellRevival(player, word, health);
         return true;
+    }
+
+    private void TellRevival(ClientPlayerData player, CoopSaveUpdate death, HealthManager health) {
+        if (death.PartCount != 2 || death.Key == 1 || !OwnLosses.HasLaterHealth(health, death.Sequence)) return;
+        var (sets, hp) = OwnLosses.SnapshotOf(health);
+        Send(new CoopSaveUpdate {
+            TargetId = player.Id, Kind = CoopSaveUpdateKind.OwnCreature, Scene = death.Scene, ObjectPath = death.ObjectPath,
+            PartCount = OwnSetPart, Sequence = death.Sequence, Key = sets, Amounts = [hp],
+            Names = OwnLosses.StepOf(health) is { } step ? [step] : []
+        });
     }
 
     private static string StepName(string fsmName, string stateName) => $"{fsmName}/{stateName}";
@@ -143,6 +146,9 @@ internal partial class CoopSave {
         } else if (word.Values is { Count: >= 4 }) {
             SendLyingDead(player, word.Scene, word.ObjectPath, word.Sequence, word.Values[0], word.Values[1],
                 word.Values[2], word.Values[3]);
+            if (_unmadeRevivals.TryGetValue((word.Scene, word.ObjectPath), out var waiting)) {
+                waiting[player.Id] = (player, player.LastRoomOrder);
+            }
         }
     }
 

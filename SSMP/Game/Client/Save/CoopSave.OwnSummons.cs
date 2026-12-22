@@ -39,6 +39,8 @@ internal partial class CoopSave {
     }
 
     private readonly Dictionary<(string Scene, string Place), List<SummonWord>> _summonWords = new();
+    private readonly Dictionary<(string Scene, string Place),
+        Dictionary<ushort, (ClientPlayerData Player, long RoomOrder)>> _unmadeRevivals = new();
 
     /// <summary>
     /// Keeps a word of the scene host's game of a summon, or of a part of one, that is not made here yet, as its maker
@@ -168,20 +170,29 @@ internal partial class CoopSave {
         var generation = _creatureReplayGeneration;
         foreach (var key in _summonWords.Keys.ToList()) {
             if (generation != _creatureReplayGeneration) return;
-            if (!_summonWords.TryGetValue(key, out var words) ||
-                OwnCreatures.FindPath(key.Scene, key.Place)?.GetComponent<HealthManager>() is not { } health) continue;
-            var remaining = words.Where(item => !IsHealth(item))
-                .Select(item => item.Losses == null ? item : item with { Losses = null }).ToList();
-            if (remaining.Count == 0) _summonWords.Remove(key);
-            else _summonWords[key] = remaining;
-            foreach (var item in words) {
-                if (generation != _creatureReplayGeneration || health == null) break;
-                if (item.Word.PartCount == 2 && !OwnCreatures.HasPlayedDeath(health.gameObject, item.Word.Sequence)) {
-                    OwnLosses.WaitForDeath(health, item.Word.Sequence);
-                }
-                if (IsHealth(item)) TakeWordOfHealth(item.Player, item.Word);
-                ApplySummonLosses(item, health, generation);
+            if (!_summonWords.TryGetValue(key, out var words)) continue;
+            if (OwnCreatures.FindPath(key.Scene, key.Place)?.GetComponent<HealthManager>() is { } health) {
+                InheritSummonHealth(key, words, health, generation);
+            } else if (LatestDeath(words) is { PartCount: 2, Key: not 1 } &&
+                       words.Exists(item => item.Word.PartCount == OwnSetPart)) {
+                _unmadeRevivals[key] = new();
             }
+        }
+    }
+
+    private void InheritSummonHealth((string Scene, string Place) key, List<SummonWord> words,
+        HealthManager health, ulong generation) {
+        var remaining = words.Where(item => !IsHealth(item))
+            .Select(item => item.Losses == null ? item : item with { Losses = null }).ToList();
+        if (remaining.Count == 0) _summonWords.Remove(key);
+        else _summonWords[key] = remaining;
+        foreach (var item in words) {
+            if (generation != _creatureReplayGeneration || health == null) break;
+            if (item.Word.PartCount == 2 && !OwnCreatures.HasPlayedDeath(health.gameObject, item.Word.Sequence)) {
+                OwnLosses.WaitForDeath(health, item.Word.Sequence);
+            }
+            if (IsHealth(item)) TakeWordOfHealth(item.Player, item.Word);
+            ApplySummonLosses(item, health, generation);
         }
 
         static bool IsHealth(SummonWord item) => item.Word.PartCount is OwnLossPart or OwnSetPart or OwnHealPart;
@@ -208,9 +219,24 @@ internal partial class CoopSave {
         var generation = _creatureReplayGeneration;
         foreach (var key in _summonWords.Keys.ToList()) {
             if (generation != _creatureReplayGeneration) return;
-            if (!_summonWords.TryGetValue(key, out var words) || !CanTakeSummonWord(words[0].Word)) {
-                continue;
+            if (!_summonWords.TryGetValue(key, out var words)) continue;
+            if (_unmadeRevivals.ContainsKey(key) &&
+                OwnCreatures.FindPath(key.Scene, key.Place)?.GetComponent<HealthManager>() is { } body &&
+                _unmadeRevivals.Remove(key, out var recipients) && IsSceneHost?.Invoke() == true) {
+                InheritSummonHealth(key, words, body, generation);
+                if (generation != _creatureReplayGeneration) return;
+                if (!_summonWords.TryGetValue(key, out words)) continue;
+                if (body != null && PendingDeathOf(body.gameObject) is { } death &&
+                    IsLeavingOnDebugTrip?.Invoke() != true && IsSceneHost?.Invoke() == true) {
+                    foreach (var (member, order) in recipients.Values) {
+                        if (member.IsInLocalScene && member.LastRoomOrder == order && _checkedMembers.Contains(member.Id) &&
+                            _playerData.TryGetValue(member.Id, out var current) && ReferenceEquals(current, member)) {
+                            TellRevival(member, death, body);
+                        }
+                    }
+                }
             }
+            if (!CanTakeSummonWord(words[0].Word)) continue;
 
             _summonWords.Remove(key);
             Logger.Info(
