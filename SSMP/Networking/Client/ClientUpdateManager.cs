@@ -233,6 +233,7 @@ internal class ClientUpdateManager : UpdateManager<ServerUpdatePacket, ServerUpd
     /// </summary>
     public void SetPlayerDisconnect() {
         lock (Lock) {
+            DeferReplayUntilDisconnect();
             QueuePendingCombat();
             CurrentUpdatePacket.OrderedWithCoopEvents = true;
             CurrentUpdatePacket.SetSendingPacketData(ServerUpdatePacketId.PlayerDisconnect, new EmptyData());

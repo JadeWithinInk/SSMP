@@ -35,6 +35,7 @@ internal static partial class CoopEventOrderCheck {
         CheckUdpLateResend();
         CheckUdpDisconnectReplayLimit();
         CheckUdpDisconnectReplayReset();
+        CheckDisconnectDuringWrite();
     }
 
     private static void ForwardCombatAtDeparture(
@@ -313,6 +314,42 @@ internal static partial class CoopEventOrderCheck {
 
         IEnumerable<int> Numbers() => wire.Frames.SelectMany(Read<ServerUpdatePacket, ServerUpdatePacketId>)
             .Where(frame => (frame.Numbering & NumberingFlags.Numbered) != 0).Select(frame => (int) frame.ReliableNumber);
+    }
+
+    private static void CheckDisconnectDuringWrite() {
+        var failures = new List<string>();
+        foreach (var replaying in new[] { false, true }) {
+            var wire = new CapturingTransport(true) { HandlesFragmentation = true };
+            var sender = new ClientUpdateManager { Transport = wire };
+            SetField(sender, "_isUpdating", true);
+            var count = replaying ? 5 : 2;
+            for (uint strike = 1; strike <= count; strike++) {
+                sender.SetCoopHitUpdate(new CoopHitUpdate { Strike = strike, Hit = new byte[60000] });
+                if (replaying) Flush(sender);
+            }
+            if (replaying) ExpireReliableFrames(sender);
+            else sender.SetSemiPersistentReset();
+            wire.Frames.Clear();
+            var written = 0;
+            wire.AfterWrite = () => {
+                if (wire.Frames.Count < (replaying ? 1 : count)) return;
+                wire.AfterWrite = null;
+                written = wire.Frames.Count;
+                sender.SetPlayerDisconnect();
+                ExpireReliableFrames(sender);
+            };
+            Flush(sender);
+            sender.StopUpdates();
+            var frames = wire.Frames.Skip(written).SelectMany(Read<ServerUpdatePacket, ServerUpdatePacketId>)
+                .Where(frame => (frame.Numbering & NumberingFlags.Numbered) != 0).ToList();
+            var sent = frames.Select(frame => (int) frame.ReliableNumber).ToArray();
+            int[] expected = replaying ? [1, 5, 6] : [3, 1, 2, 3, 4];
+            if (written == 0 || !sent.SequenceEqual(expected) ||
+                !frames[^1].GetPacketData().ContainsKey(ServerUpdatePacketId.PlayerDisconnect)) {
+                failures.Add($"Disconnect during replay={replaying}, numbered frames after request [{string.Join(",", sent)}].");
+            }
+        }
+        Require(failures.Count == 0, string.Join(Environment.NewLine, failures));
     }
 
     private static void CheckUdpDisconnectReplayLimit() {

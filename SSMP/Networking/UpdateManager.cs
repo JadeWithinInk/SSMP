@@ -837,14 +837,13 @@ internal abstract class UpdateManager<TOutgoing, TPacketId>
         RequiresReliability && packet is ServerUpdatePacket upload &&
         upload.SendingData.ContainsKey(ServerUpdatePacketId.PlayerDisconnect);
 
-    private void DeferReplayUntilDisconnect() {
-        if (_udpDisconnect == UdpDisconnect.None && IsUdpDisconnect(CurrentUpdatePacket)) {
+    protected void DeferReplayUntilDisconnect() {
+        if (RequiresReliability && _udpDisconnect == UdpDisconnect.None) {
             _udpDisconnect = UdpDisconnect.Pending;
         }
     }
 
     private void QueueCurrentPacket() {
-        DeferReplayUntilDisconnect();
         var limit = ActiveDatagramLimit;
         _directQueue.Schedule(CurrentUpdatePacket, limit > 0 ? limit : UpdatePacket<TPacketId>.MaxFrameLength);
         CurrentUpdatePacket = NextPacket();
@@ -995,7 +994,6 @@ internal abstract class UpdateManager<TOutgoing, TPacketId>
         _cancellationTokenSource?.Cancel();
 
         lock (Lock) {
-            DeferReplayUntilDisconnect();
             Monitor.PulseAll(Lock);
         }
 
@@ -1086,9 +1084,6 @@ internal abstract class UpdateManager<TOutgoing, TPacketId>
     /// </summary>
     private void CreateAndSendPacket(bool final = false) {
         if (_pendingSplit != null) {
-            lock (Lock) {
-                DeferReplayUntilDisconnect();
-            }
             SendSplit(_pendingSplit);
         }
 
@@ -1101,7 +1096,6 @@ internal abstract class UpdateManager<TOutgoing, TPacketId>
         TOutgoing? single = null;
         var count = 0;
         lock (Lock) {
-            DeferReplayUntilDisconnect();
             var current = CurrentUpdatePacket;
             CurrentUpdatePacket = NextPacket();
             if (limit > 0) {
@@ -1415,6 +1409,7 @@ internal abstract class UpdateManager<TOutgoing, TPacketId>
             ReliableNumbering.Stamp(kept.Raw, kept.HeaderAt, flags, kept.Number, ack);
             bytes += kept.Raw.Length;
             if (togetherLength + kept.Raw.Length > bundleLimit) {
+                if (_udpDisconnect == UdpDisconnect.Pending) return;
                 messages += SendTogether(together, togetherLength);
                 togetherLength = 0;
             }
@@ -1423,6 +1418,7 @@ internal abstract class UpdateManager<TOutgoing, TPacketId>
             togetherLength += kept.Raw.Length;
         }
 
+        if (_udpDisconnect == UdpDisconnect.Pending) return;
         messages += SendTogether(together, togetherLength);
 
         // A packet goes again as soon as it is due while the other side asks, which can be one every send, so this is
