@@ -68,7 +68,7 @@ internal static class CreatureMotionCheck {
         var next = Step("Charge Crossup?", "Next Antic", 52.8f);
         Require(Skipped([charge, end, next]).SetEquals([charge]),
             "Keep the destination and the next wind-up.");
-        Require(CreatureMotion.SupersededTravel([(1, charge), (2, end)], 1, charge, 3f, _ => true).Count == 0,
+        Require(CreatureMotion.SupersededTravel([(1, charge), (2, end)], charge, 3f, _ => true).Count == 0,
             "Movement cannot be confirmed by another sender.");
         var earlier = charge.Copy();
         earlier.PlayerId = 2;
@@ -76,6 +76,16 @@ internal static class CreatureMotionCheck {
         following.PlayerId = 1;
         Require(Skipped([earlier, following]).Count == 0,
             "The last sender cannot confirm a previous host's movement during catch replay.");
+        var leadIn = Step("Idle", "Charge Break", 20f);
+        leadIn.PlayerId = 2;
+        var laterCharge = charge.Copy();
+        laterCharge.PlayerId = 1;
+        Require(CreatureMotion.SupersededTravel([(2, leadIn), (1, laterCharge), (1, following)],
+                leadIn, 3f, _ => true).SetEquals([laterCharge]),
+            "A new sender's own destination still confirms its completed charge.");
+        Require(CreatureMotion.SupersededTravel([(2, leadIn), (1, laterCharge), (2, following)],
+                leadIn, 3f, _ => true).Count == 0,
+            "Returning to an earlier sender must not reconnect two movement fragments.");
         CheckCatchReplay();
         CheckFlight();
         CheckBayAttacks();
@@ -262,7 +272,7 @@ internal static class CreatureMotionCheck {
     };
 
     private static HashSet<CoopSaveUpdate> Skipped(IEnumerable<CoopSaveUpdate> steps) =>
-        CreatureMotion.SupersededTravel(steps.Select(step => ((ushort) 1, step)), 1, steps.First(), 3f,
+        CreatureMotion.SupersededTravel(steps.Select(step => ((ushort) 1, step)), steps.First(), 3f,
             state => state != "Charge Strike");
 
     private static void Require(bool condition, string message) {

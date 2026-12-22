@@ -775,7 +775,7 @@ internal partial class CoopSave {
                 lastOf[(step.ObjectPath, step.FsmName, step.PartCount == OwnPickPart)] = step;
             }
 
-            var skipped = CompletedTravel(fsm, pendingSteps, sender.Id, firstStep, kept.Count + after.Count, "timeout");
+            var skipped = CompletedTravel(fsm, pendingSteps, firstStep, kept.Count + after.Count, "timeout");
             var canPlay = WindUpGuard(fsm, pendingSteps, skipped);
 
             _lastSteps.UnionWith(lastOf.Values);
@@ -838,7 +838,7 @@ internal partial class CoopSave {
     }
 
     private HashSet<CoopSaveUpdate>? CompletedTravel(
-        Fsm fsm, IEnumerable<(ushort Sender, CoopSaveUpdate Step)> pending, ushort sender,
+        Fsm fsm, IEnumerable<(ushort Sender, CoopSaveUpdate Step)> pending,
         CoopSaveUpdate first, int count, string reason
     ) {
         if (count < 2 || !_fightsOn.Contains(fsm) || !MakesMoves(fsm) ||
@@ -850,7 +850,7 @@ internal partial class CoopSave {
 
         HashSet<string>? loop = null;
         var skipped = CreatureMotion.SupersededTravel(
-            pending, sender, first, OwnCreatureNear,
+            pending, first, OwnCreatureNear,
             name => (loop ??= LoopOf(fsm, active.Name, true)).Contains(name) && fsm.GetState(name) is { } state &&
                     CatchStateOf(fsm, state) == null && !Entity.Talks.Runs(state)
         );

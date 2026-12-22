@@ -1175,7 +1175,7 @@ internal partial class CoopSave {
         _keptOwnSteps.TryGetValue(fsm, out var kept);
         var arrivals = steps.Select(each => (each.Player.Id, each.Step)).ToList();
         var pending = kept == null ? arrivals : kept.Select(each => (each.Player.Id, each.Step)).Concat(arrivals);
-        var skipped = CompletedTravel(fsm, pending, steps[0].Player.Id, steps[0].Step, (kept?.Count ?? 0) + steps.Count, "leap");
+        var skipped = CompletedTravel(fsm, pending, steps[0].Step, (kept?.Count ?? 0) + steps.Count, "leap");
         var previousWarning = _audibleWindUp;
         var canPlay = WindUpGuard(fsm, arrivals, skipped);
         var lastOf = new Dictionary<(string, string, bool), CoopSaveUpdate>();
