@@ -5,6 +5,7 @@ using SSMP.Networking.Packet.Data;
 
 namespace UnityEngine {
     internal static class Time {
+        internal static double timeAsDouble { get; set; }
         internal static float timeScale { get; set; } = 1f;
         internal static float realtimeSinceStartup { get; set; }
         internal static float unscaledTime { get; set; }
