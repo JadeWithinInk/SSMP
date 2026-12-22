@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Reflection;
 using System.Runtime.CompilerServices;
 using HutongGames.PlayMaker;
 
@@ -14,6 +15,33 @@ internal readonly record struct TimeLimit(float Seconds) {
     internal static TimeLimit Capture(float deadline, float now) => new(System.Math.Max(0f, deadline - now));
 
     internal float At(float now) => Seconds > 0f ? now + Seconds : 0f;
+
+    internal static MethodInfo? RandomEntry(Type? type) {
+        if (type?.FullName != "TimeLimitSetRandom" || !typeof(FsmStateAction).IsAssignableFrom(type) ||
+            type.GetField("StoreValue")?.FieldType != typeof(FsmFloat) ||
+            type.GetField("MinDelay")?.FieldType != typeof(FsmFloat) ||
+            type.GetField("MaxDelay")?.FieldType != typeof(FsmFloat)) return null;
+
+        var method = type.GetMethod("OnEnter", BindingFlags.Instance | BindingFlags.Public | BindingFlags.DeclaredOnly,
+            null, Type.EmptyTypes, null);
+        return method?.ReturnType == typeof(void) ? method : null;
+    }
+
+    internal static int RandomSlot(string machine, FsmState? state, ISet<string>? restored = null) {
+        if (machine != "Attack" || state is not { IsInitialized: true, ActionsLoaded: true, IsSequence: false }) {
+            return -1;
+        }
+
+        var target = state.Name switch {
+            "Run Back" => "Next Run Back Time",
+            "Battle Idle" => "Next Attack Time",
+            _ => null
+        };
+        if (target == null || restored != null && !restored.Contains(target)) return -1;
+
+        return Array.FindIndex(state.Actions, action => action is { Enabled: true } &&
+            action.GetType().FullName == "TimeLimitSetRandom" && VariableOf(action) == target);
+    }
 
     private static string? VariableOf(FsmStateAction action) {
         var type = action.GetType();

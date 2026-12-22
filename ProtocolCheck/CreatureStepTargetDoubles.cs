@@ -61,6 +61,7 @@ internal sealed class TimeLimitSetV2(FsmFloat limit, FsmFloat delay) : FsmStateA
 
 internal sealed class TimeLimitSetRandom(FsmFloat limit, FsmFloat min, FsmFloat max) : FsmStateAction {
     public FsmFloat StoreValue = limit, MinDelay = min, MaxDelay = max;
+    public void OnEnter() { }
 }
 
 internal sealed class TimeLimitCheck(FsmFloat limit) : FsmStateAction {

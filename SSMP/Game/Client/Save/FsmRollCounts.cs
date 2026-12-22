@@ -5,6 +5,12 @@ using System.Linq;
 namespace SSMP.Game.Client.Save;
 
 internal static class FsmRollCounts {
+    internal static int NextRoll(Dictionary<int, int> times, int roller) {
+        times.TryGetValue(roller, out var count);
+        times[roller] = count + 1;
+        return count;
+    }
+
     public static IEnumerable<int> Owned(HashSet<int> owned, List<int> counts) {
         for (var i = 0; i + 1 < counts.Count; i += 2) {
             if (owned.Contains(counts[i])) {
@@ -37,7 +43,8 @@ internal static class FsmRollCounts {
     }
 
     public static void RestoreSnapshot(
-        Dictionary<int, int> times, HashSet<int> siblings, HashSet<int>? matched, List<int> incoming
+        Dictionary<int, int> times, HashSet<int> siblings, HashSet<int>? matched, List<int> incoming,
+        List<int>? sinceEntry = null, int? skipped = null
     ) {
         bool KeepLocal(int roller) => siblings.Contains(roller) || matched?.Contains(roller) == true;
 
@@ -49,6 +56,14 @@ internal static class FsmRollCounts {
             if (!KeepLocal(incoming[i])) {
                 times[incoming[i]] = incoming[i + 1];
             }
+        }
+
+        if (sinceEntry == null) return;
+        for (var i = 0; i + 1 < sinceEntry.Count; i += 2) {
+            var key = sinceEntry[i];
+            if (KeepLocal(key) || skipped != null && key != skipped) continue;
+            times.TryGetValue(key, out var count);
+            times[key] = count + sinceEntry[i + 1];
         }
     }
 
