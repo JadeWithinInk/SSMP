@@ -207,6 +207,7 @@ internal partial class CoopSave {
         var word = WordOfHealth(health, part, sets, amount);
         word.FsmName = fsmName;
         word.StateName = stateName;
+        if (part == OwnSetPart && OwnThreads.DeferInitialSet(health, word)) return;
         Logger.Info(
             $"[Own creatures] '{word.ObjectPath}' " + (part switch {
                 OwnLossPart => $"lost {amount} here by no player's blow",

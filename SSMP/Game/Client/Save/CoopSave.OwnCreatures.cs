@@ -134,12 +134,6 @@ internal partial class CoopSave {
     private const int OwnShownValue = 10;
 
     /// <summary>
-    /// Where in the values of an update of a creature that every game runs by itself its health is, which a member who
-    /// has just come into the room is told with it (see TellOwnState).
-    /// </summary>
-    internal const int OwnHealthValue = 11;
-
-    /// <summary>
     /// The most steps that a state machine takes through the states between on its way into a step of the scene host's
     /// (see WalkInto).
     /// </summary>
@@ -2034,67 +2028,7 @@ internal partial class CoopSave {
                 TellTakenAway(player, pair.Value.Scene, pair.Value.Place);
                 continue;
             }
-            var removed = creature.TryGetComponent<HealthManager>(out var health) && health.isDead &&
-                !(OwnCreatures.IsMarkedDead(creature) &&
-                  (OwnCreatures.PlaysEndInEachGame(creature) || ComesBackFromDeath(creature)));
-            if (TellEntryDeath(player, creature, pair.Value.Scene, pair.Value.Place, removed)) continue;
-
-            // What the third act does to it, out or not, before its steps: the health that comes with them has what
-            // the game doubles for one that turns already
-            if (OwnThreads.WordFor(creature) is { } thread) {
-                thread.TargetId = player.Id;
-                Send(thread);
-            }
-
-            var afterCorpse = health != null && OwnCreatures.IsMarkedDead(creature) && !HasHealthBack(health) &&
-                              OwnLosses.PendingStepOf(health) != null;
-            if (health != null && !afterCorpse) {
-                TellHealthTo(player, health);
-            }
-
-            // One that has not come out of where the room keeps it, as the save has it, does nothing yet, and a summon
-            // that is gone here, like a fly that flies off once the conductor is dead, is taken away there: their game
-            // had made it, and it flew about there, as nothing told it what it does (review of 3653911). One that has
-            // not come out yet, which never ran, like the fly that a cocoon keeps until it lets it out, waits there as
-            // here, as their maker made it so too: taken away, it died there as it came out (see UpdateDeathsOwed). A
-            // flyer of a flock that flew off here, or is on its way off, is taken away there too, where it has come out
-            // as the room loaded it, and so is an ally that left the room here, which waits there to fight (see
-            // NoteLeaving)
-            var flyerIsGone = GamePatcher.IsFlyerGone(creature);
-            if (flyerIsGone || !creature.activeInHierarchy) {
-                if (flyerIsGone || _gone.Contains(creature) || OwnCreatures.MakerOf(creature) != null &&
-                    creature.GetComponents<PlayMakerFSM>().Any(machine => machine.Fsm.Started)) {
-                    Logger.Info($"[Own creatures] {player.Username} is told that '{pair.Value.Place}' is gone here");
-                    TellTakenAway(player, pair.Value.Scene, pair.Value.Place);
-                }
-
-                continue;
-            }
-
-            // One that lies dead here, of a death that it comes back from, like a fly of the conductor's until it is
-            // called back, dies there as it died here: set straight into the state where it lies, it stood there as
-            // the states before had left it, seen and in the way of the players (review of 3653911). Not one that has
-            // its health back already and waits in the state that gave it back, like a bug of the maggot water in its
-            // pool, where it lies as the room starts too
-            if (health != null && OwnCreatures.IsMarkedDead(creature) && !HasHealthBack(health)) {
-                TellLyingDead(player, pair.Value.Scene, pair.Value.Place, creature);
-                if (afterCorpse) TellHealthTo(player, health);
-                continue;
-            }
-
-            // A state machine that waits here for a player to talk to the creature is told last, as the game has it:
-            // the map seller's talk waits for a player once her fight machine is home and tells it that she is ready.
-            // Their game walks each machine into its step through the states between (see WalkInto), and the way of
-            // another machine may switch off what the talk needs: her fight machine, still at the start of her stay
-            // away there, went through it on its way home, which switched off her prompt and her look at the player,
-            // and the states of her coming back that switch them on again lie beyond where the way ends. Told first,
-            // her talk machine was left so, and the member could not talk to her (Luminary's log of 11-28,
-            // 16:12:52.180; her chat "我不能duihua")
-            foreach (var machine in creature.GetComponents<PlayMakerFSM>().OrderBy(WaitsForTalkHere)) {
-                if (!OwnCreatures.RunsInEachGame(machine)) {
-                    TellOwnState(player, machine, health);
-                }
-            }
+            SendCreatureEntry(player, creature, pair.Value.Scene, pair.Value.Place);
         }
 
         // The health of the parts with one of their own, and the parts that take their steps as their creatures do, of
@@ -2116,6 +2050,70 @@ internal partial class CoopSave {
                 if (TakesOwnSteps(machine) && !OwnCreatures.RunsInEachGame(machine)) {
                     TellOwnState(player, machine, null);
                 }
+            }
+        }
+    }
+
+    private void TellEntryCreature(ClientPlayerData player, GameObject creature, string scene, string place, bool nativeHealth) {
+        var removed = creature.TryGetComponent<HealthManager>(out var health) && health.isDead &&
+            !(OwnCreatures.IsMarkedDead(creature) &&
+              (OwnCreatures.PlaysEndInEachGame(creature) || ComesBackFromDeath(creature)));
+        if (TellEntryDeath(player, creature, scene, place, removed)) return;
+
+        // What the third act does to it, out or not, before its steps: the health that comes with them has what
+        // the game doubles for one that turns already
+        if (OwnThreads.WordFor(creature) is { } thread) {
+            thread.TargetId = player.Id;
+            Send(thread);
+        }
+
+        var afterCorpse = health != null && OwnCreatures.IsMarkedDead(creature) && !HasHealthBack(health) &&
+                          OwnLosses.PendingStepOf(health) != null;
+        if (health != null && !afterCorpse && !nativeHealth) {
+            TellHealthTo(player, health);
+        }
+
+        // One that has not come out of where the room keeps it, as the save has it, does nothing yet, and a summon
+        // that is gone here, like a fly that flies off once the conductor is dead, is taken away there: their game
+        // had made it, and it flew about there, as nothing told it what it does (review of 3653911). One that has
+        // not come out yet, which never ran, like the fly that a cocoon keeps until it lets it out, waits there as
+        // here, as their maker made it so too: taken away, it died there as it came out (see UpdateDeathsOwed). A
+        // flyer of a flock that flew off here, or is on its way off, is taken away there too, where it has come out
+        // as the room loaded it, and so is an ally that left the room here, which waits there to fight (see
+        // NoteLeaving)
+        var flyerIsGone = GamePatcher.IsFlyerGone(creature);
+        if (flyerIsGone || !creature.activeInHierarchy) {
+            if (flyerIsGone || _gone.Contains(creature) || OwnCreatures.MakerOf(creature) != null &&
+                creature.GetComponents<PlayMakerFSM>().Any(machine => machine.Fsm.Started)) {
+                Logger.Info($"[Own creatures] {player.Username} is told that '{place}' is gone here");
+                TellTakenAway(player, scene, place);
+            }
+
+            return;
+        }
+
+        // One that lies dead here, of a death that it comes back from, like a fly of the conductor's until it is
+        // called back, dies there as it died here: set straight into the state where it lies, it stood there as
+        // the states before had left it, seen and in the way of the players (review of 3653911). Not one that has
+        // its health back already and waits in the state that gave it back, like a bug of the maggot water in its
+        // pool, where it lies as the room starts too
+        if (health != null && OwnCreatures.IsMarkedDead(creature) && !HasHealthBack(health)) {
+            TellLyingDead(player, scene, place, creature);
+            if (afterCorpse) TellHealthTo(player, health);
+            return;
+        }
+
+        // A state machine that waits here for a player to talk to the creature is told last, as the game has it:
+        // the map seller's talk waits for a player once her fight machine is home and tells it that she is ready.
+        // Their game walks each machine into its step through the states between (see WalkInto), and the way of
+        // another machine may switch off what the talk needs: her fight machine, still at the start of her stay
+        // away there, went through it on its way home, which switched off her prompt and her look at the player,
+        // and the states of her coming back that switch them on again lie beyond where the way ends. Told first,
+        // her talk machine was left so, and the member could not talk to her (Luminary's log of 11-28,
+        // 16:12:52.180; her chat "我不能duihua")
+        foreach (var machine in creature.GetComponents<PlayMakerFSM>().OrderBy(WaitsForTalkHere)) {
+            if (!OwnCreatures.RunsInEachGame(machine)) {
+                TellOwnState(player, machine, nativeHealth ? null : health);
             }
         }
     }
@@ -2293,7 +2291,8 @@ internal partial class CoopSave {
 
         // The rocks that a fight lets fall have no health, and never die (see OwnCreatures)
         var hasHealth = creature.TryGetComponent<HealthManager>(out var health);
-        if (hasHealth && update.PartCount == OwnToldPart && update.Values.Count > OwnHealthValue &&
+        var fullEntry = RestoresCreatureEntry(creature, update, hasHealth);
+        if (hasHealth && update.PartCount == OwnToldPart && fullEntry &&
             OwnLosses.IsEarlierLife(health, update.Sequence)) return;
 
         // One that is not out here yet dies here as it comes out, and one of a wave of an arena once the wave called
@@ -2690,7 +2689,7 @@ internal partial class CoopSave {
                 // This machine already played its entry. Only machines without their own snapshot still need updating.
                 SharedDice.RollByName(creature, OwnCreatures.RollName(creature));
                 SharedDice.SetRollCountsAtJoin(creature, fsm, update, matchedEntry: true);
-                if ((took.OwnWay || update.Values.Count <= OwnHealthValue) &&
+                if ((took.OwnWay || !fullEntry) &&
                     PatrolSnapshot.ExtraValues(fsm, creature.scene.name, creature.name) is { } patrol) {
                     using var reader = new BinaryReader(new MemoryStream(update.Bytes));
                     ToldValues.Read(reader).ApplyTo(fsm, patrol);
@@ -2758,7 +2757,7 @@ internal partial class CoopSave {
             // what the state works with there, as at a step that it takes as it comes (see PutAtSceneHostsStep): the
             // creature it fights, if it fights the room's creatures (see CoopSave.OwnFighters), and the point of its
             // round that a flyer makes for, which its own picked anew from the start of the round
-            if (newest && update.Values.Count > OwnHealthValue) {
+            if (newest && fullEntry) {
                 using var reader = new BinaryReader(new MemoryStream(update.Bytes));
                 ToldValues.Read(reader).ApplyTo(fsm);
                 SharedDice.PutPastPicks(reader, fsm);
