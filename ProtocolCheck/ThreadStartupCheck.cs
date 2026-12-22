@@ -1,4 +1,5 @@
 using SSMP.Game.Client.Entity;
+using SSMP.Game.Client.Save;
 using SSMP.Networking.Packet.Data;
 
 namespace ProtocolCheck;
@@ -17,6 +18,8 @@ internal static class ThreadStartupCheck {
             Check("prewarmed forced", 49, force: true);
             Check("prewarmed custom", 37, multiplier: 1.6f);
             CheckEarlyDamage();
+            CheckPrewarmedHost();
+            CheckEntryBeforeSetup();
         } finally {
             OwnThreads.Clear();
             OwnCreatures.SceneRole = role;
@@ -24,6 +27,70 @@ internal static class ThreadStartupCheck {
             SceneData.instance = scene;
         }
         if (failures.Count != 0) throw new InvalidOperationException(string.Join("; ", failures));
+
+        void CheckEntryBeforeSetup() {
+            foreach (var mode in new[] { "hit", "before-awake", "ordinary", "inactive", "stale", "removed" }) {
+                OwnThreads.Clear();
+                OwnLosses.Clear();
+                SceneData.instance = new();
+                OwnThreads.SendToRoomMembers = null;
+                var room = new CoopSave(1);
+                var member = new CoopSave(2);
+                room.Connect(member);
+                room.Role(true);
+                var actor = new BlackThreadState { Roll = true, isBlackThreadWorld = mode != "ordinary" };
+                if (mode != "inactive") actor.Enable();
+                actor.hasStarted = mode != "before-awake";
+                var path = "%startup-" + mode;
+                OwnCreatures.Summons[("Nest", path)] = actor.gameObject;
+                room.SendStartup(member, actor.gameObject, "Nest", path);
+                if (mode is "ordinary" or "inactive") {
+                    if (room.Sent.Count != 1) failures.Add($"Unrelated entry delayed: {mode}");
+                    continue;
+                }
+                room.SendStartup(member, actor.gameObject, "Nest", path);
+                room.TickCreatureSteps();
+                if (room.Sent.Count != 0) failures.Add($"{mode} sent raw HP before setup");
+                if (mode == "stale") member.Self.Movement.Enter(new() { OriginalOrder = 9 }, false);
+                if (mode == "removed") OwnCreatures.Summons.Remove(("Nest", path));
+                Strike(actor.healthManager);
+                actor.Start();
+                room.TickCreatureSteps();
+                room.TickCreatureSteps();
+                if (mode is "hit" or "before-awake") {
+                    if (!room.Sent.TryDequeue(out var entry) || entry is not { PartCount: 25, TargetId: 2, Amounts: [49] }) {
+                        failures.Add($"{mode} missing final HP");
+                    }
+                }
+                if (room.Sent.Count > 0) failures.Add($"{mode} duplicate or stale entry");
+            }
+        }
+
+        void CheckPrewarmedHost() {
+            OwnThreads.Clear();
+            OwnLosses.Clear();
+            CoopSaveUpdate? setup = null;
+            OwnThreads.SendToRoomMembers = word => setup = word;
+            var host = new BlackThreadState { Roll = true };
+            var guest = new BlackThreadState();
+            SceneData.instance = new();
+            OwnCreatures.SceneRole = () => true;
+            var early = OwnThreads.WordFor(host.gameObject);
+            OwnCreatures.SceneRole = () => false;
+            if (early != null) OwnThreads.Take(guest.gameObject, early, "A");
+            guest.Start();
+            var local = Strike(guest.healthManager);
+            OwnCreatures.SceneRole = () => true;
+            SceneData.instance = new();
+            OwnLosses.TakeOff(host.healthManager, local.Took, local.Sets);
+            host.Start();
+            OwnCreatures.SceneRole = () => false;
+            OwnThreads.Take(guest.gameObject, setup!, "A");
+            if (early != null || !host.isThreaded || !guest.isThreaded || host.healthManager.hp != 49 ||
+                guest.healthManager.hp != 49 || OwnThreads.WordFor(host.gameObject) == null) {
+                failures.Add($"Host prewarm: early={early != null}, A={host.healthManager.hp}, B={guest.healthManager.hp}");
+            }
+        }
 
         void CheckEarlyDamage() {
             OwnCreatures.SceneRole = () => false;

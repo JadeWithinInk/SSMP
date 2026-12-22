@@ -5,7 +5,7 @@ internal sealed class BlackThreadState : MonoBehaviour {
     internal readonly HealthManager healthManager = new() { hp = 28, hasStarted = true };
     internal GameObject gameObject => healthManager.gameObject;
     internal readonly PlayMakerFSM singFsm;
-    internal bool hasStarted => true;
+    internal bool hasStarted { get; set; } = true;
     internal bool didStart { get; private set; }
     internal bool isBlackThreadWorld = true;
     internal bool force, Roll, isThreaded, hasChosenAttack;
@@ -25,9 +25,14 @@ internal sealed class BlackThreadState : MonoBehaviour {
         isActiveAndEnabled = false;
     }
 
-    internal void Start() {
+    internal void Enable() {
         isActiveAndEnabled = true;
         OwnThreads.OnSwitchedOn(this);
+    }
+
+    internal void Start() {
+        Enable();
+        hasStarted = true;
         didStart = true;
         SetupThreaded(true);
     }
@@ -58,6 +63,19 @@ internal sealed class BlackThreadState : MonoBehaviour {
     internal void BecomeThreaded() => throw new NotSupportedException();
     internal void BecomeThreadedNoSing() => throw new NotSupportedException();
     internal void SetAttackQueued(bool queued) => throw new NotSupportedException();
+}
+
+namespace SSMP.Game.Client.Save {
+    internal partial class CoopSave {
+        internal void SendStartup(CoopSave member, GameObject creature, string scene, string place) =>
+            SendCreatureEntry(member.Self, creature, scene, place);
+
+        private void TellEntryCreature(ClientPlayerData player, GameObject creature, string scene, string place) {
+            var word = EntryHealthOf(creature.Health!)!;
+            word.TargetId = player.Id;
+            Send(word);
+        }
+    }
 }
 
 internal sealed class BlackThreadAttack;

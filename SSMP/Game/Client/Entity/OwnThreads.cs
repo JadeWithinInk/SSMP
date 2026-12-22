@@ -286,11 +286,16 @@ internal static class OwnThreads {
             : sqrDistance;
     }
 
+    internal static bool AwaitingSetup(GameObject creature) =>
+        creature.TryGetComponent<BlackThreadState>(out var state) && state.isActiveAndEnabled && !state.isThreaded &&
+        (!state.hasStarted || state.isBlackThreadWorld && state.singFsm != null) &&
+        (!state.didStart || Threads.TryGetValue(state, out var thread) && thread.Waits);
+
     /// <summary>
     /// The word of what a creature is, for a member who comes into the room, or null for one that was not set up yet.
     /// </summary>
     public static CoopSaveUpdate? WordFor(GameObject creature) {
-        if (!creature.TryGetComponent<BlackThreadState>(out var state) || !state.hasStarted ||
+        if (!creature.TryGetComponent<BlackThreadState>(out var state) || !state.hasStarted || !state.didStart ||
             !state.isBlackThreadWorld || Threads.TryGetValue(state, out var thread) && thread.Waits) {
             return null;
         }

@@ -32,6 +32,7 @@ internal partial class CoopSave {
 
     private void ResetCreatureReplay() {
         _creatureReplayGeneration++;
+        _threadEntries.Clear();
         _unmadeRevivals.Clear();
         ClearCreatureSteps();
         _wordsAsItComesOut.Clear();
@@ -250,6 +251,7 @@ internal partial class CoopSave {
     /// if the room switched it off again.
     /// </summary>
     private void UpdateComingOut() {
+        if (_threadEntries.Count != 0) SendThreadEntries();
         if (_wordsAsItComesOut.Count == 0) {
             return;
         }
@@ -276,6 +278,36 @@ internal partial class CoopSave {
                 if (creature == null || _deathsOwed.ContainsKey(creature)) break;
                 OnOwnCreature(player, word);
             }
+        }
+    }
+
+    private readonly Dictionary<(GameObject Creature, ushort Id),
+        (ClientPlayerData Player, long Order, string Scene, string Place)> _threadEntries = new();
+
+    private void SendCreatureEntry(ClientPlayerData player, GameObject creature, string scene, string place) {
+        if (OwnThreads.AwaitingSetup(creature) && !OwnCreatures.IsMarkedDead(creature) &&
+            creature.GetComponent<HealthManager>() is { isDead: false } && PendingDeathOf(creature) == null) {
+            _threadEntries[(creature, player.Id)] = (player, player.Movement.EntryOrder, scene, place);
+            return;
+        }
+        if (_threadEntries.Count != 0) _threadEntries.Remove((creature, player.Id));
+        TellEntryCreature(player, creature, scene, place);
+    }
+
+    private void SendThreadEntries() {
+        using var entries = CreatureReplaySnapshot.Copy(_threadEntries);
+        foreach (var pair in entries.Items) {
+            if (!CreatureReplaySnapshot.IsCurrent(_threadEntries, pair)) continue;
+            var (creature, id) = pair.Key;
+            var (player, order, scene, place) = pair.Value;
+            if (creature == null || !player.IsInLocalScene || player.Movement.EntryOrder != order ||
+                !_checkedMembers.Contains(id) || !_playerData.TryGetValue(id, out var current) ||
+                !ReferenceEquals(player, current) || IsSceneHost?.Invoke() != true || IsLeavingOnDebugTrip?.Invoke() == true ||
+                OwnCreatures.Find(scene, place) != creature) {
+                _threadEntries.Remove(pair.Key);
+                continue;
+            }
+            SendCreatureEntry(player, creature, scene, place);
         }
     }
 }
