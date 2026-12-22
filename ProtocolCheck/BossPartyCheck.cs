@@ -300,6 +300,9 @@ internal static partial class CoopEventOrderCheck {
 
         CheckBossEventReplay("BATTLE START", "JUDGE DEFEATED");
         CheckBossEventReplay("JUDGE DEFEATED", "BATTLE START");
+        Require(!BossIntroReplay.CanDeliver(false, false) && !BossIntroReplay.CanDeliver(true, true) &&
+                !BossIntroReplay.CanDeliver(false, true) && BossIntroReplay.CanDeliver(true, false),
+            "An inactive or transitioning controller must not consume the queued entrance.");
     }
 
     private static void CheckBossEventReplay(string early, string other) {

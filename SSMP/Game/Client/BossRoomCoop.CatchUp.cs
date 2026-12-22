@@ -225,7 +225,12 @@ internal partial class BossRoomCoop {
         foreach (var pair in _pendingCatchUps.ToList()) {
             var fsm = pair.Key;
             var (stateName, walkIn) = pair.Value;
-            if (fsm.GameObject == null || fsm.ActiveState is not { } state || state.Name != stateName) {
+            if (fsm.GameObject == null) {
+                _pendingCatchUps.Remove(fsm);
+                continue;
+            }
+            if (!BossIntroReplay.CanDeliver(fsm.Active, fsm.IsSwitchingState)) continue;
+            if (fsm.ActiveState is not { } state || state.Name != stateName) {
                 _pendingCatchUps.Remove(fsm);
                 continue;
             }
@@ -258,7 +263,7 @@ internal partial class BossRoomCoop {
                 continue;
             }
 
-            if (fsm.ActiveState is not { } state || !fsm.Active || fsm.IsSwitchingState) {
+            if (fsm.ActiveState is not { } state || !BossIntroReplay.CanDeliver(fsm.Active, fsm.IsSwitchingState)) {
                 continue;
             }
 
@@ -492,7 +497,7 @@ internal partial class BossRoomCoop {
         }
 
         // A state that its own actions already sent on would drop the event, so it is kept for the state it goes to
-        if (self.ActiveState != toState || !self.Active || self.IsSwitchingState) {
+        if (self.ActiveState != toState || !BossIntroReplay.CanDeliver(self.Active, self.IsSwitchingState)) {
             return;
         }
 
