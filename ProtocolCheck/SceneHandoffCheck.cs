@@ -18,6 +18,7 @@ namespace ProtocolCheck;
 internal static partial class CoopEventOrderCheck {
     public static void RunSceneHandoff() {
         CheckOldConnectionTimeout();
+        CheckReopenDuringBroadcast();
         CheckRepeatedSceneEntries();
         CheckConnectionAndEntryOrder();
         foreach (var legacy in new[] { false, true }) {
@@ -28,6 +29,7 @@ internal static partial class CoopEventOrderCheck {
             CheckRecoveryAfterRoomEnd(legacy, returnFirst: true);
             CheckRecoveryAfterRoomEnd(legacy, returnFirst: true, confirmedDeath: true);
             CheckRecoveryAfterRoomEnd(legacy, returnFirst: true, victory: true);
+            CheckPendingParty(legacy);
             foreach (var reason in Enum.GetValues<DisconnectCause>()) {
                 CheckDisconnect(legacy, reason, host: true);
                 CheckDisconnect(legacy, reason, host: false);
@@ -57,6 +59,16 @@ internal static partial class CoopEventOrderCheck {
     private static void CheckOldConnectionTimeout() {
         var room = new HandoffRoom(true);
         NetServerClient.ResetIds();
+        using var closing = room.AddLink("closing");
+        NetServerClient.ResetIds();
+        using (var reopened = room.AddLink("reopened")) {
+            closing.Dispose();
+            const BindingFlags flags = BindingFlags.Static | BindingFlags.NonPublic;
+            typeof(NetServerClient).GetField("_lastId", flags)!.SetValue(null, reopened.Id);
+            using var additional = room.AddLink("additional");
+            Require(additional.Id != reopened.Id, "A closing lobby released a new connection's reserved ID.");
+        }
+        NetServerClient.ResetIds();
         using var previous = room.Add("previous", "old", true);
         room.Network.OnClientDisconnect(previous.Id);
         room.Players.Clear();
@@ -70,10 +82,99 @@ internal static partial class CoopEventOrderCheck {
         Require(timeouts == 0 && room.Network.GetUpdateManagerForClient(current.Id) == current.UpdateManager &&
                 room.Players.TryGetValue(current.Id, out var player) && player.IsSceneHost && player.CurrentScene == "arena",
             "A late timeout from an earlier lobby disconnected the new owner of the ID.");
+        typeof(ServerManager).GetMethod("OnClientTimeout", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .Invoke(room.Server, [previous]);
+        Require(room.Players.ContainsKey(current.Id), "A timeout already in dispatch removed the new lobby member.");
         timeout.Invoke(room.Network, [current]);
         timeout.Invoke(room.Network, [current]);
         Require(timeouts == 1 && room.Network.GetUpdateManagerForClient(current.Id) == null &&
                 !room.Players.ContainsKey(current.Id), "The current connection should time out exactly once.");
+    }
+
+    private static void CheckReopenDuringBroadcast() {
+        NetServerClient.ResetIds();
+        var room = new HandoffRoom(true);
+        using var old = room.Add("previous", "old", true);
+        using var one = room.Add("one", "old");
+        using var two = room.Add("two", "old");
+        var first = room.Players.Keys.First(id => id != old.Id) == one.Id ? one : two;
+        NetServerClient? replacement = null;
+        try {
+            FlushDuringBroadcast(first.UpdateManager, (first == one ? two : one).UpdateManager,
+                () => typeof(NetServer).GetMethod("HandleClientTimeout", BindingFlags.Instance | BindingFlags.NonPublic)!
+                    .Invoke(room.Network, [old]), () => {
+                    room.Players.Clear();
+                    NetServerClient.ResetIds();
+                    replacement = room.Add("current", "arena", true);
+                });
+            Require(replacement?.Id == old.Id && room.Players.TryGetValue(old.Id, out var player) &&
+                    player.IsSceneHost && player.CurrentScene == "arena", "An old broadcast cleared a reopened lobby.");
+        } finally {
+            replacement?.Dispose();
+        }
+    }
+
+    private static void CheckPendingParty(bool legacy) {
+        var errors = new List<string>();
+        foreach (var outcome in new[] { "leave", "death", "victory" }) {
+            const string scene = "arena";
+            var room = new HandoffRoom(legacy);
+            using var a = room.Add("first", scene, true);
+            using var b = room.Add("second", scene);
+            using var c = room.Add("third", scene);
+            var party = (BossParty) FindField(room.Server, "_bossParty").GetValue(room.Server)!;
+            var original = new BossParty.Seat(a.Id, 1, scene);
+            var fight = party.Request(original, "Boss Scene", [b.Id, c.Id], [original, new(b.Id, 1, scene), new(c.Id, 1, scene)]);
+            var wires = new[] { a, b, c }.ToDictionary(link => link.Id, _ => new CapturingTransport(legacy));
+            var senders = wires.ToDictionary(pair => pair.Key, pair => new ClientUpdateManager { Transport = pair.Value });
+            Send(b, client => client.SetCoopSaveUpdate(new CoopSaveUpdate {
+                Kind = CoopSaveUpdateKind.RescueOffer, Key = 7, Scene = scene, TargetId = a.Id
+            }));
+            Send(c, client => client.SetCoopSaveUpdate(new CoopSaveUpdate {
+                Kind = CoopSaveUpdateKind.RescueOffer, Key = 107, Scene = scene, TargetId = a.Id
+            }));
+            Send(a, client => client.SetCoopSaveUpdate(new CoopSaveUpdate {
+                Kind = CoopSaveUpdateKind.RescueLost, Sequence = 1, Scene = scene, Part = 1,
+                Amounts = [b.Id, c.Id], Names = ["7", "107"], TargetId = CoopTargets.Everyone
+            }));
+            Send(a, client => {
+                client.SetLeftScene(scene);
+                client.SetEnterSceneData(scene, new(1, 0), false, 0, 2);
+            });
+            if (outcome == "victory") {
+                Send(b, client => client.SetBossRoomUpdate(new BossRoomUpdate {
+                    Kind = BossRoomUpdateKind.PartyFinished, SceneName = scene, Visit = 1,
+                    Fight = fight, Path = "Boss Scene", VariableName = "victory"
+                }));
+                var dispatch = new PendingDispatcher();
+                var packets = new PacketManager(dispatch);
+                var wins = new List<BossRoomUpdate>();
+                packets.RegisterClientUpdatePacketHandler<BossRoomUpdate>(ClientUpdatePacketId.BossRoomUpdate, wins.Add);
+                Flush(c.UpdateManager);
+                room.DispatchReplies(c, packets, dispatch);
+                if (wins is not [{ Kind: BossRoomUpdateKind.PartyFinished, SceneName: scene, Visit: 1, VariableName: "victory" }])
+                    errors.Add("missing victory");
+                continue;
+            }
+            Send(b, client => client.SetCoopSaveUpdate(new CoopSaveUpdate {
+                Kind = CoopSaveUpdateKind.RescueStoodUp, Key = 7, TargetId = a.Id
+            }));
+            var returned = new BossParty.Seat(a.Id, 2, scene);
+            Require(!party.Includes(fight, returned), "A pending cocoon resumed the old fight early.");
+            if (outcome == "leave") Send(c, client => client.SetLeftScene(scene));
+            else Send(c, client => client.SetCoopSaveUpdate(new CoopSaveUpdate {
+                Kind = CoopSaveUpdateKind.RescueLost, Sequence = 1, Scene = scene, TargetId = a.Id
+            }));
+            if (!party.Includes(fight, returned)) errors.Add($"missing seat after {outcome}");
+
+            void Send(NetServerClient link, Action<ClientUpdateManager> write) {
+                var sender = senders[link.Id];
+                write(sender);
+                Flush(sender);
+                room.Deliver(link, wires[link.Id].Frames[^1]);
+            }
+        }
+        Require(errors.Count == 0, string.Join(", ", errors));
     }
 
     private static void CheckRescueGeneration(bool legacy, bool stale, bool standingPeer = false) {
@@ -475,7 +576,7 @@ internal static partial class CoopEventOrderCheck {
             var link = AddLink(name);
             link.IsRegistered = true;
             Players[link.Id] = new ServerPlayerData(link.Id, name, name, name) {
-                CurrentScene = scene, RoomsEntered = 1, IsSceneHost = host
+                CurrentScene = scene, RoomsEntered = 1, IsSceneHost = host, ConnectionToken = link.ConnectionToken
             };
             return link;
         }

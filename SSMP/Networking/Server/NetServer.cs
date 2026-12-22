@@ -90,7 +90,7 @@ internal class NetServer {
     /// <summary>
     /// Event that is called when a client times out.
     /// </summary>
-    public event Action<ushort>? ClientTimeoutEvent;
+    public event Action<NetServerClient>? ClientTimeoutEvent;
 
     /// <summary>
     /// Event that is called when something arrives from a client after a stretch in which nothing did, with the ID of
@@ -315,7 +315,7 @@ internal class NetServer {
         var id = client.Id;
 
         try {
-            ClientTimeoutEvent?.Invoke(id);
+            ClientTimeoutEvent?.Invoke(client);
         } finally {
             CloseClient(client, transport);
         }
@@ -454,7 +454,13 @@ internal class NetServer {
 
         // ProcessClientInfo will invoke OnConnectionRequest which populates the serverInfo,
         // and then send the ServerInfo packet to the client
-        var serverInfo = client.ConnectionManager.ProcessClientInfo(clientInfo);
+        ServerInfo serverInfo;
+        try {
+            serverInfo = client.ConnectionManager.ProcessClientInfo(clientInfo);
+        } catch (ObjectDisposedException) when (!IsCurrent(client)) {
+            return;
+        }
+        if (!IsCurrent(client)) return;
 
         // If connection was rejected, we need to finish sending the rejection message
         // and then disconnect + throttle the client

@@ -101,7 +101,7 @@ internal static partial class CoopEventOrderCheck {
             if (acknowledgement != null) host.Receive(guest, acknowledgement);
             QuickSaveSessionCheck.Pump(team);
             Require(!players.ContainsKey(timedOut.Link.Id), "A detached waiting connection was admitted during timeout.");
-            Invoke("OnClientTimeout", timedOut.Link.Id);
+            Invoke("OnClientTimeout", timedOut.Link);
             a.ReceiveState();
             Require(team.All(p => p.Connected && !p.QuickBusy) && (host.Epoch == 0) == guest.RejectPreparation &&
                 arrivals == 1 && !joining.WaitingForBoss && joining.PlayerInfos.Count == 2 && players.ContainsKey(late.Link.Id),
@@ -157,7 +157,7 @@ internal static partial class CoopEventOrderCheck {
             Require(Login(another, "another").WaitingForBoss && players.Count == 2,
                 "A connection during restore joined the snapshot after the fight was cleared.");
             if (exit == LoadExit.HostTimeout) {
-                Invoke("OnClientTimeout", a.Link.Id);
+                Invoke("OnClientTimeout", a.Link);
             } else {
                 host.LoseConnection();
             }
@@ -243,7 +243,9 @@ internal static partial class CoopEventOrderCheck {
             links[peer.Link.Id] = peer.Link;
             peer.Link.IsRegistered = true;
             if (!waiting) {
-                players[peer.Link.Id] = new ServerPlayerData(peer.Link.Id, name, name, name) { CurrentScene = scene, RoomsEntered = 1 };
+                players[peer.Link.Id] = new ServerPlayerData(peer.Link.Id, name, name, name) {
+                    CurrentScene = scene, RoomsEntered = 1, ConnectionToken = peer.Link.ConnectionToken
+                };
             }
             return peer;
         }
@@ -411,7 +413,7 @@ internal static partial class CoopEventOrderCheck {
         Require(players.Values.Any(p => p.CurrentScene == scene && p.IsSceneHost) && !players.ContainsKey(late.Link.Id),
             "Scene host transfer must retain the fight roster.");
 
-        Invoke("OnClientTimeout", b.Link.Id);
+        Invoke("OnClientTimeout", b.Link);
         using var reconnect = Add("rejoin", null);
         var rejoin = Login(reconnect, "guest");
         Require(rejoin.WaitingForBoss, "The same identity returning through last-room login bypassed the live fight.");
@@ -441,7 +443,9 @@ internal static partial class CoopEventOrderCheck {
             links[peer.Link.Id] = peer.Link;
             peer.Link.IsRegistered = true;
             if (room != null) {
-                players[peer.Link.Id] = new ServerPlayerData(peer.Link.Id, name, name, name) { CurrentScene = room, RoomsEntered = 1 };
+                players[peer.Link.Id] = new ServerPlayerData(peer.Link.Id, name, name, name) {
+                    CurrentScene = room, RoomsEntered = 1, ConnectionToken = peer.Link.ConnectionToken
+                };
             }
             return peer;
         }

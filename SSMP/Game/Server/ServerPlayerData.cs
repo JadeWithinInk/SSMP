@@ -6,6 +6,7 @@ using SSMP.Networking.Packet.Data;
 namespace SSMP.Game.Server;
 
 internal class ServerPlayerData {
+    internal object? ConnectionToken { get; init; }
     private long _entryOrder = long.MinValue;
     private long _departureOrder = long.MinValue;
     private long _positionOrder = long.MinValue;

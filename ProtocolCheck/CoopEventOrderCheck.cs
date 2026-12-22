@@ -110,7 +110,7 @@ internal static partial class CoopEventOrderCheck {
                 Username = "joining", AuthKey = "joining", HandshakeVersion = ModVersion.HandshakeVersion
             };
             room.Network.ConnectionRequestEvent += (client, _, _) => timeout.Invoke(room.Network, [client]);
-            typeof(NetServer).GetMethod("OnConnectionRequest", flags)!.Invoke(room.Network, [old.Id, info, new ServerInfo()]);
+            typeof(NetServer).GetMethod("OnClientInfoReceived", flags)!.Invoke(room.Network, [old.Id, info]);
             var orphan = room.Players.ContainsKey(old.Id);
             transport.Client.Receive([0]);
             transport.Accept(next);
