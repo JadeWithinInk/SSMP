@@ -7,6 +7,8 @@ internal enum SpecialTypes {
 }
 
 internal struct HitInstance {
+    public AttackTypes AttackType;
+    public int NailElement;
     public SpecialTypes SpecialType;
     public int DamageDealt;
     public float Multiplier;

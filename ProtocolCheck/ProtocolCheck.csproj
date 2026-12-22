@@ -58,6 +58,7 @@
         <Compile Include="../SSMP/Game/Client/Save/CoopHits.ThrowTargets.cs" Link="CoopHits.ThrowTargets.cs"/>
         <Compile Include="../SSMP/Game/Client/Save/CoopHits.Stitch.cs" Link="CoopHits.Stitch.cs"/>
         <Compile Include="../SSMP/Game/Client/Save/CoopHits.ReplayedWound.cs" Link="CoopHits.ReplayedWound.cs"/>
+        <Compile Include="../SSMP/Game/Client/Save/CoopHits.TagTicks.cs" Link="CoopHits.TagTicks.cs"/>
         <Compile Include="../SSMP/Game/Client/Save/CoopHits.CreatureHitstop.cs" Link="CoopHits.CreatureHitstop.cs"/>
         <Compile Include="../SSMP/Game/Client/Save/CoopSave.Melee.cs" Link="CoopSave.Melee.cs"/>
         <Compile Include="../SSMP/Game/Client/Save/CoopSave.PendingDeaths.cs" Link="CoopSave.PendingDeaths.cs"/>
