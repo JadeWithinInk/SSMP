@@ -150,6 +150,7 @@
 - 用户要本地包时，先提交改动，再依次运行 `installer/pack-npm.ps1` 和 `installer/upload-github.ps1 -DryRun`，交付 `dist-github/` 中的 ZIP。前者会自行编译。
 - 只有用户要求时才发版。步骤见 `installer/README.md`：更新版本号和更新日志，合并后向 `origin` 推送 `vX.Y.Z` tag，再确认 Release 和 Sync Nexus Mods 两个工作流成功。
 - 整理发版日志时，对照上一个正式标签到 `origin/main` 的合并记录检查遗漏。游戏内更新摘要会取前三个分组的标题，优先写玩家最关心的变化。
+- 一个 PR 合入多项修复时，展开合并记录核对各提交。#226 的非 Windows 直连握手修复没有单独写入 Unreleased。
 - 核对组合技改动时，用上一版标签与待发提交对照判定数值。其他工作区未合入的强化和上一版已有的配合不列为本版新增。
 - 发版只发 GitHub Release，并由工作流同步 Nexus。不发 npm，不运行 `release-npm.ps1`、`sync-mirror.ps1` 或 `upload-nexus.ps1`。
 - 核对安装说明时区分两种包。GitHub 完整包自带加载器和更新器，Nexus 工作流按 `.github/scripts/nexus_package.py` 生成插件包，需要另装 Windows x64 版 BepInEx 5。
