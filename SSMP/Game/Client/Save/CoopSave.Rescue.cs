@@ -29,17 +29,9 @@ namespace SSMP.Game.Client.Save;
 /// choice, it lasts until one of those, and the cocoon stops being shown to the others the moment waiting ends.
 /// </summary>
 internal partial class CoopSave {
-    /// <summary>
-    /// How many hits it takes to open the cocoon of the other player.
-    /// </summary>
-    private const int RescueHits = 5;
-
-    /// <summary>
-    /// How much silk a cocoon holds: what the game's own gives back as it is broken (HeroController.CocoonBroken).
-    /// The hits that open one pay a silk each to whoever struck (<see cref="OnRescueCocoonHit"/>), and the player in
-    /// it stands up with the rest (USER 11-28 "复活的人给4格吧，比较符合一个茧=9格丝的设定").
-    /// </summary>
-    private const int CocoonSilk = 9;
+    private const ushort RescueHits = RescueProgress.First;
+    private const int ReviveSilk = 4;
+    private readonly RescueProgress _rescueProgress = new();
 
     /// <summary>
     /// The clip of a player lying on the ground knocked out, as the game shows one beaten in a spar before they get up
@@ -238,9 +230,10 @@ internal partial class CoopSave {
     /// The death of the local player that is waiting to be undone.
     /// </summary>
     private sealed class PendingRescue {
-        public PendingRescue(string scene, Vector2 position) {
+        public PendingRescue(string scene, Vector2 position, ushort needed) {
             Scene = scene;
             Position = position;
+            Tally = new RescueTally(needed);
         }
 
         public CocoonCrawl Crawl { get; } = new();
@@ -264,16 +257,7 @@ internal partial class CoopSave {
         /// </summary>
         public float StartTime { get; } = Time.unscaledTime;
 
-        /// <summary>
-        /// How far the other members got in opening the cocoon, all of their hits together.
-        /// </summary>
-        public int Hits { get; set; }
-
-        /// <summary>
-        /// How many hits each member who hit the cocoon landed on it. Each of them says how many of theirs it has
-        /// taken so far rather than that it took one more, so a word of theirs that comes twice or late counts once.
-        /// </summary>
-        public Dictionary<ushort, int> HitsBy { get; } = new();
+        public RescueTally Tally { get; }
 
         /// <summary>
         /// How the wait ended, or <see cref="RescueOutcome.Waiting"/> while it has not.
@@ -417,13 +401,15 @@ internal partial class CoopSave {
     /// Another member who is lying down waiting to be pulled back up, as far as this game has heard.
     /// </summary>
     private sealed class WaitingMember {
-        public WaitingMember(string scene, Vector2 position, ulong key, bool cursed, bool knockedOut, bool lethal) {
+        public WaitingMember(string scene, Vector2 position, ulong key, bool cursed, bool knockedOut, bool lethal,
+            ushort needed) {
             Scene = scene;
             Position = position;
             Key = key;
             Cursed = cursed;
             KnockedOut = knockedOut;
             Lethal = lethal;
+            Tally = new RescueTally(needed);
         }
 
         public CocoonCrawl Crawl { get; } = new();
@@ -455,20 +441,7 @@ internal partial class CoopSave {
         /// </summary>
         public bool Cursed { get; }
 
-        /// <summary>
-        /// How many hits the local player landed on their cocoon.
-        /// </summary>
-        public int OwnHits { get; set; }
-
-        /// <summary>
-        /// How many hits each of the other members landed on it, as each of them said.
-        /// </summary>
-        public Dictionary<ushort, int> HitsBy { get; } = new();
-
-        /// <summary>
-        /// All of the hits on their cocoon together.
-        /// </summary>
-        public int Hits => OwnHits + HitsBy.Values.Sum();
+        public RescueTally Tally { get; }
     }
 
     /// <summary>
@@ -1152,7 +1125,7 @@ internal partial class CoopSave {
         // down, each game plays its own death, which brings its player back where the game says, with nothing lost.
         var steelTeam = !nonLethal && CanApplyTeamSteelRescue();
         if (!steelTeam && !CanWaitForRescue()) {
-            TellNobodyIsComing(!nonLethal);
+            TellNobodyIsComing(!nonLethal, knockedOut);
             if (!nonLethal) PlanBenchReturn();
 
             return death;
@@ -1206,7 +1179,7 @@ internal partial class CoopSave {
     /// spot they fell on.
     /// While another member is still on their feet nobody is told anything, since they can still pull everyone up.
     /// </summary>
-    private void TellNobodyIsComing(bool lethal = false) {
+    private void TellNobodyIsComing(bool lethal, bool knockedOut = false) {
         try {
             if (!IsEveryoneElseDown()) {
                 // Players who all die and are all left lying there is exactly what this exists to stop, so which of
@@ -1223,6 +1196,7 @@ internal partial class CoopSave {
             Logger.Info($"Telling {GetCheckedNames()} that nobody is coming, because this player has died as well");
 
             _teamWiped = lethal;
+            _rescueProgress.EveryoneDown(knockedOut);
             EncounterDps.Defeat();
             SendToMembers(NobodyIsComing(lethal));
 
@@ -1262,6 +1236,7 @@ internal partial class CoopSave {
     /// <param name="name">The name of the member who went down last.</param>
     private void EndWaitEveryoneDown(PendingRescue rescue, string name) {
         _teamWiped = rescue.Lethal;
+        _rescueProgress.EveryoneDown(rescue.KnockedOut);
         EncounterDps.Defeat();
         rescue.Outcome = RescueOutcome.Ended;
         rescue.EveryoneDown = true;
@@ -1436,7 +1411,7 @@ internal partial class CoopSave {
             // to their bench after all: everyone down, everyone to their bench
             if (IsEveryoneElseDown()) {
                 lying.EveryoneDown = true;
-                TellNobodyIsComing(lying.Lethal);
+                TellNobodyIsComing(lying.Lethal, lying.KnockedOut);
             }
         }
 
@@ -1798,7 +1773,8 @@ internal partial class CoopSave {
 
         var gameManager = global::GameManager.instance;
         EndRebirth(null);
-        _rescue = new PendingRescue(scene, position) {
+        var needed = RescueProgress.Target(_rescueProgress.Needed, knockedOut, chase);
+        _rescue = new PendingRescue(scene, position, needed) {
             // Taken now, before the death shown over the player has played any of itself out, so it is the music of
             // the room rather than the music of the death
             Music = gameManager == null ? null : gameManager.AudioManager.CurrentMusicCue,
@@ -1815,6 +1791,7 @@ internal partial class CoopSave {
         var cursed = hero.playerData.IsAnyCursed;
         SendToMembers(new CoopSaveUpdate {
             Kind = CoopSaveUpdateKind.RescueOffer,
+            PartCount = needed,
             Scene = scene,
             Values = [position.x, position.y, chase ? 1f : 0f, cursed ? 1f : 0f, _rescue.KnockedOut ? 1f : 0f,
                 lethal ? 0f : 1f],
@@ -2490,14 +2467,10 @@ internal partial class CoopSave {
                 hero.AddHealth(missing);
             }
 
-            // The silk of the cocoon that its hits did not pay to those who opened it. All of it, a whole spool,
-            // made a bind the moment they stood up, and with a bind that nothing interrupts that was all of their
-            // health.
-            //
             // A spar pays no silk, neither to the one pulled up nor to the one who pulled them up (USER 11-28
             // "切磋就不要给丝了，两个人都不给").
             if (!rescue.KnockedOut) {
-                hero.AddSilk(CocoonSilk - RescueHits, true);
+                hero.AddSilk(ReviveSilk, true);
             }
 
             hero.AddInvulnerabilitySource(RescueInvulnerability);
@@ -2568,24 +2541,25 @@ internal partial class CoopSave {
 
             _lastStoodBackUpTime = Time.unscaledTime;
             if (rescue.StandUpNote == null) EncounterDps.Revived();
-            if (!rescue.KnockedOut && !rescue.Chase && rescue.Hits >= RescueHits) {
+            var tally = rescue.Tally;
+            var opened = CocoonRebirth.Opened(rescue.KnockedOut, rescue.Chase, rescue.StandUpNote != null,
+                tally.Hits, tally.Needed);
+            if (opened) {
                 ShowRescueBurst(hero.transform.position);
             }
 
             Notify(
                 rescue.StandUpNote ?? (
-                    rescue.HitsBy.Count > 1
+                    tally.HitsBy.Count > 1
                         ? Lang.Pick("Your teammates pulled you back up.", "队友们把你拉起来了。")
                         : Lang.Pick("Your teammate pulled you back up.", "队友把你拉起来了。")
                 )
             );
             Logger.Info("Pulled back up after a death instead of going to the bench");
 
-            var opened = CocoonRebirth.Opened(rescue.KnockedOut, rescue.Chase, rescue.StandUpNote != null,
-                rescue.Hits, RescueHits);
             var showOpening = opened && CanShowRebirth(rescue.Scene);
             foreach (var member in GetCheckedMembers()) {
-                var helped = opened && rescue.HitsBy.GetValueOrDefault(member.Id) > 0;
+                var helped = opened && tally.HitsBy.GetValueOrDefault(member.Id) > 0;
                 Send(new CoopSaveUpdate {
                     Kind = CoopSaveUpdateKind.RescueStoodUp, TargetId = member.Id,
                     Key = rescue.Key, Part = (ushort) (helped ? 1 : 0),
@@ -2596,6 +2570,7 @@ internal partial class CoopSave {
                 BeginRebirth(null, hero.gameObject, opening ?? hero.transform.position);
             }
 
+            if (opened) _rescueProgress.Rescued(tally.Needed);
             return true;
         } catch (Exception e) {
             LogRescueError(e);
@@ -2821,7 +2796,7 @@ internal partial class CoopSave {
                     rescue.Outcome = RescueOutcome.Ended;
                     if (IsEveryoneElseDown()) {
                         rescue.EveryoneDown = true;
-                        TellNobodyIsComing(rescue.Lethal);
+                        TellNobodyIsComing(rescue.Lethal, rescue.KnockedOut);
                     }
                 }
 
@@ -2882,7 +2857,8 @@ internal partial class CoopSave {
         var knockedOut = update.Values[4] > 0f;
         _waitingMembers[player.Id] = new WaitingMember(
             chase ? "" : update.Scene, new Vector2(update.Values[0], update.Values[1]), update.Key, cursed, knockedOut,
-            !knockedOut && (update.Values.Count < 6 || update.Values[5] == 0f)
+            !knockedOut && (update.Values.Count < 6 || update.Values[5] == 0f),
+            RescueProgress.Target(update.PartCount, knockedOut, chase)
         );
 
         // A death in the chase of a lava says that it has started there, which stands up the local player lying in
@@ -2914,7 +2890,7 @@ internal partial class CoopSave {
         var localDown = HeroController.instance is { } hero && _rescue is not { Outcome: RescueOutcome.Rescued } &&
                         (PlayerTargetRegistry.IsPlayerDown(hero.gameObject) || hero.cState.dead);
         if (localDown && everyoneDown) {
-            if (_rescue?.SteelTeam == null) TellNobodyIsComing(_rescue?.Lethal == true);
+            if (_rescue?.SteelTeam == null) TellNobodyIsComing(_rescue?.Lethal == true, _rescue?.KnockedOut == true);
             return;
         }
 
@@ -2937,20 +2913,15 @@ internal partial class CoopSave {
             return;
         }
 
-        var needed = update.PartCount == 0 ? RescueHits : update.PartCount;
         if (_rescue is { Outcome: RescueOutcome.Waiting } rescue && update.Key == rescue.Key) {
-            // A running count of theirs, so the larger of what they said is what counts
-            rescue.HitsBy[player.Id] = System.Math.Max(
-                rescue.HitsBy.TryGetValue(player.Id, out var before) ? before : 0, update.Part
-            );
-            rescue.Hits = rescue.HitsBy.Values.Sum();
+            rescue.Tally.Receive(player.Id, update.Part);
 
             // The hit the member landed, shown on this side of it too. The silk it drew went to them.
             if (_rescueOwnCocoon != null) {
                 PlaySilkHitEffect(_rescueOwnCocoon, false);
             }
 
-            if (rescue.Hits >= needed) {
+            if (rescue.Tally.Complete) {
                 // A death in the chase is stood up beside the member who stood them up, at the place their game picked
                 if (update.Values.Count >= 2) {
                     rescue.StandAt = new Vector2(update.Values[0], update.Values[1]);
@@ -2967,12 +2938,9 @@ internal partial class CoopSave {
                 continue;
             }
 
-            var waitingMember = pair.Value;
-            waitingMember.HitsBy[player.Id] = System.Math.Max(
-                waitingMember.HitsBy.TryGetValue(player.Id, out var earlier) ? earlier : 0, update.Part
-            );
-
-            if (waitingMember.Hits >= needed) {
+            var tally = pair.Value.Tally;
+            tally.Receive(player.Id, update.Part);
+            if (tally.Complete) {
                 Logger.Info($"The cocoon of player {pair.Key} opened with the hit of {player.Username}");
                 MarkPulledUp(pair.Key);
             }
@@ -3143,7 +3111,7 @@ internal partial class CoopSave {
             return;
         }
 
-        waiting.OwnHits++;
+        waiting.Tally.OwnHits++;
         EncounterDps.Current?.Help(playerId, waiting.Key);
 
         if (HeroController.instance is { } hero) {
@@ -3164,12 +3132,12 @@ internal partial class CoopSave {
         // know when the cocoon opens, or it takes the member in it for someone still down
         SendToMembers(new CoopSaveUpdate {
             Kind = CoopSaveUpdateKind.RescueHit,
-            Part = (ushort) waiting.OwnHits,
-            PartCount = RescueHits,
+            Part = (ushort) waiting.Tally.OwnHits,
+            PartCount = waiting.Tally.Needed,
             Key = waiting.Key
         });
 
-        if (waiting.Hits >= RescueHits) {
+        if (waiting.Tally.Complete) {
             MarkPulledUp(playerId);
 
             // Said once their game says that they stand: a hit that pulls them up doesn't stand them up when
@@ -3434,7 +3402,7 @@ internal partial class CoopSave {
         }
 
         Logger.Info($"Pulling up player {playerId}, knocked out, by hand");
-        waiting.OwnHits = RescueHits;
+        waiting.Tally.OwnHits = RescueHits;
         TellOwnRescueHits(playerId, waiting);
     }
 
@@ -3579,6 +3547,7 @@ internal partial class CoopSave {
     /// </summary>
     private void OnRescueSceneChanged() {
         _teamWiped = false;
+        _rescueProgress.ForgetBench();
         ResetRebirths();
         StopRescueWatch();
         try {

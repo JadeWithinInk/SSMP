@@ -21,8 +21,8 @@ internal partial class CoopSave {
         hits = needed = 0;
         if (!_checkedMembers.Contains(id) || !_waitingMembers.TryGetValue(id, out var waiting) ||
             waiting.KnockedOut || waiting.Scene.Length == 0) return false;
-        needed = RescueHits;
-        hits = System.Math.Min(waiting.Hits, needed);
+        needed = waiting.Tally.Needed;
+        hits = System.Math.Min(waiting.Tally.Hits, needed);
         return true;
     }
 
