@@ -83,7 +83,7 @@ internal partial class CoopSave {
     /// <summary>
     /// The state of the bench FSM while the hero sits, which is the only state that lets the hero get up.
     /// </summary>
-    private const string BenchRestingStateName = "Resting";
+    private const string BenchRestingStateName = RescueProgress.Resting;
 
     /// <summary>
     /// The events that make the hero get up from a bench, which wait while the save waits for the partner.
@@ -510,6 +510,9 @@ internal partial class CoopSave {
 
         UpdateWishTalk();
         UpdateDeliverySummon(hero);
+        if (_rescueProgress.SittingAt is Fsm bench && PlayerData.instance.atBench) {
+            _rescueProgress.BenchState(bench, bench.ActiveStateName);
+        }
         UpdateRescue(hero);
         UpdateLavaChase(hero);
         UpdateChaseStandUp(hero);
@@ -794,6 +797,10 @@ internal partial class CoopSave {
         if (fsmEvent?.Name == "BUTTON DOWN" && self.Name == "Bind" && self.ActiveStateName == "Idle" &&
             HoldCoopBind(self)) return;
 
+        if (_rescueProgress.Needed > RescueHits && self.Name == BenchFsmName) {
+            _rescueProgress.BenchState(self, self.ActiveStateName);
+        }
+
         if (_held && fsmEvent != null && GetUpEventNames.Contains(fsmEvent.Name) && self.Name == BenchFsmName &&
             self.ActiveStateName == BenchRestingStateName) {
             return;
@@ -872,6 +879,7 @@ internal partial class CoopSave {
         ResetDeliveries();
         ResetStoryItems();
         ResetRescue();
+        _rescueProgress.Reset();
         ResetRaces();
         ResetPrisonCapture();
         ResetClothesGrab();

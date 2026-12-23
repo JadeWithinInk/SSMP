@@ -8,6 +8,7 @@ namespace ProtocolCheck;
 
 internal static class CocoonRebirthCheck {
     public static void Run() {
+        CheckRescueProgress();
         Require(CocoonRebirth.Opened(false, false, false, 5, 5) &&
             CocoonRebirth.Opened(false, false, false, 6, 5), "Fifth or simultaneous last hit was ignored.");
         Require(!CocoonRebirth.Opened(true, false, false, 5, 5) &&
@@ -61,6 +62,71 @@ internal static class CocoonRebirthCheck {
         while (stream!.Position < stream.Length) peak = Math.Max(peak, Math.Abs((int) reader.ReadInt16()));
         Require(peak is > 4096 and < 16384, "Silent cue or insufficient headroom for two overlapping sounds.");
         Console.WriteLine("PVE cocoon rebirth, remote confirmation, pose and audio passed.");
+    }
+
+    private static void CheckRescueProgress() {
+        var victim = new RescueProgress();
+        var teammate = new RescueProgress();
+        foreach (var expected in new[] { 5, 7, 9, 11, 13, 13 }) {
+            var needed = RescueProgress.Target(victim.Needed, false, false);
+            Require(needed == expected, $"Expected {expected} rescue hits, got {needed}.");
+            var packet = new Packet();
+            new CoopSaveUpdate {
+                Kind = CoopSaveUpdateKind.RescueOffer, PartCount = needed, Key = 99, Scene = "Hall",
+                Values = [1f, 2f, 0f, 0f, 0f, 0f]
+            }.Copy().WriteData(packet);
+            var offer = new CoopSaveUpdate(new Packet(packet.ToArray()));
+            var local = new RescueTally(needed);
+            var remote = new RescueTally(RescueProgress.Target(offer.PartCount, false, false)) { OwnHits = 2 };
+            local.Receive(1, 2);
+            foreach (var tally in new[] { local, remote }) {
+                var before = (ushort) (needed - 3);
+                tally.Receive(2, before);
+                tally.Receive(2, before);
+                tally.Receive(2, 1);
+                Require(tally.Needed == expected && tally.Hits == expected - 1 && !tally.Complete,
+                    "A duplicate or delayed hit opened a cocoon early.");
+                tally.Receive(2, (ushort) (before + 1));
+                Require(tally.Complete && CocoonRebirth.Opened(false, false, false, tally.Hits, tally.Needed),
+                    "Joint rescue failed at target.");
+            }
+
+            victim.Rescued(local.Needed);
+            victim.Rescued(local.Needed);
+            Require(teammate.Needed == 5, "Rescuing a teammate increased the rescuer's target.");
+        }
+
+        Require(RescueProgress.Target(13, true, false) == 5 && RescueProgress.Target(13, false, true) == 5,
+            "Sparring or lava chase used the normal cocoon target.");
+        foreach (ushort offered in new ushort[] { 0, 3, 6, 15, ushort.MaxValue }) {
+            Require(RescueProgress.Target(offered, false, false) == 5, "Invalid or missing rescue target.");
+        }
+
+        teammate.Rescued(5);
+        var bench = new object();
+        victim.BenchState(bench, "Start Rest");
+        victim.BenchState(bench, "Fake?");
+        victim.BenchState(new object(), "Resting");
+        Require(victim.Needed == 13, "A cancelled sit or a different bench reset the target.");
+        victim.BenchState(bench, "Init Resting 2");
+        victim.BenchState(bench, "Resting");
+        Require(victim.Needed == 13, "Waking up at a bench counted as sitting down.");
+        victim.BenchState(bench, "Start Rest");
+        victim.ForgetBench();
+        Require(victim.Needed == 13 && victim.SittingAt == null, "Changing rooms reset the target or kept a bench.");
+        victim.BenchState(bench, "Start Rest NoTween");
+        victim.BenchState(bench, "Resting");
+        Require(victim.Needed == 5 && teammate.Needed == 7, "Resting reset the wrong player.");
+        victim.Rescued(5);
+        victim.BenchState(bench, "Start Rest");
+        victim.BenchState(bench, "Resting");
+        Require(victim.Needed == 5, "A regular sit did not reset the target.");
+        victim.Rescued(5);
+        victim.EveryoneDown(spar: true);
+        Require(victim.Needed == 7, "Losing a spar reset the target.");
+        victim.EveryoneDown(spar: false);
+        teammate.EveryoneDown(spar: false);
+        Require(victim.Needed == 5 && teammate.Needed == 5, "Team wipe left a higher rescue target.");
     }
 
     private static void Require(bool ok, string why) {
