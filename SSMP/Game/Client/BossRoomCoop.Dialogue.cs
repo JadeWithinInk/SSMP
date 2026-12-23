@@ -850,7 +850,8 @@ internal partial class BossRoomCoop {
     /// Remembers that another player got to the fight of a room with dialogue.
     /// </summary>
     private void OnReady(BossRoomUpdate update) {
-        var fsm = FindFsm(update.Path, update.FsmName);
+        var scene = SharedStep.ReadyScene(update.SceneName, update.Path, update.FsmName);
+        var fsm = FindFsm(update.Path, update.FsmName, scene);
         if (fsm == null) {
             return;
         }

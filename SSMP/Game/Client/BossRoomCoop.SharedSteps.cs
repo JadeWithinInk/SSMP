@@ -17,6 +17,18 @@ using Fsm = HutongGames.PlayMaker.Fsm;
 /// there first can move about meanwhile, and is told that the others are waited for.
 /// </summary>
 internal sealed record SharedStep(string SceneName, string Path, string FsmName, string StateName) {
+    private const string FestivalRoom = "Aqueduct_05";
+    private const string FestivalScene = FestivalRoom + "_festival";
+
+    internal static string? ReadyScene(string room, string path, string fsmName) {
+        if (!FestivalRoom.Equals(room, System.StringComparison.OrdinalIgnoreCase)) {
+            return null;
+        }
+
+        return All.FirstOrDefault(step => step.SceneName == FestivalScene && step.Path == path &&
+                                          step.FsmName == fsmName)?.SceneName;
+    }
+
     /// <summary>
     /// The steps that wait, each by the state that it goes into: every way into the state waits.
     /// </summary>
@@ -26,10 +38,10 @@ internal sealed record SharedStep(string SceneName, string Path, string FsmName,
         new("bay_treasure_island", BayEncounters.Pirate + "/Final Defeat NPC", "Control", "Activate Crest Shrine"),
         new("bay_01_boss", "Battle Scene/Wave 4/Bay Pirate Boss/Bay Defeat NPC", "Control", "Roar"),
         new(
-            "aqueduct_05_festival", "Caravan_States/Flea Festival/Flea Game - Juggling/Flea Games Host NPC", "Control",
+            FestivalScene, "Caravan_States/Flea Festival/Flea Game - Juggling/Flea Games Host NPC", "Control",
             "Outro Control"
         ),
-        new("aqueduct_05_festival", "Caravan_States", "Conditions", "Festival Outro Finish")
+        new(FestivalScene, "Caravan_States", "Conditions", "Festival Outro Finish")
     ];
 }
 

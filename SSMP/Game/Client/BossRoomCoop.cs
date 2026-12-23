@@ -1956,8 +1956,8 @@ internal partial class BossRoomCoop {
     /// <summary>
     /// Finds the FSM that every game knows by a name (see MachineKeys) on the object with the given path.
     /// </summary>
-    private static Fsm? FindFsm(string path, string key) {
-        var gameObject = ScenePath.Find(path);
+    private static Fsm? FindFsm(string path, string key, string? sceneName = null) {
+        var gameObject = ScenePath.Find(path, sceneName);
         return gameObject == null ? null : MachineKeys.Find(gameObject, key)?.Fsm;
     }
 
