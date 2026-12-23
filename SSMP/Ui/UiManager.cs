@@ -59,6 +59,7 @@ internal partial class UiManager {
     private const string RoomSettingsButtonKey = "SSMPRoomSettings";
     private const string ReturnRoomButtonKey = "SSMPReturnRoom";
     private const string ReportButtonKey = "SSMPEncounterReport";
+    private const string HandbookButtonKey = "SSMPHandbook";
     private const string QuickSaveButtonKey = "SSMPQuickSave";
     
     /// <summary>
@@ -324,7 +325,8 @@ internal partial class UiManager {
     private RoomSettingsLink? _roomSettingsLink;
     private PauseSettingsMenu? _pauseSettings;
     private QuickSaveInterface? _quickSave;
-    private MenuButton? _quickEntry, _reportEntry;
+    private MenuButton? _quickEntry, _reportEntry, _handbookEntry;
+    private HandbookMenu? _handbook;
     private Selectable? _pauseResume, _pauseOptions;
     private EncounterReportMenu? _battleReport;
     private LastRoom? _returnAfterSave;
@@ -541,8 +543,8 @@ internal partial class UiManager {
     /// <param name="eventData">The event.</param>
     private void OnMenuCancel(Action<MenuSelectable, BaseEventData> orig, MenuSelectable self, BaseEventData eventData) {
         if (_updateMenu is { IsOpen: true }) return;
-        if (_battleReport is { IsOpen: true }) return;
-        if ((self == _quickEntry || self == _reportEntry) && UM.uiState == UIState.PAUSED) {
+        if (_battleReport is { IsOpen: true } || _handbook is { IsOpen: true }) return;
+        if ((self == _quickEntry || self == _reportEntry || self == _handbookEntry) && UM.uiState == UIState.PAUSED) {
             UM.TogglePauseGame();
             return;
         }
@@ -573,6 +575,7 @@ internal partial class UiManager {
     private void OnSceneChanged(UnityEngine.SceneManagement.Scene oldScene, UnityEngine.SceneManagement.Scene newScene) {
         if (EncounterDps.LastRound?.SummaryTimer is { Started: true } timer) timer.Close();
         _commands?.Close();
+        _handbook?.Close();
         _battleReport?.Close();
         _quickSave?.Reset();
         _updateMenu?.Close();
@@ -598,7 +601,7 @@ internal partial class UiManager {
     /// </summary>
     private bool? OnLanguageHas(string key, string sheet) =>
         sheet == MainMenuSheet && key is MultiplayerButtonKey or RosaryGiftsButtonKey or RoomSettingsButtonKey or PersonalSettingsButtonKey or
-            QuickSaveButtonKey or ReportButtonKey or ReturnRoomButtonKey ? true : null;
+            QuickSaveButtonKey or ReportButtonKey or HandbookButtonKey or ReturnRoomButtonKey ? true : null;
 
     /// <summary>
     /// Provides localized text for custom UI elements.
@@ -610,6 +613,7 @@ internal partial class UiManager {
         RoomSettingsButtonKey => Lang.Pick("Room settings", "房间设置"),
         ReturnRoomButtonKey => Lang.Pick("Save and rejoin room", "保存并回到房间"),
         ReportButtonKey => Lang.Pick("Last battle", "最近战报"),
+        HandbookButtonKey => HandbookMenu.Title,
         QuickSaveButtonKey => Lang.Pick("Co-op save", "联机存档"),
         _ => null
     };
@@ -752,6 +756,7 @@ internal partial class UiManager {
     /// </summary>
     private void RegisterInterfaceCallbacks() {
         _connectInterface.UpdatesRequested += check => OpenUpdates(check);
+        _connectInterface.HandbookRequested += () => OpenHandbook(false);
         _connectInterface.VersionRejected += conflict => OpenUpdates(false, conflict);
         _connectInterface.ConnectButtonPressed += OnConnectRequested;
         _connectInterface.StartHostWithoutSavePressed += StartHostWithoutSave;
@@ -903,6 +908,7 @@ internal partial class UiManager {
     /// </summary>
     /// <param name="newGame">True to start a new game, false to continue existing save</param>
     public void EnterGameFromMultiplayerMenu(bool newGame) {
+        _handbook?.Close();
         _updateMenu?.Close();
         _bugReportMenu?.Close();
         IH.StopUIInput();
@@ -1233,7 +1239,7 @@ internal partial class UiManager {
     /// </summary>
     private void ConfigureButtonLocalization(GameObject button, string key = MultiplayerButtonKey) {
         var autoLocalize = button.GetComponent<AutoLocalizeTextUI>();
-        if (autoLocalize == null && key is QuickSaveButtonKey or ReturnRoomButtonKey or ReportButtonKey) {
+        if (autoLocalize == null && key is QuickSaveButtonKey or ReturnRoomButtonKey or ReportButtonKey or HandbookButtonKey) {
             autoLocalize = button.GetComponentInChildren<AutoLocalizeTextUI>(true);
             if (autoLocalize == null && button.GetComponentInChildren<Text>(true) is { } label) {
                 label.text = OnLanguageGet(key, MainMenuSheet);
@@ -1415,7 +1421,7 @@ internal partial class UiManager {
         var battle = CurrentBattle;
         var canReturn = CanReturnFromPause;
         var showSave = _netClient.IsConnected || canReturn;
-        if (!showSave && _quickEntry == null && _reportEntry == null) return;
+        if (!showSave && _quickEntry == null && _reportEntry == null && _handbookEntry == null) return;
 
         var pause = manager.pauseMenuScreen;
         if (_pauseResume == null || !_pauseResume.transform.IsChildOf(pause.transform)) {
@@ -1428,12 +1434,14 @@ internal partial class UiManager {
         if (_pauseOptions == null || _pauseOptions.transform.parent != parent) {
             var target = parent.Find("OptionsButton")?.GetComponent<Selectable>() ?? resume.navigation.selectOnDown;
             if (target == null || target == resume || target == _quickEntry || target == _reportEntry ||
-                target.transform.parent != parent) return;
+                target == _handbookEntry || target.transform.parent != parent) return;
             _pauseOptions = target;
         }
         var options = _pauseOptions;
 
-        if ((showSave && _quickEntry == null) || (battle.Visible && _reportEntry == null)) {
+        var online = _netClient.IsConnected;
+        if ((showSave && _quickEntry == null) || (battle.Visible && _reportEntry == null) ||
+            (online && _handbookEntry == null)) {
             var template = manager.optionsMenuScreen?.transform.Find("Content/GameOptions/GameOptionsButton")
                 ?.GetComponent<MenuButton>() ?? options as MenuButton ?? resume as MenuButton ??
                 manager.optionsMenuScreen?.GetComponentInChildren<MenuButton>(true);
@@ -1446,6 +1454,9 @@ internal partial class UiManager {
             if (battle.Visible && _reportEntry == null) {
                 _reportEntry = AddPauseEntry(template, options, ReportButtonKey, OpenBattleReport);
             }
+            if (online && _handbookEntry == null) {
+                _handbookEntry = AddPauseEntry(template, options, HandbookButtonKey, () => OpenHandbook(true));
+            }
         }
 
         if (showSave && _pauseEntryReturns != canReturn) {
@@ -1454,13 +1465,15 @@ internal partial class UiManager {
         }
         var selected = EventSystem.current?.currentSelectedGameObject;
         if (selected != null && ((!showSave && _quickEntry != null && selected == _quickEntry.gameObject) ||
-            (!battle.Visible && _reportEntry != null && selected == _reportEntry.gameObject))) {
+            (!battle.Visible && _reportEntry != null && selected == _reportEntry.gameObject) ||
+            (!online && _handbookEntry != null && selected == _handbookEntry.gameObject))) {
             (showSave ? _quickEntry! : options).Select();
         }
 
         Selectable previous = resume;
         AddToNavigation(_quickEntry, showSave);
         AddToNavigation(_reportEntry, battle.Visible);
+        AddToNavigation(_handbookEntry, online);
         Connect(previous, options);
 
         void AddToNavigation(MenuButton? entry, bool visible) {
@@ -1502,6 +1515,17 @@ internal partial class UiManager {
             _returnAfterSave = _modSettings.LastRoom;
             GM.StartCoroutine(SaveBeforeRejoin());
         }
+    }
+
+    private void OpenHandbook(bool paused) {
+        if (_handbook is { IsOpen: true } || _quickSave is { IsOpen: true } || _battleReport is { IsOpen: true } ||
+            _bugReportMenu is { IsOpen: true } || _updateMenu is { IsOpen: true } || _coopSave?.SteelPending == true ||
+            CoopMessageBox.IsOpen || _requestedSteamLobby != null || _returnAfterSave != null) return;
+        var entry = paused ? _handbookEntry?.gameObject : _connectInterface.HandbookEntry;
+        if (entry == null || !entry.activeInHierarchy || (paused && !_netClient.IsConnected)) return;
+        _lobbyPromptUntil = -1;
+        _handbook ??= new HandbookMenu(UiGameObject!.transform, _modSettings);
+        _handbook.Open(entry, paused ? UM.pauseMenuScreen.gameObject : _connectInterface.MenuRoot, paused);
     }
 
     private void OpenBattleReport() {
@@ -1546,6 +1570,7 @@ internal partial class UiManager {
     }
 
     private void OnSteamLobbyJoinRequested(CSteamID lobbyId) {
+        _handbook?.Close();
         _returnAfterSave = null;
         var scene = SceneUtil.GetCurrentSceneName();
         if (scene != "Quit_To_Menu" && !SceneUtil.IsNonGameplayScene(scene)) {
@@ -1640,6 +1665,7 @@ internal partial class UiManager {
     /// Hides the multiplayer connection interface.
     /// </summary>
     private void HideMultiplayerMenu() {
+        _handbook?.Close();
         _updateMenu?.Close();
         _bugReportMenu?.Close();
         _connectGroup.SetActive(false);
@@ -1809,12 +1835,16 @@ internal partial class UiManager {
         _notices?.Tick();
         if (_commands != null && _commands.Tick(_connectGroup.IsActive() || CoopMessageBox.IsOpen ||
             _quickSave is { IsOpen: true } || _coopSave?.SteelPending == true || _updateMenu is { IsOpen: true } ||
-            _bugReportMenu is { IsOpen: true } || _battleReport is { IsOpen: true } ||
+            _bugReportMenu is { IsOpen: true } || _battleReport is { IsOpen: true } || _handbook is { IsOpen: true } ||
             _giftInterface is { IsOpen: true } || _pauseSettings is { IsOpen: true })) return;
-        if (_requestedSteamLobby != null || _returnAfterSave != null) _updateMenu?.Close();
+        if (_requestedSteamLobby != null || _returnAfterSave != null) {
+            _handbook?.Close();
+            _updateMenu?.Close();
+        }
         JoinRequestedRoomWhenReady();
         if (_quickSave != null && (_coopSave?.SteelPending == true || _quickSave.ShowsSteel)) {
             if (!_quickSave.ShowsSteel) {
+                _handbook?.Close();
                 _battleReport?.Close();
                 _updateMenu?.Close();
                 _bugReportMenu?.Close();
@@ -1830,6 +1860,10 @@ internal partial class UiManager {
             _updateMenu?.Close();
             _bugReportMenu?.Close();
             _pauseSettings.Close();
+        }
+        if (_handbook is { IsOpen: true }) {
+            _handbook.Tick(_netClient.IsConnected);
+            return;
         }
         CheckForUpdates();
         if (_updateMenu is { IsOpen: true }) {
@@ -1871,6 +1905,12 @@ internal partial class UiManager {
         // A gamepad moves around this menu the way it moves around the game's own, which needs something selected to
         // move from (see PadNavigation)
         PadNavigation.KeepSelection(UiGameObject!.transform);
+        if ((Input.GetKeyDown(KeyCode.Return) || Input.GetKeyDown(KeyCode.KeypadEnter)) &&
+            EventSystem.current?.currentSelectedGameObject is { } selected &&
+            selected.transform.IsChildOf(_connectInterface.HandbookEntry.transform)) {
+            OpenHandbook(false);
+            return;
+        }
 
         // The back button of a gamepad first stops typing into a text box, then closes what the menu closes with it,
         // and otherwise leaves the menu, as the pause key does
