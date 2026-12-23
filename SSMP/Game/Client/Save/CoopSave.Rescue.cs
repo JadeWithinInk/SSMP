@@ -332,6 +332,8 @@ internal partial class CoopSave {
         /// </summary>
         public Vector2? StandAt { get; set; }
 
+        public Vector2? AngelRelease { get; set; }
+
         /// <summary>
         /// What the player is told as they stand up when the end of a fight or the start of a lava stood them up, or
         /// null when the hits of members did: nobody pulled them up then.
@@ -1675,6 +1677,44 @@ internal partial class CoopSave {
         return effect;
     }
 
+    private (PlayMakerFSM? Control, Vector2? Position) AngelGrab(string scene) {
+        if (!BayEncounters.InAngelRoom(scene)) return default;
+        try {
+            var cutscene = ScenePath.Find("Boss Scene/Grab Cutscene Control", scene);
+            if (cutscene == null) return default;
+            var control = cutscene.GetComponents<PlayMakerFSM>().FirstOrDefault(fsm => fsm.FsmName == "Control");
+            if (control == null || !control.isActiveAndEnabled ||
+                BayEncounters.AngelRescueState(scene, control.ActiveStateName) == null) return default;
+
+            var point = control.FsmVariables.FindFsmVector2("Hero Pos End")?.Value;
+            if (point is { } p && (!float.IsFinite(p.x) || !float.IsFinite(p.y))) point = null;
+            return (control, point);
+        } catch (Exception e) {
+            LogRescueError(e);
+            return default;
+        }
+    }
+
+    private static void ReleaseAngelGrab(HeroController hero, PlayMakerFSM control, PendingRescue rescue) {
+        if (BayEncounters.AngelRescueState(rescue.Scene, control.ActiveStateName) is not { } state) return;
+        if (control.GetStateOrNull(state) is not { IsSequence: false } release) {
+            Logger.Warn($"Cannot run '{state}' for the Blue Angel grab in '{rescue.Scene}'");
+            return;
+        }
+        var damage = release.Actions.Where(action => action.Enabled &&
+            BayEncounters.IsAngelReleaseDamage(action.GetType().Name)).ToArray();
+        try {
+            foreach (var action in damage) action.Enabled = false;
+            control.SetStateAsItRuns(state);
+        } finally {
+            foreach (var action in damage) action.Enabled = true;
+        }
+        typeof(HeroController).GetMethod("SetHeroDeathPrefabOverride", InstanceFlags, null, [typeof(GameObject)], null)
+            ?.Invoke(hero, [null]);
+        Logger.Info($"Blue Angel grab rescue in '{rescue.Scene}': {control.ActiveStateName}, " +
+                    $"release {rescue.AngelRelease}, cocoon {rescue.Position}");
+    }
+
     /// <summary>
     /// Where the cocoon of the player lying here lies: the room, and the place in it.
     ///
@@ -1690,14 +1730,13 @@ internal partial class CoopSave {
     /// shut off from where the player stands up: the one place of the arena of the 15th fight of /2 is outside its
     /// gate, where neither player saw the cocoon nor could reach it (USER 11-29 "第15波的场地死了没有出现茧").
     /// </summary>
-    /// <param name="hero">The hero controller.</param>
-    private static (string Scene, Vector2 Position) WhereTheCocoonLies(HeroController hero) {
-        var scene = hero.gm.GetSceneNameString();
-        var downed = (Vector2) hero.transform.position;
-        var place = (Vector2) WhereToStandUp(hero).Place;
+    private static Vector2 WhereTheCocoonLies(HeroController hero, string scene, Vector2? release) {
+        var (downed, place) = RescueCocoonPlacement.Locations(
+            hero.transform.position, WhereToStandUp(hero).Place, release
+        );
         var cameras = GameCameras.instance;
         if (cameras == null || cameras.mainCamera == null) {
-            return (scene, place);
+            return place;
         }
 
         var proxy = HeroCorpseMarkerProxy.Instance;
@@ -1710,8 +1749,8 @@ internal partial class CoopSave {
         }
 
         CameraInfoCache.UpdateCache();
-        return (scene, RescueCocoonPlacement.Select(downed, place, candidate, CameraInfoCache.HalfWidth,
-            CameraInfoCache.HalfHeight, IsShutOffByArena));
+        return RescueCocoonPlacement.Select(downed, place, candidate, CameraInfoCache.HalfWidth,
+            CameraInfoCache.HalfHeight, IsShutOffByArena);
     }
 
     /// <summary>
@@ -1741,12 +1780,14 @@ internal partial class CoopSave {
 
         // Where the cocoon lies, decided here so that every game points at the same spot. A player knocked out lies
         // where they stand up, on the ground, with no cocoon for the room to send anywhere.
-        var (scene, position) = knockedOut
-            ? (hero.gm.GetSceneNameString(), (Vector2) WhereToStandUp(hero).Place)
-            : WhereTheCocoonLies(hero);
+        var scene = hero.gm.GetSceneNameString();
         if (string.IsNullOrEmpty(scene)) {
             return false;
         }
+        var (cutscene, releasePoint) = knockedOut ? default : AngelGrab(scene);
+        var position = knockedOut
+            ? (Vector2) WhereToStandUp(hero).Place
+            : WhereTheCocoonLies(hero, scene, releasePoint);
 
         // In the chase of a lava nobody can come back for a cocoon: the lava is already over where the player fell.
         // They stand up beside a member on their feet in the chase instead, the way a game made for more than one
@@ -1762,6 +1803,7 @@ internal partial class CoopSave {
             // the room rather than the music of the death
             Music = gameManager == null ? null : gameManager.AudioManager.CurrentMusicCue,
             Key = ++_lastRescueKey,
+            AngelRelease = releasePoint,
             Chase = chase,
             KnockedOut = knockedOut && !chase,
             Lethal = lethal,
@@ -1779,6 +1821,13 @@ internal partial class CoopSave {
             Key = _rescue.Key
         });
         SayTheLocalPlayerIsDown(true);
+        if (cutscene != null) {
+            try {
+                ReleaseAngelGrab(hero, cutscene, _rescue);
+            } catch (Exception e) {
+                LogRescueError(e);
+            }
+        }
 
         var standing = JoinNames(GetStandingMembers().Select(member => member.Username));
         if (chase) {
@@ -2371,6 +2420,8 @@ internal partial class CoopSave {
                 HoldLavaForOwnPutBack(standAt);
             } else if (!rescue.ByGrinder && TryStandAtCocoon(hero, rescue, out var crawled)) {
                 hero.transform.position = new Vector3(crawled.x, crawled.y, hero.transform.position.z);
+            } else if (rescue.AngelRelease is { } released && rescue.Scene == SceneUtil.GetCurrentSceneName()) {
+                hero.transform.position = new Vector3(released.x, released.y, hero.transform.position.z);
             } else if (rescue.ByGrinder) {
                 var safe = playerData.hazardRespawnLocation;
                 Logger.Info(
@@ -3178,6 +3229,9 @@ internal partial class CoopSave {
 
         _rescueTargets[playerId] = new RescueTarget(playerId, waiting.Scene, cocoon, false);
         _observedCocoons.Observe(playerId, waiting.Key);
+        if (BayEncounters.InAngelRoom(waiting.Scene)) {
+            Logger.Info($"Spawned rescue cocoon {waiting.Key} in '{waiting.Scene}' at {cocoon.transform.position}");
+        }
 
         // Their body is in the cocoon now, so it stops standing beside it. Nothing ever took it away before: the
         // death that crosses over is an animation like any other, and the animation of a death simply stops on its

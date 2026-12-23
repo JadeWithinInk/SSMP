@@ -8,6 +8,21 @@ namespace UnityEngine {
 namespace ProtocolCheck {
     internal static class RescueCocoonCheck {
         public static void Run() {
+            var hidden = new Vector2(50, 100);
+            var release = new Vector2(34.31f, 13.5f);
+            var arenaMarker = new Vector2(26.39f, 13.36f);
+            var previousGround = new Vector2(20, 10);
+            var (origin, fallback) = RescueCocoonPlacement.Locations(hidden, previousGround, release);
+            var cocoon = RescueCocoonPlacement.Select(origin, fallback, arenaMarker, 15, 9, (_, _) => false);
+            if (origin != release || cocoon != arenaMarker ||
+                RescueCocoonPlacement.Select(origin, fallback, arenaMarker, 15, 9, (_, _) => true) != release ||
+                RescueCocoonPlacement.Select(origin, fallback, null, 15, 9, (_, _) => false) != release) {
+                throw new Exception($"The hidden grab position displaced the arena cocoon. Got {cocoon}.");
+            }
+            if (RescueCocoonPlacement.Locations(hidden, previousGround, null) != (hidden, previousGround)) {
+                throw new Exception("An ordinary death used the grab release location.");
+            }
+
             var downed = new Vector2(40, 60);
             var standUp = new Vector2(36, 45);
             var nearby = new Vector2(42, 62);
