@@ -56,6 +56,7 @@
 
 ### 回归用例
 
+- 用 `--boss-party` 核对跳蚤庆典的领奖确认。`Aqueduct_05` 和附加场景 `Aqueduct_05_festival` 都有 `Caravan_States/Conditions`。网络包保留主场景名，查找庆典节点时须指定附加场景。三人实测错开与主持人对话和领取苍白油的时间，确认最后一人领完才进入 `Festival Outro Finish`，三端都能结束庆祝。
 - 「联机手册」从联机首页和联机暂停菜单进入。实测时分别用键鼠和手柄切章节、翻页、切设备、返回，再改绑合作键和快存键核对显示。合作键和放弃救援键默认同为 L3，须独立读取。另查重连入口、Steam 邀请、断线和钢魂结算时的焦点。
 - 用 `--cocoon-rebirth` 核对个人破茧目标 5、7、9、11、13、13。初次 `RescueOffer` 的 `PartCount` 固定本次目标，蠕动和命中重发不能改写。实测交换被救者，多人合打到 12/13 后再补最后一下，核对额外回丝和起身的 4 格丝。分别检查换房、主动坐长椅、放弃后醒来和团灭。长椅的 `Start Rest` 和 `Start Rest NoTween` 与醒来的 `Init Resting` 不同。
 - 生质迪亚（`Bay_Cave_10`）用 `--bay-encounters` 和 `--rescue-cocoon` 核对。被抓者的 `Grab Cutscene Control` 进入 `Kill Hero` 时，过场把角色藏在场外，只有 `Release Hero` 会发出 `GRAB HERO END`。双端实测交换被抓者，分别试致死、正常脱身和旁人倒地。核对 `Blue Angel grab rescue` 的落茧位置、救起后再次抓取和 Boss 实际扣血。

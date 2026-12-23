@@ -25,6 +25,7 @@ internal static partial class CoopEventOrderCheck {
     }
 
     internal static void RunBossParty() {
+        CheckFestivalReady();
         CheckTriggerAndIntro();
         foreach (var legacy in new[] { false, true }) {
             CheckBossLoad(legacy, LoadExit.NoFightComplete);
@@ -41,6 +42,35 @@ internal static partial class CoopEventOrderCheck {
             CheckBossLobby(legacy, mixedProgress: true, priorArenaWin: true);
         }
         Console.WriteLine("Boss party passed: trigger roster, deferred login, combat isolation, targeted intro, scene handoff, checkpoint regroup and quick load.");
+    }
+
+    private static void CheckFestivalReady() {
+        const string room = "Aqueduct_05";
+        const string festival = "Aqueduct_05_festival";
+        const string path = "Caravan_States";
+        const string machine = "Conditions";
+        const string host = "Caravan_States/Flea Festival/Flea Game - Juggling/Flea Games Host NPC";
+
+        foreach (var scenes in new[] { new[] { room, festival }, new[] { festival, room } }) {
+            var arrivals = new HashSet<int> { 0 };
+            foreach (var sender in new[] { 2, 2, 1 }) {
+                var scope = SharedStep.ReadyScene(room, path, machine);
+                var target = scenes.FirstOrDefault(scene => scope == null || scene == scope);
+                if (target == festival) {
+                    arrivals.Add(sender);
+                }
+            }
+            if (arrivals.Count != 3) {
+                throw new Exception($"Festival Outro Finish has {arrivals.Count}/3 arrivals with {scenes[0]} loaded first.");
+            }
+        }
+
+        if (SharedStep.ReadyScene(room, host, "Control") != festival ||
+            SharedStep.ReadyScene("Aqueduct_04", path, machine) != null ||
+            SharedStep.ReadyScene(room, path, "Control") != null ||
+            SharedStep.ReadyScene(room, "Other", machine) != null) {
+            throw new Exception("Only the festival host and reward steps in Aqueduct_05 should use the festival scene.");
+        }
     }
 
     private enum LoadExit { Complete, PrepareFailed, HostTimeout, Disconnect, LoadTimeout, NoFightComplete, NoFightPrepareFailed }
