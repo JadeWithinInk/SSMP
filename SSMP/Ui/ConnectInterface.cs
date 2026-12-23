@@ -420,6 +420,9 @@ internal partial class ConnectInterface {
 
     private readonly NativeMenuAction _bugReportButton;
     private readonly NativeMenuAction _updatesButton;
+    private readonly ButtonComponent _handbookButton;
+    internal event Action? HandbookRequested;
+    internal GameObject HandbookEntry => _handbookButton.GameObject;
     internal event Action<bool>? UpdatesRequested;
     internal event Action<VersionConflict>? VersionRejected;
     internal GameObject MenuRoot => _backgroundPanel;
@@ -814,7 +817,7 @@ internal partial class ConnectInterface {
             () => SwitchTab(Tab.Settings));
 
         _usernameInput = CreateUsernameSection();
-        CreateHomeButtons();
+        _handbookButton = CreateHomeButtons();
         CreateRecoveryButtons();
         var currentY = MenuStartY;
         var panelY = currentY + PanelRaise;
@@ -1072,12 +1075,17 @@ internal partial class ConnectInterface {
         );
     }
 
-    private void CreateHomeButtons() {
+    private ButtonComponent CreateHomeButtons() {
         var y = MenuStartY;
         if (SteamManager.IsInitialized) AddHomeButton(SteamTabText, Tab.Steam, ref y);
         AddHomeButton(MatchmakingTabText, Tab.Matchmaking, ref y);
         AddHomeButton(DirectIpTabText, Tab.DirectIp, ref y);
-        AddHomeButton(SettingsTabText, Tab.Settings, ref y);
+        var size = new Vector2(ContentWidth / 2f, 52f);
+        var settings = new ButtonComponent(_homeGroup, new Vector2(InitialX - size.x / 2f, y), size, SettingsTabText, 27);
+        settings.SetOnPress(() => SwitchTab(Tab.Settings));
+        var book = new ButtonComponent(_homeGroup, new Vector2(InitialX + size.x / 2f, y), size, HandbookMenu.Title, 27);
+        book.SetOnPress(() => HandbookRequested?.Invoke());
+        return book;
     }
 
     private void AddHomeButton(string label, Tab tab, ref float y) {
@@ -1616,6 +1624,7 @@ internal partial class ConnectInterface {
         if (active) {
             if (CanOfferLastRoom) SwitchTab(Tab.Home);
             _bugReportButton.SetText(BugReportMenu.ButtonText);
+            _handbookButton.SetText(HandbookMenu.Title);
             ShowMenuFleur();
         }
 

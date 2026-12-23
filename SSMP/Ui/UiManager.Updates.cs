@@ -18,6 +18,10 @@ internal partial class UiManager {
         bool fromTitle = false) {
         if (_updateMenu is { IsOpen: true } || _bugReportMenu is { IsOpen: true } ||
             _giftInterface is { IsOpen: true } || _coopSave?.SteelPending == true) return;
+        if (_handbook is { IsOpen: true }) {
+            if (conflict == null) return;
+            _handbook.Close();
+        }
         var source = fromTitle ? UM.mainMenuScreen.gameObject :
             _pauseSettings is { IsOpen: true } ? _pauseSettings.Root : _connectInterface.MenuRoot;
         if (!source.activeInHierarchy) return;
