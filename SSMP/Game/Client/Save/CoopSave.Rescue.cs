@@ -86,12 +86,6 @@ internal partial class CoopSave {
     private const float LeaveKeyDeadTime = 0.5f;
 
     /// <summary>
-    /// The names of the members whose hits could still pull the local player back up, remembered so that the line
-    /// shown during a wait can name them even on a frame when the rest of the two-player save update does not run.
-    /// </summary>
-    private List<string> _rescuerNames = [];
-
-    /// <summary>
     /// The source of the short invulnerability of a player who was just pulled back up, so that the hit that killed
     /// them cannot land again in the same instant on a third of the health. While it lasts, what the room hurts with
     /// takes no health either (see <see cref="TryRevive"/>), and neither frost nor salt builds up
@@ -1368,9 +1362,6 @@ internal partial class CoopSave {
             LogRescueError(e);
         }
 
-        // The death is shown over the player the way the game shows it - it belongs to the game and it is worth
-        // seeing - and the screen is given back as soon as it is over, so that the rest of the wait is spent looking at
-        // the room, the cocoon and the line that explains what is happening rather than at nothing at all.
         MonoBehaviourUtil.Instance.StartCoroutine(BringScreenBackAfterDeath(lying));
 
         // A wait has no time limit: it lasts until the player is pulled up, everyone is down, or the player gives up
@@ -1388,11 +1379,6 @@ internal partial class CoopSave {
 
         while (_rescue is { Outcome: RescueOutcome.Waiting } waiting) {
             waiting.HeldFrame = Time.frameCount;
-
-            // The line lives here with the way out, for the same reason: this is the one thing that is certainly still
-            // running while the player lies there. It used to live next door, behind those early returns, so a player
-            // could be left staring at a cocoon with nothing on screen telling them anything.
-            ShowTheWayOutOfTheWait(waiting);
 
             // Every press of the pad button is written down as it happens, whatever comes of it. A wait that ended
             // with no line in it could not be told apart from a player who never pressed anything, and a player who
@@ -1970,7 +1956,6 @@ internal partial class CoopSave {
         _rescue = null;
         RemoveOwnCocoon();
         SayTheLocalPlayerIsDown(false);
-        _uiManager.CoopPrompt.Hide();
 
         if (announce && key != 0 && GetCheckedMembers().Count > 0) {
             SendToMembers(new CoopSaveUpdate {
@@ -2225,77 +2210,12 @@ internal partial class CoopSave {
     }
 
     /// <summary>
-    /// Puts the line on screen that says what the wait is and how to leave it.
-    /// </summary>
-    /// <param name="rescue">The death being waited on.</param>
-    private void ShowTheWayOutOfTheWait(PendingRescue rescue) {
-        // Whoever is hitting the cocoon, or else whoever could
-        var hitters = new List<string>();
-        foreach (var hitter in rescue.HitsBy.Keys) {
-            if (_playerData.TryGetValue(hitter, out var member)) {
-                hitters.Add(member.Username);
-            }
-        }
-
-        var names = rescue.Hits > 0 && hitters.Count > 0 ? hitters : _rescuerNames;
-        var one = names.Count <= 1;
-        var name = names.Count == 0 ? Lang.Pick("your teammate", "队友") : JoinNames(names);
-
-        if (rescue.SteelTeam != null) {
-            _uiManager.CoopPrompt.Show(rescue.Chase
-                ? Lang.Pick($"Waiting to stand up beside {name}.", $"等待在 {name} 身边站起来。")
-                : Lang.Pick($"Waiting for {name} to break your cocoon ({rescue.Hits}/{RescueHits}).",
-                    $"等待 {name} 打破你的茧（{rescue.Hits}/{RescueHits}）。"));
-            return;
-        }
-
-        if (rescue.Chase) {
-            // Beside whichever of them stands this player up first
-            var beside = one ? name : Lang.Pick("a teammate", "队友");
-            _uiManager.CoopPrompt.Show(Lang.Pick(
-                $"You will stand up beside {beside} in a moment. Press {LeaveKeyName} to go to your bench instead",
-                $"马上会在 {beside} 身边站起来。按 {LeaveKeyName} 直接回长椅"
-            ));
-
-            return;
-        }
-
-        // Knocked out in a spar: pulled up rather than broken out, and giving up plays the game's own knock-out, as a
-        // spar is lost, rather than taking them to their bench
-        if (rescue.KnockedOut) {
-            _uiManager.CoopPrompt.Show(Lang.Pick(
-                $"Waiting for {name} to pull you up. Press {LeaveKeyName} to give up instead",
-                $"等 {name} 来把你拉起来。按 {LeaveKeyName} 直接认输"
-            ));
-
-            return;
-        }
-
-        _uiManager.CoopPrompt.Show(
-            rescue.Hits > 0
-                ? Lang.Pick(
-                    $"{name} {(one ? "is" : "are")} breaking you out ({rescue.Hits}/{RescueHits}). " +
-                    $"Press {LeaveKeyName} to go to your bench instead",
-                    $"{name} 正在打你的茧（{rescue.Hits}/{RescueHits}）。" +
-                    $"按 {LeaveKeyName} 直接回长椅"
-                )
-                : Lang.Pick(
-                    $"Waiting for {name} to break you out. " +
-                    $"Press {LeaveKeyName} to go to your bench instead",
-                    $"等 {name} 来打破你的茧。" +
-                    $"按 {LeaveKeyName} 直接回长椅"
-                )
-        );
-    }
-
-    /// <summary>
     /// Gives the player their screen back after the death darkened it.
     ///
     /// A death ends with the whole screen black and the heads-up display slid away, and it stays that way on purpose:
     /// the game leaves it black across the load of the room the bench is in and only fades back in once the player is
     /// standing there. A player lying down never gets that far, so nobody ever fades anything back in - which is the
-    /// black screen the waiting player was left staring at, unable to see the world, their own cocoon, or the line
-    /// telling them what is happening.
+    /// black screen that kept the waiting player from seeing the room and their cocoon.
     /// </summary>
     private static void RestoreScreen() {
         // From whatever the screen is now rather than from black. A fade always starts by putting its first colour
@@ -2865,9 +2785,7 @@ internal partial class CoopSave {
     }
 
     /// <summary>
-    /// Keeps a wait for a rescue and the cocoons of other members in step with the game each frame: the line that tells
-    /// the waiting player what is happening, the key that gives up on it, and the cocoons that stop being shown once
-    /// their members are no longer waiting.
+    /// Keeps the rescue wait and the cocoons of other members in step with the game.
     /// </summary>
     /// <param name="hero">The hero controller.</param>
     private void UpdateRescue(HeroController hero) {
@@ -2895,7 +2813,6 @@ internal partial class CoopSave {
                         _waitingMembers.TryGetValue(member.Id, out var waiting) && waiting.Lethal)) {
                         rescue.Outcome = RescueOutcome.Ended;
                     }
-                    _rescuerNames = standing.ConvertAll(member => member.Username);
                     return;
                 }
                 if (standing.Count == 0) {
@@ -2906,13 +2823,7 @@ internal partial class CoopSave {
                         rescue.EveryoneDown = true;
                         TellNobodyIsComing(rescue.Lethal);
                     }
-
-                    return;
                 }
-
-                // Only remembered here. Showing the line and reading the key that gives up on the wait both happen in
-                // the wait itself, which is the one thing that keeps running while the player lies there
-                _rescuerNames = standing.ConvertAll(member => member.Username);
 
                 return;
             }
@@ -3002,19 +2913,9 @@ internal partial class CoopSave {
         // the news of both can arrive together, before this player is back on their feet.
         var localDown = HeroController.instance is { } hero && _rescue is not { Outcome: RescueOutcome.Rescued } &&
                         (PlayerTargetRegistry.IsPlayerDown(hero.gameObject) || hero.cState.dead);
-        if (localDown) {
-            if (everyoneDown) {
-                if (_rescue?.SteelTeam == null) TellNobodyIsComing(_rescue?.Lethal == true);
-
-                return;
-            }
-
-            // Another member is still on their feet, who can pull up everyone who is down
-            var standing = JoinNames(GetStandingMembers().Select(member => member.Username));
-            Notify(Lang.Pick(
-                $"{player.Username} went down as well. {standing} can still pull up everyone who is down.",
-                $"{player.Username} 也倒下了。{standing} 还能把倒下的人都救起来。"
-            ));
+        if (localDown && everyoneDown) {
+            if (_rescue?.SteelTeam == null) TellNobodyIsComing(_rescue?.Lethal == true);
+            return;
         }
 
         if (chase) {
@@ -3023,41 +2924,11 @@ internal partial class CoopSave {
             return;
         }
 
-        if (!localDown && knockedOut) {
-            Notify(
-                SceneUtil.GetCurrentSceneName() == update.Scene
-                    ? Lang.Pick(
-                        $"{player.Username} was knocked out. Go up to them and press up to pull them up.",
-                        $"{player.Username} 被打倒了。走到人旁边按上就能把人拉起来。"
-                    )
-                    : Lang.Pick(
-                        $"{player.Username} was knocked out. They lie where they fell: go up to them and press up " +
-                        "to pull them up.",
-                        $"{player.Username} 被打倒了，人就躺在倒下的地方，走过去按上就能把人拉起来。"
-                    )
-            );
-        } else if (!localDown) {
-            Notify(
-                SceneUtil.GetCurrentSceneName() == update.Scene
-                    ? Lang.Pick(
-                        $"{player.Username} died. Hit their cocoon {RescueHits} times to break them out.",
-                        $"{player.Username} 死了。攻击他们的茧 {RescueHits} 次就能把人救出来。"
-                    )
-                    : Lang.Pick(
-                        $"{player.Username} died. Their cocoon is where they fell, and {RescueHits} hits break them out.",
-                        $"{player.Username} 死了。茧就在他们倒下的地方，打 {RescueHits} 次能把人救出来。"
-                    )
-            );
-        }
-
         ShowMemberCocoon(player.Id);
     }
 
     /// <summary>
-    /// A member hit a cocoon. On the cocoon of the local player, the player who is waiting sees how far it got, and is
-    /// put back on their feet once the hits of everyone together reach the count. On the cocoon of another member the
-    /// hits are counted here as well, so that this game knows when that member is being pulled up: from then on they
-    /// count as standing, as they do in the game whose hit pulled them up.
+    /// Counts hits from all rescuers and treats a member as standing once their cocoon breaks.
     /// </summary>
     /// <param name="player">The player the update came from.</param>
     /// <param name="update">The update.</param>
@@ -3709,7 +3580,7 @@ internal partial class CoopSave {
     private void OnRescueSceneChanged() {
         _teamWiped = false;
         ResetRebirths();
-        ResetRescueView();
+        StopRescueWatch();
         try {
             foreach (var target in _rescueTargets.Values.ToList()) {
                 if (SceneUtil.GetCurrentSceneName() != target.Scene) {
@@ -3731,7 +3602,7 @@ internal partial class CoopSave {
     private void ResetRescue() {
         _teamWiped = false;
         ResetRebirths();
-        ResetRescueView();
+        StopRescueWatch();
         if (_rescue is { Outcome: RescueOutcome.Waiting } rescue) {
             rescue.Outcome = RescueOutcome.Ended;
         }
@@ -3746,7 +3617,6 @@ internal partial class CoopSave {
         _waitingMembers.Clear();
         _rescueUpdateKeys.Clear();
         _membersBeingPulledUp.Clear();
-        _uiManager.CoopPrompt.Hide();
         BodiesKeptHidden.Clear();
         BodiesLyingKnockedOut.Clear();
     }

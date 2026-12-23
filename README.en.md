@@ -36,7 +36,7 @@ Everyone shares their location by default, even without a compass equipped. Exis
 
 Hosts can open **Pause → Options → Room settings** during a game or **Settings → Room rules** in the multiplayer lobby. The menu covers enemy health scaling, location sharing, overhead names, teammates' cloaks and hats, and co-op actions. Changes are saved on the host's machine and sent to the players in the room. Guests can view the room rules.
 
-While waiting in a rescue cocoon, press Jump to watch a surviving teammate in the same room. Use Left or Right to switch, then Jump to return. Only the camera moves. Rescuers see off-screen directions and the team's hit count above each cocoon.
+While waiting in a rescue cocoon, press Jump to watch a surviving teammate in the same room. Use Left or Right to switch, then Jump to return. Only the camera moves. Teammates can track rescue progress in the teammate HUD.
 
 In **Pause → Options → Personal settings**, choose when to see teammate health and silk. The default is in combat. You can also choose always, low health only, or off. Distant teammates are dimmed, stale readings are marked unknown and rescue progress replaces vitals while a teammate is in a cocoon.
 

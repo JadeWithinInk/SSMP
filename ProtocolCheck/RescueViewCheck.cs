@@ -2,7 +2,6 @@ extern alias production;
 
 using System.Numerics;
 using production::SSMP.Game.Client.Save;
-using production::SSMP.Ui;
 
 namespace ProtocolCheck;
 
@@ -50,32 +49,7 @@ internal static class RescueViewCheck {
         watch.Update([8], true, true, 0);
         Require(watch.Target == null, "Reading another save carried the watch target over.");
 
-        var layout = new RescueGuideLayout();
-        foreach (var frame in new Vector2[] { new(1280f, 720f), new(1920f, 1080f), new(2560f, 1080f) }) {
-            foreach (var point in new Vector2[] { new(3000, 0), new(-3000, 0), new(0, -3000), new(0, 3000),
-                         new(-3000, 1800), new(3000, -1800), new(0, 0), new(605, 350) }) {
-                layout.Clear();
-                var outside = point.Length() > 1000;
-                List<Vector2> labels = [];
-                for (var i = 0; i < 3; i++) {
-                    Require(layout.TryPlace(frame, point, outside, out var label, out var needle),
-                        $"Guide {i} lost near {point} on {frame}.");
-                    Require(Math.Abs(label.X) + RescueGuideLayout.LabelWidth / 2 <= frame.X / 2 &&
-                            Math.Abs(label.Y) + 19 <= frame.Y / 2, "Guide went beyond the edge.");
-                    Require(!outside || Vector2.Dot(needle, point) > 0, "Needle points away from the cocoon.");
-                    foreach (var other in labels) {
-                        Require(Math.Abs(label.Y - other.Y) >= 38 ||
-                                Math.Abs(label.X - other.X) >= RescueGuideLayout.LabelWidth,
-                            "Simultaneous rescues hid each other's progress.");
-                    }
-                    labels.Add(label);
-                }
-            }
-        }
-        Require(!layout.TryPlace(Vector2.Zero, Vector2.One, true, out _, out _) &&
-                !layout.TryPlace(new Vector2(1920, 1080), new Vector2(float.NaN, 0), false, out _, out _),
-            "An invalid target or canvas produced a guide.");
-        Console.WriteLine("Rescue view passed: opt-in, switch, loss, reset, vignette tracking and return, simultaneous cocoon guides.");
+        Console.WriteLine("Rescue view passed: opt-in, switch, loss, reset, vignette tracking and return.");
     }
 
     private static void Require(bool ok, string reason) {

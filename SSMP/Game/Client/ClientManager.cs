@@ -1154,8 +1154,7 @@ internal class ClientManager {
 
     private void UpdateTeammateNeedle() {
         var player = _uiManager.NeedleSelection.Target;
-        if (player != null && !_coopSave.ShowsRescueGuide(player.Id) &&
-            _mapManager.TryGetNeedleTarget(player, out var kind, out var target)) {
+        if (player != null && _mapManager.TryGetNeedleTarget(player, out var kind, out var target)) {
             _needleHud.Show(player.Username, kind, target);
         } else {
             _needleHud.Hide();
