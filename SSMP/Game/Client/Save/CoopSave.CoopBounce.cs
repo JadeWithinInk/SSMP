@@ -80,7 +80,7 @@ internal partial class CoopSave {
                 return;
             }
             foreach (var (id, player) in partners) {
-                if (!TryBracePoint(hero, player, true, out var point, out var size)) continue;
+                if (!TryBracePoint(hero, player, out var point, out var size)) continue;
                 var offset = point - origin;
                 if (!_braceContact.Touches(Physics2D.defaultPhysicsScene, id, _vitals[id].BraceToken,
                         attack.gameObject, origin, point, size, now) ||
@@ -137,25 +137,15 @@ internal partial class CoopSave {
         hero.rb2d.linearVelocity = speed;
     }
 
-    private bool TryBracePoint(HeroController hero, GameObject player, bool hit, out Vector2 point, out Vector2 size) {
+    private bool TryBracePoint(HeroController hero, GameObject player, out Vector2 point, out Vector2 size) {
         point = size = default;
         if (!player.TryGetComponent<BoxCollider2D>(out var body) || !body.enabled) return false;
         var bounds = body.bounds;
         var origin = (Vector2) hero.transform.position;
-        if ((hit || !hero.cState.onGround) && origin.y <= bounds.center.y) return false;
+        if (origin.y <= bounds.center.y) return false;
         point = (Vector2) bounds.center + Vector2.up * (bounds.extents.y * .5f);
         size = new Vector2(bounds.size.x, bounds.extents.y);
         return (point - origin).sqrMagnitude <= CoopTarget.Reach * CoopTarget.Reach && ClearPairLine(hero, point);
-    }
-
-    private ushort? FindBraceHint(HeroController hero) {
-        var choice = new BraceTarget();
-        foreach (var (id, player) in _bouncePartners) {
-            if (!TryBracePoint(hero, player, false, out var point, out _)) continue;
-            var delta = point - (Vector2) hero.transform.position;
-            choice.Consider(id, delta.x, delta.y, hero.cState.facingRight);
-        }
-        return choice.Id;
     }
 
     private void ShowBrace(GameObject player, bool air) {

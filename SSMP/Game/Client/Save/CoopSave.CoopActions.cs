@@ -12,7 +12,6 @@ namespace SSMP.Game.Client.Save;
 
 internal partial class CoopSave {
     internal Func<ServerSettings> ActionSettings { private get; set; } = null!;
-    private readonly CoopActionHud _actionHud = new();
     private readonly Dictionary<ushort, GameObject> _bouncePartners = [];
     private ulong _actionCheck;
     private uint _actionRoom;
@@ -22,7 +21,6 @@ internal partial class CoopSave {
     private bool Bracing => _stance != BraceStance.None;
     private bool _actionError;
     private float _safeSince;
-    private float _nearHintUntil;
 
     private bool InActionSession => _netClient.IsConnected && _sessionSlot > 0 && _checkKey != 0 &&
         _checkedMembers.Count != 0 && !_netClient.UpdateManager.RestoringQuickWorld &&
@@ -92,18 +90,15 @@ internal partial class CoopSave {
         ClearSilkCombos();
         _carryReady = false;
         _grabbableAfter = 0f;
-        _blockedUntil = 0f;
         InvalidateAid(endSession);
         _actionCheck = 0;
         _safeSince = 0f;
-        if (_nearHintUntil > 0f) _nearHintUntil = -1f;
         _aidToken = "";
         _braceInput = default;
         SetBracing(BraceStance.None);
         _bouncePartners.Clear();
         ClearCoopBounce();
         NeedolinDuet.Clear();
-        _actionHud.Hide();
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]
@@ -200,15 +195,6 @@ internal partial class CoopSave {
                     _modSettings.Save();
                 }
             }
-
-            if (!playing || HudGlobalHide.IsHidden || (!bounce && !heal && !tether && !carry && !silk)) {
-                _actionHud.Hide();
-                return;
-            }
-            if (!Bracing && silk && ShowCrossSilkPrompt(hero, now)) return;
-            if (!Bracing && tether && ShowTetherPrompt(hero)) return;
-            if (!Bracing && carry && ShowCarryPrompt(hero, held)) return;
-            ShowActionPrompt(hero, held, bounce, heal, _canOfferTether, silk);
         } catch (Exception error) {
             ResetCoopActions();
             if (_actionError) return;
@@ -221,53 +207,5 @@ internal partial class CoopSave {
         var pad = action.GetControllerButtonBinding();
         return InputHandler._controllerPressed && pad != InControl.InputControlType.None
             ? ButtonName(pad) : action.GetKeyOrMouseBinding().ToString();
-    }
-
-    private void ShowActionPrompt(HeroController hero, bool held, bool bounce, bool heal, bool tether, bool silk) {
-        if (Bracing) {
-            _actionHud.Show(hero.gameObject, Lang.Pick("Ready to boost", "可借力"));
-            return;
-        }
-        if (heal && _sentAid == null && _aidCast is not { Payment.Cancelled: true } && (held || _aidCast != null) &&
-            (_aidCast?.Target ?? FindAidTarget(hero)) is { } id && ActionPeer(id, out var target) && InputHandler.Instance != null) {
-            var data = PlayerData.instance;
-            var hint = _aidCast != null ? Lang.Pick("Binding…", "援助中…") :
-                data.disableSilkAbilities || data.IsAnyCursed || hero.cState.isMaggoted ? Lang.Pick("Cannot bind", "暂时无法援助") :
-                data.silk < SilkSpool.BindCost ? Lang.Pick("Not enough silk", "灵丝不足") :
-                ActionKey(InputHandler.Instance.inputActions.Cast) + Lang.Pick("  Heal", "  援助回血");
-            _actionHud.Show(target, hint);
-            return;
-        }
-        if (bounce && _bouncePartners.Count != 0 && _coopBounce.Ready(Time.time)) {
-            if (FindBraceHint(hero) is { } partner) {
-                _actionHud.Show(_bouncePartners[partner], Lang.Pick("Downstrike to bounce", "下劈借力"));
-                return;
-            }
-        }
-        if (!held && _nearHintUntil == 0f && _modSettings.CoopActionsHintShown &&
-            !EncounterDps.Active && Time.time >= _vitalsCombatUntil && CoopInput(hero)) {
-            foreach (var member in _checkedMembers) {
-                if (ActionPeer(member, out var nearby) &&
-                    ((Vector2) (nearby.transform.position - hero.transform.position)).sqrMagnitude <= 16f) {
-                    _nearHintUntil = Time.time + 3f;
-                    break;
-                }
-            }
-        }
-        if (!held && Time.time < _nearHintUntil && !EncounterDps.Active &&
-            Time.time >= _vitalsCombatUntil && CoopInput(hero)) {
-            var key = ActionKey(_modSettings.Keybinds.CoopAction);
-            _actionHud.Show(hero.gameObject, Lang.Pick($"Hold {key} to cooperate", $"按住 {key} 配合队友"));
-            return;
-        }
-        if (held && (bounce || tether || silk) && hero.cState.onGround) {
-            var hint = bounce ? Lang.Pick("↓  Brace", "↓  提供借力") : "";
-            if (tether) hint += Lang.Pick("    ↑  Pull teammate", "    ↑  飞针拉人");
-            if (silk && InputHandler.Instance is { } input) hint += "    " + ActionKey(input.inputActions.Attack) +
-                Lang.Pick("  Link silk", "  交叉丝线");
-            _actionHud.Show(hero.gameObject, hint.TrimStart());
-            return;
-        }
-        _actionHud.Hide();
     }
 }

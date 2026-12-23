@@ -1,8 +1,6 @@
 using System;
 using System.Collections.Generic;
 using GlobalEnums;
-using SSMP.Ui;
-using SSMP.Util;
 using UnityEngine;
 using Logger = SSMP.Logging.Logger;
 
@@ -17,7 +15,6 @@ internal partial class CoopSave {
     private readonly List<Collider2D> _silkEnemies = [];
     private readonly Dictionary<ushort, CrossSilkView> _seenSilk = [];
     private readonly List<ushort> _endedSilk = [];
-    private float _silkHintUntil;
     private bool _answeringSilk;
 
     private void StopCrossSilk(string reason) {
@@ -96,7 +93,6 @@ internal partial class CoopSave {
         if (web) _silkThread.Hide();
         else DrawOwnSilk(hero, partner, id, _cross.Joined);
         if (!_cross.Joined) return true;
-        if (!joined) _silkHintUntil = now + 1.2f;
         var a = SilkHand(hero.gameObject);
         var b = SilkHand(partner);
         var delta = (Vector2) (b - a);
@@ -136,15 +132,6 @@ internal partial class CoopSave {
         var other = SilkOrigin(partner);
         if (_answeringSilk) _silkThread.Draw(other, local, peer, joined);
         else _silkThread.Draw(local, other, peer, joined);
-    }
-
-    private bool ShowCrossSilkPrompt(HeroController hero, float now) {
-        if (_cross.Peer == null) return false;
-        var key = ActionKey(_modSettings.Keybinds.CoopAction);
-        if (!_cross.Joined || now < _silkHintUntil)
-            _actionHud.Show(hero.gameObject, Lang.Pick($"{key}  Cut silk", $"{key}  断开丝线"));
-        else _actionHud.Hide();
-        return true;
     }
 
     private void ClearSeenSilk() {

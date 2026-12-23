@@ -16,19 +16,15 @@ internal partial class CoopSave {
     private readonly List<RaycastHit2D> _pairBarriers = [];
     private HeroController? _carryHero;
     private (ushort Id, float At)? _carryTap;
-    private GameObject? _carryHint;
     private float _grabbableAfter;
     private bool _carryReady;
     private int _carryHealth;
-    private float _carryHintUntil;
-    private ushort? _lastCarryHint;
     private (ushort Peer, string Reply)? _declinedDart;
 
     private void ReleaseCarry() => EndCarry(false);
 
     private void EndCarry(bool lower, int launch = 0) {
         _carryTap = null;
-        _carryHint = null;
         var active = _carryHero != null || _carry.Peer != null;
         if (_carryHero != null) {
             _carryHero.OnTakenDamage -= ReleaseCarry;
@@ -53,7 +49,6 @@ internal partial class CoopSave {
         }
         _carry.Clear();
         _vitalsNext = _vitalsRefresh = 0f;
-        _carryHintUntil = 0f;
     }
 
     private bool CarryPeer(HeroController hero, ushort id, float now, out GameObject body, out CarrySignal signal) {
@@ -150,8 +145,6 @@ internal partial class CoopSave {
         hero.ResetInputQueues();
         hero.AddInputBlocker(_carry);
         _lastRideAt = now;
-        _carryHintUntil = now + 2f;
-        _carryHint = carrier;
         if (fromPull) _carryView.CatchFromTether(carrier, hero.gameObject);
         else _carryView.Show(carrier, hero.gameObject);
     }
@@ -217,7 +210,6 @@ internal partial class CoopSave {
     }
 
     private void TickCarry(HeroController hero, bool enabled, float now) {
-        _carryHint = null;
         if (_carry.Throwing) {
             if (!enabled || _carryHero != hero || _carry.Peer is not { } thrown ||
                 !ActionPeer(thrown, out _) || !_vitals.TryGetValue(thrown, out var status)) {
@@ -247,7 +239,6 @@ internal partial class CoopSave {
             _vitalsNext = _vitalsRefresh = 0f;
         }
         if (!safe || _carry.Peer == null && !ready) {
-            _lastCarryHint = null;
             ReleaseCarry();
             return;
         }
@@ -274,15 +265,9 @@ internal partial class CoopSave {
             return;
         }
         if (controls.Down.IsPressed || controls.Up.IsPressed || controls.Cast.IsPressed || controls.Attack.IsPressed ||
-            _releaseTetherKey || nearby.Id is not { } target || !ActionPeer(target, out var figure)) {
+            _releaseTetherKey || nearby.Id is not { } target || !ActionPeer(target, out _)) {
             _carryTap = null;
-            _lastCarryHint = null;
             return;
-        }
-        _carryHint = figure;
-        if (_lastCarryHint != target) {
-            _lastCarryHint = target;
-            _carryHintUntil = now + 2f;
         }
         if (CoopPressed()) _carryTap = (target, now);
         if (_carryTap is not { } tap) return;
@@ -303,7 +288,6 @@ internal partial class CoopSave {
             return;
         }
         if (AwaitingCatch(peer, now) && ActionPeer(peer, out var anchor)) {
-            _carryHint = anchor;
             _carryView.Show(anchor, hero.gameObject);
             return;
         }
@@ -327,10 +311,7 @@ internal partial class CoopSave {
             return;
         }
         if (previous != CarryMode.Riding && CoopPressed()) _carry.Throw(hero.cState.facingRight, now);
-        if (_carry.Mode != previous) {
-            _vitalsNext = _vitalsRefresh = 0f;
-            _carryHintUntil = now + 2f;
-        }
+        if (_carry.Mode != previous) _vitalsNext = _vitalsRefresh = 0f;
         if (_carry.Throwing) {
             _carry.PowerThrow(peer, signal, SpendThrowSilk);
             _carryView.Launch(_carry.Signal.Direction);
@@ -342,22 +323,5 @@ internal partial class CoopSave {
             _lastRideAt = now;
             _carryView.Show(partner, hero.gameObject);
         }
-        _carryHint = partner;
-    }
-
-    private bool ShowCarryPrompt(HeroController hero, bool held) {
-        if (_carry.Throwing || _carry.Mode == CarryMode.Grab || _carry.Linked && Time.unscaledTime >= _carryHintUntil) {
-            _actionHud.Hide();
-            return true;
-        }
-        if (_carryHint == null || !_carry.Linked && (held || Time.unscaledTime >= _carryHintUntil)) return false;
-        var key = ActionKey(_modSettings.Keybinds.CoopAction);
-        var text = _carry.Mode switch {
-            CarryMode.Carrying => Lang.Pick($"{key}  Throw", $"{key}  扔出去"),
-            CarryMode.Riding => Lang.Pick($"Jump or {key} to break free", $"跳跃或 {key} 挣脱"),
-            _ => Lang.Pick($"Tap {key} to grab", $"轻按 {key} 抓走队友")
-        };
-        _actionHud.Show(_carry.Linked ? hero.gameObject : _carryHint, text);
-        return true;
     }
 }
