@@ -4,6 +4,9 @@ using UnityEngine;
 namespace SSMP.Game.Client.Save;
 
 internal static class RescueCocoonPlacement {
+    internal static (Vector2 Origin, Vector2 StandUp) Locations(Vector2 downed, Vector2 standUp, Vector2? release) =>
+        release is { } point ? (point, point) : (downed, standUp);
+
     internal static Vector2 Select(Vector2 downed, Vector2 standUp, Vector2? candidate, float halfWidth,
         float halfHeight, Func<Vector2, Vector2, bool> isShutOffByArena) {
         if (candidate is not { } marker || halfWidth is not (> 0f and < float.PositiveInfinity) ||

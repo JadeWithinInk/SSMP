@@ -8,6 +8,30 @@ using HulkVictory = production::SSMP.Game.Client.BayEncounters.HulkVictory;
 namespace ProtocolCheck;
 
 internal static class BayEncounterCheck {
+    private static void CheckAngelGrab() {
+        const string scene = "Bay_Cave_10";
+        string? Rescue(string localState, string room = scene) =>
+            BayEncounters.AngelRescueState(room, localState);
+
+        if (Rescue("Kill Hero") != "Release Hero") {
+            throw new Exception("The lethal grab left Blue Angel in Grab Wait without GRAB HERO END.");
+        }
+        if (Rescue("Idle") != null || Rescue("Damage Cutscene") != null || Rescue("Release Hero") != null ||
+            Rescue("Kill Hero", "Bay_Cave_11") != null) {
+            throw new Exception("A bystander, a normal release or another room ended the grab.");
+        }
+        if (Rescue("Kill Hero", "bay_cave_10") != "Release Hero") {
+            throw new Exception("A subsequent lethal grab did not release the player.");
+        }
+        string[] keep = ["SetPosition2D", "SendEventByName", "CameraStopFreeze", "HeroControllerMethods",
+            "CallMethodProper", "SetMeshRenderer", "SetPlayerDataBool", "SetSpriteRenderer", "ScreenFader"];
+        if (keep.Any(BayEncounters.IsAngelReleaseDamage) ||
+            !BayEncounters.IsAngelReleaseDamage("DamageHeroDirectlyV3") ||
+            !BayEncounters.IsAngelReleaseDamage("DamageHeroDirectlyV2")) {
+            throw new Exception("The rescue must keep the release event and skip the second hit.");
+        }
+    }
+
     private static void CheckHulkDeath() {
         const string path = "Battle Scene/Wave Final/Bay Pirate Hulk Kelp Variant";
         HulkVictory Decide(string scene = "Bay_Cave_11", string actor = path, string machine = "Control",
@@ -40,6 +64,7 @@ internal static class BayEncounterCheck {
     }
 
     public static void Run() {
+        CheckAngelGrab();
         CheckHulkDeath();
         const string Smeebug = "Bay Smeebug Scene/Alive/Bay Smeebug";
         var departure = SharedStep.All.SingleOrDefault(step =>

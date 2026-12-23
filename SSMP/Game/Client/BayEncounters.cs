@@ -30,11 +30,18 @@ internal static class BayEncounters {
         !name.StartsWith("Bay Pirate Hulk Kelp Variant", StringComparison.Ordinal);
 
     internal static bool InTavern(string scene) => Is(scene, "bay_island_tavern");
-    internal static bool IsAngelRoom(string scene, string path) => path == "Boss Scene" && Is(scene, "bay_cave_10");
+    internal static bool InAngelRoom(string scene) => Is(scene, "bay_cave_10");
+    internal static bool IsAngelRoom(string scene, string path) => path == "Boss Scene" && InAngelRoom(scene);
+    internal static string? AngelRescueState(string scene, string localCutscene) =>
+        InAngelRoom(scene) && localCutscene == "Kill Hero" ? "Release Hero" : null;
+
+    internal static bool IsAngelReleaseDamage(string action) =>
+        action.StartsWith("DamageHeroDirectly", StringComparison.Ordinal);
+
     internal static bool MayJoinIntro(string state) => state is "Unencountered" or "Encountered";
 
     internal static (string, string)[] Starts(string scene, string actor) => actor switch {
-        "Blue Angel" when Is(scene, "bay_cave_10") => Angel,
+        "Blue Angel" when InAngelRoom(scene) => Angel,
         "Head" when Is(scene, "bay_island_basement_boss") => Whale,
         "Bay Gull Huge" when Is(scene, "bay_island_pillars") => Gull,
         "Bay Gull Huge" when InTavern(scene) => Tavern,
