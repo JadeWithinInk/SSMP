@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using SSMP.Networking.Client;
 using SSMP.Networking.Packet.Data;
 using SSMP.Util;
 using UnityEngine;
@@ -53,6 +54,8 @@ internal partial class CoopSave {
     private string? _quickSavedScene;
     private ulong _quickLastRound;
     private ulong _quickLastCatalog;
+    private string? _feedbackSession;
+    private string? _lastFeedbackSession;
     private int _quickCatalogSlot = -1;
     private bool _quickSendCatalog = true;
     private QuickSaveLocation? _quickCurrent;
@@ -67,6 +70,11 @@ internal partial class CoopSave {
     internal Func<Action?>? HoldBossLobbyForLoad { get; set; }
     internal Func<string, bool>? HasPendingBossFight { get; set; }
     internal bool QuickIsHost => IsHosting?.Invoke() == true;
+    internal string? FeedbackSession => _netClient.ConnectionStatus switch {
+        ClientConnectionStatus.Connected => _feedbackSession,
+        ClientConnectionStatus.NotConnected => _lastFeedbackSession,
+        _ => null
+    };
     internal bool QuickBusy => _quick != null;
     internal string QuickRequester { get; private set; } = "";
     internal event Action<string>? QuickNotice;
@@ -113,6 +121,7 @@ internal partial class CoopSave {
         var packet = QuickPacket(QuickAction.Catalog, CoopTargets.Everyone, NextQuickId(_quickLastCatalog));
         _quickLastCatalog = packet.Key;
         packet.Sequence = _catalogGeneration;
+        packet.ObjectPath = _feedbackSession ??= Guid.NewGuid().ToString("N");
         packet.Names = [_quickCurrent?.Scene ?? "", _quickCurrent?.UtcTicks ?? ""];
         Send(packet);
     }
@@ -242,6 +251,9 @@ internal partial class CoopSave {
         if (action == QuickAction.Catalog && !QuickIsHost && packet.Names.Count == 2 && packet.Key > _quickLastCatalog) {
             _quickHostKey = sender.SaveKey;
             _quickLastCatalog = packet.Key;
+            _feedbackSession = packet.ObjectPath is { Length: 32 } &&
+                Guid.TryParseExact(packet.ObjectPath, "N", out var session) && session != Guid.Empty
+                ? session.ToString("N") : null;
             _quickCurrent = QuickSaveLocation.FromWire(packet.Names[0], packet.Names[1]);
             _catalogGeneration = packet.Sequence;
             RoomHostAnnounced?.Invoke(sender.SaveKey, sender.Username);
@@ -596,6 +608,8 @@ internal partial class CoopSave {
     }
 
     private void ResetQuickConnection() {
+        _lastFeedbackSession = _feedbackSession;
+        _feedbackSession = null;
         _deathReturn = null;
         _savedPosition = null;
         _catalogGeneration = 0;

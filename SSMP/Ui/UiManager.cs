@@ -1358,7 +1358,7 @@ internal partial class UiManager {
         var scene = SceneUtil.GetCurrentSceneName();
         var lastScene = SceneUtil.IsNonGameplayScene(scene) ? _lastGameplayScene : null;
         _bugReportMenu.Open(source, new BugReport(ModVersion.Short, GameVersion.Running ?? Application.version, connection,
-            scene, lastScene, BugReportLog.Snapshot()));
+            scene, lastScene, BugReportLog.Snapshot()), _coopSave?.FeedbackSession);
     }
 
     private void UpdateOptionsEntries() {

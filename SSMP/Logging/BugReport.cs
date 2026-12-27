@@ -8,6 +8,7 @@ namespace SSMP.Logging;
 internal sealed class BugReport {
     internal const int MaxUrlLength = 1900;
     internal const int MaxSummaryLength = 40;
+    internal const int MaxDescriptionLength = 500;
     private const string IssueUrl = "https://github.com/JadeWithinInk/SSMP/issues/new";
     private static readonly Regex SceneName = new(@"\A[A-Za-z][A-Za-z0-9_]{0,63}\z", RegexOptions.CultureInvariant);
 
@@ -26,7 +27,8 @@ internal sealed class BugReport {
         _events = events.Length == 0 ? ["No recent SSMP diagnostic events."] : events;
     }
 
-    internal string Text => string.Join("\n", _context.Concat(_events));
+    internal string[] Lines => _context.Concat(_events).ToArray();
+    internal string Text => string.Join("\n", Lines);
 
     internal (string Url, string[] Lines, int Omitted) CreateDraft(bool chinese, bool includeDiagnostics, string summary) {
         summary = summary.Trim();

@@ -1,6 +1,8 @@
 using System;
 using System.IO;
 using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
 using SSMP.Logging;
 using SSMP.Ui.Component;
 using SSMP.Ui.Util;
@@ -18,15 +20,18 @@ internal sealed class BugReportMenu {
 
     private readonly GameObject _root;
     private readonly RectTransform _panel;
-    private readonly Text _title, _notice, _preview, _status, _pageLabel;
+    private readonly Text _title, _notice, _preview, _status, _pageLabel, _logTimes;
     private readonly InputField _summary;
-    private readonly NativeMenuAction _previous, _includeButton, _next, _open, _copy, _export, _back;
+    private readonly NativeMenuAction _previous, _includeButton, _next, _logsButton, _open, _copy, _export, _back, _manual;
     private CanvasGroup? _source;
     private GameObject? _returnTo;
     private Transform? _keyboardMenu;
     private BugReport? _report;
-    private (string Url, string[] Lines, int Omitted) _draft;
-    private bool _wasInteractable, _closing, _include, _styled;
+    private string[] _logs = [], _lines = [];
+    private string? _session, _id, _pending;
+    private CancellationTokenSource? _operation;
+    private bool _wasInteractable, _closing, _include, _includeLogs, _styled;
+    private int _issue;
     private int _page, _openedFrame, _endedEditFrame;
 
     internal bool IsOpen => _root.activeSelf;
@@ -52,43 +57,55 @@ internal sealed class BugReportMenu {
         _panel.sizeDelta = new Vector2(1180, 820);
         _panel.gameObject.AddComponent<Image>().color = new Color(.06f, .06f, .06f);
 
-        _title = Label("Title", 330, 72, 44);
-        _notice = Label("Notice", 272, 46, 22);
+        _title = Label("Title", 350, 60, 40);
+        _notice = Label("Notice", 289, 62, 20);
         _notice.color = CenteredMenuStyle.Muted;
         _summary = CreateSummary();
-        _preview = Label("Diagnostics", 11, 162, 21);
-        _pageLabel = Label("Page", -90, 35, 19);
+        _preview = Label("Diagnostics", 48, 138, 21);
+        _preview.supportRichText = false;
+        _pageLabel = Label("Page", -38, 32, 19);
         _pageLabel.color = CenteredMenuStyle.Muted;
-        _status = Label("Status", -314, 76, 19);
+        _logTimes = Label("Sessions", -139, 36, 19);
+        _logTimes.color = CenteredMenuStyle.Muted;
+        _status = Label("Status", -336, 76, 19);
+        _status.supportRichText = false;
         _status.color = CenteredMenuStyle.Muted;
-        foreach (var y in new[] { 102, -122 }) {
+        foreach (var y in new[] { 127, -61 }) {
             foreach (var x in new[] { -246, 246 }) {
                 CenteredMenuStyle.AddImage(_panel, "Thread", new Vector2(x, y), new Vector2(470, 1), CenteredMenuStyle.Trim);
             }
             CenteredMenuStyle.AddDiamond(_panel, "Knot", new Vector2(0, y), 9, CenteredMenuStyle.Ivory);
         }
 
-        _previous = AddButton("Previous", -360, 140, 220, 23, () => SetPage(_page - 1));
-        _includeButton = AddButton("Include", 0, 140, 410, 26, ToggleDiagnostics);
-        _next = AddButton("Next", 360, 140, 220, 23, () => SetPage(_page + 1));
-        _open = AddButton("Open", 0, -171, 460, 34, OpenDraft);
-        _copy = AddButton("Copy", -320, -242, 310, 24, CopyDiagnostics);
-        _export = AddButton("Export", 320, -242, 310, 24, ExportDiagnostics);
-        _back = AddButton("Back", 0, -242, 200, 24, () => _closing = true);
+        _previous = AddButton("Previous", -360, 162, 220, 23, () => SetPage(_page - 1));
+        _includeButton = AddButton("Include", 0, 162, 410, 25, ToggleDiagnostics);
+        _next = AddButton("Next", 360, 162, 220, 23, () => SetPage(_page + 1));
+        _logsButton = AddButton("Logs", 0, -96, 600, 25, ToggleLogs);
+        _open = AddButton("Submit", 0, -196, 460, 34, () => StartReport(true));
+        _copy = AddButton("Copy", -387, -263, 234, 22, CopyDiagnostics);
+        _export = AddButton("Export", -128, -263, 218, 22, () => StartReport(false));
+        _manual = AddButton("Draft", 142, -263, 224, 22, OpenDraft);
+        _back = AddButton("Back", 389, -263, 170, 22, () => _closing = true);
 
         Navigate(_summary, down: _includeButton);
-        Navigate(_previous.Selectable, right: _includeButton, up: _summary, down: _open);
-        Navigate(_next.Selectable, left: _includeButton, up: _summary, down: _open);
-        Navigate(_open.Selectable, up: _includeButton.Selectable, down: _back);
-        Navigate(_copy.Selectable, right: _back, up: _open.Selectable);
-        Navigate(_back.Selectable, left: _copy, right: _export, up: _open.Selectable);
-        Navigate(_export.Selectable, left: _back, up: _open.Selectable);
+        Navigate(_previous.Selectable, right: _includeButton, up: _summary, down: _logsButton);
+        Navigate(_next.Selectable, left: _includeButton, up: _summary, down: _logsButton);
+        Navigate(_logsButton.Selectable, up: _includeButton.Selectable, down: _open);
+        Navigate(_open.Selectable, up: _logsButton.Selectable, down: _export);
+        Navigate(_copy.Selectable, right: _export, up: _open.Selectable);
+        Navigate(_export.Selectable, left: _copy, right: _manual, up: _open.Selectable);
+        Navigate(_manual.Selectable, left: _export, right: _back, up: _open.Selectable);
+        Navigate(_back.Selectable, left: _manual, up: _open.Selectable);
         PadFocusFrame.Create(_root);
     }
 
-    internal void Open(GameObject source, BugReport report) {
+    internal void Open(GameObject source, BugReport report, string? session) {
         if (IsOpen) return;
         _report = report;
+        _session = session;
+        _logs = SessionLogFiles.Recent(Path.Combine(BepInEx.Paths.BepInExRootPath, SessionLogFiles.FolderName),
+            SessionLog.Current?.Path);
+        _includeLogs = _logs.Length > 0;
         _source = source.GetComponent<CanvasGroup>() ?? source.AddComponent<CanvasGroup>();
         _wasInteractable = _source.interactable;
         _source.interactable = false;
@@ -100,21 +117,21 @@ internal sealed class BugReportMenu {
         _include = true;
         _title.text = ButtonText;
         _notice.text = Lang.Pick(
-            "Leave out private details. Review and post your public issue on GitHub.",
-            "请勿填写隐私信息。跳转到 GitHub 后，补充复现步骤并确认发布。"
+            "Your description and selected diagnostics will be public on GitHub.\nLogs go to maintainers in Tokyo for 30 days. Filtering may miss personal data.",
+            "描述和选中的诊断将公开到 GitHub，请勿填写隐私信息。\n日志仅供维护者查看，在东京保存 30 天。自动过滤可能遗漏个人信息。"
         );
         _summary.SetTextWithoutNotify("");
         ((Text) _summary.placeholder).text = Lang.Pick(
-            $"What went wrong? (optional, up to {BugReport.MaxSummaryLength} characters)",
-            $"用一句话描述遇到的问题（选填，最多 {BugReport.MaxSummaryLength} 字）");
+            $"Describe what happened (up to {BugReport.MaxDescriptionLength} characters)",
+            $"请描述遇到的问题和发生时间（最多 {BugReport.MaxDescriptionLength} 字）");
         _status.text = "";
         _previous.SetText(Lang.Pick("Previous", "上一页"));
         _next.SetText(Lang.Pick("Next", "下一页"));
-        _open.SetText(Lang.Pick("Open GitHub", "前往 GitHub"));
-        _copy.SetText(Lang.Pick("Copy full diagnostics", "复制完整诊断"));
+        _manual.SetText(Lang.Pick("GitHub draft", "GitHub 草稿"));
+        _copy.SetText(Lang.Pick("Copy diagnostics", "复制完整诊断"));
         _export.SetText(Lang.Pick("Export to file", "导出到本地"));
         _back.SetText(Lang.Pick("Back", "返回"));
-        RefreshDraft();
+        RefreshChoices();
         _root.SetActive(true);
         if (!_styled) _styled = DialoguePanel.TryStyle(_panel);
         FitPanel();
@@ -155,21 +172,25 @@ internal sealed class BugReportMenu {
         _returnTo = null;
         _keyboardMenu = null;
         _report = null;
-        _draft = default;
+        _operation?.Cancel();
+        _operation = null;
+        _summary.readOnly = false;
+        _lines = _logs = [];
+        _session = null;
         _summary.SetTextWithoutNotify("");
     }
 
     private InputField CreateSummary() {
         var input = new InputComponent(new ComponentGroup(), Vector2.zero, new Vector2(ContentWidth, 54), "", "",
-            CenteredMenuStyle.InputSprites, Resources.FontManager.ChineseFont, 24, BugReport.MaxSummaryLength);
+            CenteredMenuStyle.InputSprites, Resources.FontManager.ChineseFont, 24, BugReport.MaxDescriptionLength);
         var rect = (RectTransform) input.GameObject.transform;
         rect.SetParent(_panel, false);
         rect.anchorMin = rect.anchorMax = Centre;
-        rect.anchoredPosition = new Vector2(0, 208);
+        rect.anchoredPosition = new Vector2(0, 225);
         var field = input.GameObject.GetComponent<InputField>();
         field.textComponent.supportRichText = false;
         field.onEndEdit.AddListener(_ => _endedEditFrame = Time.frameCount);
-        input.SetOnChange(_ => RefreshDraft());
+        input.SetOnChange(_ => ResetSubmission());
         return field;
     }
 
@@ -207,72 +228,163 @@ internal sealed class BugReportMenu {
     }
 
     private void ToggleDiagnostics() {
+        if (_operation != null) return;
         _include = !_include;
-        RefreshDraft();
+        RefreshChoices();
     }
 
-    private void RefreshDraft() {
-        if (_report == null) return;
-        _draft = _report.CreateDraft(Lang.IsChinese, _include, _summary.text);
+    private void ToggleLogs() {
+        if (_operation != null || _logs.Length == 0) return;
+        _includeLogs = !_includeLogs;
+        RefreshChoices();
+    }
+
+    private void ResetSubmission() {
+        _id = null;
+        _pending = null;
+        _issue = 0;
+        _status.text = "";
+        _open.SetText(Lang.Pick("Submit report", "提交反馈"));
+    }
+
+    private void RefreshChoices() {
+        ResetSubmission();
+        _lines = _include ? _report!.Lines : [];
         _includeButton.SetText(_include
-            ? Lang.Pick("Include diagnostics: On", "附带诊断：开启")
-            : Lang.Pick("Include diagnostics: Off", "附带诊断：关闭"));
+            ? Lang.Pick("Public diagnostics: On", "公开诊断：开启")
+            : Lang.Pick("Public diagnostics: Off", "公开诊断：关闭"));
+        _logsButton.SetText(_includeLogs
+            ? Lang.Pick($"Upload private logs ({_logs.Length}): On", $"上传日志：开启（{_logs.Length} 份）")
+            : Lang.Pick("Upload private logs: Off", "上传日志：关闭"));
+        var dates = string.Join("   ·   ", _logs.Select(SessionLogFiles.DisplayTime));
+        _logTimes.text = _logs.Length == 0
+            ? Lang.Pick("No session logs found.", "未找到启动日志。")
+            : !_includeLogs ? Lang.Pick("No logs or room ID will be sent.", "不上传日志和房间编号。")
+            : dates + (_session == null ? "" : Lang.Pick("   ·   Linked by room ID", "   ·   按本局随机编号关联"));
         SetPage(0);
     }
 
     private void SetPage(int page) {
-        var pages = (_draft.Lines.Length + LinesPerPage - 1) / LinesPerPage;
+        var pages = (_lines.Length + LinesPerPage - 1) / LinesPerPage;
         _previous.Root.SetActive(pages > 1);
         _next.Root.SetActive(pages > 1);
-        Navigate(_includeButton.Selectable, pages > 1 ? _previous : null, pages > 1 ? _next : null, _summary, _open);
+        Navigate(_includeButton.Selectable, pages > 1 ? _previous : null, pages > 1 ? _next : null, _summary, _logsButton);
         _preview.alignment = pages > 0 ? TextAnchor.MiddleLeft : TextAnchor.MiddleCenter;
         if (pages == 0) {
-            _preview.text = _include
-                ? Lang.Pick("Diagnostics exceed the link limit. Copy them to GitHub manually.", "诊断超出链接长度限制，可复制后粘贴到 GitHub。")
-                : Lang.Pick("Only the issue template and your description will be sent.", "仅带入问题描述和反馈模板。");
+            _preview.text = Lang.Pick("Only your description will be public.", "仅公开你的问题描述。");
             _pageLabel.text = "";
             return;
         }
         _page = (page + pages) % pages;
-        _preview.text = string.Join("\n", _draft.Lines.Skip(_page * LinesPerPage).Take(LinesPerPage));
-        _pageLabel.text = Lang.Pick("Issue preview", "随附诊断预览") + $"   {_page + 1} / {pages}";
-        if (_draft.Omitted > 0) {
-            _pageLabel.text += Lang.Pick($"   ·   {_draft.Omitted} older entries omitted", $"   ·   已略去 {_draft.Omitted} 条较早记录");
-        }
+        _preview.text = string.Join("\n", _lines.Skip(_page * LinesPerPage).Take(LinesPerPage));
+        _pageLabel.text = Lang.Pick("Public diagnostics", "公开诊断预览") + $"   {_page + 1} / {pages}";
     }
 
     private void OpenDraft() {
-        if (_report != null) Application.OpenURL(_draft.Url);
+        if (_report == null || _operation != null) return;
+        var draft = _report.CreateDraft(Lang.IsChinese, _include, _summary.text);
+        _status.text = Lang.Pick("Browser drafts include up to 40 characters, limited diagnostics and no log files.",
+            "浏览器草稿最多带入前 40 字和部分诊断，不上传日志。");
+        Application.OpenURL(draft.Url);
     }
 
     private void CopyDiagnostics() {
-        if (_report == null) return;
+        if (_report == null || _operation != null) return;
         GUIUtility.systemCopyBuffer = _report.Text;
         _status.text = Lang.Pick("Diagnostics copied.", "已复制诊断信息。");
     }
 
-    private void ExportDiagnostics() {
-        if (_report == null) return;
+    private async void StartReport(bool submit) {
+        if (_report == null || _operation != null) return;
+        if (submit && _issue > 0) {
+            Application.OpenURL($"https://github.com/JadeWithinInk/SSMP/issues/{_issue}");
+            return;
+        }
+        if (submit && _pending != null) {
+            GUIUtility.systemCopyBuffer = _pending;
+            _status.text = Lang.Pick($"Reference copied. {_pending}", $"已复制回执号 {_pending}");
+            return;
+        }
+        var description = _summary.text.Trim();
+        if (submit && description.Length == 0) {
+            _status.text = Lang.Pick("Please describe the problem first.", "请先填写问题描述。");
+            _summary.Select();
+            return;
+        }
         var folder = Path.Combine(Application.persistentDataPath, "ssmp", "bug-reports");
-        var path = Path.Combine(folder, $"SSMP-report-{DateTime.UtcNow:yyyyMMdd-HHmmss-fff}.txt");
+        var logs = _includeLogs ? _logs : Array.Empty<string>();
+        var diagnostics = _report.Text;
+        using var operation = new CancellationTokenSource();
+        _operation = operation;
+        var token = operation.Token;
+        _summary.readOnly = true;
+        _status.text = Lang.Pick("Preparing report…", "正在整理反馈…");
+        (string? Path, int Count) archive = default;
         try {
-            Directory.CreateDirectory(folder);
-            File.WriteAllText(path, _report.Text);
-            var withLog = false;
-            if (SessionLog.Current is { } log) {
+            if (logs.Length > 0) {
+                _status.text = Lang.Pick("Filtering and compressing logs…", "正在过滤并压缩日志…");
+                archive = await Task.Run(() => {
+                    SessionLog.Current?.Flush();
+                    return BugReportArchive.Create(folder, logs, token);
+                }, token);
+                token.ThrowIfCancellationRequested();
+            }
+            var counts = Lang.Pick($"Logs: {archive.Count}/{logs.Length}", $"日志 {archive.Count}/{logs.Length} 份");
+            if (!submit) {
+                Directory.CreateDirectory(folder);
+                var path = Path.Combine(folder, $"SSMP-report-{DateTime.UtcNow:yyyyMMdd-HHmmss-fff}.txt");
+                File.WriteAllText(path, diagnostics);
+                GUIUtility.systemCopyBuffer = archive.Path ?? path;
+                _status.text = Lang.Pick($"Saved locally. Path copied. {counts}\n{folder}", $"已保存并复制路径，{counts}\n{folder}");
+                return;
+            }
+            _id ??= Guid.NewGuid().ToString("N");
+            _status.text = Lang.Pick("Submitting…   ", "正在提交…   ") + counts;
+            var result = await BugReportUpload.Submit(_id, description, _include ? diagnostics : "", _session, archive, token);
+            token.ThrowIfCancellationRequested();
+            if (result.Issue < 0) {
+                Failed(archive.Path, Lang.Pick("Too many reports. Please retry later.", "提交过于频繁，请稍后重试。"));
+                return;
+            }
+            if (archive.Path != null) {
                 try {
-                    log.CopyTo(Path.ChangeExtension(path, null) + "-log.txt");
-                    withLog = true;
+                    File.Delete(archive.Path);
                 } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) {
                 }
             }
-
-            GUIUtility.systemCopyBuffer = path;
-            _status.text = withLog
-                ? Lang.Pick($"Saved with this session's log and copied the path:\n{path}", $"已保存（附本次日志）并复制文件路径\n{path}")
-                : Lang.Pick($"Saved and copied the path:\n{path}", $"已保存并复制文件路径\n{path}");
-        } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) {
-            _status.text = Lang.Pick("Could not save the file. You can still copy the diagnostics.", "保存失败，可以复制诊断信息。");
+            _issue = result.Issue;
+            if (_issue > 0) {
+                _open.SetText(Lang.Pick($"View issue #{_issue}", $"查看反馈 #{_issue}"));
+                _status.text = Lang.Pick($"Report submitted. Issue #{_issue}", $"反馈已提交，问题编号 #{_issue}");
+            } else {
+                _pending = result.Pending;
+                _open.SetText(Lang.Pick("Copy reference", "复制回执号"));
+                _status.text = Lang.Pick($"Received, waiting for GitHub. Reference {result.Pending}",
+                    $"服务已收到，等待 GitHub 建单。回执号 {result.Pending}");
+            }
+            _status.text += "   ·   " + counts;
+            if (archive.Count < logs.Length) {
+                _status.text += Lang.Pick("\nSome logs were too large or unreadable.", "\n部分日志过大或无法读取，已跳过。");
+            }
+        } catch (OperationCanceledException) when (token.IsCancellationRequested) {
+        } catch (Exception) {
+            if (!token.IsCancellationRequested) {
+                if (submit) Failed(archive.Path, Lang.Pick("No confirmation. Retry with the same description.", "未确认提交结果，可用原描述重试。"));
+                else _status.text = Lang.Pick("Export failed. You can still copy diagnostics.", "导出失败，仍可复制诊断。");
+            }
+        } finally {
+            if (_operation == operation) {
+                _operation = null;
+                _summary.readOnly = false;
+            }
         }
+    }
+
+    private void Failed(string? zip, string reason) {
+        _open.SetText(Lang.Pick("Retry", "重试提交"));
+        _status.text = reason;
+        if (zip == null) return;
+        GUIUtility.systemCopyBuffer = zip;
+        _status.text += Lang.Pick("\nSaved ZIP path copied.", "\n日志 ZIP 已保留，路径已复制。");
     }
 }

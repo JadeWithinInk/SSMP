@@ -114,7 +114,17 @@ GitHub offers the full package. Nexus and Heybox require BepInEx 5 and may lag b
 | Missing multiplayer menu | Look for `winhttp.dll` beside the game executable, then check `BepInEx\plugins\SSMP\SSMP.dll` and `BepInEx\LogOutput.log`. Logs of earlier game starts are kept for 10 days in `BepInEx\SSMP-logs\`. |
 | Find a save backup | The installer attempts to back up existing saves to `save-backups\` beside the script and keeps the latest three archives. Copy any backups you need before deleting the extracted package. In-game backups made before joining are under `ssmp\coop-backups\` in the save profile. |
 
-Send problems with this fork to its maintainer with steps to reproduce and the affected players' logs. See the [build and packaging guide](installer/README.md).
+### Reporting a bug
+
+Open **Report a bug** from the multiplayer home screen or pause settings. Describe the problem, check the diagnostics and log options, then submit. You don't need to sign in to GitHub.
+
+**Your description and any diagnostic summary you include will appear in a public GitHub issue.** Leave out private details. You can turn diagnostics and log uploads off separately, copy diagnostics or export a local file.
+
+By default, SSMP uploads logs from up to three recent game sessions on this device, including the current one. It filters common sensitive details before upload but may miss some. The server keeps logs for 30 days. Only the maintainer can read them over SSH. If submission fails, SSMP keeps the ZIP on your device so you can retry.
+
+For multiplayer problems, the host and affected teammates should each submit a report while still in the same room. Include the time and steps to reproduce. Each report creates a separate issue. With log uploads enabled, SSMP sends a random ID for this room with the logs so the maintainer can match reports. Both the logs and the ID stay private.
+
+See the [build and packaging guide](installer/README.md).
 
 For the original mod's Thunderstore setup, Discord and contribution process, see the [upstream README](https://github.com/Extremelyd1/SSMP#readme). The [local contributing guide](CONTRIBUTING.md) documents the inherited code style.
 
