@@ -64,14 +64,10 @@ internal sealed class SessionLog : ILogListener {
         _signal.Set();
     }
 
-    internal void CopyTo(string destination) {
+    internal void Flush() {
         lock (_writer) {
             if (!_closing) Drain();
         }
-
-        using var source = new FileStream(Path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
-        using var target = new FileStream(destination, FileMode.Create, FileAccess.Write);
-        source.CopyTo(target);
     }
 
     private void Run() {

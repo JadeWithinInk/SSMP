@@ -1,0 +1,31 @@
+[Unit]
+Description=SSMP feedback
+After=network-online.target
+
+[Service]
+User=ssmp-feedback
+Group=ssmp-feedback
+StateDirectory=ssmp-feedback
+StateDirectoryMode=0700
+UMask=0077
+WorkingDirectory=/opt/ssmp-feedback
+EnvironmentFile=-/etc/ssmp-feedback/credentials
+ExecStart=/usr/bin/python3 -I -B /opt/ssmp-feedback/server.py
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+CapabilityBoundingSet=
+MemoryMax=192M
+TasksMax=16
+LimitCORE=0
+
+[Install]
+WantedBy=multi-user.target

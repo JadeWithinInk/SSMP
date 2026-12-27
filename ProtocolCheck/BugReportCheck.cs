@@ -1,3 +1,7 @@
+using System.Buffers.Binary;
+using System.IO.Compression;
+using System.Text;
+using Newtonsoft.Json.Linq;
 using SSMP.Logging;
 
 namespace ProtocolCheck;
@@ -73,7 +77,81 @@ internal static class BugReportCheck {
         Require(!invalid.Text.Contains(path) && !invalid.Text.Contains("<scene>") && invalid.Text.Contains("Silksong: Unknown") &&
                 Uri.UnescapeDataString(invalid.CreateDraft(true, true, "").Url).Contains("?title=[Bug] SSMP&body="),
             "invalid context should be omitted safely");
-        Console.WriteLine("Bug report: title, preview, privacy, opt-out, translations, URL budget and concurrent capture passed.");
+        CheckUpload(report);
+        Console.WriteLine("Bug report: diagnostics, drafts, privacy, archive selection, opt-out, upload framing and receipts passed.");
+    }
+
+    private static void CheckUpload(BugReport report) {
+        var temp = Directory.CreateTempSubdirectory("ssmp-feedback-");
+        try {
+            CheckUpload(report, temp.FullName);
+        } finally {
+            temp.Delete(true);
+        }
+    }
+
+    private static void CheckUpload(BugReport report, string folder) {
+        var now = new DateTime(2026, 12, 27, 11, 22, 33);
+        var current = Path.Combine(folder, SessionLogFiles.FileName(now.AddMinutes(-1)));
+        var second = Path.Combine(folder, SessionLogFiles.FileName(now, 10));
+        var third = Path.Combine(folder, SessionLogFiles.FileName(now, 1));
+        Require(SessionLogFiles.Recent(folder, null).Length == 0, "Empty log folder.");
+        File.WriteAllText(Path.Combine(folder, "ssmp-private.log"), "unrelated");
+        File.WriteAllText(Path.Combine(folder, SessionLogFiles.FileName(now)), "old");
+        File.WriteAllText(second, "Username: Player\nReceived chat: private chat\nSteamID=76561198000000000");
+        File.WriteAllText(third, "token=private-token\nroom=ABC123\nat C:\\Users\\Player\\x");
+        using var writer = new FileStream(current, FileMode.CreateNew, FileAccess.Write, FileShare.ReadWrite);
+        writer.Write("127.0.0.1\n2001:db8::20\nInvalidOperationException 异常\n"u8);
+        writer.Flush();
+        var logs = SessionLogFiles.Recent(folder, current);
+        Require(logs.SequenceEqual([current, second, third]), "Current session or same-second ordering lost.");
+        Require(SessionLogFiles.DisplayTime(second) == "12-27 11:22:33", "Duplicate log timestamp displayed incorrectly.");
+        var archive = BugReportArchive.Create(folder, logs, default);
+        Require(archive.Count == 3 && File.Exists(archive.Path), "Missing logs from the archive.");
+        using var zip = ZipFile.OpenRead(archive.Path!);
+        Require(zip.Entries.Select(e => e.FullName).SequenceEqual(logs.Select(Path.GetFileName)), "Unexpected zip entries.");
+        var text = string.Join("\n", zip.Entries.Select(entry => {
+            using var reader = new StreamReader(entry.Open());
+            return reader.ReadToEnd();
+        }));
+        foreach (var value in new[] { "private-token", "private chat", "Player", "ABC123", "76561198000000000", "127.0.0.1", "2001:db8::20" }) {
+            Require(!text.Contains(value), "Log redaction missed " + value);
+        }
+        Require(text.Contains("InvalidOperationException 异常"), "Lost the exception.");
+        var limited = BugReportArchive.Create(folder, logs, default, new FileInfo(archive.Path!).Length - 1);
+        using var trimmed = ZipFile.OpenRead(limited.Path!);
+        Require(limited.Count == 2 && trimmed.Entries[0].Name == Path.GetFileName(current), "Archive size fallback lost newest session.");
+        using (var locked = new FileStream(second, FileMode.Open, FileAccess.ReadWrite, FileShare.None)) {
+            Require(BugReportArchive.Create(folder, logs, default).Count == 2, "Locked log blocked the others.");
+        }
+        Require(BugReportArchive.Create(folder, logs, default, 1) == (null, 0) &&
+            !Directory.EnumerateFiles(folder, "*.partial").Any(), "Oversized ZIP or partial files remained.");
+        var session = Guid.NewGuid().ToString("N");
+        var id = Guid.NewGuid().ToString("N");
+        foreach (var diagnostics in new[] { false, true }) {
+            foreach (var attach in new[] { false, true }) {
+                using var content = BugReportUpload.Content(id, "描述", diagnostics ? report.Text : "", session,
+                    attach ? archive : (null, 0));
+                var bytes = content.ReadAsByteArrayAsync().GetAwaiter().GetResult();
+                var length = BinaryPrimitives.ReadInt32BigEndian(bytes);
+                var info = JObject.Parse(Encoding.UTF8.GetString(bytes, 4, length));
+                Require((string?) info["id"] == id && (string?) info["description"] == "描述" &&
+                    (string?) info["diagnostics"] == (diagnostics ? report.Text : "") &&
+                    (string?) info["session"] == (attach ? session : "") && (int?) info["logs"] == (attach ? 3 : 0) &&
+                    bytes.AsSpan(length + 4).SequenceEqual(attach ? File.ReadAllBytes(archive.Path!) : Array.Empty<byte>()),
+                    "Report choices or wire format changed.");
+            }
+        }
+        Require(BugReportUpload.Receipt(201, "{\"issue\":260}") == (260, "") &&
+            BugReportUpload.Receipt(202, "{\"issue\":0,\"receipt\":\"abcdef1234567890\"}") == (0, "abcdef1234567890"),
+            "Created and queued responses must be distinct.");
+        foreach (var status in new[] { 200, 202, 403 }) {
+            try {
+                BugReportUpload.Receipt(status, "{\"issue\":0,\"receipt\":\"bad\"}");
+                throw new InvalidOperationException("Invalid receipt treated as a successful submission.");
+            } catch (InvalidDataException) {
+            }
+        }
     }
 
     private static BugReport Report(string[] events) => new("0.5.29", "1.0.29926", "Guest · Steam relay", "Menu_Title",

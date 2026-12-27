@@ -12,6 +12,7 @@ internal static class QuickSaveSessionCheck {
         try {
             CheckTransfer();
             CheckAuthority();
+            CheckFeedbackSession();
             CheckSession();
             CheckBossSave();
             CheckDeathReturn();
@@ -20,6 +21,62 @@ internal static class QuickSaveSessionCheck {
             Directory.Delete(Application.persistentDataPath, true);
         }
         Console.WriteLine("Team quick save passed: chunk integrity, role checks, three-player capture and repeated rollback, request approval, prepare refusal, transfer timeout and commit failure.");
+    }
+
+    private static void CheckFeedbackSession() {
+        var host = new CoopSave(0);
+        var guest = new CoopSave(1);
+        var other = new CoopSave(2);
+        var team = new[] { host, guest, other };
+        foreach (var player in team) {
+            foreach (var peer in team.Where(p => p != player)) player.Connect(peer);
+        }
+
+        Pump(team, (_, packet) => {
+            if ((QuickAction) packet.Part == QuickAction.Catalog) {
+                Expect(packet.Names.Count == 2, "The host changed the catalog shape for older clients.");
+            }
+            return true;
+        });
+        var session = host.FeedbackSession;
+        Expect(Guid.TryParseExact(session, "N", out var id) && id != Guid.Empty &&
+            team.All(p => p.FeedbackSession == session), "Reports from the same room must share a random ID.");
+        host.SitOnBench();
+        Pump(team);
+        Expect(team.All(p => p.FeedbackSession == session), "Refreshing a save catalog changed the room ID.");
+
+        guest.LoseConnection();
+        Expect(guest.FeedbackSession == session, "A disconnected guest cannot report the last room.");
+        guest.BeginConnectionAttempt();
+        Expect(guest.FeedbackSession == null, "A connection attempt reused the previous room.");
+        guest.Connect(host);
+        Expect(guest.FeedbackSession == null, "A guest reported a previous room before receiving the catalog.");
+        Pump(team);
+        Expect(guest.FeedbackSession == session, "A returning guest missed the original room ID.");
+
+        host.LoseConnection();
+        guest.LoseConnection();
+        host.Connect(guest);
+        guest.Connect(host);
+        Pump([host, guest]);
+        Expect(host.FeedbackSession != null && host.FeedbackSession != session &&
+            guest.FeedbackSession == host.FeedbackSession, "A new room reused the previous room ID.");
+        guest.Receive(host, new CoopSaveUpdate {
+            Kind = CoopSaveUpdateKind.QuickSession, Part = (ushort) QuickAction.Catalog,
+            Key = 1, Names = ["", ""], ObjectPath = session!
+        });
+        Expect(guest.FeedbackSession == host.FeedbackSession, "An obsolete catalog changed the room ID.");
+        guest.LoseConnection();
+        guest.Connect(host);
+        ulong catalog = 0;
+        foreach (var value in new[] { "", "not a room ID", Guid.Empty.ToString("N") }) {
+            guest.Receive(host, new CoopSaveUpdate {
+                Kind = CoopSaveUpdateKind.QuickSession, Part = (ushort) QuickAction.Catalog,
+                Key = ++catalog, Names = ["BossGate", DateTime.UtcNow.Ticks.ToString()], ObjectPath = value
+            });
+            Expect(guest.FeedbackSession == null && guest.QuickSlotLabel() != "",
+                "A legacy or invalid room ID must not affect the save catalog.");
+        }
     }
 
     private static void CheckDepartures() {

@@ -240,6 +240,6 @@ internal static class HandbookContent {
                 Pick("Choose when to see teammate health and silk. Adjust health bars, effects, network stats, cloak colors and hats.",
                     "调整队友生命与灵丝、血条、特效透明度、延迟和丢包率。也可以在这里换斗篷颜色和帽子。")),
             new(Pick("Report a problem", "反馈问题"), Pick("Report a bug", "反馈 Bug"),
-                Pick("Open the form in the lobby or pause settings. Review diagnostics before copying, exporting or drafting a GitHub issue.",
-                    "在联机首页或暂停设置中打开反馈页，选择是否附带诊断。可复制、导出，或打开 GitHub 草稿并自行提交。"))));
+                Pick("Report from the lobby or pause settings. Your description and selected diagnostics are public. Logs upload privately by default.",
+                    "在联机首页或暂停设置中提交。描述和勾选的诊断摘要会公开，日志默认上传，仅维护者可见。"))));
 }
