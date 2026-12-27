@@ -229,9 +229,15 @@ namespace SSMP.Game.Client.Save {
             done(!RejectCommit);
         }
 
-        private sealed class PlayerData {
+        internal sealed class PlayerData {
             internal static PlayerData instance = null!;
             public bool ArchitectLeft, BoneBottomShopKeepLeft, HalfwayPatronLeftGone, HalfwayPatronRightGone;
+            public bool ShakraFinalQuestAppear, MapperLeftBoneForest, MapperLeftBonetown, MapperLeftPeak;
+            public bool antMerchantKilled, ant21_ExtraBattleAdded, garmondFinalQuestReady, pinstressStoppedResting;
+            public bool savedGrindleInCitadel, grindleInSong_08, cityMerchantInLibrary03Left, BallowLeftSauna;
+            public int shermaPos, grindleChestLocation, enclaveLevel, geo;
+            public enum Location { Start, Moved }
+            public Location SethNpcLocation;
             internal bool Ready;
             internal void SetLeft(bool value) =>
                 ArchitectLeft = BoneBottomShopKeepLeft = HalfwayPatronLeftGone = HalfwayPatronRightGone = value;
@@ -239,6 +245,14 @@ namespace SSMP.Game.Client.Save {
         }
 
         private readonly PlayerData _story = new();
+        private static System.Reflection.FieldInfo[] GetStoryFields() => typeof(PlayerData).GetFields();
+        internal PlayerData Story => _story;
+        internal void PassTime(Action<PlayerData> advance) {
+            PlayerData.instance = _story;
+            if (_knownStoryValues == null) RememberLoadedStory();
+            AdvanceWorldTime(_ => advance(_story), GameManager.instance);
+        }
+
         private int[]? _knownStoryValues;
         private void RememberStoryFlags() => _knownStoryValues = [];
         private string GetCheckedNames() => string.Join(", ", _checkedMembers);

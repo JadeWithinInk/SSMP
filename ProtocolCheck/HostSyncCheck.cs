@@ -4,6 +4,7 @@ using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 using production::SSMP.Game.Client.Save;
 using production::SSMP.Util;
+using Session = global::SSMP.Game.Client.Save.CoopSave;
 
 namespace ProtocolCheck;
 
@@ -79,7 +80,93 @@ internal static class HostSyncCheck {
         CheckPouchAlternatives(rules);
         CheckPrison(rules);
         CheckFleaCaravan(rules);
+        CheckNpcProgress(rules);
         Console.WriteLine("Bay and permanent host save sync passed.");
+    }
+
+    private static void CheckNpcProgress(CoopHostSyncData rules) {
+        var maps = "MossGrotto Boneforest Docks Wilds Crawl HuntersNest Greymoor Bellhart Shellwood JudgeSteps Dustpens Peak Coral Swamp"
+            .Split(' ').Select(area => $"Has{area}Map").ToArray();
+        var fresh = new JObject {
+            ["MapperLeftBoneForest"] = false, ["ShakraFinalQuestAppear"] = false, ["MapperLeftBonetown"] = false,
+            ["MapperLeftPeak"] = true, ["antMerchantKilled"] = false, ["shermaPos"] = 0
+        };
+        var old = new JObject {
+            ["MapperLeftBoneForest"] = true, ["ShakraFinalQuestAppear"] = true, ["MapperLeftBonetown"] = true,
+            ["HasMelodyArchitect"] = true, ["HasMelodyConductor"] = true, ["hasHarpoonDash"] = true,
+            ["seenBellBeast"] = true, ["scenesVisited"] = new JArray("Belltown"), ["shermaPos"] = 2,
+            ["antMerchantKilled"] = true
+        };
+        foreach (var map in maps) old[map] = true;
+        var merged = CoopHostSync.Merge(new JObject { ["playerData"] = fresh }, new JObject { ["playerData"] = old },
+            rules, out _)!["playerData"]!;
+        if (fresh.Properties().Any(p => !JToken.DeepEquals(p.Value, merged[p.Name])) ||
+            !maps.All(map => (bool?) merged[map] == true) || (bool?) merged["HasMelodyArchitect"] != true ||
+            (bool?) merged["HasMelodyConductor"] != true || (bool?) merged["hasHarpoonDash"] != true) {
+            throw new Exception("Joining must preserve the guest's maps, melodies and skills with the host's NPCs.");
+        }
+
+        var guest = new Session(1);
+        var host = new Session(0);
+        guest.Connect(host);
+        host.Connect(guest);
+        guest.Story.MapperLeftPeak = (bool) merged["MapperLeftPeak"]!;
+        guest.Story.grindleInSong_08 = true;
+        void Rest(Session.PlayerData data) {
+            if (!data.ShakraFinalQuestAppear && maps.All(map => (bool?) merged[map] == true) &&
+                (bool?) merged["HasMelodyArchitect"] == true && (bool?) merged["HasMelodyConductor"] == true) {
+                data.ShakraFinalQuestAppear = data.MapperLeftBoneForest = data.MapperLeftBonetown = data.MapperLeftPeak = true;
+            }
+            if ((bool?) merged["hasHarpoonDash"] == true) data.antMerchantKilled = data.ant21_ExtraBattleAdded = true;
+            if ((bool?) merged["seenBellBeast"] == true && merged["scenesVisited"]!.Values<string>().Contains("Belltown")) {
+                data.shermaPos = 2;
+            }
+            data.garmondFinalQuestReady = data.pinstressStoppedResting = data.BallowLeftSauna = true;
+            data.cityMerchantInLibrary03Left = data.savedGrindleInCitadel = true;
+            data.grindleInSong_08 = false;
+            data.grindleChestLocation = 3;
+            data.enclaveLevel = 1;
+            data.SethNpcLocation = Session.PlayerData.Location.Moved;
+            data.ArchitectLeft = true;
+            data.geo++;
+        }
+
+        guest.PassTime(Rest);
+        var story = guest.Story;
+        if (story.ShakraFinalQuestAppear || story.MapperLeftBoneForest || story.MapperLeftBonetown || !story.MapperLeftPeak) {
+            throw new Exception("Resting after joining with all maps and two melodies moved Shakra out of Bone_04.");
+        }
+        if (story.antMerchantKilled || story.ant21_ExtraBattleAdded || story.shermaPos != 0 || story.garmondFinalQuestReady ||
+            story.pinstressStoppedResting || story.BallowLeftSauna || story.cityMerchantInLibrary03Left ||
+            story.savedGrindleInCitadel || !story.grindleInSong_08 || story.grindleChestLocation != 0 ||
+            story.enclaveLevel != 0 || story.SethNpcLocation != Session.PlayerData.Location.Start ||
+            story.ArchitectLeft || story.geo != 1) {
+            throw new Exception("A guest's rest advanced the host's NPCs or suppressed unrelated changes.");
+        }
+
+        host.PassTime(Rest);
+        if (!host.Story.ShakraFinalQuestAppear || !host.Story.MapperLeftBoneForest || !host.Story.antMerchantKilled ||
+            host.Story.shermaPos != 2 || host.Story.geo != 1) throw new Exception("Host time stopped advancing NPCs.");
+        story.savedGrindleInCitadel = true;
+        story.shermaPos = 1;
+        story.Ready = true;
+        guest.PassTime(Rest);
+        if (!story.savedGrindleInCitadel || story.shermaPos != 1 || !story.ArchitectLeft || story.geo != 2) {
+            throw new Exception("Resting erased an interaction or a received NPC update.");
+        }
+        var failure = new InvalidOperationException("Interrupted rest");
+        try {
+            guest.PassTime(data => {
+                data.MapperLeftBoneForest = true;
+                throw failure;
+            });
+            throw new Exception("Interrupted rest did not propagate its failure.");
+        } catch (InvalidOperationException e) when (e == failure) {
+            if (story.MapperLeftBoneForest) throw new Exception("Interrupted rest left Shakra missing.");
+        }
+        guest.LoseConnection();
+        guest.PassTime(Rest);
+        if (!story.MapperLeftBoneForest || story.shermaPos != 2) throw new Exception("Offline NPCs stayed frozen.");
     }
 
     private static void CheckFleaCaravan(CoopHostSyncData rules) {

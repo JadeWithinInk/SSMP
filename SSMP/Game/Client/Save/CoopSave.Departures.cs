@@ -23,10 +23,51 @@ namespace SSMP.Game.Client.Save;
 /// comes while the members play together is held back.
 ///
 /// Only characters that are gone for good: one that moves on to another place keeps what they sell and say there, and
-/// held back they would stand in both places at once. The list is every leaving in GameManager.TimePasses that a
-/// player's own flag lets happen and that nothing else in the game sets.
+/// held back they would stand in both places at once.
 /// </summary>
 internal partial class CoopSave {
+    private static FieldInfo[]? _timedNpcFields;
+
+    private static bool IsTimedNpcField(string name) =>
+        name.StartsWith("MapperLeft", StringComparison.Ordinal) ||
+        name.StartsWith("songChevalierActiveIn", StringComparison.Ordinal) ||
+        name.StartsWith("nuuVisiting_", StringComparison.Ordinal) ||
+        name is "ShakraFinalQuestAppear" or "mapperSellingTubePins" or "mapperLocationAct3" or
+            "mapperIsFightingAct3" or "mapperFightGroup" or
+            "shermaPos" or "shermaAtSteps" or "shermaInBellhart" or "shermaQuestActive" or
+            "shermaCitadelEntrance_Visiting" or "shermaCitadelEntrance_Left" or "shermaCitadelSpa_Left" or
+            "citadelHalfwayComplete" or "enclaveLevel" or "enclaveNPC_songKnightFan" or
+            "antMerchantKilled" or "ant21_ExtraBattleAdded" or "dicePilgrimState" or
+            "BonebottomBellwayPilgrimLeft" or "bonetownPilgrimRoundActive" or "bonetownPilgrimHornedActive" or
+            "pinstressStoppedResting" or "pinstressInsideSitting" or "HalfwayPatronsCanVisit" or "nuuIsHome" or
+            "pilbyAtPilgrimsRest" or "pilbyInsidePilgrimsRest" or "pilbyLeftPilgrimsRest" or
+            "garmondInDust05" or "garmondInSong01" or "garmondInSong02" or "garmondInSong13" or
+            "garmondInSong17" or "garmondInLibrary" or "garmondInEnclave" or "garmondFinalQuestReady" or
+            "songChevalierQuestReady" or "BallowLeftSauna" or "GreenPrinceLocation" or
+            "grindleInSong_08" or "savedGrindleInCitadel" or "grindleChestLocation" or
+            "cityMerchantCanLeaveForBridge" or "cityMerchantInGrandForum" or "cityMerchantInGrandForumLeft" or
+            "cityMerchantInLibrary03" or "cityMerchantInLibrary03Left" or
+            "SethNpcLocation" or "SethJoinedFleatopia" or "tavernMollusc_left" or "bayTownGreeter_convo2ready";
+
+    private void AdvanceWorldTime(Action<global::GameManager> orig, global::GameManager self) {
+        if (_netClient.IsConnected && IsHosting?.Invoke() == false && GetCurrentMarker() != null &&
+            PlayerData.instance is { } data) {
+            var fields = _timedNpcFields ??= GetStoryFields().Where(field => IsTimedNpcField(field.Name)).ToArray();
+            var before = new object?[fields.Length];
+            for (var i = 0; i < fields.Length; i++) before[i] = fields[i].GetValue(data);
+            try {
+                orig(self);
+            } finally {
+                for (var i = 0; i < fields.Length; i++) {
+                    if (!Equals(fields[i].GetValue(data), before[i])) fields[i].SetValue(data, before[i]);
+                }
+            }
+        } else {
+            orig(self);
+        }
+        HoldDepartures("time passed");
+    }
+
     /// <summary>
     /// The flags of the characters that leave for good, each with the flag of a player's own that lets them.
     /// </summary>
