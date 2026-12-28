@@ -90,6 +90,7 @@ def issue_payload(meta, receipt):
     body = "来自游戏内的玩家反馈\n\n\x60\x60\x60text\n" + description + "\n\x60\x60\x60"
     if meta["diagnostics"]:
         body += "\n\n### SSMP 诊断\n\n\x60\x60\x60text\n" + plain(meta["diagnostics"]) + "\n\x60\x60\x60"
+    body += f"\n\n已收到 {meta['logs']} 份私有日志，仅维护者可查看。" if meta["logs"] else "\n\n未附日志。"
     return {"title": "[Bug] " + title, "body": body + f"\n\n<!-- ssmp-report:{receipt} -->"}
 
 
