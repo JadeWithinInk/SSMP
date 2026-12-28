@@ -46,6 +46,7 @@ internal partial class CoopSave {
         public string? RespawnGate { get; }
         public string LoadScene { get; }
         public bool ReturnsToAnchor { get; }
+        public bool Rematch { get; init; }
         public bool Released;
         public bool Committed;
 
@@ -161,7 +162,7 @@ internal partial class CoopSave {
         GetCurrentMarker() != null && GetHostSaveWait() == HostSaveWait.None &&
         !_waitingMembers.Keys.Any(_checkedMembers.Contains);
 
-    private string CaptureQuickMember(string scene, out QuickMember captured) {
+    private string CaptureQuickMember(string scene, out QuickMember captured, bool forRematch = false) {
         var gm = global::GameManager.UnsafeInstance;
         var hero = HeroController.UnsafeInstance;
         if (_quickFrozenScene != scene || gm == null || hero == null || GetCurrentMarker() is not { } marker ||
@@ -185,7 +186,7 @@ internal partial class CoopSave {
                 EntryGate = CheckpointGate(scene, gm.GetEntryGateName()),
                 X = position.x, Y = position.y, FacingRight = hero.cState.facingRight,
                 Transient = transient, Layout = layout, Marker = marker, SettledGifts = _settledTalkGifts.ToArray(),
-                Game = CaptureUnifiedGame(gm, _sessionSlot)
+                Game = CaptureUnifiedGame(gm, _sessionSlot, forRematch)
             };
             return JsonConvert.SerializeObject(captured);
         } catch {
@@ -277,12 +278,14 @@ internal partial class CoopSave {
     }
 
     private IEnumerator ReloadQuickScene(QuickRestore restore) {
+        if (restore.Rematch) yield return null;
         var gm = global::GameManager.instance;
         var member = restore.Member;
         var originalPlayer = gm.playerData;
         bool SameSlot() => gm != null && gm.profileID == member.Slot && _sessionSlot == member.Slot &&
             ReferenceEquals(originalPlayer, gm.playerData);
-        bool StillActive() => SameSlot() && !restore.Released && _netClient.IsConnected;
+        bool StillActive() => SameSlot() && !restore.Released &&
+            (restore.Rematch ? RematchProtected && !_rematchLeaving : _netClient.IsConnected);
         bool InLoadedRoom() => SameSlot() && gm == global::GameManager.UnsafeInstance &&
             !gm.IsInSceneTransition && SceneUtil.GetCurrentSceneName() == restore.LoadScene;
         if (_rescue is { Outcome: RescueOutcome.Waiting } lying) lying.Outcome = RescueOutcome.Rescued;
@@ -313,7 +316,9 @@ internal partial class CoopSave {
                 foreach (var field in QuickSceneFields) field.SetValue(gm.sceneData, field.GetValue(restore.Data.sceneData));
                 foreach (var field in QuickTransientFields) field.SetValue(gm.playerData, field.GetValue(restore.Data.playerData));
                 ResetGameTimer!(gm);
-                if (GetMarker(member.Slot) is { } current) member.Marker!.GiftWalletId = current.GiftWalletId;
+                if (!restore.Rematch && GetMarker(member.Slot) is { } current) {
+                    member.Marker!.GiftWalletId = current.GiftWalletId;
+                }
                 GetMarkers().Slots[GetSlotKey(member.Slot)] = member.Marker!;
                 _loadedWithCheckpoint = restore.RespawnGate != null && !restore.ReturnsToAnchor && member.Marker?.BossScene != null;
                 if (_loadedWithCheckpoint) _checkpointMoveTime = Time.unscaledTime;
@@ -404,6 +409,10 @@ internal partial class CoopSave {
             EventRegister.SendEvent(EventRegisterEvents.UpdateBlueHealth);
             CurrencyCounter.RefreshStartCount(CurrencyType.Money);
             CurrencyCounter.RefreshStartCount(CurrencyType.Shard);
+            if (restore.Rematch) {
+                PlaceAtAnchor(hero, member);
+                yield break;
+            }
             SaveMarkers();
             _savedPosition = member.Generation > 0 ? member.PositionOnly(member.Generation) : null;
             if (restore.RespawnGate == null) _quickSavedScene = member.Scene;

@@ -1,5 +1,7 @@
 extern alias production;
 
+using Newtonsoft.Json;
+using Newtonsoft.Json.Linq;
 using SSMP.Networking.Client;
 using SSMP.Networking.Packet.Data;
 
@@ -31,7 +33,26 @@ internal sealed class GameMap {
         scene == "BossGate" ? GlobalEnums.MapZone.DOCKS : GlobalEnums.MapZone.NONE;
 }
 
+internal sealed record SaveGameData(JObject playerData, JObject sceneData);
+
+internal static class SaveDataUtility {
+    internal static string SerializeSaveData(SaveGameData data, object? _) => JsonConvert.SerializeObject(data);
+}
+
 internal sealed class GameManager {
+    internal readonly JObject playerData = new();
+    internal readonly JObject sceneData = new();
+    internal float PlayTime { get; set; }
+    internal SaveGameData CreateSaveGameData(int slot) {
+        playerData["playTime"] = PlayTime;
+        if ((bool?) playerData["IsCurrentCrestTemp"] == true) {
+            playerData["CurrentCrestID"] = playerData["PreviousCrestID"];
+            playerData["PreviousCrestID"] = "";
+            playerData["IsCurrentCrestTemp"] = false;
+        }
+        return new SaveGameData(playerData, sceneData);
+    }
+
     internal int RoomFreezes { get; set; }
     internal void FreezeMoment(GlobalEnums.FreezeMomentTypes type, Action? onFinish) => RoomFreezes++;
     internal static GameManager UnsafeInstance => instance;
@@ -54,6 +75,10 @@ namespace SSMP.Logging {
 }
 
 namespace SSMP.Util {
+    internal static class FileUtil {
+        internal static string GetConfigPath() => UnityEngine.Application.persistentDataPath;
+    }
+
     internal static class Lang {
         internal static string Pick(string en, string zh) => en;
     }
@@ -86,6 +111,13 @@ namespace SSMP.Networking.Packet.Data {
 }
 
 namespace SSMP.Game.Client {
+    internal static class RematchCatalog {
+        internal static (string Id, string Name)[] Choices() => [("lace", "Lace"), ("phantom", "Phantom")];
+        internal static string NameOf(string id) => id;
+        internal static string SceneOf(string id) => id switch { "lace" => "Bone_East_12", "phantom" => "Organ_01", _ => "" };
+        internal static bool Available(string id) => SceneOf(id).Length != 0;
+    }
+
     internal sealed record ClientPlayerData(ushort Id, string SaveKey, string Room, string Username) {
         internal production::SSMP.Game.Client.RemoteMovement Movement { get; } = new();
         internal long LastRoomOrder { get; set; }
@@ -100,7 +132,7 @@ namespace SSMP.Game.Client.Save {
         private readonly Dictionary<ushort, ClientPlayerData> _playerData = new();
         private readonly HashSet<ushort> _checkedMembers = new();
         private readonly FakeNet _netClient = new();
-        private Func<bool>? IsHosting => () => id == 0;
+        internal Func<bool>? IsHosting { get; set; } = () => id == 0;
         internal Func<bool>? IsLeavingOnDebugTrip { get; set; }
         private string LocalKey => "member-" + id;
         private string? _prepared;
@@ -138,6 +170,8 @@ namespace SSMP.Game.Client.Save {
         }
 
         internal readonly Queue<CoopSaveUpdate> Sent = new();
+        internal Action<CoopSaveUpdate>? Transmit;
+        internal Action<ulong, IEnumerable<ushort>>? EpochChanged { set => _netClient.EpochChanged = value; }
         internal readonly ClientPlayerData Self = new(id, "member-" + id, "BossGate", "player" + id);
 
         internal void Connect(CoopSave other, bool loaded = true) {
@@ -162,13 +196,65 @@ namespace SSMP.Game.Client.Save {
 
         internal void Receive(CoopSave other, CoopSaveUpdate packet) => ReceiveQuick(other.Self, packet);
         internal void Tick() => UpdateQuickSession();
-        private void Send(CoopSaveUpdate update) => Sent.Enqueue(update);
+        private void Send(CoopSaveUpdate update) {
+            if (Transmit != null) Transmit(update);
+            else Sent.Enqueue(update);
+        }
         private QuickSaveRecord? _slotRecord;
         internal bool RejectSlotWrite { get; set; }
         internal bool DelaySlotWrite { get; set; }
         internal Action? CompleteSlotWrite { get; private set; }
         internal long Generation { get; private set; }
         internal bool RoomSafeForSave { get; set; } = true;
+        internal bool CanPlayRematch { get; set; } = true;
+        internal bool RematchCanGather { get; set; } = true;
+        internal bool RematchProtected => _adventure != null;
+        internal int Restores { get; private set; }
+        internal bool RestoreFailed { get; private set; }
+        internal bool SlowReturn { get; set; }
+        internal Action? Arrive { get; private set; }
+        internal readonly GameManager Adventure = new();
+        private JObject? _adventure;
+
+        private void CaptureRematch(string scene) {
+            if (!RoomSafeForSave || Frozen || RematchProtected) throw new InvalidOperationException("unsafe capture");
+            Frozen = true;
+            Adventure.playerData["state"] = State;
+            _adventure = RematchSnapshot.Capture(Adventure);
+        }
+
+        private void StartRematchRuntime() {
+            if (!Frozen || !RematchProtected) throw new InvalidOperationException("unprotected entry");
+            Frozen = false;
+            _netClient.UpdateManager.RestoringQuickWorld = false;
+        }
+
+        private void RestoreRematch(Action<bool> done) {
+            Restores++;
+            Arrive = () => {
+                Arrive = null;
+                Frozen = true;
+                if (!RejectCommit) {
+                    var copy = _adventure?.ToObject<SaveGameData>() ?? throw new InvalidOperationException("lost snapshot");
+                    Adventure.playerData.RemoveAll();
+                    Adventure.playerData.Merge(copy.playerData);
+                    Adventure.sceneData.RemoveAll();
+                    Adventure.sceneData.Merge(copy.sceneData);
+                    State = (string) Adventure.playerData["state"]!;
+                }
+                done(!RejectCommit);
+            };
+            if (!SlowReturn) Arrive();
+        }
+
+        private void FailRematchRestore() => RestoreFailed = true;
+        private void DiscardRematch() {
+            Frozen = false;
+            _adventure = null;
+            _netClient.UpdateManager.RestoringQuickWorld = false;
+        }
+        internal void TestWipe() => RematchWiped();
+        internal int IncomingDamage(int amount) => RematchDamage(amount);
         internal string? QuickSavedScene => _quickSavedScene;
         internal void SaveBeforeBoss() => StartQuickRound(false, beforeBoss: true);
         private bool CanCommitQuickSave(string _) => RoomSafeForSave;
@@ -283,8 +369,13 @@ namespace SSMP.Game.Client.Save {
                 set => ConnectionStatus = value ? ClientConnectionStatus.Connected : ClientConnectionStatus.NotConnected;
             }
             internal ulong Epoch { get; private set; }
+            internal Action<ulong, IEnumerable<ushort>>? EpochChanged;
             internal readonly FakeUpdates UpdateManager = new();
-            internal void BeginQuickEpoch(ulong epoch, IEnumerable<ushort> participants) => Epoch = epoch;
+            internal void BeginQuickEpoch(ulong epoch, IEnumerable<ushort> participants) {
+                UpdateManager.RestoringQuickWorld = true;
+                EpochChanged?.Invoke(epoch, participants);
+                Epoch = epoch;
+            }
         }
 
         private sealed class FakeUpdates {

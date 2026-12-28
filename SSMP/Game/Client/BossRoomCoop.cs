@@ -359,6 +359,7 @@ internal partial class BossRoomCoop {
     /// Disposes the hooks for boss room co-op.
     /// </summary>
     public void DeregisterHooks() {
+        EndRematch();
         _processEventHook?.Dispose();
         _processEventHook = null;
 
@@ -410,6 +411,8 @@ internal partial class BossRoomCoop {
     /// </summary>
     /// <param name="update">The BossRoomUpdate packet data.</param>
     public void OnBossRoomUpdate(BossRoomUpdate update) {
+        if (IgnoreRematchRecord(update.Kind)) return;
+
         // Players hear that a teammate waits for them wherever they are
         if (update.Kind == BossRoomUpdateKind.Waiting) {
             OnTeammateWaiting();
@@ -782,6 +785,10 @@ internal partial class BossRoomCoop {
 
         // A boss fight that began doesn't wait for players anymore
         if (toState != null && _netClient.IsConnected) {
+            if (_rematch is { Target.Id: "judge", Controller: { } boss } visit && self.GameObject == boss &&
+                self.Name == "Control" && fromState?.Name == "Battle" && toState.Name == "Defeated Pause") {
+                visit.JudgeDefeated = true;
+            }
             MarkFightBegan(self, toState.Name);
             NoteChallengeSpotUse(self);
             NoteHeartEndState(self, toState);
@@ -859,7 +866,7 @@ internal partial class BossRoomCoop {
             FinishBossDps(GetRoomPath(room));
         }
 
-        if (fsm == null || TryShareHeartEnd(name, fsm) || !IsCoopActive()) {
+        if (ProtectRematch || fsm == null || TryShareHeartEnd(name, fsm) || !IsCoopActive()) {
             return;
         }
 
@@ -1307,6 +1314,8 @@ internal partial class BossRoomCoop {
     /// and only counts the first one that it accepts for each visit.
     /// </summary>
     private void OnBossFightStarting(BossRoom room) {
+        if (_rematch is { Controller: { } controller } visit && controller != null &&
+            room.Root == controller.transform) visit.ObservedStart = true;
         try {
             BossFightStartedEvent?.Invoke();
         } catch (Exception e) {
@@ -1525,7 +1534,7 @@ internal partial class BossRoomCoop {
         string variableName = "",
         ulong fight = 0
     ) {
-        if (!_netClient.IsConnected) {
+        if (!_netClient.IsConnected || IgnoreRematchRecord(kind)) {
             return;
         }
 

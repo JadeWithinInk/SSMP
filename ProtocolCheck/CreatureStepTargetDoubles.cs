@@ -4,6 +4,7 @@ namespace HutongGames.PlayMaker {
     internal class FsmStateAction {
         public bool Enabled { get; set; } = true;
         public bool Finished { get; set; }
+        public void Finish() => Finished = true;
         public Fsm? Fsm { get; set; }
         public FsmState State { get; set; } = null!;
     }
@@ -108,6 +109,9 @@ internal sealed class OtherTimer(FsmFloat limit) : FsmStateAction {
 }
 
 namespace HutongGames.PlayMaker.Actions {
+    internal sealed class AutoEquipTool : FsmStateAction { public void OnEnter() { } }
+    internal sealed class SpawnPowerUpGetMsg : FsmStateAction { public void OnEnter() { } }
+    internal sealed class SpawnSkillGetMsg : FsmStateAction { public void OnEnter() { } }
     internal record Text(string Value);
     internal abstract class WriteVariable(string target, string variable) : FsmStateAction {
         public Text fsmName = new(target);

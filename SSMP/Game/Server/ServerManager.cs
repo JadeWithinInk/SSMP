@@ -294,7 +294,7 @@ internal abstract partial class ServerManager {
 
     private void ClearRoom() {
         lock (_bossParty) {
-            _quickLoad = null;
+            _lobbyHold = null;
             _waitingForBoss.Clear();
             _bossParty.Clear();
         }
@@ -619,8 +619,9 @@ internal abstract partial class ServerManager {
         lock (_bossParty) {
             if (disconnected && !((ICollection<KeyValuePair<ushort, ServerPlayerData>>) _playerData)
                     .Remove(new(id, playerData))) return;
-            if (disconnected && _quickLoad?.Host == playerData) {
-                _quickLoad = null;
+            if (disconnected && _lobbyHold?.Host == playerData) {
+                if (_lobbyHold.RematchSize != null) _bossParty.Clear();
+                _lobbyHold = null;
             }
             if (_bossParty.TracksVisits) {
                 _bossParty.Leave(id, RemainingSeats(), disconnected);
@@ -1047,6 +1048,11 @@ internal abstract partial class ServerManager {
 
         if (update.Kind == CoopSaveUpdateKind.QuickSession) {
             var action = (QuickAction) update.Part;
+            if (action is >= QuickAction.RequestLoad and <= QuickAction.SteelReceipt) {
+                lock (_bossParty) {
+                    if (_lobbyHold?.RematchSize != null) return;
+                }
+            }
             update.PlayerId = id;
             var fromHost = IsRoomHost(playerData);
             foreach (var target in GetCoopTargets(id, update.TargetId, update.RoomTargets)) {

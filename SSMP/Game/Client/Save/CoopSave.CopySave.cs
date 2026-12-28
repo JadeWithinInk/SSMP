@@ -40,6 +40,10 @@ internal partial class CoopSave {
     /// </summary>
     /// <param name="arguments">The words of the command, the first one being the command itself.</param>
     public void CopySave(string[] arguments) {
+        if (RematchProtected) {
+            Notify(Lang.Pick("Return to the adventure before copying a save.", "请先返回冒险，再复制存档。"));
+            return;
+        }
         if (_copyStarted is { } started && Time.unscaledTime - started < CopyTimeout) {
             Notify(Lang.Pick("The save is being copied already.", "存档正在复制中。"));
             return;

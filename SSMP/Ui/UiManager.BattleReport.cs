@@ -9,7 +9,7 @@ internal partial class UiManager {
     internal EncounterRound? TickEncounterSummary() {
         if (EncounterDps.LastRound is not { SummaryTimer.Closed: false } round) return null;
         if (!_modSettings.ShowEncounterDps || !_netClient.IsConnected || _netClient.UpdateManager.RestoringQuickWorld ||
-            EncounterDps.Active || _battleReport is { IsOpen: true }) {
+            EncounterDps.Active || _battleReport is { IsOpen: true } || _rematch is { IsOpen: true } || RematchLocked) {
             round.SummaryTimer.Close();
             return null;
         }

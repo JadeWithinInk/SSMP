@@ -253,6 +253,7 @@ internal partial class BossRoomCoop {
     /// <param name="command">1 for a boss fight, 2 for an encounter.</param>
     /// <param name="number">The number of the fight in its list, from 1, or null for the next.</param>
     public void RunDebugTrip(int command, int? number) {
+        if (ProtectRematch) return;
         var index = number is { } given ? given - 1 : _debugNext[command] % DebugFightCount(command);
         Logger.Info(
             $"Debug: the local player typed /{command} for fight {index + 1}, which every player's game carries out"
@@ -270,6 +271,7 @@ internal partial class BossRoomCoop {
     /// </summary>
     /// <param name="amount">How many to add, or null for as many as a player can carry.</param>
     public void RunDebugShards(int? amount) {
+        if (ProtectRematch) return;
         var given = amount?.ToString(CultureInfo.InvariantCulture) ?? "";
         Logger.Info(
             $"Debug: the local player typed /{DebugShardsCommand} {given}, which every player's game carries out"
@@ -386,6 +388,7 @@ internal partial class BossRoomCoop {
     /// wave of the encounter that they were taken to, and keeps them a silk eater.
     /// </summary>
     private void UpdateDebugCommands() {
+        if (ProtectRematch) return;
         UpdateDebugBattle();
         KeepDebugSilkEater();
         if (_debugTravelling) {
@@ -671,10 +674,14 @@ internal partial class BossRoomCoop {
     /// place the mapper was, one that comes with its wish, one that comes to the town).
     /// </summary>
     private bool OnTryTestLoad(Func<SceneAdditiveLoadConditional, bool> orig, SceneAdditiveLoadConditional self) {
-        if (!_debugPlacing || _debugFight is not { } fight || IsScene(fight.Scene, fight.Room) ||
-            !IsScene(self.gameObject.scene.name, fight.Scene)) {
+        var fight = _rematch is { Finished: false, Placed: false, Error: null } visit &&
+            self.gameObject.scene.handle != visit.Origin ? visit.Fight : _debugPlacing ? _debugFight : null;
+        if (fight == null || IsScene(fight.Scene, fight.Room) || !IsScene(self.gameObject.scene.name, fight.Scene)) {
             return orig(self);
         }
+
+        if (_rematch?.Target.Id == "bellbeast" &&
+            LoaderSceneField?.GetValue(self) is "Bellway_Centipede_additive") return false;
 
         if (LoadsRoom(self, LoaderSceneField) || LoadsRoom(self, LoaderOtherSceneField)) {
             LoaderOtherField?.SetValue(self, !LoadsRoom(self, LoaderSceneField));
@@ -704,13 +711,13 @@ internal partial class BossRoomCoop {
     /// that send an event by what they find are switched off, and every way on from that state leads to the one for
     /// the fight. What starts the fight may be in another part of the machine's object, whose saves go as the fight's.
     /// </summary>
-    private static void DirectDebugRoom(Scene scene, DebugDirector director) {
+    private static bool DirectDebugRoom(Scene scene, DebugDirector director) {
         if (FindIn(scene, director.Path) is not { } owner ||
             Array.Find(owner.GetComponents<PlayMakerFSM>(), each => each.FsmName == director.Fsm) is not { } machine ||
             machine.Fsm.GetState(director.State) is not { } state ||
             machine.Fsm.GetState(director.To) is not { } to) {
             Logger.Warn($"Debug: '{director.Fsm}' of '{director.Path}' has no '{director.State}' and '{director.To}'");
-            return;
+            return false;
         }
 
         ForgetDebugSaves(owner);
@@ -733,6 +740,7 @@ internal partial class BossRoomCoop {
 
         state.Transitions = transitions.ToArray();
         Logger.Info($"Debug: '{director.Fsm}' of '{director.Path}' goes from '{state.Name}' to '{to.Name}'");
+        return true;
     }
 
     /// <summary>

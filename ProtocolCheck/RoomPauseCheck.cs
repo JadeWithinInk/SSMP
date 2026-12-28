@@ -185,6 +185,7 @@ internal static partial class CoopEventOrderCheck {
 
         internal readonly List<BossRoomUpdate> Boss = [];
         internal int CombatMessages;
+        internal Action<CoopSaveUpdate>? OnSave;
         internal int Victories;
 
         internal PausePeer(bool legacy, PacketManager serverPackets, string identity = "capture") {
@@ -201,7 +202,10 @@ internal static partial class CoopEventOrderCheck {
             });
             _packets.RegisterClientUpdatePacketHandler<BossRoomUpdate>(ClientUpdatePacketId.BossRoomUpdate, Boss.Add);
             _packets.RegisterClientUpdatePacketHandler<CoopHitUpdate>(ClientUpdatePacketId.CoopHitUpdate, _ => CombatMessages++);
-            _packets.RegisterClientUpdatePacketHandler<CoopSaveUpdate>(ClientUpdatePacketId.CoopSaveUpdate, _ => CombatMessages++);
+            _packets.RegisterClientUpdatePacketHandler<CoopSaveUpdate>(ClientUpdatePacketId.CoopSaveUpdate, update => {
+                CombatMessages++;
+                OnSave?.Invoke(update);
+            });
             _packets.RegisterClientUpdatePacketHandler<RoomPauseUpdate>(ClientUpdatePacketId.RoomPause, update => {
                 LastReceived = update.State;
                 State = State.Accept(update.State);

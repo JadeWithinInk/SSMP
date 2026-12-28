@@ -688,11 +688,11 @@ internal partial class CoopSave {
             typeof(FullQuestBase).GetProperty("Counters", InstanceFlags | BindingFlags.DeclaredOnly)?.GetGetMethod(true),
             new Func<Func<FullQuestBase, IEnumerable<int>>, FullQuestBase, IEnumerable<int>>(OnGetWishCounters)
         );
-        AddWishTalkHook(
+        AddRematchGuard(
             typeof(FullQuestBase).GetMethod("BeginQuest", InstanceFlags, null, [typeof(Action), typeof(bool)], null),
             new Action<Action<FullQuestBase, Action?, bool>, FullQuestBase, Action?, bool>(OnBeginWish)
         );
-        AddWishTalkHook(
+        AddRematchGuard(
             typeof(FullQuestBase).GetMethod(
                 "TryEndQuest", InstanceFlags, null, [typeof(Action), typeof(bool), typeof(bool), typeof(bool)], null
             ),
@@ -705,13 +705,13 @@ internal partial class CoopSave {
         );
 
         // What a character gives in its dialogue. Money that it gives goes through the hook for changes of currency
-        AddWishTalkHook(
+        AddRematchGuard(
             typeof(HutongGames.PlayMaker.Actions.SavedItemGet).GetMethod(
                 "OnEnter", InstanceFlags | BindingFlags.DeclaredOnly, null, Type.EmptyTypes, null
             ),
             new Action<Action<HutongGames.PlayMaker.Actions.SavedItemGet>, HutongGames.PlayMaker.Actions.SavedItemGet>(
                 (orig, self) => {
-                    if (SkipsPartnerReward(self.Fsm, self.Item?.Value as SavedItem)) {
+                    if (RematchProtected || SkipsPartnerReward(self.Fsm, self.Item?.Value as SavedItem)) {
                         self.Finish();
                         return;
                     }
@@ -721,30 +721,34 @@ internal partial class CoopSave {
                 }
             )
         );
-        AddWishTalkHook(
+        AddRematchGuard(
             typeof(HutongGames.PlayMaker.Actions.SavedItemGetV2).GetMethod(
                 "OnEnter", InstanceFlags | BindingFlags.DeclaredOnly, null, Type.EmptyTypes, null
             ),
             new Action<Action<HutongGames.PlayMaker.Actions.SavedItemGetV2>,
                 HutongGames.PlayMaker.Actions.SavedItemGetV2>((orig, self) => {
-                if (SkipsPartnerReward(self.Fsm, self.Item?.Value as SavedItem)) {
-                    self.Finish();
-                    return;
-                }
+                    if (RematchProtected || SkipsPartnerReward(self.Fsm, self.Item?.Value as SavedItem)) {
+                        self.Finish();
+                        return;
+                    }
 
-                RecordTalkGain(self.Fsm, self.Item?.Value as SavedItem, self.Amount?.Value ?? 1);
-                RunTalkGain(() => orig(self));
-            })
+                    RecordTalkGain(self.Fsm, self.Item?.Value as SavedItem, self.Amount?.Value ?? 1);
+                    RunTalkGain(() => orig(self));
+                })
         );
-        AddWishTalkHook(
+        AddRematchGuard(
             typeof(HutongGames.PlayMaker.Actions.SavedItemGetDelayed).GetMethod(
                 "DoGet", InstanceFlags | BindingFlags.DeclaredOnly, null, Type.EmptyTypes, null
             ),
             new Action<Action<HutongGames.PlayMaker.Actions.SavedItemGetDelayed>,
                 HutongGames.PlayMaker.Actions.SavedItemGetDelayed>((orig, self) => {
-                RecordTalkGain(self.Fsm, self.Item?.Value as SavedItem, 1);
-                RunTalkGain(() => orig(self));
-            })
+                    if (RematchProtected) {
+                        self.Finish();
+                        return;
+                    }
+                    RecordTalkGain(self.Fsm, self.Item?.Value as SavedItem, 1);
+                    RunTalkGain(() => orig(self));
+                })
         );
         AddWishTalkHook(
             typeof(HutongGames.PlayMaker.Actions.CollectableItemCollect).GetMethod(
@@ -769,11 +773,11 @@ internal partial class CoopSave {
             ),
             new Action<Action<QuestPlaymakerActions.GetQuestReward, FullQuestBase>, QuestPlaymakerActions.GetQuestReward,
                 FullQuestBase>((orig, self, quest) => {
-                orig(self, quest);
-                if (TakesPartnerReward(self.Fsm, quest) && self.StoreReward != null) {
-                    self.StoreReward.Value = null;
-                }
-            })
+                    orig(self, quest);
+                    if ((RematchProtected || TakesPartnerReward(self.Fsm, quest)) && self.StoreReward != null) {
+                        self.StoreReward.Value = null;
+                    }
+                })
         );
         AddWishTalkHook(
             typeof(QuestPlaymakerActions.GetQuestRewardV2).GetMethod(
@@ -781,19 +785,19 @@ internal partial class CoopSave {
             ),
             new Action<Action<QuestPlaymakerActions.GetQuestRewardV2, FullQuestBase>,
                 QuestPlaymakerActions.GetQuestRewardV2, FullQuestBase>((orig, self, quest) => {
-                orig(self, quest);
-                if (!TakesPartnerReward(self.Fsm, quest)) {
-                    return;
-                }
+                    orig(self, quest);
+                    if (!RematchProtected && !TakesPartnerReward(self.Fsm, quest)) {
+                        return;
+                    }
 
-                if (self.StoreReward != null) {
-                    self.StoreReward.Value = null;
-                }
+                    if (self.StoreReward != null) {
+                        self.StoreReward.Value = null;
+                    }
 
-                if (self.StoreAmount != null) {
-                    self.StoreAmount.Value = 0;
-                }
-            })
+                    if (self.StoreAmount != null) {
+                        self.StoreAmount.Value = 0;
+                    }
+                })
         );
 
         // Tools that dialogue unlocks as a reward, or locks as a payment
@@ -807,6 +811,10 @@ internal partial class CoopSave {
             ),
             new Action<Action<ToolItem, Action?, ToolItem.PopupFlags>, ToolItem, Action?, ToolItem.PopupFlags>(
                 (orig, self, afterTutorialMsg, popupFlags) => {
+                    if (RematchProtected) {
+                        afterTutorialMsg?.Invoke();
+                        return;
+                    }
                     var wasUnlocked = self.IsUnlocked;
                     orig(self, afterTutorialMsg, popupFlags);
                     if (!wasUnlocked && self.IsUnlocked) {
@@ -1655,6 +1663,10 @@ internal partial class CoopSave {
     /// it was completed.
     /// </summary>
     private void OnBeginWish(Action<FullQuestBase, Action?, bool> orig, FullQuestBase self, Action? afterPrompt, bool showPrompt) {
+        if (RematchProtected) {
+            afterPrompt?.Invoke();
+            return;
+        }
         // An arrival that the partner had first doesn't begin the wish again once the partner finished it, which would
         // open it again in both games (see CoopSave.Arrivals). What waits for the prompt goes on as if it was shown
         if (self.IsCompleted && IsArrivalReplay()) {
@@ -1682,6 +1694,10 @@ internal partial class CoopSave {
         bool forceEnd,
         bool showPrompt
     ) {
+        if (RematchProtected) {
+            afterPrompt?.Invoke();
+            return false;
+        }
         var wasCompleted = self.IsCompleted;
 
         // Local dialogue that ends a wish again after the turn-in of the partner completed it with the local player

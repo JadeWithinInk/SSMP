@@ -19,6 +19,9 @@ internal sealed class EnemyDropCoop(Func<IServerSettings?> roomSettings) {
 
     private Hook? _spawnHook;
     private ILHook? _captureHook;
+    private bool _capturesDrop;
+    internal Func<bool>? SuppressRewards { get; set; }
+    internal bool RewardsGuarded => _capturesDrop && _spawnHook != null && _captureHook != null && SuppressRewards != null;
 
     private delegate void SpawnCurrency(
         HealthManager enemy, Transform spawnPoint, float speedMin, float speedMax, float angleMin, float angleMax,
@@ -53,6 +56,7 @@ internal sealed class EnemyDropCoop(Func<IServerSettings?> roomSettings) {
     }
 
     internal void DeregisterHooks() {
+        _capturesDrop = false;
         _captureHook?.Dispose();
         _captureHook = null;
         _spawnHook?.Dispose();
@@ -60,6 +64,7 @@ internal sealed class EnemyDropCoop(Func<IServerSettings?> roomSettings) {
     }
 
     private void CaptureDropMultipliers(ILContext il) {
+        _capturesDrop = false;
         var cursor = new ILCursor(il);
         if (!cursor.TryGotoNext(MoveType.After,
                 instruction => instruction.OpCode == OpCodes.Ldftn &&
@@ -73,9 +78,11 @@ internal sealed class EnemyDropCoop(Func<IServerSettings?> roomSettings) {
         // A corpse can run this callback later, after the host has changed the room options.
         cursor.Emit(OpCodes.Ldarg_0);
         cursor.EmitDelegate<Func<Action<Transform>, HealthManager, Action<Transform>>>(WithDropMultipliers);
+        _capturesDrop = true;
     }
 
     private Action<Transform> WithDropMultipliers(Action<Transform> spawn, HealthManager enemy) {
+        if (SuppressRewards?.Invoke() == true) return static _ => { };
         var settings = roomSettings();
         var rosaries = (EnemyDropMultiplier) (settings?.EnemyRosaryDropMultiplier ?? 0);
         var shards = (EnemyDropMultiplier) (settings?.EnemyShellShardDropMultiplier ?? 0);
@@ -92,11 +99,12 @@ internal sealed class EnemyDropCoop(Func<IServerSettings?> roomSettings) {
         };
     }
 
-    private static void OnSpawnCurrency(
+    private void OnSpawnCurrency(
         SpawnCurrency orig, HealthManager enemy, Transform spawnPoint,
         float speedMin, float speedMax, float angleMin, float angleMax,
         int small, int medium, int large, int smooth, bool geoFlash, int shards, bool shardsFlash
     ) {
+        if (SuppressRewards?.Invoke() == true) return;
         var active = _currentDrop;
         if (ReferenceEquals(active.Enemy, enemy) && !geoFlash && !shardsFlash) {
             if (active.Rosaries != EnemyDropMultiplier.Original && (small | medium | large | smooth) != 0) {

@@ -69,11 +69,12 @@ internal partial class CoopSave {
     private bool HasPendingNativeSave(int slot) => Volatile.Read(ref _unifiedNativeSaves) != 0 ||
         Volatile.Read(ref _pendingSaveEncodings) != 0 || _unifiedWrites.ContainsKey(slot);
 
-    private JObject CaptureUnifiedGame(global::GameManager gm, int slot) {
+    private JObject CaptureUnifiedGame(global::GameManager gm, int slot, bool forRematch) {
         if (HasPendingNativeSave(slot)) throw new InvalidOperationException(
             SSMP.Util.Lang.Pick("A save is in progress. Try again.", "正在保存，请稍后重试。"));
-        if (QuickIsHost) WritesFor(slot).Capture();
+        if (!forRematch && QuickIsHost) WritesFor(slot).Capture();
         gm.SaveLevelState();
+        if (forRematch) return RematchSnapshot.Capture(gm);
         return JObject.Parse(SaveDataUtility.SerializeSaveData(gm.CreateSaveGameData(slot), null));
     }
 
@@ -160,7 +161,7 @@ internal partial class CoopSave {
     }
 
     private void MarkUnifiedCheckpoint() {
-        if (_sessionSlot > 0 && QuickSlot == _sessionSlot && GetCurrentMarker() != null) {
+        if (!RematchProtected && _sessionSlot > 0 && QuickSlot == _sessionSlot && GetCurrentMarker() != null) {
             _quickSavedScene = null;
             WritesFor(_sessionSlot).Checkpoint();
         }
@@ -350,7 +351,7 @@ internal partial class CoopSave {
 
     private void WriteUnifiedSlot(Action<DesktopPlatform, int, byte[], Action<bool>> orig, DesktopPlatform platform,
         int slot, byte[] bytes, Action<bool> callback) {
-        if (_clearingUnifiedSlots.Contains(slot)) {
+        if ((slot > 0 && slot == _rematchProtectedSlot) || _clearingUnifiedSlots.Contains(slot)) {
             callback?.Invoke(false);
             return;
         }
@@ -379,7 +380,7 @@ internal partial class CoopSave {
                 }
             }
             try {
-                if ((!retire && BlockSteelWrite(slot)) || !writes.CanWrite(ticket)) {
+                if ((BlockSteelWrite(slot) && (!retire || RematchProtected)) || !writes.CanWrite(ticket)) {
                     Finish(false);
                     return;
                 }

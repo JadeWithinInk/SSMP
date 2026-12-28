@@ -48,6 +48,8 @@ internal enum EnemyHealthMode : byte {
 /// what each player has to themselves (see <see cref="PersonalPlaces"/>) is struck by one player alone.
 /// </summary>
 internal class EnemyHealthCoop {
+    internal Func<float?>? RematchHealth { get; set; }
+
     /// <summary>
     /// How much health each extra player in the scene adds, as a fraction of the solo health.
     /// </summary>
@@ -381,6 +383,7 @@ internal class EnemyHealthCoop {
     /// is as tough for a player who fights it alone as for players who fight it together.
     /// </summary>
     private float GetHealthMultiplier() {
+        if (RematchHealth?.Invoke() is { } health) return health;
         var multiplier = HealthMultiplier(_serverSettings, _playerData.Count);
         if (!Mathf.Approximately(multiplier, _toldMultiplier)) {
             _toldMultiplier = multiplier;

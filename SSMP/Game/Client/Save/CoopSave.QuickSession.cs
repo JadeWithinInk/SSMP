@@ -75,7 +75,7 @@ internal partial class CoopSave {
         ClientConnectionStatus.NotConnected => _lastFeedbackSession,
         _ => null
     };
-    internal bool QuickBusy => _quick != null;
+    internal bool QuickBusy => _quick != null || RematchBusy;
     internal string QuickRequester { get; private set; } = "";
     internal event Action<string>? QuickNotice;
     internal event Action<string, string>? RoomHostAnnounced;
@@ -244,6 +244,11 @@ internal partial class CoopSave {
 
     private void TakeQuick(ClientPlayerData sender, CoopSaveUpdate packet) {
         var action = (QuickAction) packet.Part;
+        if (action is >= QuickAction.RematchInvite and <= QuickAction.RematchRelease) {
+            ReceiveRematch(sender, action, packet);
+            return;
+        }
+        if (RematchBusy) return;
         if (action is >= QuickAction.SteelDeath and <= QuickAction.SteelReceipt) {
             ReceiveSteel(sender, action, packet);
             return;
@@ -269,6 +274,7 @@ internal partial class CoopSave {
                 Send(QuickPacket(QuickAction.RequestDeclined, sender.Id, 0));
                 return;
             }
+            if (RematchState == RematchPhase.Results) ExitRematch();
             _quickRequest = (sender.Id, Time.realtimeSinceStartup + 20f);
             QuickRequester = sender.Username + " · " + label;
             QuickNotice?.Invoke(Lang.Pick($"{sender.Username} requests a reload.", $"{sender.Username} 请求读档。"));
@@ -298,6 +304,7 @@ internal partial class CoopSave {
             if (action == QuickAction.Abort) {
                 return;
             }
+            if (RematchState == RematchPhase.Results) ExitRematch();
 
             var phase = action == QuickAction.Freeze ? QuickPhase.Freezing : QuickPhase.Preparing;
             _quick = new QuickRound(packet.Key, packet.Scene, QuickSlot, phase, sender.Id, _steel?.Id ?? 0,
@@ -497,6 +504,15 @@ internal partial class CoopSave {
         round.Members.All(entry => _playerData.TryGetValue(entry.Key, out var p) && p.SaveKey == entry.Value);
 
     private void UpdateQuickSession() {
+        if (RematchBusy) {
+            try {
+                TickRematch();
+            } catch (Exception ex) {
+                Logger.Warn("Team rematch failed: " + ex.Message);
+                ExitRematch();
+            }
+            return;
+        }
         if (!_netClient.IsConnected) {
             return;
         }
@@ -608,6 +624,7 @@ internal partial class CoopSave {
     }
 
     private void ResetQuickConnection() {
+        DisconnectRematch();
         _lastFeedbackSession = _feedbackSession;
         _feedbackSession = null;
         _deathReturn = null;

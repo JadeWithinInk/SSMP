@@ -56,6 +56,8 @@
 
 ### 回归用例
 
+- `GameManager.CreateSaveGameData` 会先调用 `PlayerData.OnBeforeSave`，可在准备阶段切换临时纹章。重战直接序列化当前角色和场景，只把 `GameManager.PlayTime` 写入副本。用 `--rematch-session` 检查，实测还要对照取消准备、通关和断线后的纹章、工具和游玩时间。
+- 首领重战用 `--rematch-session` 核对全员确认、跨场取消、断线和原快存，用 `--rematch-scores` 核对成绩分组，用 `--boss-party` 核对等候大厅。`ChallengeUsed` 和 `ChallengeTold` 控制本场挑战点和开场，屏蔽冒险记录时仍要放行。实测黑寡妇时让两人错开进触发区，幻影战后检查装备和操作恢复。详见[首领重战验收](ProtocolCheck/TeamRematch.md)。
 - 用 `--host-sync` 核对旧档客机坐长椅后的 NPC 状态。原版 `TimePasses` 会用个人地图、旋律、技能和见面记录推进共享剧情，跨区时还会调用 `TimePassesElsewhere`。实测让买齐沙克拉 14 张地图、有两首旋律和飞针的客机加入新档，在骸底镇先坐长椅，分别核对 `Bone_04` 的沙克拉、`Ant_Merchant` 的蚂蚁商人和夏尔玛的位置。再由房主正常推进，另查客机在 `Song_08` 救出格林德尔后能否同步。
 - 用 `--boss-party` 核对跳蚤庆典的领奖确认。`Aqueduct_05` 和附加场景 `Aqueduct_05_festival` 都有 `Caravan_States/Conditions`。网络包保留主场景名，查找庆典节点时须指定附加场景。三人实测错开与主持人对话和领取苍白油的时间，确认最后一人领完才进入 `Festival Outro Finish`，三端都能结束庆祝。
 - 「联机手册」从联机首页和联机暂停菜单进入。实测时分别用键鼠和手柄切章节、翻页、切设备、返回，再改绑合作键和快存键核对显示。合作键和放弃救援键默认同为 L3，须独立读取。另查重连入口、Steam 邀请、断线和钢魂结算时的焦点。

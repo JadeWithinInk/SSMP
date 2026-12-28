@@ -88,7 +88,7 @@ internal partial class BossRoomCoop {
                 }
             }
         }
-        if ((_partyStarts.Count == _partyFinished.Count && _dpsDefeats == null) ||
+        if (_rematch != null || (_partyStarts.Count == _partyFinished.Count && _dpsDefeats == null) ||
             Time.unscaledTime < _checkPartyDefeats) {
             return;
         }

@@ -126,6 +126,7 @@ internal partial class CoopSave {
     /// counts.
     /// </summary>
     public void OnBossFightStarted() {
+        if (RematchProtected) return;
         var scene = SceneUtil.GetCurrentSceneName();
         NoteBossFightForQuickSave(scene);
         if (GetFightMembers(scene, out var marker) is null || marker == null) {
@@ -151,6 +152,7 @@ internal partial class CoopSave {
     /// on, so it gets a checkpoint here too if the local player is in its scene.
     /// </summary>
     private void OnBossFight(ClientPlayerData player, CoopSaveUpdate update) {
+        if (RematchProtected) return;
         var scene = SceneUtil.GetCurrentSceneName();
         if (update.Records.Count == 0 || update.Records[0] != scene ||
             GetFightMembers(scene, out var marker) is not { } members || marker == null ||
@@ -254,6 +256,7 @@ internal partial class CoopSave {
     /// <param name="marker">The marker of the loaded save.</param>
     /// <param name="members">The members of the save who are on the server.</param>
     private void UpdateCheckpoint(HeroController hero, CoopSaveMarker marker, List<ClientPlayerData> members) {
+        if (RematchProtected) return;
         var scene = SceneUtil.GetCurrentSceneName();
         var bossScene = marker.BossScene;
         if (bossScene != null && scene == bossScene && Time.unscaledTime >= _nextDefeatCheckTime) {
@@ -528,6 +531,7 @@ internal partial class CoopSave {
     /// Ends the boss checkpoint of a save.
     /// </summary>
     private void ClearCheckpoint(CoopSaveMarker marker) {
+        if (RematchProtected) return;
         marker.BossScene = null;
         marker.BossGate = null;
         marker.BossDefeats = 0;
@@ -561,6 +565,7 @@ internal partial class CoopSave {
     /// </summary>
     private void OnCheckpointSceneChanged(string sceneName) {
         _anchorEntry = null;
+        if (RematchProtected) return;
         CancelUnwrittenQuickSave(Lang.Pick("The team changed rooms while saving.", "快存期间队伍切换了房间。"));
         _quickFightScene = null;
         _quickSavedScene = null;
