@@ -112,6 +112,11 @@ internal static class Program {
     ];
 
     private static int Main(string[] args) {
+        AppDomain.CurrentDomain.UnhandledException += (_, e) => {
+            Console.Error.WriteLine(e.ExceptionObject);
+            Environment.Exit(1);
+        };
+
         if (args.Contains("--regressions")) {
             foreach (var (_, run) in RegressionChecks) {
                 run();
