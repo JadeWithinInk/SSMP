@@ -206,7 +206,7 @@ internal partial class BossRoomCoop {
     private void OnStartDialogue(Action startDialogue, RunDialogueBase action) {
         startDialogue();
 
-        if (action.Fsm is not { } fsm) {
+        if (action.Fsm is not { } fsm || _dialogueGate.IsHeartEnd(fsm)) {
             return;
         }
 
@@ -475,7 +475,7 @@ internal partial class BossRoomCoop {
     /// <returns>Whether the transition is held back.</returns>
     private bool TryHoldFightGate(Fsm fsm, FsmState state, string eventName) {
         // A fight that started isn't held back again, so that a player who died doesn't stop it
-        if (_startedFights.Contains(fsm)) {
+        if (!_dialogueGate.CanHoldFight(fsm, _startedFights.Contains(fsm))) {
             return false;
         }
 
