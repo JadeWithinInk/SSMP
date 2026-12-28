@@ -107,6 +107,8 @@
 - 反馈附件按原始字节核对超长行、换行和末行。重启后从联机首页反馈，区分本次菜单和此前启动的场景。用 `python -B -m unittest discover -s feedback -p "test_server.py"` 核对附件计数和同局关联，排查时用 `related` 查私有附件。
 - 用 `--boss-party` 核对 `heart_death_outro` 发出文字后的返回。壳王卡汗结局的 `End Dialogue` 与开战前的同名对白要按子状态机实例区分。双端错开读完对白的时间，另试一人已离开意境，核对原生 `Return`、画面恢复和随后快读。
 - 用 `--creature-lifecycle` 核对 `Greymoor_20c` 剪刀怪抓取。队友倒地后不再是追踪目标，随后仍可能收到其主导的 `Start Hero` 或 `Pre Grab Check`。实测交换场景主机，核对旁观者、真实本机抓取、`Snap Cancel`、破茧和战后控制。
+- `Clam Goomba`、`Dustroach`、`Dustroach Pollywog`、`Swamp Shaman` 和 `Gloomfly` 的 `Grab Start` 都调用 `grab_hero_damage_start`。用 `--creature-lifecycle` 分开核对队友主导的抓取和场景主机发来的步骤。双端实测 `Bay_Island_Clam` 时让被抓者倒地，再让旁观者真正被抓，检查取消、吐出和恢复操作。
+- 用 `--boss-party` 核对同房连续切磋。双端在 `Greymoor_08_mapper` 打完第一场不离房，等一人读完下一场对白，另一人才与沙克拉交谈。交换先后顺序，另试拒绝后再邀、离房重进和上一场的准备消息迟到。`Library_09` 加蒙德的对白和开战在子、父对象上，若能同房脱战再邀，也要核对双方等待和开战。
 - F9 和钢魂回档要先清掉上一局的离场记录，再按读入的剧情标记登记已离场 NPC。用 `--quick-save-session` 和 `--steel-soul-decision` 检查，回到更早的存档时，新离场仍须等全员满足条件。
 - `Bay_Cave_11` 最后一波团灭时，用 `--bay-encounters` 核对重型海盗从 `Hornet Dead` 返回 `Attack Choice` 的条件。实测时交换场景主机，分开验证团灭、单人放弃救援和重试，检查 `Loop count exceeded` 与 Steam 发送队列。
 - 用 `--player-relay` 核对航海者两阶段的冲刺斩映射。游戏 1.1.33404 中航海者的 `DashStab` 为空，`Dash Attack Slash` 的刀光来自纹章下的 `Dash Stab`，撕裂另用 `Dash Attack Tear`。实测时分开核对刀光和命中回传。
