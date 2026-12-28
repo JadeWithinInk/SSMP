@@ -409,6 +409,17 @@ internal class ClientManager {
             netClient, _playerData, () => _isHostingServer, () => AuthUtil.GetSaveKey(_modSettings.AuthKey),
             _coopSave.ForgetPendingCreatureDeaths
         );
+        _coopSave.EnterRematchArena = _bossRoomCoop.BeginRematch;
+        _coopSave.LeaveRematchArena = _bossRoomCoop.EndRematch;
+        _coopSave.RematchPaused = () => _pauseManager.EncounterPaused;
+        _coopSave.RematchHealthSetting = () => EnemyHealthCoop.HealthMultiplier(_serverSettings, _playerData.Count);
+        _coopSave.RematchDropsGuarded = () => _enemyDropCoop.RewardsGuarded;
+        _enemyHealthCoop.RematchHealth = () => _coopSave.RematchHealth;
+        _enemyDropCoop.SuppressRewards = () => _coopSave.RematchProtected;
+        _bossRoomCoop.RematchProtected = () => _coopSave.RematchProtected;
+        _bossRoomCoop.RematchStarted = _coopSave.RematchStarted;
+        _bossRoomCoop.RematchWon = _coopSave.RematchWon;
+        _bossRoomCoop.RematchFailed = _coopSave.ExitRematch;
         _arenaCoop.HasParty = path => _bossRoomCoop.HasParty(BossRoomCoop.ArenaPartyPath(path));
         _arenaCoop.StartParty = path => _bossRoomCoop.StartParty(BossRoomCoop.ArenaPartyPath(path));
         _bossRoomCoop.SkippedCompletedArena = _arenaCoop.SkippedCompletedArena;
@@ -530,6 +541,7 @@ internal class ClientManager {
         _netClient.UpdateManager.ReceiveResumed += gap => ThreadUtil.RunActionOnMainThread(() => OnReceiveResumed(gap));
         _ownServer = serverManager;
         _coopSave.HoldBossLobbyForLoad = serverManager.HoldBossLobbyForLoad;
+        _coopSave.HoldRematchLobby = serverManager.HoldBossLobbyForRematch;
         _netClient.QuickEpochChanged += (epoch, participants) => {
             if (_isHostingServer) {
                 serverManager.BeginQuickEpoch(epoch, participants);
@@ -805,6 +817,12 @@ internal class ClientManager {
         Socket? coordinatedSocket = null,
         RoomJoin? join = null
     ) {
+        if (_coopSave.RematchBusy) {
+            coordinatedSocket?.Dispose();
+            join?.CancelAutomation();
+            UiManager.Notify(Lang.Pick("End the challenge before switching rooms.", "请先结束挑战再切换房间。"));
+            return;
+        }
         // Kept only for the transport it belongs to. A fallback address is a hole punch address, but it was stored
         // for every connection and handed to the failure handler whichever transport had just failed - which then
         // redialled that stale address over hole punching. After a few attempts in one sitting that reads as the

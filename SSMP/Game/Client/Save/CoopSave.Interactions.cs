@@ -349,13 +349,13 @@ internal partial class CoopSave {
         );
 
         // TakeCurrency is short enough to be inlined into its callers, so payments are found where the amount changes
-        AddInteractionHook(
+        AddRematchGuard(
             typeof(CurrencyManager).GetMethod(
                 "ChangeCurrency", StaticFlags, null, [typeof(int), typeof(CurrencyType), typeof(bool)], null
             ),
             new Action<Action<int, CurrencyType, bool>, int, CurrencyType, bool>(OnInteractionChangeCurrency)
         );
-        AddInteractionHook(
+        AddRematchGuard(
             typeof(CollectableItem).GetMethod("Collect", InstanceFlags, null, [typeof(int), typeof(bool)], null),
             new Action<Action<CollectableItem, int, bool>, CollectableItem, int, bool>(OnCollectBossWishDrop)
         );
@@ -811,7 +811,7 @@ internal partial class CoopSave {
     /// Records a write of the player data by a mechanism or dialogue about wishes of the local player.
     /// </summary>
     private void RecordInteractionFlag(string name, PlayerDataWrite write = default) {
-        if (!_everChecked || string.IsNullOrEmpty(name) || PlayerData.instance == null) {
+        if (RematchProtected || !_everChecked || string.IsNullOrEmpty(name) || PlayerData.instance == null) {
             return;
         }
 
@@ -860,8 +860,9 @@ internal partial class CoopSave {
         CurrencyType type,
         bool showCounter
     ) {
+        if (RematchProtected && amount > 0) return;
         orig(amount, type, showCounter);
-        if (amount == 0 || _applyingPartnerTalk) {
+        if (RematchProtected || amount == 0 || _applyingPartnerTalk) {
             return;
         }
 
@@ -886,6 +887,7 @@ internal partial class CoopSave {
         bool showCounter
     ) {
         orig(self, amount, showCounter);
+        if (RematchProtected) return;
         if (amount > 0) _bossWishDrops?.Taken(self.name);
         if (amount <= 0 || _applyingPartnerTalk || _applyingStoryItem) {
             return;

@@ -37,9 +37,12 @@ internal partial class CoopSave {
     private void RegisterSteelRuntime() {
         EventHooks.InterceptSteelDeath = InterceptSteelDeath;
         var manager = typeof(global::GameManager);
+        var guarded = true;
         void HookSave(Type type, string name, Type[] signature, Delegate detour) {
             if (CreateHook(type.GetMethod(name, InstanceFlags, null, signature, null), detour) is { } hook) {
                 _steelSaveHooks.Add(hook);
+            } else {
+                guarded = false;
             }
         }
         HookSave(manager, "SaveGame", [typeof(int), typeof(Action<bool>), typeof(bool), typeof(AutoSaveName)],
@@ -55,6 +58,8 @@ internal partial class CoopSave {
                 Action<Action<System.Threading.Tasks.TaskCompletionSource<string>>, Action<bool, string>>,
                 Action<System.Threading.Tasks.TaskCompletionSource<string>>, Action<bool, string>>(TrackSlotSerialization)) is { } serialization) {
             _steelSaveHooks.Add(serialization);
+        } else {
+            guarded = false;
         }
         HookSave(manager, "GetBytesForSaveJsonAsync", [typeof(string), typeof(Action<byte[]>)],
             new Action<Action<global::GameManager, string, Action<byte[]>>, global::GameManager, string,
@@ -98,6 +103,7 @@ internal partial class CoopSave {
         HookSave(manager, "DoSaveRestorePoint", [typeof(int), typeof(AutoSaveName), typeof(SaveGameData), typeof(Action<bool>)],
             new Action<Action<global::GameManager, int, AutoSaveName, SaveGameData, Action<bool>>,
                 global::GameManager, int, AutoSaveName, SaveGameData, Action<bool>>(OnSteelRestorePoint));
+        _rematchSaveGuards = guarded;
     }
 
     private void TrackSaveEncoding(Action<global::GameManager, string, Action<byte[]>> orig,
@@ -122,7 +128,7 @@ internal partial class CoopSave {
         }
     }
 
-    private bool BlockSteelWrite(int slot) => slot > 0 && _steelProtectedSlot == slot;
+    private bool BlockSteelWrite(int slot) => slot > 0 && (_steelProtectedSlot == slot || _rematchProtectedSlot == slot);
 
     private void OnSteelSave(Action<global::GameManager, int, Action<bool>, bool, AutoSaveName> orig,
         global::GameManager self, int slot, Action<bool> result, bool auto, AutoSaveName name) {

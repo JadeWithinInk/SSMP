@@ -46,6 +46,8 @@ During a boss fight or arena, the top-right HUD shows each participant’s avera
 
 After victory or a wipe, the summary appears for eight seconds once you regain control. Turning off **Boss & arena DPS** hides the summary too. You can still review the last battle from the pause menu.
 
+For a **Boss rematch**, gather in the same room outside the arenas on a normal co-op save. The host opens **Pause → Boss rematch**, picks a defeated boss, sets enemy health and damage, and invites everyone to confirm. Choose a single fight, a custom series of 2 to 12 fights, or Boss Rush for every unlocked fight. Each fight restores your starting supplies and rosaries. Rematches give no rewards. After a win or a wipe, retry, change the lineup or return to your adventure. Steel Soul saves are excluded.
+
 **Pause → Last battle** shows duration, damage, share, DPS, hits taken, downs, rescues, parries, guards and the wave reached in an arena. Parries count melee clashes with enemies. Guards count attacks you actually blocked for a teammate. Each contributor to a successful rescue gets one assist. A duo can see how often they helped each other. Incomplete results hide team totals and shares.
 
 Hosts and guests can open **Pause → Options → Personal settings** to adjust their map icon outline, enemy health bars, the opacity of teammates' tool and Silk Skill effects, and whether to display ping and packet loss. These choices affect only their own screen.

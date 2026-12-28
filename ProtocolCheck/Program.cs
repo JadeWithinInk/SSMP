@@ -62,6 +62,8 @@ internal static class Program {
         ("--room-picks", RoomHazardCastCheck.Run),
         ("--shellwood-ambush", ShellwoodAmbushCheck.Run),
         ("--quick-save-session", QuickSaveSessionCheck.Run),
+        ("--rematch-session", RematchSessionCheck.Run),
+        ("--rematch-scores", RematchScoresCheck.Run),
         ("--rosary-gifts", RosaryGiftCheck.Run),
         ("--needle-layout", NeedleLayoutCheck.Run),
         ("--scene-reentry", SceneReentryCheck.Run),

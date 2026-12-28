@@ -103,6 +103,7 @@ internal partial class CoopSave {
         bool showPopup,
         bool forcePopup
     ) {
+        if (RematchProtected) return;
         _journalKillDepth++;
         try {
             orig(record, showPopup, forcePopup);
@@ -119,6 +120,7 @@ internal partial class CoopSave {
     /// The death of a creature, which gives its whole entry at once if it says so (awardFullJournalEntry).
     /// </summary>
     private void OnDeathJournalKill(Action<EnemyDeathEffects> orig, EnemyDeathEffects self) {
+        if (RematchProtected) return;
         if (self.awardFullJournalEntry) {
             GiveWholeEntry(() => orig(self), self.journalRecord);
         } else {
@@ -127,11 +129,13 @@ internal partial class CoopSave {
     }
 
     private void OnCompleteJournalRecord(Action<CompleteJournalRecord> orig, CompleteJournalRecord self) {
-        GiveWholeEntry(() => orig(self), self.Record.Value as EnemyJournalRecord);
+        if (RematchProtected) self.Finish();
+        else GiveWholeEntry(() => orig(self), self.Record.Value as EnemyJournalRecord);
     }
 
     private void OnCompleteJournalRecordV2(Action<CompleteJournalRecordV2> orig, CompleteJournalRecordV2 self) {
-        GiveWholeEntry(() => orig(self), self.Record.Value as EnemyJournalRecord);
+        if (RematchProtected) self.Finish();
+        else GiveWholeEntry(() => orig(self), self.Record.Value as EnemyJournalRecord);
     }
 
     /// <summary>
@@ -177,7 +181,7 @@ internal partial class CoopSave {
     /// journal has none of, or the rest of an entry that their kill gave whole.
     /// </summary>
     private void OnJournalKillElsewhere(ClientPlayerData player, CoopSaveUpdate update) {
-        if (!IsFromMemberInSave(player)) {
+        if (RematchProtected || !IsFromMemberInSave(player)) {
             return;
         }
 

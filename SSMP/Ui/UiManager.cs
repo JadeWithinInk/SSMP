@@ -336,7 +336,10 @@ internal partial class UiManager {
     private string? _lastGameplayScene;
     private MenuButton _gameOptionsButton = null!;
     private MenuButton _audioOptionsButton = null!;
-    public void BindCoopSave(CoopSave save) => _coopSave = save;
+    public void BindCoopSave(CoopSave save) {
+        _coopSave = save;
+        save.CloseRematchMenu = () => _rematch?.Close();
+    }
 
     internal void SetRoomSettings(RoomSettingsLink link) {
         link.SteelCheckpoint = () => {
@@ -475,7 +478,10 @@ internal partial class UiManager {
         }
 
         _returningManager = self;
+        if (RematchProtected || _returningFromRematch) willSave = false;
+        _rematch?.Close();
         if (!_askedForAConnectionOver) {
+            _coopSave?.LeaveRematchForMenu();
             LeaveTheGame();
         }
 
@@ -543,8 +549,9 @@ internal partial class UiManager {
     /// <param name="eventData">The event.</param>
     private void OnMenuCancel(Action<MenuSelectable, BaseEventData> orig, MenuSelectable self, BaseEventData eventData) {
         if (_updateMenu is { IsOpen: true }) return;
-        if (_battleReport is { IsOpen: true } || _handbook is { IsOpen: true }) return;
-        if ((self == _quickEntry || self == _reportEntry || self == _handbookEntry) && UM.uiState == UIState.PAUSED) {
+        if (_battleReport is { IsOpen: true } || _handbook is { IsOpen: true } || _rematch is { IsOpen: true }) return;
+        if (UM.uiState == UIState.PAUSED &&
+            (self == _quickEntry || self == _reportEntry || self == _handbookEntry || self == _rematchEntry)) {
             UM.TogglePauseGame();
             return;
         }
@@ -577,6 +584,7 @@ internal partial class UiManager {
         _commands?.Close();
         _handbook?.Close();
         _battleReport?.Close();
+        _rematch?.Close();
         _quickSave?.Reset();
         _updateMenu?.Close();
         _bugReportMenu?.Close();
@@ -601,7 +609,7 @@ internal partial class UiManager {
     /// </summary>
     private bool? OnLanguageHas(string key, string sheet) =>
         sheet == MainMenuSheet && key is MultiplayerButtonKey or RosaryGiftsButtonKey or RoomSettingsButtonKey or PersonalSettingsButtonKey or
-            QuickSaveButtonKey or ReportButtonKey or HandbookButtonKey or ReturnRoomButtonKey ? true : null;
+            QuickSaveButtonKey or ReportButtonKey or HandbookButtonKey or RematchButtonKey or ReturnRoomButtonKey ? true : null;
 
     /// <summary>
     /// Provides localized text for custom UI elements.
@@ -614,6 +622,7 @@ internal partial class UiManager {
         ReturnRoomButtonKey => Lang.Pick("Save and rejoin room", "保存并回到房间"),
         ReportButtonKey => Lang.Pick("Last battle", "最近战报"),
         HandbookButtonKey => HandbookMenu.Title,
+        RematchButtonKey => RematchMenu.Title,
         QuickSaveButtonKey => Lang.Pick("Co-op save", "联机存档"),
         _ => null
     };
@@ -938,7 +947,12 @@ internal partial class UiManager {
     /// </summary>
     /// <param name="save">Whether to save the game before returning to menu</param>
     public void ReturnToMainMenuFromGame(bool save = true) {
-        if (_coopSave?.SteelPending != true) GM.StartCoroutine(ReturnToMainMenuAfterSceneLoad(save));
+        if (_coopSave?.SteelPending == true || _returningManager != null) return;
+        if (_pendingMenuReturn != null && _pendingMenuReturn == GM) {
+            if (!save) _skipReturnSave = true;
+            return;
+        }
+        GM.StartCoroutine(PrepareMenuReturn(GM, save));
     }
 
     /// <summary>
@@ -979,6 +993,7 @@ internal partial class UiManager {
 
         bool? saved = null;
         _askedForAConnectionOver = true;
+        save &= !_skipReturnSave && !RematchProtected;
         var menuReturn = GM.ReturnToMainMenu(save, ok => saved = ok);
         _askedForAConnectionOver = false;
         yield return menuReturn;
@@ -1239,7 +1254,8 @@ internal partial class UiManager {
     /// </summary>
     private void ConfigureButtonLocalization(GameObject button, string key = MultiplayerButtonKey) {
         var autoLocalize = button.GetComponent<AutoLocalizeTextUI>();
-        if (autoLocalize == null && key is QuickSaveButtonKey or ReturnRoomButtonKey or ReportButtonKey or HandbookButtonKey) {
+        if (autoLocalize == null && key is QuickSaveButtonKey or ReturnRoomButtonKey or ReportButtonKey or
+            HandbookButtonKey or RematchButtonKey) {
             autoLocalize = button.GetComponentInChildren<AutoLocalizeTextUI>(true);
             if (autoLocalize == null && button.GetComponentInChildren<Text>(true) is { } label) {
                 label.text = OnLanguageGet(key, MainMenuSheet);
@@ -1333,7 +1349,7 @@ internal partial class UiManager {
     private void OpenSettings(bool personal) {
         var entry = personal ? _personalSettingsButton : _roomSettingsButton;
         if (_roomSettingsLink == null || entry == null || _giftInterface is { IsOpen: true } ||
-            (!personal && !_netClient.IsConnected) || UM.menuState != MainMenuState.OPTIONS_MENU ||
+            (!personal && (!_netClient.IsConnected || RematchLocked)) || UM.menuState != MainMenuState.OPTIONS_MENU ||
             UM.uiState != UIState.PAUSED) return;
         _pauseSettings ??= new PauseSettingsMenu(UiGameObject!, _modSettings, _roomSettingsLink, _connectInterface,
             OpenBugReport);
@@ -1375,7 +1391,9 @@ internal partial class UiManager {
             _gameOptionsButton = gameOptions;
             _audioOptionsButton = audioOptions;
 
-            _giftSettingsButton = AddOptionsEntry(gameOptions, 1, RosaryGiftsButtonKey, () => _giftInterface?.OpenFromSettings());
+            _giftSettingsButton = AddOptionsEntry(gameOptions, 1, RosaryGiftsButtonKey, () => {
+                if (!RematchLocked) _giftInterface?.OpenFromSettings();
+            });
             _roomSettingsButton = AddOptionsEntry(gameOptions, 2, RoomSettingsButtonKey, () => OpenSettings(false));
             var personalButton = Object.Instantiate(gameOptions, _roomSettingsButton.transform.parent);
             personalButton.name = PersonalSettingsButtonKey;
@@ -1386,7 +1404,7 @@ internal partial class UiManager {
             _showOnlineOptions = null;
         }
 
-        var online = _netClient.IsConnected;
+        var online = _netClient.IsConnected && !RematchLocked;
         var personal = _personalSettingsButton!;
         var room = _roomSettingsButton!;
         if (_showOnlineOptions != online) {
@@ -1420,8 +1438,10 @@ internal partial class UiManager {
             manager.pauseMenuScreen == null) return;
         var battle = CurrentBattle;
         var canReturn = CanReturnFromPause;
-        var showSave = _netClient.IsConnected || canReturn;
-        if (!showSave && _quickEntry == null && _reportEntry == null && _handbookEntry == null) return;
+        var online = _netClient.IsConnected;
+        var showSave = (online || canReturn) && !RematchLocked;
+        if (!online && !showSave && _quickEntry == null && _reportEntry == null && _handbookEntry == null &&
+            _rematchEntry == null) return;
 
         var pause = manager.pauseMenuScreen;
         if (_pauseResume == null || !_pauseResume.transform.IsChildOf(pause.transform)) {
@@ -1434,14 +1454,13 @@ internal partial class UiManager {
         if (_pauseOptions == null || _pauseOptions.transform.parent != parent) {
             var target = parent.Find("OptionsButton")?.GetComponent<Selectable>() ?? resume.navigation.selectOnDown;
             if (target == null || target == resume || target == _quickEntry || target == _reportEntry ||
-                target == _handbookEntry || target.transform.parent != parent) return;
+                target == _handbookEntry || target == _rematchEntry || target.transform.parent != parent) return;
             _pauseOptions = target;
         }
         var options = _pauseOptions;
 
-        var online = _netClient.IsConnected;
         if ((showSave && _quickEntry == null) || (battle.Visible && _reportEntry == null) ||
-            (online && _handbookEntry == null)) {
+            (online && (_handbookEntry == null || _rematchEntry == null))) {
             var template = manager.optionsMenuScreen?.transform.Find("Content/GameOptions/GameOptionsButton")
                 ?.GetComponent<MenuButton>() ?? options as MenuButton ?? resume as MenuButton ??
                 manager.optionsMenuScreen?.GetComponentInChildren<MenuButton>(true);
@@ -1450,6 +1469,9 @@ internal partial class UiManager {
                 _pauseEntryReturns = canReturn;
                 _quickEntry = AddPauseEntry(template, options, canReturn ? ReturnRoomButtonKey : QuickSaveButtonKey,
                     OpenPauseSave);
+            }
+            if (online && _rematchEntry == null) {
+                _rematchEntry = AddPauseEntry(template, options, RematchButtonKey, OpenRematch);
             }
             if (battle.Visible && _reportEntry == null) {
                 _reportEntry = AddPauseEntry(template, options, ReportButtonKey, OpenBattleReport);
@@ -1466,12 +1488,14 @@ internal partial class UiManager {
         var selected = EventSystem.current?.currentSelectedGameObject;
         if (selected != null && ((!showSave && _quickEntry != null && selected == _quickEntry.gameObject) ||
             (!battle.Visible && _reportEntry != null && selected == _reportEntry.gameObject) ||
+            (!online && _rematchEntry != null && selected == _rematchEntry.gameObject) ||
             (!online && _handbookEntry != null && selected == _handbookEntry.gameObject))) {
             (showSave ? _quickEntry! : options).Select();
         }
 
         Selectable previous = resume;
         AddToNavigation(_quickEntry, showSave);
+        AddToNavigation(_rematchEntry, online);
         AddToNavigation(_reportEntry, battle.Visible);
         AddToNavigation(_handbookEntry, online);
         Connect(previous, options);
@@ -1509,6 +1533,7 @@ internal partial class UiManager {
     }
 
     private void OpenPauseSave() {
+        if (RematchLocked) return;
         if (_netClient.IsConnected && _quickEntry != null) {
             _quickSave?.Open(_quickEntry);
         } else if (CanReturnFromPause) {
@@ -1546,7 +1571,7 @@ internal partial class UiManager {
     }
 
     private bool CanReturnFromPause => _netClient.ConnectionStatus == ClientConnectionStatus.NotConnected &&
-        _coopSave?.SteelPending != true && _modSettings.LastRoom is { CanReturn: true } &&
+        !RematchLocked && _coopSave?.SteelPending != true && _modSettings.LastRoom is { CanReturn: true } &&
         _returnAfterSave == null && _returningManager == null && CheatManager.AllowSaving &&
         !GM.IsInSceneTransition && !ScenePreloader.HasPendingOperations;
 
@@ -1570,6 +1595,10 @@ internal partial class UiManager {
     }
 
     private void OnSteamLobbyJoinRequested(CSteamID lobbyId) {
+        if (RematchLocked) {
+            Notify(Lang.Pick("End the challenge before switching rooms.", "请先结束挑战再切换房间。"));
+            return;
+        }
         _handbook?.Close();
         _returnAfterSave = null;
         var scene = SceneUtil.GetCurrentSceneName();
@@ -1833,7 +1862,8 @@ internal partial class UiManager {
     /// </summary>
     private void CheckKeyBinds() {
         _notices?.Tick();
-        if (_commands != null && _commands.Tick(_connectGroup.IsActive() || CoopMessageBox.IsOpen ||
+        if (_commands != null && _commands.Tick(_connectGroup.IsActive() || CoopMessageBox.IsOpen || RematchLocked ||
+            _rematch is { IsOpen: true } ||
             _quickSave is { IsOpen: true } || _coopSave?.SteelPending == true || _updateMenu is { IsOpen: true } ||
             _bugReportMenu is { IsOpen: true } || _battleReport is { IsOpen: true } || _handbook is { IsOpen: true } ||
             _giftInterface is { IsOpen: true } || _pauseSettings is { IsOpen: true })) return;
@@ -1844,6 +1874,7 @@ internal partial class UiManager {
         JoinRequestedRoomWhenReady();
         if (_quickSave != null && (_coopSave?.SteelPending == true || _quickSave.ShowsSteel)) {
             if (!_quickSave.ShowsSteel) {
+                _rematch?.Close();
                 _handbook?.Close();
                 _battleReport?.Close();
                 _updateMenu?.Close();
@@ -1855,8 +1886,9 @@ internal partial class UiManager {
             _quickSave.Tick(_netClient.IsConnected, false, null);
             return;
         }
-        if (_pauseSettings is { IsOpen: true } && ((!_pauseSettings.IsPersonal && !_netClient.IsConnected) || UM == null ||
-            UM.uiState != UIState.PAUSED || UM.menuState != MainMenuState.OPTIONS_MENU)) {
+        if (TickRematch()) return;
+        if (_pauseSettings is { IsOpen: true } && ((!_pauseSettings.IsPersonal && (!_netClient.IsConnected || RematchLocked)) ||
+            UM == null || UM.uiState != UIState.PAUSED || UM.menuState != MainMenuState.OPTIONS_MENU)) {
             _updateMenu?.Close();
             _bugReportMenu?.Close();
             _pauseSettings.Close();
@@ -1881,10 +1913,12 @@ internal partial class UiManager {
             else _battleReport.Close();
             return;
         }
-        if (_quickSave is not { IsOpen: true }) _giftInterface?.Tick();
+        if (!RematchLocked && _quickSave is not { IsOpen: true }) _giftInterface?.Tick();
         UpdatePauseEntries();
-        _quickSave?.Tick(_netClient.IsConnected, _giftInterface is { IsOpen: true } || _pauseSettings is { IsOpen: true } ||
-            EnteringCommand || _connectInterface.PersonalTextInputActive || CoopMessageBox.IsOpen, _quickEntry);
+        if (!RematchLocked) {
+            _quickSave?.Tick(_netClient.IsConnected, _giftInterface is { IsOpen: true } || _pauseSettings is { IsOpen: true } ||
+                EnteringCommand || _connectInterface.PersonalTextInputActive || CoopMessageBox.IsOpen, _quickEntry);
+        }
         if (_pauseSettings is { IsOpen: true } && _giftInterface is not { IsOpen: true }) {
             _pauseSettings.Tick();
         }

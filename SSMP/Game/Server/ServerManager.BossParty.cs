@@ -12,19 +12,27 @@ internal abstract partial class ServerManager {
     }
     private readonly BossParty _bossParty = new();
     private readonly Dictionary<ushort, WaitingPlayer> _waitingForBoss = new();
-    private sealed record QuickLoad(ServerPlayerData Host);
-    private QuickLoad? _quickLoad;
-    private bool BossLobbyClosed => _bossParty.Waiting || _quickLoad != null;
+    private sealed record LobbyHold(ServerPlayerData Host, int? RematchSize);
+    private LobbyHold? _lobbyHold;
+    private bool BossLobbyClosed => _bossParty.Waiting || _lobbyHold != null;
 
-    internal Action? HoldBossLobbyForLoad() {
+    internal Action? HoldBossLobbyForLoad() => HoldBossLobby(null);
+
+    internal Action? HoldBossLobbyForRematch(ushort[] peers) => peers.Length == 0 ? null : HoldBossLobby(peers);
+
+    private Action? HoldBossLobby(ushort[]? peers) {
         lock (_bossParty) {
+            if (_lobbyHold != null) return null;
             var host = _playerData.Values.FirstOrDefault(IsRoomHost);
-            if (host == null) return null;
-            var load = _quickLoad = new QuickLoad(host);
+            if (host == null || host.Disconnecting) return null;
+            if (peers != null && (_bossParty.Waiting || peers.Length + 1 != _playerData.Count ||
+                _playerData.Values.Any(p => p.Disconnecting || p != host && !peers.Contains(p.Id)))) return null;
+
+            var hold = _lobbyHold = new LobbyHold(host, peers?.Length + 1);
             return () => {
                 lock (_bossParty) {
-                    if (!ReferenceEquals(_quickLoad, load)) return;
-                    _quickLoad = null;
+                    if (!ReferenceEquals(_lobbyHold, hold)) return;
+                    _lobbyHold = null;
                     ReleaseWaitingPlayers();
                 }
             };
@@ -122,7 +130,8 @@ internal abstract partial class ServerManager {
                 }
                 _bossParty.Finish(seat, update.Fight, RemainingSeats(), update.VariableName);
                 ReleaseWaitingPlayers();
-            } else if (update.Kind == BossRoomUpdateKind.RequestParty && _quickLoad == null) {
+            } else if (update.Kind == BossRoomUpdateKind.RequestParty &&
+                       (_lobbyHold == null || _lobbyHold.RematchSize == _playerData.Count)) {
                 var number = _bossParty.Request(seat, update.Path, update.Peers, _playerData.Values.Select(SeatOf).ToArray());
                 if (number != 0) {
                     SendPartyStart(sender, update.Path, number);

@@ -429,6 +429,10 @@ internal partial class CoopSave {
     /// of a check (CoopSave.Check), which go at the same pace, so that both never fill one packet together.
     /// </summary>
     private void UpdateHostSaveRequests() {
+        if (RematchProtected) {
+            TellHostSaveWait(HostSaveWait.Busy);
+            return;
+        }
         if (SteelPending) {
             if (_hostSaveSends.Count > 0) {
                 foreach (var part in _hostSaveSends.Select(p => (p.TargetId, p.Key)).Distinct()) {
@@ -557,7 +561,7 @@ internal partial class CoopSave {
     /// middle of a fight, in which the save would be taken before it ends whether this waited for cutscenes or not.
     /// </summary>
     private HostSaveWait GetHostSaveWait() {
-        if (SteelPending) return HostSaveWait.Busy;
+        if (SteelPending || RematchProtected) return HostSaveWait.Busy;
         // The quiet getters: the others search the scenes and log an error in every frame without one, like the frames
         // between quitting to the menu and the menu
         var gameManager = global::GameManager.UnsafeInstance;

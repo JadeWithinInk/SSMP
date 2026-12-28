@@ -109,7 +109,7 @@ internal partial class CoopSave {
     /// a delivery wish, are looked at.
     /// </summary>
     private void RegisterWishReadHook() {
-        AddWishTalkHook(
+        AddRematchGuard(
             typeof(QuestPlaymakerActions.QuestFsmAction).GetMethod(
                 "OnEnter", InstanceFlags | BindingFlags.DeclaredOnly, null, Type.EmptyTypes, null
             ),
@@ -131,6 +131,11 @@ internal partial class CoopSave {
         var isBegin = self is QuestPlaymakerActions.BeginQuest or QuestPlaymakerActions.BeginQuestV2;
         if (!isBegin && self is not (QuestPlaymakerActions.EndQuest or QuestPlaymakerActions.EndQuestV2)) {
             orig(self);
+            return;
+        }
+
+        if (RematchProtected) {
+            self.Finish();
             return;
         }
 

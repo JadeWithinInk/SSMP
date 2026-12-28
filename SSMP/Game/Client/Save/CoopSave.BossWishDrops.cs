@@ -43,6 +43,7 @@ internal partial class CoopSave {
     private void OnCollectBossWishDrop(
         Action<CollectableItem, int, bool> orig, CollectableItem item, int amount, bool showPopup
     ) {
+        if (RematchProtected && amount > 0) return;
         if (amount > 0 && _bossWishDrops is { } drops && drops.IsDrop(item.name)) {
             var saved = PlayerData.instance.Collectables.GetData(item.name);
             if (!drops.CanCollect(item.name, saved.Amount, saved.AmountWhileHidden, BossWishCompleted,

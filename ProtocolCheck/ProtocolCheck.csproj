@@ -33,6 +33,11 @@
         <Compile Include="../SSMP/Game/Client/Save/CoopSave.RescueLost.cs" Link="CoopSave.RescueLost.cs"/>
         <Compile Include="../SSMP/Game/Client/Save/CoopSave.SteelDecision.cs" Link="CoopSave.SteelDecision.cs"/>
         <Compile Include="../SSMP/Game/Client/Save/CoopSave.QuickSession.cs" Link="CoopSave.QuickSession.cs"/>
+        <Compile Include="../SSMP/Game/Client/Save/CoopSave.Rematch.cs" Link="CoopSave.Rematch.cs"/>
+        <Compile Include="../SSMP/Game/Client/Save/CoopSave.RematchSession.cs" Link="CoopSave.RematchSession.cs"/>
+        <Compile Include="../SSMP/Game/Client/Save/RematchScores.cs" Link="RematchScores.cs"/>
+        <Compile Include="../SSMP/Game/Client/Save/RematchRewards.cs" Link="RematchRewards.cs"/>
+        <Compile Include="../SSMP/Game/Client/Save/RematchSnapshot.cs" Link="RematchSnapshot.cs"/>
         <Compile Include="../SSMP/Game/Client/Save/CoopSave.Departures.cs" Link="CoopSave.Departures.cs"/>
         <Compile Include="../SSMP/Game/Client/Save/QuickSaveLocation.cs" Link="QuickSaveLocation.cs"/>
         <Compile Include="../SSMP/Game/Client/Save/QuickSaveTransfer.cs" Link="QuickSaveTransfer.cs"/>

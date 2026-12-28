@@ -271,7 +271,7 @@ internal partial class CoopSave {
     /// Sends the changes of the world before the game saves the objects of the level.
     /// </summary>
     private void OnSavePersistentObjects() {
-        if (_checkedMembers.Count == 0) {
+        if (RematchProtected || _checkedMembers.Count == 0) {
             return;
         }
 

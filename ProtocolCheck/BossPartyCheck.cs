@@ -16,6 +16,8 @@ using MachineKeys = SSMP.Game.Client.Save.MachineKeys;
 using TestQuickAction = SSMP.Networking.Packet.Data.QuickAction;
 using TestSave = SSMP.Game.Client.Save.CoopSave;
 using TestSaveUpdate = SSMP.Networking.Packet.Data.CoopSaveUpdate;
+using RematchMode = SSMP.Game.Client.Save.RematchMode;
+using RematchPhase = SSMP.Game.Client.Save.RematchPhase;
 
 namespace ProtocolCheck;
 
@@ -32,6 +34,8 @@ internal static partial class CoopEventOrderCheck {
         CheckFestivalReady();
         CheckTriggerAndIntro();
         foreach (var legacy in new[] { false, true }) {
+            CheckRematchLobby(legacy);
+            CheckRematchTransport(legacy);
             CheckBossLoad(legacy, LoadExit.NoFightComplete);
             CheckBossLoad(legacy, LoadExit.NoFightPrepareFailed);
             CheckBossLoad(legacy);
@@ -45,7 +49,7 @@ internal static partial class CoopEventOrderCheck {
             CheckBossLobby(legacy, mixedProgress: true);
             CheckBossLobby(legacy, mixedProgress: true, priorArenaWin: true);
         }
-        Console.WriteLine("Boss party passed: memory outro, repeated sparring, trigger roster, deferred login, combat isolation, targeted intro, scene handoff, checkpoint regroup and quick load.");
+        Console.WriteLine("Boss party passed: memory outro, repeated sparring, trigger roster, deferred login, combat isolation, targeted intro, scene handoff, checkpoint regroup, quick load, rematch admission and three-player rematch packets.");
     }
 
     private static void CheckHeartEnd() {
@@ -202,6 +206,258 @@ internal static partial class CoopEventOrderCheck {
             SharedStep.ReadyScene(room, path, "Control") != null ||
             SharedStep.ReadyScene(room, "Other", machine) != null) {
             throw new Exception("Only the festival host and reward steps in Aqueduct_05 should use the festival scene.");
+        }
+    }
+
+    private static void CheckRematchTransport(bool legacy) {
+        var packets = new PacketManager();
+        var network = new NetServer(packets);
+        var players = new ConcurrentDictionary<ushort, ServerPlayerData>();
+        var server = CreateTestServer(network, packets, players);
+        server.Initialize();
+        var links = (ConcurrentDictionary<ushort, NetServerClient>) FindField(network, "_clientsById").GetValue(network)!;
+        using var host = new PausePeer(legacy, packets, "host");
+        using var guest = new PausePeer(legacy, packets, "guest");
+        using var slow = new PausePeer(legacy, packets, "slow");
+        var peers = new[] { host, guest, slow };
+        var saves = peers.ToDictionary(p => p.Link.Id, p => new TestSave(p.Link.Id) {
+            State = "origin" + p.Link.Id, IsHosting = () => p == host
+        });
+        var leader = saves[host.Link.Id];
+        var last = saves[slow.Link.Id];
+        leader.HoldRematchLobby = server.HoldBossLobbyForRematch;
+        var sending = false;
+        foreach (var peer in peers) {
+            var id = peer.Link.Id;
+            var save = saves[id];
+            var name = peer == host ? "host" : "guest" + id;
+            links[id] = peer.Link;
+            peer.Link.IsRegistered = true;
+            players[id] = new ServerPlayerData(id, name, name, name) {
+                CurrentScene = "BossGate", RoomsEntered = 1, ConnectionToken = peer.Link.ConnectionToken
+            };
+            foreach (var other in saves.Values.Where(other => other != save)) save.Connect(other);
+            save.EnterRematchArena = boss => {
+                save.State = boss;
+                return true;
+            };
+            save.EpochChanged = (epoch, members) => {
+                if (peer == host) server.BeginQuickEpoch(epoch, members);
+                peer.Client.BeginQuickEpoch(epoch);
+            };
+            save.Transmit = update => {
+                sending = true;
+                peer.Client.SetCoopSaveUpdate(new CoopSaveUpdate {
+                    Kind = CoopSaveUpdateKind.QuickSession, Part = update.Part, PartCount = update.PartCount,
+                    Key = update.Key, Sequence = update.Sequence, TargetId = update.TargetId, Scene = update.Scene,
+                    Names = update.Names, Amounts = update.Amounts, StateName = update.StateName
+                });
+            };
+            peer.OnSave = update => save.Receive(saves[update.PlayerId], new TestSaveUpdate {
+                Part = update.Part, PartCount = update.PartCount, Key = update.Key, Sequence = update.Sequence,
+                TargetId = update.TargetId, Scene = update.Scene, Names = update.Names, Amounts = update.Amounts,
+                StateName = update.StateName
+            });
+        }
+        void Deliver() {
+            var budget = 30;
+            while (sending) {
+                Require(--budget > 0, "A rematch packet kept triggering another reply.");
+                sending = false;
+                foreach (var peer in peers) SendBossPackets(network, peer);
+                foreach (var peer in peers) peer.ReceiveState();
+            }
+        }
+        var previous = UnityEngine.Application.persistentDataPath;
+        var clock = UnityEngine.Time.realtimeSinceStartup;
+        var directory = Directory.CreateTempSubdirectory("ssmp-rematch-wire-");
+        try {
+            UnityEngine.Application.persistentDataPath = directory.FullName;
+            void StartRun() {
+                var previousEpoch = leader.Epoch;
+                leader.InviteRematch(new(RematchMode.Series, ["lace", "phantom"], 25, 15));
+                Deliver();
+                Require(saves.Values.All(p => p.RematchState == RematchPhase.Inviting &&
+                    p.RematchPlan is { Bosses: ["lace", "phantom"], Health: 25, Damage: 15 }),
+                    "The real wire lost the invitation, route or difficulty.");
+                foreach (var player in saves.Values) player.AcceptRematch();
+                Deliver();
+                Require(saves.Values.All(p => p.State == "lace" && p.Epoch == leader.Epoch && p.Epoch > previousEpoch &&
+                    p.RematchProtected), "The entry packet did not survive its own world change.");
+            }
+            StartRun();
+            foreach (var player in saves.Values.Where(p => p != last)) player.RematchStarted();
+            Deliver();
+            UnityEngine.Time.realtimeSinceStartup += 2;
+            leader.RematchWon();
+            Deliver();
+            Require(last.RematchState == RematchPhase.Loading && leader.Restores == 0, "A slow participant lost their seat.");
+            last.RematchStarted();
+            Deliver();
+            Require(saves.Values.All(p => p.State == "phantom" && p.RematchIndex == 1 && p.Restores == 1),
+                "The second fight did not cross the return and entry packets.");
+            foreach (var player in saves.Values) player.RematchStarted();
+            Deliver();
+            UnityEngine.Time.realtimeSinceStartup += 4;
+            last.SlowReturn = true;
+            leader.RematchWon();
+            Deliver();
+            Require(last.Arrive != null && leader.RematchState == RematchPhase.Returning && leader.Frozen,
+                "The host released a teammate before the last return.");
+            last.Arrive!();
+            Deliver();
+            Require(saves.Values.All(p => p.RematchState == RematchPhase.Results && !p.RematchProtected &&
+                p.RematchResult == leader.RematchResult && p.RematchResult.Contains("00:06.000") &&
+                p.State == "origin" + p.Self.Id), "The result or return position differed across the real wire.");
+            last.SlowReturn = false;
+            StartRun();
+            foreach (var player in saves.Values) player.RematchStarted();
+            Deliver();
+            UnityEngine.Time.realtimeSinceStartup += 3;
+            saves[guest.Link.Id].TestWipe();
+            Deliver();
+            Require(saves.Values.All(p => p.RematchState == RematchPhase.Results && p.RematchResult.Contains("Defeat") &&
+                p.RematchResult.Contains("00:03.000") && p.RematchResult.Contains("00:06.000") &&
+                p.State == "origin" + p.Self.Id && !p.RematchProtected), "A guest wipe replaced the best or skipped the return.");
+            var score = directory.GetFiles("*.json", SearchOption.AllDirectories).Single();
+            var previousScore = File.ReadAllText(score.FullName);
+            StartRun();
+            last.ExitRematch();
+            Deliver();
+            Require(saves.Values.All(p => p.RematchState == RematchPhase.Idle && !p.RematchProtected && !p.Frozen &&
+                p.State == "origin" + p.Self.Id) && File.ReadAllText(score.FullName) == previousScore,
+                "Leaving during entry stranded a participant or changed the score.");
+        } finally {
+            UnityEngine.Application.persistentDataPath = previous;
+            UnityEngine.Time.realtimeSinceStartup = clock;
+            directory.Delete(true);
+        }
+    }
+
+    private static void CheckRematchLobby(bool legacy) {
+        const string scene = "arena";
+        var packets = new PacketManager();
+        var network = new NetServer(packets);
+        var players = new ConcurrentDictionary<ushort, ServerPlayerData>();
+        var server = CreateTestServer(network, packets, players);
+        server.Initialize();
+        var links = (ConcurrentDictionary<ushort, NetServerClient>) FindField(network, "_clientsById").GetValue(network)!;
+        using var host = Add("host");
+        using var peer = Add("guest");
+        using var slow = Add("slow");
+        using var late = Add("late", true);
+        ushort[] guests = [slow.Link.Id, peer.Link.Id];
+        Action? Hold(ushort[] list) => server.HoldBossLobbyForRematch(list);
+        Require(Hold([]) == null && Hold([peer.Link.Id]) == null && Hold([peer.Link.Id, peer.Link.Id]) == null &&
+                Hold([host.Link.Id, peer.Link.Id]) == null && Hold([peer.Link.Id, late.Link.Id]) == null,
+            "A rematch must match the entire admitted guest roster exactly.");
+        var load = server.HoldBossLobbyForLoad();
+        Require(load != null && Hold(guests) == null, "A rematch interrupted a quick load.");
+        load!();
+        var cancelled = Hold(guests);
+        Require(cancelled != null, "The full roster could not reserve a rematch after the load ended.");
+        cancelled!();
+        Start();
+        Require(Hold(guests) == null, "An ordinary fight was replaced by a rematch.");
+        NewEpoch(1);
+        var release = Hold(guests);
+        Require(release != null && server.HoldBossLobbyForLoad() == null && Hold(guests) == null,
+            "A running rematch must reject overlapping loads and invitations.");
+        cancelled();
+        var waiting = Login(late, "late");
+        Require(waiting.WaitingForBoss && players.Count == 3, "A stale cancellation admitted a late player.");
+        QuickAction[] commands = [
+            QuickAction.RematchInvite, QuickAction.RematchReady, QuickAction.RematchStatus, QuickAction.RematchEnter,
+            QuickAction.RematchStarted, QuickAction.RematchWipe, QuickAction.RematchCancel, QuickAction.RematchReturn,
+            QuickAction.RematchReturned, QuickAction.RematchRelease, QuickAction.RequestLoad, QuickAction.LoadPart,
+            QuickAction.Commit
+        ];
+        foreach (var action in commands) {
+            var toHost = action is QuickAction.RematchReady or QuickAction.RematchStarted or QuickAction.RematchWipe or
+                QuickAction.RematchCancel or QuickAction.RematchReturned;
+            var toGuests = action >= QuickAction.RematchInvite && !toHost;
+            SendControl(host);
+            SendControl(peer);
+            host.ReceiveState();
+            peer.ReceiveState();
+            slow.ReceiveState();
+            late.ReceiveState();
+            Require(host.CombatMessages == (toHost ? 1 : 0) && peer.CombatMessages == (toGuests ? 1 : 0) &&
+                    slow.CombatMessages == (toGuests ? 1 : 0) && late.CombatMessages == 0,
+                $"{action} reached the wrong players during a rematch.");
+            host.CombatMessages = peer.CombatMessages = slow.CombatMessages = 0;
+
+            void SendControl(PausePeer from) {
+                from.Client.SetCoopSaveUpdate(new CoopSaveUpdate {
+                    Kind = CoopSaveUpdateKind.QuickSession, Part = (ushort) action, TargetId = CoopTargets.Everyone
+                });
+                SendBossPackets(network, from);
+            }
+        }
+
+        var first = Start();
+        NewEpoch(2);
+        Require(waiting.WaitingForBoss && players.Count == 3 && Start() > first,
+            "Changing bosses must start a fresh native fight with the original seats.");
+        NewEpoch(3);
+        Require(waiting.WaitingForBoss, "Returning to the adventure opened the lobby before all players arrived.");
+        release!();
+        release();
+        Require(!waiting.WaitingForBoss && waiting.PlayerInfos.Count == 3 && players.Count == 4,
+            "The restored team should admit its waiting player exactly once.");
+        Require(Hold([.. guests, late.Link.Id]) != null, "The next rematch must include the new teammate.");
+        using var waitingAgain = Add("waiting", true);
+        var waitingInfo = Login(waitingAgain, "waiting");
+        late.Client.SetEnterSceneData(scene, new(2, 3), false, 0, 1);
+        SendBossPackets(network, late);
+        guests = [.. guests, late.Link.Id];
+        Start();
+        Invoke("OnClientTimeout", peer.Link);
+        Require(waitingInfo.WaitingForBoss, "A disconnected guest cannot release the room host's rematch hold.");
+        Invoke("OnClientTimeout", host.Link);
+        Require(!waitingInfo.WaitingForBoss && players.ContainsKey(waitingAgain.Link.Id),
+            "Losing the host must release the rematch lobby.");
+
+        PausePeer Add(string name, bool pending = false) {
+            var member = new PausePeer(legacy, packets, name);
+            links[member.Link.Id] = member.Link;
+            member.Link.IsRegistered = true;
+            if (!pending) {
+                players[member.Link.Id] = new ServerPlayerData(member.Link.Id, name, name, name) {
+                    CurrentScene = scene, RoomsEntered = 1, ConnectionToken = member.Link.ConnectionToken
+                };
+            }
+            return member;
+        }
+
+        void Invoke(string name, params object[] args) => typeof(ServerManager)
+            .GetMethod(name, BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(server, args);
+
+        ServerInfo Login(PausePeer joining, string name) {
+            var info = new ServerInfo();
+            Invoke("OnConnectionRequest", joining.Link, new ClientInfo {
+                Username = name, AuthKey = name, HandshakeVersion = ModVersion.HandshakeVersion
+            }, info);
+            joining.Client.SetBossRoomUpdate(new BossRoomUpdate { Kind = BossRoomUpdateKind.LobbyReady });
+            SendBossPackets(network, joining);
+            return info;
+        }
+
+        void NewEpoch(ulong epoch) {
+            server.BeginQuickEpoch(epoch, guests);
+            foreach (var member in new[] { host, peer, slow }) member.Client.BeginQuickEpoch(epoch);
+        }
+
+        ulong Start() {
+            host.Client.SetBossRoomUpdate(new BossRoomUpdate {
+                Kind = BossRoomUpdateKind.RequestParty, SceneName = scene, Visit = 1, Path = "Boss Scene", Peers = guests
+            });
+            SendBossPackets(network, host);
+            var members = new[] { host, peer, slow, late }.Where(p => players.ContainsKey(p.Link.Id)).ToArray();
+            foreach (var member in members) member.ReceiveState();
+            Require(host.Boss.Count > 0 && members.All(p => p.Boss.Last().Fight == host.Boss.Last().Fight),
+                "The native fight must reach every participant.");
+            return host.Boss.Last().Fight;
         }
     }
 

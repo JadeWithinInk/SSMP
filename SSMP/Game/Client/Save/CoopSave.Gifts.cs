@@ -37,6 +37,7 @@ internal partial class CoopSave {
     public int LooseRosaries => PlayerData.instance?.geo ?? 0;
     public IReadOnlyList<GiftPeer> GiftPeers {
         get {
+            if (RematchProtected) return Array.Empty<GiftPeer>();
             var links = _giftLinks.Values.Where(link => _checkedMembers.Contains(link.PlayerId)).ToList();
             return links.Select(link => new GiftPeer(link.PeerKey,
                     links.Count(other => other.Name == link.Name) > 1 ? $"{link.Name} (#{link.PlayerId})" : link.Name,

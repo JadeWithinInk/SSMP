@@ -21,17 +21,29 @@ internal enum QuickAction : ushort {
     SteelHold,
     SteelFrozen,
     SteelResolved,
-    SteelReceipt
+    SteelReceipt,
+    RematchInvite,
+    RematchReady,
+    RematchStatus,
+    RematchEnter,
+    RematchStarted,
+    RematchWipe,
+    RematchCancel,
+    RematchReturn,
+    RematchReturned,
+    RematchRelease
 }
 
 internal static class QuickAuthority {
     internal static bool MaySend(QuickAction action, bool fromHost, bool toHost) => action switch {
         QuickAction.RequestCatalog or QuickAction.RequestLoad or QuickAction.Frozen or QuickAction.CapturedPart or QuickAction.Prepared or
             QuickAction.Loaded or QuickAction.Fail or QuickAction.SteelDeath or QuickAction.SteelFrozen or
-            QuickAction.SteelReceipt => !fromHost && toHost,
+            QuickAction.SteelReceipt or QuickAction.RematchReady or QuickAction.RematchStarted or
+            QuickAction.RematchWipe or QuickAction.RematchCancel or QuickAction.RematchReturned => !fromHost && toHost,
         QuickAction.Catalog or QuickAction.RequestDeclined or QuickAction.Waiting or QuickAction.Freeze or QuickAction.Capture or QuickAction.LoadPart or
             QuickAction.Commit or QuickAction.Complete or QuickAction.Abort or QuickAction.SteelHold or
-            QuickAction.SteelResolved => fromHost && !toHost,
+            QuickAction.SteelResolved or QuickAction.RematchInvite or QuickAction.RematchStatus or
+            QuickAction.RematchEnter or QuickAction.RematchReturn or QuickAction.RematchRelease => fromHost && !toHost,
         _ => false
     };
 }

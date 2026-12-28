@@ -323,6 +323,12 @@ internal partial class CoopSave {
         RegisterRoomLayoutHooks();
         RegisterWorldRumbleHooks();
         RegisterJournalKillHooks();
+        try {
+            RegisterRematchGuards();
+        } catch (Exception e) {
+            _missingRematchGuard = true;
+            Logger.Warn($"Rematches unavailable: {e.Message}");
+        }
         ToldParts.RegisterHooks();
         TimedThrows.RegisterHooks();
         WishDrops.RegisterHooks();
@@ -508,8 +514,10 @@ internal partial class CoopSave {
             }
         }
 
-        UpdateWishTalk();
-        UpdateDeliverySummon(hero);
+        if (!RematchProtected) {
+            UpdateWishTalk();
+            UpdateDeliverySummon(hero);
+        }
         if (_rescueProgress.SittingAt is Fsm bench && PlayerData.instance.atBench) {
             _rescueProgress.BenchState(bench, bench.ActiveStateName);
         }
@@ -566,7 +574,7 @@ internal partial class CoopSave {
         }
 
         // Also while another member is gone, so that the members who are in keep in step with each other
-        if (checkedPartner != null) {
+        if (checkedPartner != null && !RematchProtected) {
             UpdateInteractions();
             UpdateWorldChanges();
             UpdateWishes();
@@ -698,8 +706,8 @@ internal partial class CoopSave {
             LogInteractionError(e);
         }
 
-        if (IsGroupComplete(marker, members)) {
-            UpdateCheckedPlayTime(marker);
+        if (RematchProtected || IsGroupComplete(marker, members)) {
+            if (!RematchProtected) UpdateCheckedPlayTime(marker);
             ReleaseHold(hero);
             return;
         }
@@ -890,6 +898,7 @@ internal partial class CoopSave {
     /// Leaves the loaded save when the game goes to the main menu.
     /// </summary>
     private void OnReturnToMainMenu() {
+        LeaveRematchForMenu();
         ResetSession(true);
         ForgetLocalLayout();
         _sessionSlot = -1;
@@ -918,6 +927,8 @@ internal partial class CoopSave {
                 ForgetSteelSession();
             }
             OnReturnToMainMenu();
+            if (RematchProtected) _markers = null;
+            ResetRematchProtection();
             return;
         }
 
@@ -1153,7 +1164,7 @@ internal partial class CoopSave {
         }
 
         // A boss fight that the member was in ends for the local player too
-        if (wasChecked && IsInBossFight()) {
+        if (wasChecked && !RematchProtected && IsInBossFight()) {
             _interruptPending = true;
             _interruptName = name;
         }
@@ -1239,6 +1250,7 @@ internal partial class CoopSave {
     /// ……不用敲环就在，但是我朋友那边需要敲").
     /// </summary>
     public void OnCoopSaveUpdate(CoopSaveUpdate update) {
+        if (RematchProtected && !RematchTraffic.Allows(update.Kind)) return;
         if (update.Kind == CoopSaveUpdateKind.Fishing) {
             ReceiveFishing(update);
             return;
@@ -1328,6 +1340,7 @@ internal partial class CoopSave {
         _updatesOutOfRoom.Clear();
         Logger.Info($"Taking {updates.Count} updates of other players that came while out of the rooms");
         foreach (var update in updates) {
+            if (RematchProtected && !RematchTraffic.Allows(update.Kind)) continue;
             // One that throws must not lose the ones after it
             try {
                 TakeUpdate(update);
@@ -1847,6 +1860,10 @@ internal partial class CoopSave {
     /// it a normal save again.
     /// </summary>
     public void OnCommand(string[] arguments) {
+        if (RematchProtected) {
+            Notify(Lang.Pick("Return from the rematch first.", "请先结束重战。"));
+            return;
+        }
         if (!IsInGame()) {
             Notify(Lang.Pick("Load a save first.", "先进一个存档。"));
             return;
@@ -2230,6 +2247,10 @@ internal partial class CoopSave {
         int slot,
         Action<bool> callback
     ) {
+        if (RematchProtected) {
+            callback?.Invoke(false);
+            return;
+        }
         ClearUnifiedSlot(slot, done => orig(self, slot, done), callback);
     }
 
@@ -2473,6 +2494,7 @@ internal partial class CoopSave {
     }
 
     private void SaveMarkers(bool throwOnFailure = false) {
+        if (RematchProtected) return;
         var folder = FileUtil.GetConfigPath();
         Directory.CreateDirectory(folder);
         FileUtil.WriteObjectToJsonFile(GetMarkers(), Path.Combine(folder, MarkersFileName), throwOnFailure);
@@ -2670,6 +2692,7 @@ internal partial class CoopSave {
     /// same change counts as one wherever it goes.
     /// </summary>
     private void SendCopy(CoopSaveUpdate update, ushort targetId) {
+        if (RematchProtected && !RematchTraffic.Allows(update.Kind)) return;
         var copy = update.Copy();
         copy.TargetId = targetId;
         if (_netClient.IsConnected) {
@@ -2681,6 +2704,7 @@ internal partial class CoopSave {
     /// Sends an update of a co-op save to another player, or to every other player.
     /// </summary>
     private void Send(CoopSaveUpdate update, ushort[]? roomTargets = null) {
+        if (RematchProtected && !RematchTraffic.Allows(update.Kind)) return;
         if (IsCreatureStateStep(update) && update.FlagValues.Count == 0) {
             update.FlagValues.Add(unchecked(++_nextCreatureStep));
             TraceWindUpStep(update, "sent");

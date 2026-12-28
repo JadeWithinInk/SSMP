@@ -31,7 +31,62 @@ namespace SSMP.Game.Client.Save;
 internal partial class CoopSave {
     private const ushort RescueHits = RescueProgress.First;
     private const int ReviveSilk = 4;
-    private readonly RescueProgress _rescueProgress = new();
+    private RescueProgress _rescueProgress = new();
+    private RescueProgress? _adventureRescueProgress;
+    private bool _rematchRescueEnded;
+    private int _rescueImmunityEpoch;
+
+    private void BeginRematchRescue() {
+        _adventureRescueProgress ??= _rescueProgress;
+        _rescueProgress = new RescueProgress();
+        _rematchRescueEnded = false;
+        ClearRescueImmunity();
+    }
+
+    private void PrepareRematchRescueReturn() {
+        _rematchRescueEnded = true;
+        if (_rescue is { } lying) {
+            EndRescueWait(announce: false);
+            if (!TryRevive(HeroController.SilentInstance, lying, null)) {
+                throw new InvalidOperationException("Could not release the player from the rematch cocoon.");
+            }
+        }
+        ClearRescueImmunity();
+    }
+
+    private void EndRematchRescue() {
+        if (_adventureRescueProgress != null) {
+            if (_rescue != null) EndRescueWait(announce: false);
+            ClearRescueImmunity();
+            _rescueProgress = _adventureRescueProgress;
+            _adventureRescueProgress = null;
+            if (_sessionSlot <= 0) _rescueProgress.Reset();
+        }
+        _rematchRescueEnded = false;
+    }
+
+    private void ClearRescueImmunity() {
+        if (!_rescueHoldsBuildup) return;
+        _rescueImmunityEpoch++;
+        _rescueHoldsBuildup = false;
+        var hero = HeroController.SilentInstance;
+        if (hero != null) {
+            hero.RemoveInvulnerabilitySource(RescueInvulnerability);
+            hero.EndTakeNoDamage();
+        }
+    }
+
+    private void EndRematchDeath(bool wiped) {
+        if (_rematchRescueEnded) return;
+        _rematchRescueEnded = true;
+        if (PlayerData.instance is { health: <= 0 } player) player.health = 1;
+        if (wiped) {
+            EncounterDps.Defeat();
+            RematchWiped();
+        } else {
+            ExitRematch();
+        }
+    }
 
     /// <summary>
     /// The clip of a player lying on the ground knocked out, as the game shows one beaten in a spar before they get up
@@ -841,6 +896,7 @@ internal partial class CoopSave {
         GlobalEnums.DamagePropertyFlags damagePropertyFlags,
         bool playWoundAudio
     ) {
+        if (_rematchRescueEnded) return;
         if (PlayerTargetRegistry.IsPlayerDown(self.gameObject)) {
             // How the room's harm reached a player whose hit box is switched off is known for one thing only: a spiked
             // cog caught them by the collider of the hit box, which was on again while they lay there (USER 10-17;
@@ -869,6 +925,10 @@ internal partial class CoopSave {
         if (!_replayingTwinHit && (TryStormGuard(self, go, damageAmount, hazardType, damagePropertyFlags, damageSide, playWoundAudio) ||
             TryGuardDamage(self, go, damageAmount, hazardType, damagePropertyFlags, damageSide) ||
             TryTwinBlock(self, go, damageAmount, hazardType, damagePropertyFlags, damageSide, playWoundAudio))) return;
+        if (RematchProtected && hazardType == GlobalEnums.HazardType.ENEMY && damageAmount > 0 &&
+            (damagePropertyFlags & GlobalEnums.DamagePropertyFlags.Self) == 0) {
+            damageAmount = RematchDamage(damageAmount);
+        }
         var healthBefore = PlayerData.instance == null ? 0 : PlayerData.instance.health;
         var (lastSource, lastSourceText) = (_hurtSource, _hurtSourceText);
         (_hurtSource, _hurtSourceText) = (go, null);
@@ -941,7 +1001,7 @@ internal partial class CoopSave {
     /// did not have, broke what they were carrying, and asked for a death again every time the frost came round, each
     /// of which showed the partner a death of theirs.
     /// </summary>
-    private static void OnSpecialDamage(
+    private void OnSpecialDamage(
         Action<HeroController, int, bool, string, bool, bool, bool, HeroController.DeathTypes> orig,
         HeroController self,
         int damageAmount,
@@ -952,7 +1012,7 @@ internal partial class CoopSave {
         bool justTakeHealth,
         HeroController.DeathTypes deathType
     ) {
-        if (PlayerTargetRegistry.IsPlayerDown(self.gameObject)) {
+        if (_rematchRescueEnded || PlayerTargetRegistry.IsPlayerDown(self.gameObject)) {
             return;
         }
 
@@ -974,6 +1034,7 @@ internal partial class CoopSave {
     /// <param name="orig">The original method.</param>
     /// <param name="self">The game manager.</param>
     private void OnTimePasses(Action<global::GameManager> orig, global::GameManager self) {
+        if (RematchProtected) return;
         // An arrival that the partner had first, which already let time pass for both (see CoopSave.Arrivals)
         if (IsArrivalReplay()) {
             Logger.Info("Not letting time pass again for an arrival that the partner had first");
@@ -1078,6 +1139,12 @@ internal partial class CoopSave {
         // As the hurt itself said, before a memory is counted in: only a hurt that does not kill knocks the player out
         // (PendingRescue.KnockedOut)
         var knockedOut = nonLethal;
+        if (RematchProtected && (_rematchRescueEnded || _adventureRescueProgress == null ||
+            HeroController.instance is { cState.dead: true })) {
+            (death as IDisposable)?.Dispose();
+            EndRematchDeath(false);
+            return Array.Empty<object>().GetEnumerator();
+        }
 
         // The game makes every death in a memory non-lethal itself, inside the death and so after this is asked
         // (HeroController.Die)
@@ -1120,8 +1187,13 @@ internal partial class CoopSave {
         // in its victory pose while the partner was still fighting it. The cocoon a player lies in is this mod's own,
         // so the cocoon that the game leaves out of such a death is no reason to wait for nothing. Once everyone is
         // down, each game plays its own death, which brings its player back where the game says, with nothing lost.
-        var steelTeam = !nonLethal && CanApplyTeamSteelRescue();
+        var steelTeam = !RematchProtected && !nonLethal && CanApplyTeamSteelRescue();
         if (!steelTeam && !CanWaitForRescue()) {
+            if (RematchProtected) {
+                (death as IDisposable)?.Dispose();
+                EndRematchDeath(IsEveryoneElseDown());
+                return Array.Empty<object>().GetEnumerator();
+            }
             TellNobodyIsComing(!nonLethal, knockedOut);
             if (!nonLethal) PlanBenchReturn();
 
@@ -1132,7 +1204,7 @@ internal partial class CoopSave {
         // room was already showing
         NoteWhatIsOnAroundThePlayer();
 
-        return LieDown(death, deathType, knockedOut, !nonLethal, steelTeam);
+        return LieDown(death, deathType, knockedOut, !nonLethal, steelTeam, RematchProtected ? _rescueProgress : null);
     }
 
     private void PlanBenchReturn() {
@@ -1177,6 +1249,7 @@ internal partial class CoopSave {
     /// While another member is still on their feet nobody is told anything, since they can still pull everyone up.
     /// </summary>
     private void TellNobodyIsComing(bool lethal, bool knockedOut = false) {
+        if (RematchProtected) return;
         try {
             if (!IsEveryoneElseDown()) {
                 // Players who all die and are all left lying there is exactly what this exists to stop, so which of
@@ -1237,6 +1310,7 @@ internal partial class CoopSave {
         EncounterDps.Defeat();
         rescue.Outcome = RescueOutcome.Ended;
         rescue.EveryoneDown = true;
+        if (RematchProtected) return;
         Logger.Info($"{name} went down as well, so this wait is over and the game's own death plays out for everyone");
 
         if (rescue.SteelTeam != null) {
@@ -1310,11 +1384,27 @@ internal partial class CoopSave {
     /// <param name="knockedOut">Whether a spar knocked the player out (see PendingRescue.KnockedOut).</param>
     /// <param name="lethal">Whether the death counts toward a team wipe.</param>
     /// <param name="steelTeam">Whether to defer a Steel Soul death until the team wipes.</param>
+    /// <param name="rematch">The challenge that owns this wait, if any.</param>
     private IEnumerator LieDown(
-        IEnumerator death, HeroController.DeathTypes deathType, bool knockedOut, bool lethal, bool steelTeam
+        IEnumerator death, HeroController.DeathTypes deathType, bool knockedOut, bool lethal, bool steelTeam,
+        RescueProgress? rematch
     ) {
+        if (rematch != null) {
+            (death as IDisposable)?.Dispose();
+            if (!ReferenceEquals(rematch, _rescueProgress) || _rematchRescueEnded) yield break;
+        }
         var hero = HeroController.instance;
-        if (hero == null || !StartRescueWait(hero, knockedOut, lethal, steelTeam) || _rescue is not { } lying) {
+        var started = false;
+        try {
+            started = hero != null && StartRescueWait(hero, knockedOut, lethal, steelTeam);
+        } catch (Exception e) when (rematch != null) {
+            LogRescueError(e);
+        }
+        if (!started || hero == null || _rescue is not { } lying) {
+            if (rematch != null) {
+                EndRematchDeath(false);
+                yield break;
+            }
             if (steelTeam) {
                 LeaveUnresolvedSteelRescue(death, hero);
                 yield break;
@@ -1332,6 +1422,10 @@ internal partial class CoopSave {
             GoDown(hero, lying, deathType);
         } catch (Exception e) {
             LogRescueError(e);
+            if (rematch != null) {
+                EndRematchDeath(false);
+                yield break;
+            }
         }
 
         MonoBehaviourUtil.Instance.StartCoroutine(BringScreenBackAfterDeath(lying));
@@ -1349,7 +1443,7 @@ internal partial class CoopSave {
         var leaveHeld = _modSettings.Keybinds.CoopLeave.IsPressed;
         var padButtonWasDown = IsPadButtonDown(_modSettings.Keybinds.CoopLeave, out _);
 
-        while (_rescue is { Outcome: RescueOutcome.Waiting } waiting) {
+        while (_rescue is { Outcome: RescueOutcome.Waiting } waiting && (rematch == null || ReferenceEquals(lying, waiting))) {
             waiting.HeldFrame = Time.frameCount;
 
             // Every press of the pad button is written down as it happens, whatever comes of it. A wait that ended
@@ -1369,7 +1463,9 @@ internal partial class CoopSave {
 
             var leaveNow = _modSettings.Keybinds.CoopLeave.IsPressed;
             if (!steelTeam && leaveNow && !leaveHeld && Time.unscaledTime - waiting.StartTime >= LeaveKeyDeadTime) {
-                Logger.Info("Gave up waiting to be pulled back up, so the game's own death plays out");
+                Logger.Info(rematch == null
+                    ? "Gave up waiting to be pulled back up, so the game's own death plays out"
+                    : "Gave up waiting to be pulled back up during a rematch");
                 waiting.Outcome = RescueOutcome.Ended;
 
                 break;
@@ -1380,6 +1476,9 @@ internal partial class CoopSave {
             yield return null;
         }
 
+        if (rematch != null && (!ReferenceEquals(lying, _rescue) || !ReferenceEquals(rematch, _rescueProgress))) {
+            yield break;
+        }
         StopRescueWatch();
 
         // Said here because this is the one place that knows which of the ways out of a wait was taken, and a player
@@ -1399,6 +1498,11 @@ internal partial class CoopSave {
                 yield break;
             }
 
+            if (rematch != null) {
+                EndRematchDeath(false);
+                yield break;
+            }
+
             if (steelTeam) {
                 LeaveUnresolvedSteelRescue(death, hero);
                 yield break;
@@ -1410,6 +1514,11 @@ internal partial class CoopSave {
                 lying.EveryoneDown = true;
                 TellNobodyIsComing(lying.Lethal, lying.KnockedOut);
             }
+        }
+
+        if (rematch != null) {
+            EndRematchDeath(lying.EveryoneDown);
+            yield break;
         }
 
         if (steelTeam && lying.SteelWipe == null) {
@@ -2455,7 +2564,7 @@ internal partial class CoopSave {
             // game says health has changed - so writing the field left a player standing up with health they had no
             // way of seeing, and a corner that still said they were dead.
             var cursed = playerData.IsAnyCursed;
-            var health = cursed ? 1 : Mathf.RoundToInt(playerData.maxHealth / 3f);
+            var health = _rematchRescueEnded || cursed ? 1 : Mathf.RoundToInt(playerData.maxHealth / 3f);
             Logger.Info(
                 $"Standing up with {health} of {playerData.maxHealth} masks{(cursed ? ", one under the curse" : "")}"
             );
@@ -2466,11 +2575,12 @@ internal partial class CoopSave {
 
             // A spar pays no silk, neither to the one pulled up nor to the one who pulled them up (USER 11-28
             // "切磋就不要给丝了，两个人都不给").
-            if (!rescue.KnockedOut) {
-                hero.AddSilk(ReviveSilk, true);
+            if (_rematchRescueEnded) {
+                hero.RemoveInvulnerabilitySource(RescueInvulnerability);
+            } else {
+                if (!rescue.KnockedOut) hero.AddSilk(ReviveSilk, true);
+                hero.AddInvulnerabilitySource(RescueInvulnerability);
             }
-
-            hero.AddInvulnerabilitySource(RescueInvulnerability);
 
             // What the room hurts with goes through any invulnerability: lava, spikes, a drop take their health and
             // send the player back to the room's safe place all the same (HeroController.TakeDamage). So a player
@@ -2480,10 +2590,12 @@ internal partial class CoopSave {
             // game's own switch for a hit that takes no health is on as well, which nothing in the game uses. Such a
             // hit then goes all the way the game takes it - the dark, the way back to the safe place, the floors
             // that come back with it - without the health. (USER 10-18)
-            hero.SetTakeNoDamage();
-            _rescueHoldsBuildup = true;
-            MonoBehaviourUtil.Instance.StartCoroutine(EndRescueInvulnerability(hero));
-            MonoBehaviourUtil.Instance.StartCoroutine(LetTheSandSeeThePlayer(hero));
+            if (!_rematchRescueEnded) {
+                hero.SetTakeNoDamage();
+                _rescueHoldsBuildup = true;
+                MonoBehaviourUtil.Instance.StartCoroutine(EndRescueInvulnerability(hero));
+                MonoBehaviourUtil.Instance.StartCoroutine(LetTheSandSeeThePlayer(hero));
+            }
 
             if (!IsHeroTakenByGame(hero)) {
                 if (GiveBackHeroControl != null) {
@@ -2535,6 +2647,7 @@ internal partial class CoopSave {
             SayWhatTheDeathLeftSwitchedOn("with the player back on their feet");
 
             BringBackOwnThings();
+            if (_rematchRescueEnded) return true;
 
             _lastStoodBackUpTime = Time.unscaledTime;
             if (rescue.StandUpNote == null) EncounterDps.Revived();
@@ -2690,7 +2803,8 @@ internal partial class CoopSave {
     /// 11-05).
     /// </summary>
     /// <param name="hero">The hero controller.</param>
-    private static IEnumerator LetTheSandSeeThePlayer(HeroController hero) {
+    private IEnumerator LetTheSandSeeThePlayer(HeroController hero) {
+        var epoch = _rescueImmunityEpoch;
         var box = hero.heroBox.box;
         var inside = new List<Collider2D>();
         var told = new HashSet<RangeAttackGroup>();
@@ -2699,7 +2813,7 @@ internal partial class CoopSave {
             yield return new WaitForFixedUpdate();
 
             // Off while the game's own way back takes the player from the sand
-            if (!box.enabled) {
+            if (epoch != _rescueImmunityEpoch || !box.enabled) {
                 yield break;
             }
 
@@ -2725,8 +2839,10 @@ internal partial class CoopSave {
     /// the hold on the cold.
     /// </summary>
     /// <param name="hero">The hero controller.</param>
-    private static IEnumerator EndRescueInvulnerability(HeroController hero) {
+    private IEnumerator EndRescueInvulnerability(HeroController hero) {
+        var epoch = _rescueImmunityEpoch;
         yield return new WaitForSeconds(RescueInvulnerabilityTime);
+        if (epoch != _rescueImmunityEpoch) yield break;
 
         _rescueHoldsBuildup = false;
         if (hero != null) {
@@ -2761,6 +2877,7 @@ internal partial class CoopSave {
     /// </summary>
     /// <param name="hero">The hero controller.</param>
     private void UpdateRescue(HeroController hero) {
+        if (_rematchRescueEnded) return;
         try {
             NoteGroundStoodOn(hero);
 
@@ -2770,6 +2887,10 @@ internal partial class CoopSave {
             // Nothing else can end the wait once that has happened, so it ends here, which also takes the cocoon of
             // someone who is walking around again off the screens of the others.
             if (_rescue is { } held && Time.frameCount - held.HeldFrame > 2) {
+                if (RematchProtected) {
+                    EndRematchDeath(false);
+                    return;
+                }
                 EndRescueWait();
                 if (held.SteelTeam != null) LeaveUnresolvedSteelRescue(null, hero);
 
