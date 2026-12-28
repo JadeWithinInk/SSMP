@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 using System.Reflection;
 using HutongGames.PlayMaker;
@@ -18,6 +19,67 @@ namespace SSMP.Game.Client;
 
 // SSMP.Fsm hides the Fsm type of PlayMaker in this namespace
 using Fsm = HutongGames.PlayMaker.Fsm;
+
+internal sealed class FightReadiness(bool creature, uint visit) : RoomArrivals {
+    private readonly Dictionary<ushort, ulong> _lastReady = new();
+    private readonly HashSet<ushort> _readyAgain = [];
+    private ulong _round = ((ulong) visit << 32) + 1;
+
+    internal bool Started { get; private set; }
+    internal string Token => creature ? _round.ToString(CultureInfo.InvariantCulture) : "";
+    internal bool RepeatForLegacy(BossRoomUpdate update) => creature && Local && update.FromState.Length == 0;
+
+    internal bool Receive(BossRoomUpdate update) {
+        var id = update.PlayerId;
+        if (!creature) {
+            Remote.Add(id);
+            return true;
+        }
+
+        _lastReady.TryGetValue(id, out var last);
+        if (update.FromState.Length == 0) {
+            return last == 0 && Remote.Add(id);
+        }
+
+        if (!ulong.TryParse(update.FromState, NumberStyles.None, CultureInfo.InvariantCulture, out var round) ||
+            round <= last) {
+            return false;
+        }
+
+        _lastReady[id] = round;
+        var first = Remote.Add(id);
+        if (!first && last != 0 && round == last + 1) {
+            _readyAgain.Add(id);
+        } else {
+            _readyAgain.Remove(id);
+        }
+        return first;
+    }
+
+    internal void Start() {
+        if (Started) {
+            return;
+        }
+
+        Started = true;
+        if (creature) {
+            _round++;
+            Local = false;
+            Remote.IntersectWith(_readyAgain);
+            _readyAgain.Clear();
+            NextNoticeTime = 0;
+        }
+    }
+
+    internal bool BeginTalk() {
+        if (!creature || !Started) {
+            return false;
+        }
+
+        Started = false;
+        return true;
+    }
+}
 
 /// <summary>
 /// Dialogue rules for boss rooms. The dialogue of a room and of its boss runs in every game, and each player reads it
@@ -80,7 +142,7 @@ internal partial class BossRoomCoop {
     /// <summary>
     /// The players who got to the fight of each room with dialogue, by the FSM of the room.
     /// </summary>
-    private readonly Dictionary<Fsm, RoomArrivals> _fightReadiness = new();
+    private readonly Dictionary<Fsm, FightReadiness> _fightReadiness = new();
 
     /// <summary>
     /// Fights of rooms with dialogue that are held back until every player got to them, by the FSM of the room.
@@ -94,11 +156,6 @@ internal partial class BossRoomCoop {
     /// went on down out of the world as the first of them let it go (review of 766bb64).
     /// </summary>
     private static readonly Dictionary<Rigidbody2D, (Vector2 Velocity, int Holds)> StillBodies = new();
-
-    /// <summary>
-    /// The FSMs of rooms with dialogue whose fight started, which aren't held back again.
-    /// </summary>
-    private readonly HashSet<Fsm> _startedFights = [];
 
     /// <summary>
     /// The transitions into the fight of each room with dialogue, by the FSM of the room.
@@ -191,13 +248,9 @@ internal partial class BossRoomCoop {
     /// still read.
     /// </summary>
     private void BeginsNextFight(Fsm fsm) {
-        if (!_startedFights.Contains(fsm) || !GetInfo(fsm).IsCreature) {
-            return;
+        if (_fightReadiness.TryGetValue(fsm, out var readiness) && readiness.BeginTalk()) {
+            Logger.Info($"A new talk with '{GetPath(fsm)}' after its fight: the next one waits for every player again");
         }
-
-        _startedFights.Remove(fsm);
-        _fightReadiness.Remove(fsm);
-        Logger.Info($"A new talk with '{GetPath(fsm)}' after its fight: the next one waits for every player again");
     }
 
     /// <summary>
@@ -269,15 +322,16 @@ internal partial class BossRoomCoop {
     /// Tells a player who entered the local scene which fights the local player got to.
     /// </summary>
     private void TellFightsReachedToNewPlayer() {
-        // But for the fight of a creature that every game runs by itself that started here, which went by already:
-        // the newcomer held its word for the next one, which then went on for them as they were through their talk,
-        // while the others still read (see BeginsNextFight; review)
         foreach (var pair in _fightReadiness) {
-            if (pair.Value.Local && pair.Key.GameObject != null &&
-                !(_startedFights.Contains(pair.Key) && GetInfo(pair.Key).IsCreature)) {
-                Send(BossRoomUpdateKind.Ready, pair.Key, "", "", "");
+            if (pair.Value.Local && pair.Key.GameObject != null) {
+                SendFightReady(pair.Key, pair.Value);
             }
         }
+    }
+
+    private void SendFightReady(Fsm fsm, FightReadiness readiness) {
+        readiness.Local = true;
+        Send(BossRoomUpdateKind.Ready, fsm, readiness.Token, "", "");
     }
 
     /// <summary>
@@ -475,7 +529,7 @@ internal partial class BossRoomCoop {
     /// <returns>Whether the transition is held back.</returns>
     private bool TryHoldFightGate(Fsm fsm, FsmState state, string eventName) {
         // A fight that started isn't held back again, so that a player who died doesn't stop it
-        if (!_dialogueGate.CanHoldFight(fsm, _startedFights.Contains(fsm))) {
+        if (!_dialogueGate.CanHoldFight(fsm, _fightReadiness.TryGetValue(fsm, out var known) && known.Started)) {
             return false;
         }
 
@@ -511,8 +565,7 @@ internal partial class BossRoomCoop {
 
         var readiness = GetFightReadiness(fsm);
         if (!readiness.Local && !StillReadingWhatTheFightWaitsFor()) {
-            readiness.Local = true;
-            Send(BossRoomUpdateKind.Ready, fsm, "", "", "");
+            SendFightReady(fsm, readiness);
         }
 
         // Only a room whose dialogue the local player went through waits. Without dialogue, like in a room that was won
@@ -526,7 +579,7 @@ internal partial class BossRoomCoop {
                 EndRoomWaitFor(fsm);
             }
 
-            _startedFights.Add(fsm);
+            readiness.Start();
             OnBossFightStarting(fsm);
             return false;
         }
@@ -807,9 +860,9 @@ internal partial class BossRoomCoop {
     /// <summary>
     /// Gets which players got to the fight of a room with dialogue.
     /// </summary>
-    private RoomArrivals GetFightReadiness(Fsm fsm) {
+    private FightReadiness GetFightReadiness(Fsm fsm) {
         if (!_fightReadiness.TryGetValue(fsm, out var readiness)) {
-            readiness = new RoomArrivals();
+            readiness = new FightReadiness(GetInfo(fsm).IsCreature, ClientManager.RoomsEntered);
             _fightReadiness[fsm] = readiness;
         }
 
@@ -857,8 +910,15 @@ internal partial class BossRoomCoop {
         }
 
         var readiness = GetFightReadiness(fsm);
-        readiness.Remote.Add(update.PlayerId);
-        PassUnreachableFight(fsm, readiness);
+        if (!readiness.Receive(update)) {
+            return;
+        }
+
+        if (readiness.RepeatForLegacy(update)) {
+            SendFightReady(fsm, readiness);
+        } else {
+            PassUnreachableFight(fsm, readiness);
+        }
     }
 
     /// <summary>
@@ -866,9 +926,9 @@ internal partial class BossRoomCoop {
     /// player can't get there anymore, for example because the local player won that fight before. Rooms that aren't
     /// there or didn't start for the local player may still get there, so they keep the other players waiting.
     /// </summary>
-    private void PassUnreachableFight(Fsm fsm, RoomArrivals readiness) {
+    private void PassUnreachableFight(Fsm fsm, FightReadiness readiness) {
         var gameObject = fsm.GameObject;
-        if (readiness.Local || _startedFights.Contains(fsm) || gameObject == null ||
+        if (readiness.Local || readiness.Started || gameObject == null ||
             !gameObject.activeInHierarchy || fsm.ActiveState == null || StillReadingWhatTheFightWaitsFor()) {
             return;
         }
@@ -878,9 +938,8 @@ internal partial class BossRoomCoop {
             return;
         }
 
-        readiness.Local = true;
         Logger.Info($"The room '{GetPath(fsm)}' can't get to its fight for the local player, so nobody waits for it");
-        Send(BossRoomUpdateKind.Ready, fsm, "", "", "");
+        SendFightReady(fsm, readiness);
     }
 
     /// <summary>
@@ -999,8 +1058,7 @@ internal partial class BossRoomCoop {
             // waited for the rest of their stay: this one for the other's word, the other for this one's
             var readiness = GetFightReadiness(fsm);
             if (!readiness.Local && !StillReadingWhatTheFightWaitsFor()) {
-                readiness.Local = true;
-                Send(BossRoomUpdateKind.Ready, fsm, "", "", "");
+                SendFightReady(fsm, readiness);
             }
 
             if (!DialoguePartyReady(fsm, readiness)) {
@@ -1009,7 +1067,7 @@ internal partial class BossRoomCoop {
             }
 
             _heldFights.Remove(fsm);
-            _startedFights.Add(fsm);
+            readiness.Start();
             OnBossFightStarting(fsm);
             RestoreHero(held);
             held.LetGo(true);
@@ -1054,7 +1112,6 @@ internal partial class BossRoomCoop {
         _dialogueQueue.Clear();
         _fightReadiness.Clear();
         _heldFights.Clear();
-        _startedFights.Clear();
         _fightTransitions.Clear();
         _dialogueFsms.Clear();
 

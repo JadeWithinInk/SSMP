@@ -28,6 +28,7 @@ internal static partial class CoopEventOrderCheck {
 
     internal static void RunBossParty() {
         CheckHeartEnd();
+        CheckRepeatedSpar();
         CheckFestivalReady();
         CheckTriggerAndIntro();
         foreach (var legacy in new[] { false, true }) {
@@ -44,7 +45,7 @@ internal static partial class CoopEventOrderCheck {
             CheckBossLobby(legacy, mixedProgress: true);
             CheckBossLobby(legacy, mixedProgress: true, priorArenaWin: true);
         }
-        Console.WriteLine("Boss party passed: memory outro, trigger roster, deferred login, combat isolation, targeted intro, scene handoff, checkpoint regroup and quick load.");
+        Console.WriteLine("Boss party passed: memory outro, repeated sparring, trigger roster, deferred login, combat isolation, targeted intro, scene handoff, checkpoint regroup and quick load.");
     }
 
     private static void CheckHeartEnd() {
@@ -82,6 +83,97 @@ internal static partial class CoopEventOrderCheck {
         gate.Clear();
         Require(gate.CanHoldFight(outro, false) && !gate.TakeHeartText(outro),
             "Changing rooms must clear both the outro identity and its pending words.");
+    }
+
+    private static void CheckRepeatedSpar() {
+        var a = new FightReadiness(true, 4);
+        var b = new FightReadiness(true, 7);
+
+        BossRoomUpdate Ready(FightReadiness sender, ushort id) {
+            sender.Local = true;
+            var packet = new Packet();
+            new BossRoomUpdate {
+                Kind = BossRoomUpdateKind.Ready, SceneName = "Greymoor_08_mapper", Path = "Mapper Spar NPC",
+                FsmName = "Dialogue", PlayerId = id, FromState = sender.Token
+            }.WriteData(packet);
+            var message = new BossRoomUpdate();
+            message.ReadData(new Packet(packet.ToArray()));
+            return message;
+        }
+
+        var firstA = Ready(a, 1);
+        var firstB = Ready(b, 2);
+        b.Receive(firstA);
+        a.Receive(firstB);
+        Require(a.Remote.Contains(2) && b.Remote.Contains(1), "The first spar needs both players.");
+        a.Start();
+        b.Start();
+        Require(!a.Local && !b.Local && a.Remote.Count == 0 && b.Remote.Count == 0 && !b.Receive(firstA),
+            "A started spar must no longer advertise or accept its previous Ready.");
+        Require(a.BeginTalk() && !a.Receive(firstB) && a.Remote.Count == 0,
+            "A delayed Ready from the first spar cannot start the rematch.");
+        var secondA = Ready(a, 1);
+        b.Receive(secondA);
+        b.Start();
+        Require(b.Remote.Contains(1), "Repeating the previous start cannot consume the next spar's Ready.");
+        Require(b.Started && !b.Local && b.BeginTalk() && !b.BeginTalk() && !b.Local,
+            "Opening, declining and reopening the question must not count as accepting another spar.");
+        Require(!b.Receive(firstA) && !b.Receive(secondA) && !b.Receive(new BossRoomUpdate { PlayerId = 1 }),
+            "Old, repeated or unnumbered messages must not replace a numbered invitation.");
+        var secondB = Ready(b, 2);
+        a.Receive(secondB);
+        Require(a.Remote.Contains(2) && b.Remote.Contains(1),
+            "The second Mapper spar lost A's Ready when B began talking after A had already accepted.");
+        a.Start();
+        b.Start();
+
+        b.BeginTalk();
+        var thirdB = Ready(b, 2);
+        var c = new FightReadiness(true, 1);
+        a.Receive(thirdB);
+        c.Receive(Ready(b, 2));
+        Require(a.BeginTalk() && !a.Receive(secondB) && !c.Receive(thirdB) &&
+                a.Remote.SetEquals([2]) && c.Remote.SetEquals([2]) && !b.Remote.Contains(1),
+            "A different first reader and a newcomer need the same pending Ready even on different visit counts.");
+        var thirdA = Ready(a, 1);
+        c.Receive(thirdA);
+        b.Receive(thirdA);
+        Require(b.Remote.SetEquals([1]) && !c.Local, "The third player is still reading.");
+        var firstC = Ready(c, 3);
+        a.Receive(firstC);
+        b.Receive(firstC);
+        Require(a.Remote.SetEquals([2, 3]) && b.Remote.SetEquals([1, 3]) && c.Remote.SetEquals([1, 2]),
+            "A first-time participant must not be required to match the others' round numbers.");
+
+        b.Remote.Remove(1);
+        a = new FightReadiness(true, 6);
+        Require(!b.Receive(thirdA) && !b.Remote.Contains(1) && !a.Local && !a.Started && a.Remote.Count == 0,
+            "Leaving the room must retire the pending acceptance and reset the returning player's fight.");
+        Require(a.Receive(Ready(b, 2)) && b.Receive(Ready(a, 1)) && !b.Receive(thirdA),
+            "A re-entry must accept a pending resend and distinguish the returning player's new first spar.");
+
+        var legacy = new BossRoomUpdate { Kind = BossRoomUpdateKind.Ready, PlayerId = 4 };
+        Require(a.Receive(legacy) && a.RepeatForLegacy(legacy) && !a.Receive(legacy) && !a.RepeatForLegacy(thirdB),
+            "A slower legacy peer that reset its list on opening dialogue needs a single resend.");
+        var story = new FightReadiness(false, 6) { Local = true };
+        story.Receive(legacy);
+        Require(story.Receive(legacy) && story.Remote.Count == 1,
+            "Story resends must recheck reachability without counting the same player twice.");
+        story.Start();
+        Require(story.Token == "" && !story.BeginTalk() && story.Started && story.Local && story.Remote.Contains(4) &&
+                !story.RepeatForLegacy(legacy),
+            "One-shot story steps must retain their original unnumbered Ready for newcomers.");
+
+        var slow = new FightReadiness(true, 3) { Local = true };
+        slow.Receive(firstA);
+        slow.Receive(secondA);
+        slow.Receive(firstB);
+        slow.Start();
+        Require(slow.BeginTalk() && slow.Remote.SetEquals([1]) && !slow.Receive(secondA),
+            "A second acceptance sent while the previous spar still waits for B must survive exactly one start.");
+        slow.Receive(secondB);
+        slow.Start();
+        Require(slow.Remote.Count == 0, "An early acceptance cannot carry through two starts.");
     }
 
     private static void CheckFestivalReady() {
@@ -411,6 +503,22 @@ internal static partial class CoopEventOrderCheck {
         using var c = Add("slow", "hall");
         using var late = Add("late", null);
         players[a.Link.Id].IsSceneHost = true;
+
+        if (!mixedProgress) {
+            var spar = new FightReadiness(true, 1);
+            spar.Start();
+            spar.BeginTalk();
+            Boss(a, new BossRoomUpdate {
+                Kind = BossRoomUpdateKind.Ready, SceneName = scene, Path = "Garmond Fighter", FsmName = "Control",
+                FromState = spar.Token
+            });
+            b.ReceiveState();
+            var ready = b.Boss.Single();
+            Require(ready.Kind == BossRoomUpdateKind.Ready && ready.PlayerId == a.Link.Id &&
+                    ready.Path == "Garmond Fighter" && ready.FsmName == "Control" && ready.FromState == spar.Token,
+                "The relay must preserve the rematch token on the parent FSM that takes over from Garmond's dialogue.");
+            b.Boss.Clear();
+        }
 
         a.Client.SetBattleSceneUpdate(new BattleSceneUpdate { SceneName = scene, Path = "ordinary", Status = BattleSceneStatus.Running });
         Send(a);
