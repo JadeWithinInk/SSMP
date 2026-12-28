@@ -23,6 +23,26 @@ namespace SSMP.Game.Client;
 using Fsm = HutongGames.PlayMaker.Fsm;
 
 /// <summary>
+/// The players who reached a room.
+/// </summary>
+internal class RoomArrivals {
+    /// <summary>
+    /// Whether the local player reached the room.
+    /// </summary>
+    public bool Local;
+
+    /// <summary>
+    /// The IDs of the other players who reached the room.
+    /// </summary>
+    public readonly HashSet<ushort> Remote = [];
+
+    /// <summary>
+    /// When the players can hear again that the local player waits in the room, in unscaled seconds.
+    /// </summary>
+    public float NextNoticeTime;
+}
+
+/// <summary>
 /// Co-op rules for rooms whose gates are closed by PlayMaker FSMs and for boss scenes, which includes most boss rooms.
 /// Arenas with a <see cref="BattleScene"/> are left to <see cref="ArenaCoop"/>.
 /// A room only starts once every connected player has reached it: the event of the trigger that starts the room is held
@@ -2096,26 +2116,6 @@ internal partial class BossRoomCoop {
         /// When the colliders of the triggers are searched again if none were found, in unscaled seconds.
         /// </summary>
         public float NextRegionResolveTime;
-    }
-
-    /// <summary>
-    /// The players who reached a room.
-    /// </summary>
-    private class RoomArrivals {
-        /// <summary>
-        /// Whether the local player reached the room.
-        /// </summary>
-        public bool Local;
-
-        /// <summary>
-        /// The IDs of the other players who reached the room.
-        /// </summary>
-        public readonly HashSet<ushort> Remote = [];
-
-        /// <summary>
-        /// When the players can hear again that the local player waits in the room, in unscaled seconds.
-        /// </summary>
-        public float NextNoticeTime;
     }
 
     /// <summary>

@@ -335,20 +335,6 @@ internal partial class CoopSave {
     }
 
     /// <summary>
-    /// Whether a grab takes a state machine to a state (see <see cref="GrabEvents"/>).
-    /// </summary>
-    private static bool IsGrabState(Fsm fsm, FsmState state) {
-        return fsm.GlobalTransitions.Any(
-                   transition => transition.ToState == state.Name && IsGrabEvent(fsm, transition.EventName)
-               ) ||
-               fsm.States.Any(
-                   from => from.Transitions.Any(
-                       transition => transition.ToState == state.Name && IsGrabWay(from, transition)
-                   )
-               );
-    }
-
-    /// <summary>
     /// The state that a catch takes a state machine to (see <see cref="IsCatchState"/>), if a state is of the move of
     /// the catch from there (see <see cref="MoveOf"/>), or null.
     /// </summary>

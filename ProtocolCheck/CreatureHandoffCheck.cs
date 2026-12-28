@@ -183,6 +183,7 @@ namespace ProtocolCheck {
         private static void CheckCatchProtection() {
             var failures = new List<string>();
             var original = GamePatcher.TestTarget;
+            var hero = HeroController.instance;
             try {
                 foreach (var localCatch in new[] { false, true }) {
                     foreach (var missing in new[] { false, true }) {
@@ -208,7 +209,7 @@ namespace ProtocolCheck {
                             PlayerId = 1, TargetId = 3, Part = 2, StateName = "Tick", Sequence = 15
                         });
                         save.CatchesHere = localCatch;
-                        save.GrabStart = localCatch ? tick : null;
+                        save.CatchStart = localCatch ? tick : null;
                         save.EnterProtected(child, tick);
                         if (take.Enabled != localCatch || disabled.Enabled) {
                             failures.Add($"Tick enabled={take.Enabled}, lost target={missing}, local catch={localCatch}");
@@ -224,9 +225,18 @@ namespace ProtocolCheck {
                 CheckLinkedExitOrder(true);
                 CheckBarnak(failures, missing: true);
                 CheckBarnak(failures, missing: false);
-                CheckScissors(failures, "Start Hero", "Snap Cancel", "Snap 3");
-                CheckScissors(failures, "Pre Grab Check", "Resume Cut Through Open", "Cut Through Open");
+                HeroController.instance = new HeroController(new GameObject());
+                CheckGrabReplay(failures, "Farmer Scissors (1)", "Start Hero", "Snap Cancel", "Snap 3", "Snap 2");
+                CheckGrabReplay(failures, "Farmer Scissors", "Pre Grab Check", "Resume Cut Through Open",
+                    "Cut Through Open", "Cut Through");
+                CheckGrabReplay(failures, "Clam Goomba", "Grab Start", "Grab Cancel", "Charge End", "Charge");
+                CheckGrabReplay(failures, "Dustroach", "Grab Start", "Grab Cancel", "Attack Air Canceled");
+                CheckGrabReplay(failures, "Dustroach Pollywog", "Grab Start", "Grab Cancel", "Falling");
+                CheckGrabReplay(failures, "Swamp Shaman", "Grab Start", "Suck Fadeoff", "Suck End");
+                CheckGrabReplay(failures, "Gloomfly", "Grab Start", "Grab Cancel", "Attack End");
+                CheckComboReplay();
             } finally {
+                HeroController.instance = hero;
                 GamePatcher.TestTarget = original;
             }
             Expect(failures.Count == 0, string.Join(", ", failures));
@@ -250,7 +260,8 @@ namespace ProtocolCheck {
             secondGrab.State = swallow;
             bite.State = disabled.State = kill;
             fsm.States = [start, swallow, beforeKill, kill];
-            save.GrabStart = start;
+            fsm.GlobalTransitions = [new FsmTransition(start.Name, "GRAB HERO")];
+            save.CatchStart = start;
             GamePatcher.TestTarget = missing ? null : new GameObject();
             save.BeginRemoteGrab(fsm, start);
             save.EnterProtected(fsm, start);
@@ -287,41 +298,56 @@ namespace ProtocolCheck {
             Expect(bite.Enabled && !disabled.Enabled, "A local final bite must still run.");
         }
 
-        private static void CheckScissors(List<string> failures, string entry, string cancel, string exit) {
-            foreach (var (fromHost, missing) in new[] { (false, true), (false, false), (true, true), (true, false) }) {
+        private static void CheckGrabReplay(
+            List<string> failures, string creature, string entry, string next, string exit, string? from = null
+        ) {
+            var local = HeroController.instance!.gameObject;
+            foreach (var (fromHost, target) in new[] {
+                (false, null), (false, local), (false, new GameObject()),
+                (true, null), (true, local), (true, new GameObject())
+            }) {
                 var save = new CoopSave(1);
-                var machine = Machine(fromHost ? "Farmer Scissors (1)" : "Farmer Scissors");
+                var machine = Machine(creature);
                 var fsm = machine.Fsm;
                 var grab = new GrabTemplate { Fsm = fsm };
                 var disabled = new GrabTemplate { Fsm = fsm, Enabled = false };
                 var start = new FsmState(entry, grab, disabled) { Fsm = fsm };
                 grab.State = disabled.State = start;
-                var cancelled = new FsmState(cancel) { Fsm = fsm };
+                var followUp = new FsmState(next) { Fsm = fsm };
                 var outside = new FsmState(exit) { Fsm = fsm };
-                fsm.States = [start, cancelled];
-                save.GrabStart = start;
-                GamePatcher.TestTarget = missing ? null : new GameObject();
+                var way = new FsmTransition(entry, entry == "Grab Start" ? "GRAB HERO" : "HERO") { ToFsmState = start };
+                if (from == null) {
+                    fsm.GlobalTransitions = [way];
+                    fsm.States = [start, followUp];
+                } else {
+                    var source = new FsmState(from) { Fsm = fsm, Transitions = [way] };
+                    fsm.ActiveState = source;
+                    fsm.States = [source, start, followUp];
+                }
+                save.CatchStart = start;
+                GamePatcher.TestTarget = target;
                 if (!fromHost) {
                     save.BeginRemoteGrab(fsm, start);
                 }
                 save.EnterProtected(fsm, start, fromHost);
                 if (grab.Enabled || disabled.Enabled || !save.ShieldsLocal(machine)) {
-                    failures.Add($"Scissors replay ran {entry} on observer (host step={fromHost}, missing={missing})");
+                    failures.Add($"{creature} ran {entry} on observer (host step={fromHost}, missing={target == null})");
+                    continue;
                 }
 
                 fsm.ActiveState = start;
                 GamePatcher.TestTarget = null;
-                save.EnterProtected(fsm, cancelled, fromHost);
+                save.EnterProtected(fsm, followUp, fromHost);
                 if (grab.Enabled || disabled.Enabled) {
-                    failures.Add($"Scissors protection ended early at {cancel}");
+                    failures.Add($"{creature} protection ended early at {next}");
                 }
-                fsm.ActiveState = cancelled;
+                fsm.ActiveState = followUp;
                 if (!fromHost) {
                     save.FinishRemoteGrab(fsm, outside);
                 }
                 save.EnterProtected(fsm, outside, fromHost);
                 Expect(grab.Enabled && !disabled.Enabled && !save.ShieldsLocal(machine),
-                    $"Scissors did not restore the original actions at {exit}.");
+                    $"{creature} did not restore the original actions at {exit}.");
 
                 fsm.ActiveState = outside;
                 save.EnterProtected(fsm, start);
@@ -330,16 +356,33 @@ namespace ProtocolCheck {
                 if (!fromHost) {
                     save.BeginRemoteGrab(fsm, start);
                 }
-                save.EnterProtected(fsm, start, fromHost);
+                var replay = target == null ? start : followUp;
+                save.EnterProtected(fsm, replay, fromHost);
                 if (grab.Enabled || disabled.Enabled || !save.ShieldsLocal(machine)) {
-                    failures.Add($"The second replay did not protect {entry}");
+                    failures.Add($"{creature} did not protect a replay at {replay.Name} (host step={fromHost})");
                 }
-                fsm.ActiveState = start;
+                fsm.ActiveState = replay;
+                GamePatcher.TestTarget = new GameObject();
                 save.CatchesHere = true;
                 save.EnterProtected(fsm, start);
                 Expect(grab.Enabled && !disabled.Enabled && !save.ShieldsLocal(machine),
                     $"A real local grab during a replay must still run {entry}.");
             }
+        }
+
+        private static void CheckComboReplay() {
+            var save = new CoopSave(1);
+            var machine = Machine("Combo");
+            var fsm = machine.Fsm;
+            var hit = new TakeChompDamage { Fsm = fsm };
+            var start = new FsmState("Grab Start", hit) { Fsm = fsm };
+            hit.State = start;
+            fsm.States = [start];
+            fsm.GlobalTransitions = [new FsmTransition(start.Name, "MULTI HIT CONNECT")];
+            save.CatchStart = start;
+            GamePatcher.TestTarget = HeroController.instance!.gameObject;
+            save.EnterProtected(fsm, start, fromHost: true);
+            Expect(hit.Enabled && !save.ShieldsLocal(machine), "A local combo was mistaken for a replayed grab.");
         }
 
         private static void CheckLinkedExitOrder(bool unbound) {
@@ -511,8 +554,7 @@ namespace SSMP.Game.Client.Save {
         }
         private static HashSet<FsmState> MoveOf(Fsm fsm, FsmState first) => first.Name switch {
             "Tick" or "Kill Hornet" => [first],
-            "Grab Start" => [.. fsm.States.Where(s => s.Name != "Kill Hornet")],
-            _ => [.. fsm.States]
+            _ => [.. fsm.States.Where(s => s.Name != "Kill Hornet" && !s.Transitions.Any(t => t.ToFsmState == first))]
         };
         internal void BeginRemoteGrab(Fsm fsm, FsmState start) => FollowLedMove(fsm, MoveOf(fsm, start), null, 2, 1);
         internal void FinishRemoteGrab(Fsm fsm, FsmState exit) {
@@ -528,12 +570,17 @@ namespace SSMP.Game.Client.Save {
         internal void EnterProtected(Fsm fsm, FsmState state, bool fromHost = false) =>
             UpdateCatchProtection(fsm, state, fromHost);
         internal bool CatchesHere { get; set; }
-        internal FsmState? GrabStart { get; set; }
+        internal FsmState? CatchStart { get; set; }
         private bool CatchesLocalPlayer(Fsm fsm, FsmState state, GameObject? creature) => CatchesHere;
-        private static bool GoesAfterLocalPlayer(GameObject? creature) => GamePatcher.TestTarget == null;
+        private static bool GoesAfterLocalPlayer(GameObject? creature) =>
+            GamePatcher.TestTarget == null || GamePatcher.TestTarget == HeroController.SilentInstance?.gameObject;
         private static List<FsmStateAction> GrabNotesPutOutIn(Fsm fsm, HashSet<FsmState> states) => [];
         private FsmState? CatchStateOf(Fsm fsm, FsmState? state) =>
-            GrabStart == state || GrabStart?.Name == "Grab Start" && state?.Name == "Grab" ? GrabStart : null;
+            CatchStart != null && state != null && MoveOf(fsm, CatchStart).Contains(state) ? CatchStart : null;
+        private static bool IsGrabEvent(Fsm fsm, string name) => name == "GRAB HERO";
+        private static bool IsGrabWay(FsmState from, FsmTransition way) =>
+            IsGrabEvent(from.Fsm!, way.EventName) ||
+            way.EventName == "HERO" && way.ToFsmState!.Actions.Any(action => action is GrabTemplate);
         private static void FollowGrab(Fsm fsm, FsmState state) { }
         private static bool KeepOutOfTheAftermath(Fsm fsm, FsmState state,
             (HashSet<FsmState> States, List<FsmStateAction> Muted, FsmState From) kept) => false;

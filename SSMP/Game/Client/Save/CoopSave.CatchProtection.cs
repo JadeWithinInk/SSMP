@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Linq;
 using HutongGames.PlayMaker;
 using HutongGames.PlayMaker.Actions;
 using SSMP.Game.Client.Entity;
@@ -33,6 +34,20 @@ internal partial class CoopSave {
 
     private static bool IsBarnakControl(Fsm fsm) =>
         fsm.Name == "Control" && fsm.GameObject.name.StartsWith("Swamp Barnacle", System.StringComparison.Ordinal);
+
+    /// <summary>
+    /// Whether a grab takes a state machine to a state (see <see cref="GrabEvents"/>).
+    /// </summary>
+    private static bool IsGrabState(Fsm fsm, FsmState state) {
+        return fsm.GlobalTransitions.Any(
+                   transition => transition.ToState == state.Name && IsGrabEvent(fsm, transition.EventName)
+               ) ||
+               fsm.States.Any(
+                   from => from.Transitions.Any(
+                       transition => transition.ToState == state.Name && IsGrabWay(from, transition)
+                   )
+               );
+    }
 
     private void UpdateCatchProtection(Fsm fsm, FsmState toState, bool fromHost = false) {
         bool? localCatch = null;
@@ -82,15 +97,8 @@ internal partial class CoopSave {
             return;
         }
 
-        var usesGrabTemplate = catchState.Name switch {
-            "Grab Start" => IsBarnakControl(fsm),
-            "Start Hero" or "Pre Grab Check" => fsm.Name == "Control" &&
-                fsm.GameObject.name.StartsWith("Farmer Scissors", System.StringComparison.Ordinal),
-            _ => false
-        };
-        var replayedGrab = usesGrabTemplate &&
-                           (fromHost || _ledMoves.TryGetValue(fsm, out var move) && move.States.Contains(toState) &&
-                               !CaughtHere());
+        var replayedGrab = (fromHost || _ledMoves.TryGetValue(fsm, out var move) && move.States.Contains(toState) &&
+                               !CaughtHere()) && IsGrabState(fsm, catchState);
         if (!replayedGrab && (GoesAfterLocalPlayer(fsm.GameObject) || CaughtHere() ||
             CatchStateOf(fsm, fsm.ActiveState) is { } inCatch && MoveOf(fsm, inCatch).Contains(toState))) {
             return;
