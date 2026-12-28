@@ -224,6 +224,8 @@ namespace ProtocolCheck {
                 CheckLinkedExitOrder(true);
                 CheckBarnak(failures, missing: true);
                 CheckBarnak(failures, missing: false);
+                CheckScissors(failures, "Start Hero", "Snap Cancel", "Snap 3");
+                CheckScissors(failures, "Pre Grab Check", "Resume Cut Through Open", "Cut Through Open");
             } finally {
                 GamePatcher.TestTarget = original;
             }
@@ -250,14 +252,14 @@ namespace ProtocolCheck {
             fsm.States = [start, swallow, beforeKill, kill];
             save.GrabStart = start;
             GamePatcher.TestTarget = missing ? null : new GameObject();
-            save.BeginBarnakGrab(fsm, start);
+            save.BeginRemoteGrab(fsm, start);
             save.EnterProtected(fsm, start);
             if (grab.Enabled || secondGrab.Enabled) {
                 failures.Add($"Observer ran a grab template (missing={missing})");
             }
             fsm.ActiveState = beforeKill;
             GamePatcher.TestTarget = null;
-            save.FinishBarnakGrab(fsm, kill);
+            save.FinishRemoteGrab(fsm, kill);
             save.EnterProtected(fsm, kill);
             if (bite.Enabled || disabled.Enabled) {
                 failures.Add($"Observer took final bite (missing={missing})");
@@ -283,6 +285,61 @@ namespace ProtocolCheck {
             fsm.ActiveState = beforeKill;
             save.EnterProtected(fsm, kill);
             Expect(bite.Enabled && !disabled.Enabled, "A local final bite must still run.");
+        }
+
+        private static void CheckScissors(List<string> failures, string entry, string cancel, string exit) {
+            foreach (var (fromHost, missing) in new[] { (false, true), (false, false), (true, true), (true, false) }) {
+                var save = new CoopSave(1);
+                var machine = Machine(fromHost ? "Farmer Scissors (1)" : "Farmer Scissors");
+                var fsm = machine.Fsm;
+                var grab = new GrabTemplate { Fsm = fsm };
+                var disabled = new GrabTemplate { Fsm = fsm, Enabled = false };
+                var start = new FsmState(entry, grab, disabled) { Fsm = fsm };
+                grab.State = disabled.State = start;
+                var cancelled = new FsmState(cancel) { Fsm = fsm };
+                var outside = new FsmState(exit) { Fsm = fsm };
+                fsm.States = [start, cancelled];
+                save.GrabStart = start;
+                GamePatcher.TestTarget = missing ? null : new GameObject();
+                if (!fromHost) {
+                    save.BeginRemoteGrab(fsm, start);
+                }
+                save.EnterProtected(fsm, start, fromHost);
+                if (grab.Enabled || disabled.Enabled || !save.ShieldsLocal(machine)) {
+                    failures.Add($"Scissors replay ran {entry} on observer (host step={fromHost}, missing={missing})");
+                }
+
+                fsm.ActiveState = start;
+                GamePatcher.TestTarget = null;
+                save.EnterProtected(fsm, cancelled, fromHost);
+                if (grab.Enabled || disabled.Enabled) {
+                    failures.Add($"Scissors protection ended early at {cancel}");
+                }
+                fsm.ActiveState = cancelled;
+                if (!fromHost) {
+                    save.FinishRemoteGrab(fsm, outside);
+                }
+                save.EnterProtected(fsm, outside, fromHost);
+                Expect(grab.Enabled && !disabled.Enabled && !save.ShieldsLocal(machine),
+                    $"Scissors did not restore the original actions at {exit}.");
+
+                fsm.ActiveState = outside;
+                save.EnterProtected(fsm, start);
+                Expect(grab.Enabled && !disabled.Enabled && !save.ShieldsLocal(machine),
+                    $"A missing target alone must not block {entry}.");
+                if (!fromHost) {
+                    save.BeginRemoteGrab(fsm, start);
+                }
+                save.EnterProtected(fsm, start, fromHost);
+                if (grab.Enabled || disabled.Enabled || !save.ShieldsLocal(machine)) {
+                    failures.Add($"The second replay did not protect {entry}");
+                }
+                fsm.ActiveState = start;
+                save.CatchesHere = true;
+                save.EnterProtected(fsm, start);
+                Expect(grab.Enabled && !disabled.Enabled && !save.ShieldsLocal(machine),
+                    $"A real local grab during a replay must still run {entry}.");
+            }
         }
 
         private static void CheckLinkedExitOrder(bool unbound) {
@@ -457,10 +514,10 @@ namespace SSMP.Game.Client.Save {
             "Grab Start" => [.. fsm.States.Where(s => s.Name != "Kill Hornet")],
             _ => [.. fsm.States]
         };
-        internal void BeginBarnakGrab(Fsm fsm, FsmState start) => FollowLedMove(fsm, MoveOf(fsm, start), null, 2, 1);
-        internal void FinishBarnakGrab(Fsm fsm, FsmState kill) {
-            _ledStep = (fsm, kill.Name);
-            if (HoldsInLedMove(fsm, kill) || _ledMoves.ContainsKey(fsm)) {
+        internal void BeginRemoteGrab(Fsm fsm, FsmState start) => FollowLedMove(fsm, MoveOf(fsm, start), null, 2, 1);
+        internal void FinishRemoteGrab(Fsm fsm, FsmState exit) {
+            _ledStep = (fsm, exit.Name);
+            if (HoldsInLedMove(fsm, exit) || _ledMoves.ContainsKey(fsm)) {
                 throw new InvalidOperationException("The terminal step must end leadership.");
             }
         }
