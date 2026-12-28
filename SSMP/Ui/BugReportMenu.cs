@@ -117,8 +117,8 @@ internal sealed class BugReportMenu {
         _include = true;
         _title.text = ButtonText;
         _notice.text = Lang.Pick(
-            "Your description and selected diagnostics will be public on GitHub.\nLogs go to maintainers in Tokyo for 30 days. Filtering may miss personal data.",
-            "描述和选中的诊断将公开到 GitHub，请勿填写隐私信息。\n日志仅供维护者查看，在东京保存 30 天。自动过滤可能遗漏个人信息。"
+            "GitHub shows your description, selected diagnostics and log count.\nRaw logs may include IDs, chat, IPs and paths. Maintainers only · Tokyo · 30 days.",
+            "GitHub 公开描述、选中的诊断和日志份数，请勿填写隐私信息。\n原始日志可能含玩家标识、聊天、IP 和路径，仅维护者可见，在东京保存 30 天。"
         );
         _summary.SetTextWithoutNotify("");
         ((Text) _summary.placeholder).text = Lang.Pick(
@@ -136,6 +136,16 @@ internal sealed class BugReportMenu {
         if (!_styled) _styled = DialoguePanel.TryStyle(_panel);
         FitPanel();
         _open.Selectable.Select();
+        if (report.NeedsPrevious) LoadPrevious(report, _logs, SessionLog.Current?.Path);
+    }
+
+    private async void LoadPrevious(BugReport report, string[] logs, string? current) {
+        var previous = await Task.Run(() => BugReportLog.Previous(logs, current, SceneUtil.IsNonGameplayScene));
+        if (_report != report || _operation != null || _id != null || previous.Length == 0) return;
+        report.AddPrevious(previous);
+        if (!_include) return;
+        _lines = report.Lines;
+        SetPage(_page);
     }
 
     private void FitPanel() {
@@ -254,8 +264,8 @@ internal sealed class BugReportMenu {
             ? Lang.Pick("Public diagnostics: On", "公开诊断：开启")
             : Lang.Pick("Public diagnostics: Off", "公开诊断：关闭"));
         _logsButton.SetText(_includeLogs
-            ? Lang.Pick($"Upload private logs ({_logs.Length}): On", $"上传日志：开启（{_logs.Length} 份）")
-            : Lang.Pick("Upload private logs: Off", "上传日志：关闭"));
+            ? Lang.Pick($"Upload raw logs ({_logs.Length}): On", $"上传原始日志：开启（{_logs.Length} 份）")
+            : Lang.Pick("Upload raw logs: Off", "上传原始日志：关闭"));
         var dates = string.Join("   ·   ", _logs.Select(SessionLogFiles.DisplayTime));
         _logTimes.text = _logs.Length == 0
             ? Lang.Pick("No session logs found.", "未找到启动日志。")
@@ -271,7 +281,7 @@ internal sealed class BugReportMenu {
         Navigate(_includeButton.Selectable, pages > 1 ? _previous : null, pages > 1 ? _next : null, _summary, _logsButton);
         _preview.alignment = pages > 0 ? TextAnchor.MiddleLeft : TextAnchor.MiddleCenter;
         if (pages == 0) {
-            _preview.text = Lang.Pick("Only your description will be public.", "仅公开你的问题描述。");
+            _preview.text = Lang.Pick("Public diagnostics are off.", "公开诊断已关闭。");
             _pageLabel.text = "";
             return;
         }
@@ -322,7 +332,7 @@ internal sealed class BugReportMenu {
         (string? Path, int Count) archive = default;
         try {
             if (logs.Length > 0) {
-                _status.text = Lang.Pick("Filtering and compressing logs…", "正在过滤并压缩日志…");
+                _status.text = Lang.Pick("Compressing original logs…", "正在压缩原始日志…");
                 archive = await Task.Run(() => {
                     SessionLog.Current?.Flush();
                     return BugReportArchive.Create(folder, logs, token);

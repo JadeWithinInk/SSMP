@@ -120,7 +120,9 @@ Open **Report a bug** from the multiplayer home screen or pause settings. Descri
 
 **Your description and any diagnostic summary you include will appear in a public GitHub issue.** Leave out private details. You can turn diagnostics and log uploads off separately, copy diagnostics or export a local file.
 
-By default, SSMP uploads logs from up to three recent game sessions on this device, including the current one. It filters common sensitive details before upload but may miss some. The server keeps logs for 30 days. Only the maintainer can read them over SSH. If submission fails, SSMP keeps the ZIP on your device so you can retry.
+By default, submitting a report uploads up to three recent SSMP session logs, including the current one. **Raw logs are unredacted** and may contain player IDs, chat, network addresses and local paths. You can turn off **Upload raw logs** before submitting. Only maintainers can access the logs, which are stored in Tokyo for 30 days. If submission fails, SSMP keeps the ZIP on your device so you can retry.
+
+If you report from the main menu after restarting, the public preview labels any recent scenes and key events found in an earlier session. GitHub shows the number of private logs received. The log files stay private.
 
 For multiplayer problems, the host and affected teammates should each submit a report while still in the same room. Include the time and steps to reproduce. Each report creates a separate issue. With log uploads enabled, SSMP sends a random ID for this room with the logs so the maintainer can match reports. Both the logs and the ID stay private.
 

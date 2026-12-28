@@ -2,6 +2,7 @@ extern alias production;
 
 using System.Collections.Concurrent;
 using System.Reflection;
+using HutongGames.PlayMaker;
 using production::SSMP.Game.Client;
 using production::SSMP.Game.Server;
 using production::SSMP.Networking;
@@ -11,6 +12,7 @@ using production::SSMP.Networking.Packet.Data;
 using production::SSMP.Networking.Packet.Update;
 using production::SSMP.Networking.Server;
 using production::SSMP.Util;
+using MachineKeys = SSMP.Game.Client.Save.MachineKeys;
 using TestQuickAction = SSMP.Networking.Packet.Data.QuickAction;
 using TestSave = SSMP.Game.Client.Save.CoopSave;
 using TestSaveUpdate = SSMP.Networking.Packet.Data.CoopSaveUpdate;
@@ -25,6 +27,7 @@ internal static partial class CoopEventOrderCheck {
     }
 
     internal static void RunBossParty() {
+        CheckHeartEnd();
         CheckFestivalReady();
         CheckTriggerAndIntro();
         foreach (var legacy in new[] { false, true }) {
@@ -41,7 +44,44 @@ internal static partial class CoopEventOrderCheck {
             CheckBossLobby(legacy, mixedProgress: true);
             CheckBossLobby(legacy, mixedProgress: true, priorArenaWin: true);
         }
-        Console.WriteLine("Boss party passed: trigger roster, deferred login, combat isolation, targeted intro, scene handoff, checkpoint regroup and quick load.");
+        Console.WriteLine("Boss party passed: memory outro, trigger roster, deferred login, combat isolation, targeted intro, scene handoff, checkpoint regroup and quick load.");
+    }
+
+    private static void CheckHeartEnd() {
+        var actor = new UnityEngine.GameObject();
+        var control = actor.AddMachine("Control");
+        var death = new FsmState("Heart Death Start");
+        control.Fsm.ActiveState = death;
+        Fsm Child() => new() { Name = "Dialogue", Host = control.Fsm, FsmComponent = control, GameObject = actor };
+        var outro = Child();
+        var sibling = Child();
+        var gate = new BossDialogueGate<Fsm, FsmState>(fsm => fsm.Host?.ActiveState);
+        void Begin(Fsm child, string template) =>
+            gate.NoteRun(child, death, BossDialogueGate<Fsm, FsmState>.IsHeartEndTemplate(template));
+
+        Begin(outro, "heart_death_outro");
+        Begin(sibling, "other_dialogue");
+        Require(MachineKeys.Find(actor, MachineKeys.Of(outro)) == null,
+            "A nested memory outro cannot receive its own Ready through a PlayMaker component.");
+        Require(!gate.CanHoldFight(outro, false) && gate.TakeHeartText(outro) && !gate.TakeHeartText(outro),
+            "The local outro must share its words exactly once.");
+        Require(!gate.CanHoldFight(outro, false),
+            "Coral King End Dialogue -> Return must not wait for Ready after the words were sent.");
+        Require(gate.CanHoldFight(control.Fsm, false) && gate.CanHoldFight(sibling, false) &&
+                !gate.TakeHeartText(sibling) && !gate.CanHoldFight(sibling, true),
+            "The host and an unrelated RunFSM in the same state must keep their normal fight gates.");
+
+        control.Fsm.ActiveState = new FsmState(death.Name);
+        Require(gate.CanHoldFight(outro, false), "A different host state cannot inherit a memory outro by name.");
+        control.Fsm.ActiveState = death;
+        Begin(outro, "heart_death_outro");
+        Require(gate.TakeHeartText(outro), "A new run of the same outro must share its words again.");
+        Begin(outro, "other_dialogue");
+        Require(gate.CanHoldFight(outro, false), "A reused child must follow the new template.");
+        Begin(outro, "heart_death_outro");
+        gate.Clear();
+        Require(gate.CanHoldFight(outro, false) && !gate.TakeHeartText(outro),
+            "Changing rooms must clear both the outro identity and its pending words.");
     }
 
     private static void CheckFestivalReady() {

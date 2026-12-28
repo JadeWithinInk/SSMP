@@ -78,7 +78,33 @@ internal static class BugReportCheck {
                 Uri.UnescapeDataString(invalid.CreateDraft(true, true, "").Url).Contains("?title=[Bug] SSMP&body="),
             "invalid context should be omitted safely");
         CheckUpload(report);
+        CheckGameplaySummary();
         Console.WriteLine("Bug report: diagnostics, drafts, privacy, archive selection, opt-out, upload framing and receipts passed.");
+    }
+
+    private static void CheckGameplaySummary() {
+        BugReportLog.RecordInfo("20:51:08.398", "GamePatcher",
+            "Farmer Scissors grabbed the partner (Player Prefab) and goes after them through the catch");
+        BugReportLog.RecordInfo("20:51:08.748", "CoopSave", "PrivateName went down in 'Greymoor_20c' (private-key)");
+        BugReportLog.RecordInfo("20:51:26.088", "GamePatcher",
+            "Farmer Scissors grabbed the local player and goes after them through the catch");
+        foreach (var time in new[] { "20:51:32.726", "20:52:02.726", "20:52:32.730" }) {
+            BugReportLog.Record(false, time, "ArenaCoop",
+                "Arena 'Battle Scene' has been on wave 3 with 3 enemy(s) left for 30 seconds without one dying, as the player whose game runs the enemies");
+            BugReportLog.Record(false, time, "ArenaCoop", "  wave 3: 'Farmer Scissors' is on with 3 health");
+            BugReportLog.Record(false, time, "ArenaCoop", "      at (34.70, 33.05, 0.01), drawn: yes, touchable: yes");
+            BugReportLog.Record(false, time, "ArenaCoop", "      'Farmer Scissors' cannot be touched now, but could 0.6 s ago, so it is left as it is");
+        }
+        BugReportLog.RecordInfo("20:53:36.761", "ArenaCoop", "Won arena 'Battle Scene'");
+        BugReportLog.Record(false, "20:53:59.333", "CoopSave", "Team quick save/load: 请等角色落地并恢复控制后再存档。");
+        var lines = BugReportLog.Snapshot().Where(s => s.StartsWith("20:")).ToArray();
+        var summary = string.Join("\n", lines);
+        Require(lines.Length == 6 && summary.Contains("Partner grabbed") && summary.Contains("Partner down") &&
+                summary.Contains("Local player grabbed") && summary.Contains("Arena won") &&
+                summary.Contains("No kills for 30s") && summary.Contains("20:51:32.726-20:52:32.730") &&
+                summary.Contains("x3") && summary.Contains("control"),
+            "Gameplay diagnostics must distinguish grabs, group quiet arena reports and explain quick-save failure.");
+        Require(!summary.Contains("PrivateName") && !summary.Contains("private-key"), "Private log text in public events.");
     }
 
     private static void CheckUpload(BugReport report) {
@@ -100,24 +126,27 @@ internal static class BugReportCheck {
         File.WriteAllText(Path.Combine(folder, SessionLogFiles.FileName(now)), "old");
         File.WriteAllText(second, "Username: Player\nReceived chat: private chat\nSteamID=76561198000000000");
         File.WriteAllText(third, "token=private-token\nroom=ABC123\nat C:\\Users\\Player\\x");
+        var original = Encoding.UTF8.GetBytes("127.0.0.1\r\n2001:db8::20\nInvalidOperationException 异常\n" +
+            new string('丝', 70000) + "尾行");
         using var writer = new FileStream(current, FileMode.CreateNew, FileAccess.Write, FileShare.ReadWrite);
-        writer.Write("127.0.0.1\n2001:db8::20\nInvalidOperationException 异常\n"u8);
+        writer.Write(original);
         writer.Flush();
         var logs = SessionLogFiles.Recent(folder, current);
         Require(logs.SequenceEqual([current, second, third]), "Current session or same-second ordering lost.");
         Require(SessionLogFiles.DisplayTime(second) == "12-27 11:22:33", "Duplicate log timestamp displayed incorrectly.");
         var archive = BugReportArchive.Create(folder, logs, default);
+        writer.Write("new line after snapshot\n"u8);
+        writer.Flush();
         Require(archive.Count == 3 && File.Exists(archive.Path), "Missing logs from the archive.");
         using var zip = ZipFile.OpenRead(archive.Path!);
         Require(zip.Entries.Select(e => e.FullName).SequenceEqual(logs.Select(Path.GetFileName)), "Unexpected zip entries.");
-        var text = string.Join("\n", zip.Entries.Select(entry => {
-            using var reader = new StreamReader(entry.Open());
-            return reader.ReadToEnd();
-        }));
-        foreach (var value in new[] { "private-token", "private chat", "Player", "ABC123", "76561198000000000", "127.0.0.1", "2001:db8::20" }) {
-            Require(!text.Contains(value), "Log redaction missed " + value);
+        for (var i = 0; i < logs.Length; ++i) {
+            using var stream = zip.Entries[i].Open();
+            using var bytes = new MemoryStream();
+            stream.CopyTo(bytes);
+            var expected = logs[i] == current ? original : File.ReadAllBytes(logs[i]);
+            Require(bytes.ToArray().SequenceEqual(expected), "Private archive changed session log bytes.");
         }
-        Require(text.Contains("InvalidOperationException 异常"), "Lost the exception.");
         var limited = BugReportArchive.Create(folder, logs, default, new FileInfo(archive.Path!).Length - 1);
         using var trimmed = ZipFile.OpenRead(limited.Path!);
         Require(limited.Count == 2 && trimmed.Entries[0].Name == Path.GetFileName(current), "Archive size fallback lost newest session.");
@@ -126,6 +155,28 @@ internal static class BugReportCheck {
         }
         Require(BugReportArchive.Create(folder, logs, default, 1) == (null, 0) &&
             !Directory.EnumerateFiles(folder, "*.partial").Any(), "Oversized ZIP or partial files remained.");
+        File.WriteAllText(second, "[Info   :      SSMP] 20:39:00.123 [ClientManager] Scene changed from  to Menu_Title\n");
+        File.WriteAllText(third, new string('x', 4 * 1024 * 1024) + "\n" + """
+            [Info   :      SSMP] 20:33:34.462 [BossRoomCoop] 'Boss Scene/Coral King' plays the end of the boss of the memory 'Memory_Coral_Tower' in this game
+            [Info   :      SSMP] 20:33:47.300 [BossRoomCoop] Holding back the fight of 'Boss Scene/Coral King' until every player finished its dialogue
+            [Info   :      SSMP] 20:35:33.874 [ClientManager] Scene changed from Memory_Coral_Tower to Coral_Tower_01
+            [Warning:      SSMP] 20:35:36.230 [CoopSave] Cleared the quick-load fade that did not finish in 'Coral_Tower_01'.
+            [Info   :      SSMP] 20:35:37.000 [ClientManager] Scene changed from Coral_Tower_01 to Menu_Title
+            [Info   :      SSMP] 20:35:38.005 [ChatBox] Received chat: private-token
+            [Info   : Other Mod] 20:35:38.006 [ClientManager] Scene changed from Coral_Tower_01 to WrongScene
+            """);
+        var previous = BugReportLog.Previous(logs, current, scene => scene == "Menu_Title");
+        var restarted = new BugReport("0.7.10", "1.1.33502", "Host", "Menu_Title", null, []);
+        restarted.AddPrevious(previous);
+        Require(restarted.Text.Contains("Previous launch") && restarted.Text.Contains("Memory_Coral_Tower") &&
+                restarted.Text.Contains("Coral_Tower_01") && restarted.Text.Contains("Quick-load fade") &&
+                restarted.Text.Contains("Memory boss ending") && restarted.Text.Contains("Waiting for party dialogue") &&
+                !restarted.Text.Contains("WrongScene") &&
+                !restarted.Text.Contains("private-token") && !restarted.Text.Contains("No recent") &&
+                !restarted.CreateDraft(false, false, "").Url.Contains("Coral_Tower"),
+            "After restart the public preview should identify the earlier session without adding private text.");
+        Require(!Report([]).NeedsPrevious && BugReportLog.Previous([current], current, _ => false).Length == 0,
+            "An earlier launch should not replace the current game or be inferred from the current log.");
         var session = Guid.NewGuid().ToString("N");
         var id = Guid.NewGuid().ToString("N");
         foreach (var diagnostics in new[] { false, true }) {

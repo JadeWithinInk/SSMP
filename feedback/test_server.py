@@ -63,6 +63,17 @@ class TestFeedback(unittest.TestCase):
         self.assertNotIn("Aqueduct", str(self.github.issues))
         self.assertFalse(list(self.path.glob("*.zip")))
         self.assertEqual(len(self.store.related(1)), 1)
+        self.assertIn("未附日志", self.github.issues[0]["body"])
+
+    def test_original_logs_remain_private(self):
+        data = archive([f"ssmp-2026-12-25_12-45-2{i}.log" for i in range(3)],
+                       b"Username: SyntheticPlayer\r\nchat: test\n" + b"x" * 70000)
+        self.store.submit(packet(data, logs=3, diagnostics=""))
+        self.assertEqual(next(self.path.glob("*.zip")).read_bytes(), data)
+        body = self.github.issues[0]["body"]
+        self.assertIn("已收到 3 份私有日志", body)
+        for private in ("SyntheticPlayer", ".log", "chat:", "SSMP 诊断", "b" * 32):
+            self.assertNotIn(private, body)
 
     def test_reject_invalid(self):
         for raw in (b"", b"\xff" * 4, packet(description=" "), packet(description="x" * 501),

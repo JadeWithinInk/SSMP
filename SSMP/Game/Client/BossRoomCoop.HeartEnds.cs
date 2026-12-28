@@ -15,6 +15,39 @@ namespace SSMP.Game.Client;
 // SSMP.Fsm hides the Fsm type of PlayMaker in this namespace
 using Fsm = HutongGames.PlayMaker.Fsm;
 
+internal sealed class BossDialogueGate<TFsm, TState>(Func<TFsm, TState?> hostState)
+    where TFsm : class where TState : class {
+    private readonly Dictionary<TFsm, (TState HostState, bool Told)> _heartEnds = new();
+
+    internal bool HasHeartEnds => _heartEnds.Count > 0;
+
+    internal static bool IsHeartEndTemplate(string name) => name == "heart_death_outro";
+
+    internal void NoteRun(TFsm child, TState state, bool isHeartEnd) {
+        if (isHeartEnd) {
+            _heartEnds[child] = (state, false);
+        } else {
+            _heartEnds.Remove(child);
+        }
+    }
+
+    internal bool CanHoldFight(TFsm fsm, bool started) => !started && !IsHeartEnd(fsm);
+
+    internal bool IsHeartEnd(TFsm fsm) =>
+        HasHeartEnds && _heartEnds.TryGetValue(fsm, out var run) && ReferenceEquals(run.HostState, hostState(fsm));
+
+    internal bool TakeHeartText(TFsm fsm) {
+        if (!_heartEnds.TryGetValue(fsm, out var run) || run.Told || !ReferenceEquals(run.HostState, hostState(fsm))) {
+            return false;
+        }
+
+        _heartEnds[fsm] = (run.HostState, true);
+        return true;
+    }
+
+    internal void Clear() => _heartEnds.Clear();
+}
+
 /// <summary>
 /// The ends of the bosses that are fought in a memory, which play the template heart_death_outro. Such an end gives
 /// nothing but what its state writes to the player data: that the boss is beaten, and what the rest of the world asks
@@ -25,11 +58,6 @@ using Fsm = HutongGames.PlayMaker.Fsm;
 /// wherever they are, and what the room they are in shows of it, like the entrance of the memory, is looked at again.
 /// </summary>
 internal partial class BossRoomCoop {
-    /// <summary>
-    /// The name of the template that the end of the boss of a memory plays.
-    /// </summary>
-    private const string HeartEndTemplateName = "heart_death_outro";
-
     /// <summary>
     /// The method of the game that switches an object off when its record of the player data is set.
     /// </summary>
@@ -69,11 +97,7 @@ internal partial class BossRoomCoop {
     /// </summary>
     private readonly HashSet<string> _heartRecordsToShow = [];
 
-    /// <summary>
-    /// The FSMs of the ends of memories that run in this game, until they show their words, which go to the other
-    /// players.
-    /// </summary>
-    private readonly HashSet<Fsm> _heartEndRuns = [];
+    private readonly BossDialogueGate<Fsm, FsmState> _dialogueGate = new(fsm => fsm.Host?.ActiveState);
 
     /// <summary>
     /// The memories whose end another player's game played while the local player was not in them, and which gave the
@@ -96,14 +120,9 @@ internal partial class BossRoomCoop {
     /// them, so that one who was not in the memory reads them too.
     /// </summary>
     private void NoteHeartEndState(Fsm fsm, FsmState state) {
-        if (PlaysHeartEnd(state)) {
+        if (PlaysHeartEnd(state, _dialogueGate)) {
             var scene = SceneManager.GetActiveScene().name;
             Logger.Info($"'{GetPath(fsm)}' plays the end of the boss of the memory '{scene}' in this game");
-            foreach (var action in state.Actions ?? []) {
-                if (action is RunFSM run && RunFsmField?.GetValue(run) is Fsm runFsm) {
-                    _heartEndRuns.Add(runFsm);
-                }
-            }
 
             // The local player sees this end themselves
             var wasMissed = _missedHeartEnds.Remove(scene);
@@ -115,7 +134,7 @@ internal partial class BossRoomCoop {
             return;
         }
 
-        if (_heartEndRuns.Count == 0 || !_heartEndRuns.Contains(fsm)) {
+        if (!_dialogueGate.IsHeartEnd(fsm)) {
             return;
         }
 
@@ -124,7 +143,9 @@ internal partial class BossRoomCoop {
                 continue;
             }
 
-            _heartEndRuns.Remove(fsm);
+            if (!_dialogueGate.TakeHeartText(fsm)) {
+                return;
+            }
 
             // An exception here would leave PlayMaker's stack of running FSMs out of step for the rest of the frame
             try {
@@ -350,7 +371,7 @@ internal partial class BossRoomCoop {
     /// </summary>
     private void ClearHeartRecords() {
         _heartRecordsToShow.Clear();
-        _heartEndRuns.Clear();
+        _dialogueGate.Clear();
     }
 
     /// <summary>
@@ -371,23 +392,25 @@ internal partial class BossRoomCoop {
     /// <summary>
     /// Whether a state plays the end of the boss of a memory.
     /// </summary>
-    private static bool PlaysHeartEnd(FsmState state) {
+    private static bool PlaysHeartEnd(FsmState state, BossDialogueGate<Fsm, FsmState>? gate = null) {
+        var plays = false;
         foreach (var action in state.Actions ?? []) {
-            if (action is not RunFSM { fsmTemplateControl.fsmTemplate: { } template }) {
+            if (action is not RunFSM { fsmTemplateControl.fsmTemplate: { } template } run) {
                 continue;
             }
 
             // Asked on every change of state, and the name of an asset is a new string each time it is read
             if (!HeartEndTemplates.TryGetValue(template, out var isHeartEnd)) {
-                HeartEndTemplates[template] = isHeartEnd = template.name == HeartEndTemplateName;
+                HeartEndTemplates[template] = isHeartEnd = BossDialogueGate<Fsm, FsmState>.IsHeartEndTemplate(template.name);
             }
 
-            if (isHeartEnd) {
-                return true;
+            if (gate != null && (isHeartEnd || gate.HasHeartEnds) && RunFsmField?.GetValue(run) is Fsm child) {
+                gate.NoteRun(child, state, isHeartEnd);
             }
+            plays |= isHeartEnd;
         }
 
-        return false;
+        return plays;
     }
 
     /// <summary>
