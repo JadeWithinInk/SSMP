@@ -104,6 +104,9 @@
 - 用 `--mod-updates` 核对同次启动去重、「稍后再说」和跨启动跳过版本。进入联机页时原生菜单状态仍可能是 `MAIN_MENU`，实测要检查主菜单可见性、关闭弹窗后的手柄焦点和 Steam 自动进房。
 - 用 `--encounter-dps` 核对联机无记录、有记录和离线时的战报入口。1.1.33404 的暂停菜单实测 `defaultHighlight` 为空，从 `Controls` 下的 `ContinueButton` 和 `OptionsButton` 定位。首战前和关闭 DPS 后打开「暂停 → 最近战报」，核对空页、多人翻页和返回焦点。8 秒速报结束不应清空完整战报。
 - 用 `--bug-report` 分别核对公开的 Issue 内容与私下上传的日志。关闭诊断后标题也不能带出场景名，关闭日志后不能发送房间随机编号。实测从联机首页和暂停设置进入，检查中文输入、手柄翻页、返回焦点及提交失败后保留 ZIP 和重试。同一房间的两人分别提交时，应各有一条 Issue，只有维护者能用随日志上传的编号配对。
+- 反馈附件按原始字节核对超长行、换行和末行。重启后从联机首页反馈，区分本次菜单和此前启动的场景。用 `python -B -m unittest discover -s feedback -p "test_server.py"` 核对附件计数和同局关联，排查时用 `related` 查私有附件。
+- 用 `--boss-party` 核对 `heart_death_outro` 发出文字后的返回。壳王卡汗结局的 `End Dialogue` 与开战前的同名对白要按子状态机实例区分。双端错开读完对白的时间，另试一人已离开意境，核对原生 `Return`、画面恢复和随后快读。
+- 用 `--creature-lifecycle` 核对 `Greymoor_20c` 剪刀怪抓取。队友倒地后不再是追踪目标，随后仍可能收到其主导的 `Start Hero` 或 `Pre Grab Check`。实测交换场景主机，核对旁观者、真实本机抓取、`Snap Cancel`、破茧和战后控制。
 - F9 和钢魂回档要先清掉上一局的离场记录，再按读入的剧情标记登记已离场 NPC。用 `--quick-save-session` 和 `--steel-soul-decision` 检查，回到更早的存档时，新离场仍须等全员满足条件。
 - `Bay_Cave_11` 最后一波团灭时，用 `--bay-encounters` 核对重型海盗从 `Hornet Dead` 返回 `Attack Choice` 的条件。实测时交换场景主机，分开验证团灭、单人放弃救援和重试，检查 `Loop count exceeded` 与 Steam 发送队列。
 - 用 `--player-relay` 核对航海者两阶段的冲刺斩映射。游戏 1.1.33404 中航海者的 `DashStab` 为空，`Dash Attack Slash` 的刀光来自纹章下的 `Dash Stab`，撕裂另用 `Dash Attack Tear`。实测时分开核对刀光和命中回传。
