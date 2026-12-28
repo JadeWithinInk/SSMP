@@ -82,15 +82,8 @@ internal partial class CoopSave {
             return;
         }
 
-        var usesGrabTemplate = catchState.Name switch {
-            "Grab Start" => IsBarnakControl(fsm),
-            "Start Hero" or "Pre Grab Check" => fsm.Name == "Control" &&
-                fsm.GameObject.name.StartsWith("Farmer Scissors", System.StringComparison.Ordinal),
-            _ => false
-        };
-        var replayedGrab = usesGrabTemplate &&
-                           (fromHost || _ledMoves.TryGetValue(fsm, out var move) && move.States.Contains(toState) &&
-                               !CaughtHere());
+        var replayedGrab = (fromHost || _ledMoves.TryGetValue(fsm, out var move) && move.States.Contains(toState) &&
+                               !CaughtHere()) && IsGrabState(fsm, catchState);
         if (!replayedGrab && (GoesAfterLocalPlayer(fsm.GameObject) || CaughtHere() ||
             CatchStateOf(fsm, fsm.ActiveState) is { } inCatch && MoveOf(fsm, inCatch).Contains(toState))) {
             return;
