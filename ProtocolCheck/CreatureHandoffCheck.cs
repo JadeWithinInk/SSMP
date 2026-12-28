@@ -226,13 +226,14 @@ namespace ProtocolCheck {
                 CheckBarnak(failures, missing: true);
                 CheckBarnak(failures, missing: false);
                 HeroController.instance = new HeroController(new GameObject());
-                CheckGrabReplay(failures, "Farmer Scissors (1)", "Start Hero", "Snap Cancel", "Snap 3");
+                CheckGrabReplay(failures, "Farmer Scissors (1)", "Start Hero", "Snap Cancel", "Snap 3", "Snap 2");
                 CheckGrabReplay(failures, "Farmer Scissors", "Pre Grab Check", "Resume Cut Through Open",
-                    "Cut Through Open");
-                var grabbers = new[] { "Clam Goomba", "Dustroach", "Dustroach Pollywog", "Swamp Shaman", "Gloomfly" };
-                foreach (var creature in grabbers) {
-                    CheckGrabReplay(failures, creature, "Grab Start", "Grab", "Idle");
-                }
+                    "Cut Through Open", "Cut Through");
+                CheckGrabReplay(failures, "Clam Goomba", "Grab Start", "Grab Cancel", "Charge End", "Charge");
+                CheckGrabReplay(failures, "Dustroach", "Grab Start", "Grab Cancel", "Attack Air Canceled");
+                CheckGrabReplay(failures, "Dustroach Pollywog", "Grab Start", "Grab Cancel", "Falling");
+                CheckGrabReplay(failures, "Swamp Shaman", "Grab Start", "Suck Fadeoff", "Suck End");
+                CheckGrabReplay(failures, "Gloomfly", "Grab Start", "Grab Cancel", "Attack End");
                 CheckComboReplay();
             } finally {
                 HeroController.instance = hero;
@@ -298,7 +299,7 @@ namespace ProtocolCheck {
         }
 
         private static void CheckGrabReplay(
-            List<string> failures, string creature, string entry, string next, string exit
+            List<string> failures, string creature, string entry, string next, string exit, string? from = null
         ) {
             var local = HeroController.instance!.gameObject;
             foreach (var (fromHost, target) in new[] {
@@ -314,9 +315,14 @@ namespace ProtocolCheck {
                 grab.State = disabled.State = start;
                 var followUp = new FsmState(next) { Fsm = fsm };
                 var outside = new FsmState(exit) { Fsm = fsm };
-                fsm.States = [start, followUp];
-                if (entry == "Grab Start") {
-                    fsm.GlobalTransitions = [new FsmTransition(entry, "GRAB HERO")];
+                var way = new FsmTransition(entry, entry == "Grab Start" ? "GRAB HERO" : "HERO") { ToFsmState = start };
+                if (from == null) {
+                    fsm.GlobalTransitions = [way];
+                    fsm.States = [start, followUp];
+                } else {
+                    var source = new FsmState(from) { Fsm = fsm, Transitions = [way] };
+                    fsm.ActiveState = source;
+                    fsm.States = [source, start, followUp];
                 }
                 save.CatchStart = start;
                 GamePatcher.TestTarget = target;
@@ -548,8 +554,7 @@ namespace SSMP.Game.Client.Save {
         }
         private static HashSet<FsmState> MoveOf(Fsm fsm, FsmState first) => first.Name switch {
             "Tick" or "Kill Hornet" => [first],
-            "Grab Start" => [.. fsm.States.Where(s => s.Name != "Kill Hornet")],
-            _ => [.. fsm.States]
+            _ => [.. fsm.States.Where(s => s.Name != "Kill Hornet" && !s.Transitions.Any(t => t.ToFsmState == first))]
         };
         internal void BeginRemoteGrab(Fsm fsm, FsmState start) => FollowLedMove(fsm, MoveOf(fsm, start), null, 2, 1);
         internal void FinishRemoteGrab(Fsm fsm, FsmState exit) {
@@ -572,9 +577,10 @@ namespace SSMP.Game.Client.Save {
         private static List<FsmStateAction> GrabNotesPutOutIn(Fsm fsm, HashSet<FsmState> states) => [];
         private FsmState? CatchStateOf(Fsm fsm, FsmState? state) =>
             CatchStart != null && state != null && MoveOf(fsm, CatchStart).Contains(state) ? CatchStart : null;
-        private static bool IsGrabState(Fsm fsm, FsmState state) =>
-            fsm.GlobalTransitions.Any(way => way.ToState == state.Name && way.EventName == "GRAB HERO") ||
-            state.Actions.Any(action => action is GrabTemplate);
+        private static bool IsGrabEvent(Fsm fsm, string name) => name == "GRAB HERO";
+        private static bool IsGrabWay(FsmState from, FsmTransition way) =>
+            IsGrabEvent(from.Fsm!, way.EventName) ||
+            way.EventName == "HERO" && way.ToFsmState!.Actions.Any(action => action is GrabTemplate);
         private static void FollowGrab(Fsm fsm, FsmState state) { }
         private static bool KeepOutOfTheAftermath(Fsm fsm, FsmState state,
             (HashSet<FsmState> States, List<FsmStateAction> Muted, FsmState From) kept) => false;
