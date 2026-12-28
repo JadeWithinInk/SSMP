@@ -16,7 +16,7 @@ internal static class RematchScoresCheck {
 
             Expect(Record(500, false) == 0, "Defeat created a winning time.");
             Expect(Record(2500, true) == 2500, "First victory was lost.");
-            Expect(RematchScores.Record(directory, plan, team.Reverse(), 3100, true) == 2500,
+            Expect(RematchScores.Record(directory, plan, Enumerable.Reverse(team), 3100, true) == 2500,
                 "Roster order or a slower victory replaced the best time.");
             Expect(Record(1893, true) == 1893 && Record(430, false) == 1893, "A defeat erased a faster victory.");
             var file = Directory.GetFiles(directory).Single();
