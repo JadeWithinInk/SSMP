@@ -58,6 +58,8 @@ internal sealed class RoomSettingsView {
         rules.RowParent = Stretch(rules.Root, "RulesBelowCheckpoint");
         AddSwitch(rules, nameof(IServerSettings.LocalClashHitstop),
             "Clash hitstop only for the striker", "拼刀顿帧只停自己");
+        AddSwitch(rules, nameof(IServerSettings.IncreaseRescueHits),
+            "Increase hits after each rescue", "破茧所需次数递增");
         rules.Height += RuleGroupGap;
         AddDropMultiplier(rules, nameof(IServerSettings.EnemyRosaryDropMultiplier),
             "Enemy rosary drops", "敌人念珠掉落量");

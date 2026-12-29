@@ -1,6 +1,7 @@
 extern alias production;
 
 using production::SSMP.Game.Client.Save;
+using production::SSMP.Game.Settings;
 using production::SSMP.Networking.Packet;
 using production::SSMP.Networking.Packet.Data;
 
@@ -9,6 +10,7 @@ namespace ProtocolCheck;
 internal static class CocoonRebirthCheck {
     public static void Run() {
         CheckRescueProgress();
+        CheckRescueRule();
         Require(CocoonRebirth.Opened(false, false, false, 5, 5) &&
             CocoonRebirth.Opened(false, false, false, 6, 5), "Fifth or simultaneous last hit was ignored.");
         Require(!CocoonRebirth.Opened(true, false, false, 5, 5) &&
@@ -65,10 +67,11 @@ internal static class CocoonRebirthCheck {
     }
 
     private static void CheckRescueProgress() {
+        var rules = new ServerSettings();
         var victim = new RescueProgress();
         var teammate = new RescueProgress();
         foreach (var expected in new[] { 5, 7, 9, 11, 13, 13 }) {
-            var needed = RescueProgress.Target(victim.Needed, false, false);
+            var needed = victim.Begin(rules, false, false);
             Require(needed == expected, $"Expected {expected} rescue hits, got {needed}.");
             var packet = new Packet();
             new CoopSaveUpdate {
@@ -127,6 +130,47 @@ internal static class CocoonRebirthCheck {
         victim.EveryoneDown(spar: false);
         teammate.EveryoneDown(spar: false);
         Require(victim.Needed == 5 && teammate.Needed == 5, "Team wipe left a higher rescue target.");
+    }
+
+    private static void CheckRescueRule() {
+        var rules = new ServerSettings { CoopActions = false };
+        var victim = new RescueProgress();
+        RescueTally Start() => new(victim.Begin(rules, false, false));
+
+        for (var i = 0; i < 4; i++) victim.Rescued(Start().Needed);
+        var active = Start();
+        active.Receive(1, 12);
+        rules.IncreaseRescueHits = false;
+        Require(active.Needed == 13 && !active.Complete, "Disabling progression opened a pending cocoon.");
+        active.Receive(2, 1);
+        Require(active.Complete, "The original rescue target could not be reached.");
+        victim.Rescued(active.Needed);
+
+        for (var i = 0; i < 4; i++) {
+            var fixedHits = Start();
+            fixedHits.Receive(1, 2);
+            fixedHits.Receive(2, 2);
+            Require(fixedHits.Needed == 5 && !fixedHits.Complete, "Disabled progression must require five hits.");
+            fixedHits.Receive(2, 3);
+            Require(fixedHits.Complete, "A fixed cocoon ignored the fifth shared hit.");
+            victim.Rescued(fixedHits.Needed);
+            Require(victim.Needed == 5, "A fixed rescue counted towards the next cocoon.");
+        }
+
+        var lastFixed = Start();
+        lastFixed.Receive(1, 4);
+        rules.IncreaseRescueHits = true;
+        Require(lastFixed.Needed == 5 && !lastFixed.Complete, "Re-enabling progression changed a pending cocoon.");
+        lastFixed.Receive(2, 1);
+        Require(lastFixed.Complete, "A pending fixed rescue lost its progress.");
+        victim.Rescued(lastFixed.Needed);
+        Require(Start().Needed == 5, "Re-enabling progression counted a fixed rescue.");
+        victim.Rescued(5);
+        rules.IncreaseRescueHits = true;
+        Require(Start().Needed == 7, "An unchanged room rule cleared the rescue count.");
+        rules.IncreaseRescueHits = false;
+        rules.IncreaseRescueHits = true;
+        Require(Start().Needed == 5, "Re-enabling progression restored an old target.");
     }
 
     private static void Require(bool ok, string why) {
