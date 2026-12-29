@@ -56,6 +56,9 @@
 
 ### 回归用例
 
+- 用 `--host-sync` 核对已有个人图鉴的客机加入未接 `Journal` 的房主。原版 `Halfway_01` 努努的 `Convo Choice` 对未接任务没有出口。双端分别试拒绝、再谈、共同接取和重连，检查图鉴条目、祈愿和工具袋。
+- 用 `--encounter-catchup` 核对 `Ant_05b` 末波清场时交接。让后来者在末波出场前、仅剩一只和清空后分别接任，核对原版清点、胜利和双门。日志的波次从 0 计，剩余数为 0 时仍需检查波次下的实际对象。
+- 同一进程断开再加入两次，逐端检查一次挥针的动画和声音。兼容性脚本核对动画事件的订阅与注销。用 `--bug-report` 对照带昵称的快存拒绝和救援分支，核对附件时间是否覆盖事发时段。公开摘要里的最近场景只对应反馈时的记录。
 - `GameManager.CreateSaveGameData` 会先调用 `PlayerData.OnBeforeSave`，可在准备阶段切换临时纹章。重战直接序列化当前角色和场景，只把 `GameManager.PlayTime` 写入副本。用 `--rematch-session` 检查，实测还要对照取消准备、通关和断线后的纹章、工具和游玩时间。
 - 首领重战用 `--rematch-session` 核对全员确认、跨场取消、断线和原快存，用 `--rematch-scores` 核对成绩分组，用 `--boss-party` 核对等候大厅。`ChallengeUsed` 和 `ChallengeTold` 控制本场挑战点和开场，屏蔽冒险记录时仍要放行。实测黑寡妇时让两人错开进触发区，幻影战后检查装备和操作恢复。详见[首领重战验收](ProtocolCheck/TeamRematch.md)。
 - 用 `--host-sync` 核对旧档客机坐长椅后的 NPC 状态。原版 `TimePasses` 会用个人地图、旋律、技能和见面记录推进共享剧情，跨区时还会调用 `TimePassesElsewhere`。实测让买齐沙克拉 14 张地图、有两首旋律和飞针的客机加入新档，在骸底镇先坐长椅，分别核对 `Bone_04` 的沙克拉、`Ant_Merchant` 的蚂蚁商人和夏尔玛的位置。再由房主正常推进，另查客机在 `Song_08` 救出格林德尔后能否同步。

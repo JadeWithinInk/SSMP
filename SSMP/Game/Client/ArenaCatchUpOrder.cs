@@ -1,4 +1,6 @@
 using System;
+using System.Collections;
+using System.Collections.Generic;
 using SSMP.Networking.Packet.Data;
 
 namespace SSMP.Game.Client;
@@ -45,4 +47,15 @@ internal static class ArenaCatchUpOrder {
           current == BattleSceneStatus.Running && incomingWave < currentWave);
 
     public static bool StartsNewWave(int current, int incoming) => incoming > current;
+
+    internal static bool ShouldRecheckLastWave<T>(BattleSceneStatus? host, int wave, int current,
+        IList waves, HashSet<T> called, Func<T, bool> empty) {
+        if (host != BattleSceneStatus.Running || wave < 0 || wave != current || wave != waves.Count - 1 ||
+            waves[wave] is not T last || !called.Contains(last)) return false;
+
+        foreach (var entry in waves) {
+            if (entry is not T item || !empty(item)) return false;
+        }
+        return true;
+    }
 }

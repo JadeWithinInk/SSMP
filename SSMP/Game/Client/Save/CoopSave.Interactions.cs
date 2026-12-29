@@ -560,6 +560,19 @@ internal partial class CoopSave {
             LogInteractionError(e);
         }
 
+        if (toState.Name == "Convo Choice" && self.ActiveStateName == "Has Journal?") {
+            try {
+                var owner = self.GameObject;
+                if (owner != null && PlayerData.instance is { } data) {
+                    var journal = data.QuestCompletionData.GetData("Journal");
+                    toState = JournalDialogueState(self, toState, owner.scene.name, ScenePath.Get(owner.transform),
+                        journal.IsAccepted, journal.IsCompleted);
+                }
+            } catch (Exception e) {
+                LogInteractionError(e);
+            }
+        }
+
         // And a purchase of what both saves share that the partner made while the local player confirmed it
         try {
             toState = RedirectBoughtPurchase(self, toState);

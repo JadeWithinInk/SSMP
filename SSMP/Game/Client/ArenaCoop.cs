@@ -179,6 +179,8 @@ internal partial class ArenaCoop {
     /// </summary>
     private static readonly MethodInfo? CheckCompletionMethod =
         typeof(BattleScene).GetMethod("CheckCompletion", InstanceFlags);
+    private static readonly MethodInfo? CheckEnemiesMethod =
+        typeof(BattleScene).GetMethod("CheckEnemies", InstanceFlags, null, Type.EmptyTypes, null);
 
     /// <summary>
     /// The scenes whose arena counts as a boss, which both players fight together, so that its win is not given to a
@@ -480,17 +482,26 @@ internal partial class ArenaCoop {
             var state = pair.Value;
 
             var waitingOutside = state.PendingEntrance != null && state.StartRequest.Pending;
+            var followed = state.HostUpdatePending ? null : state.HostUpdate;
             state.HostUpdate = null;
             state.HostUpdatePending = false;
             state.StartRequest = default;
 
-            if (battleScene == null || IsCompleted(battleScene)) {
+            if (battleScene == null || state.Ended || IsCompleted(battleScene)) {
                 continue;
             }
 
             if (state.Started) {
                 Logger.Info($"Continuing arena '{state.Path}' as the scene host");
-                SendRunning(battleScene, state);
+                if (followed != null && followed.Wave == state.Wave && CheckEnemiesMethod != null &&
+                    battleScene.gameObject.activeInHierarchy && !IsBossArena(battleScene) && !IsInMemory(battleScene) &&
+                    WavesField!.GetValue(battleScene) is IList waves &&
+                    ArenaCatchUpOrder.ShouldRecheckLastWave(followed.Status, state.Wave, battleScene.currentWave,
+                        waves, CalledOutWaves, static wave => wave != null && wave.transform.childCount == 0)) {
+                    Logger.Info($"Rechecking empty last wave {state.Wave} of arena '{state.Path}' after host transfer");
+                    CallArenaMethod(CheckEnemiesMethod, battleScene);
+                }
+                if (!state.Ended) SendRunning(battleScene, state);
             } else if (state.LockedIn || waitingOutside) {
                 // The previous scene host left before it started the battle, while the local player is behind the gates
                 Logger.Info($"Starting arena '{state.Path}' as the scene host");

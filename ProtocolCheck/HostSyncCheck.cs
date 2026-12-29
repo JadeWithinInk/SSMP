@@ -1,5 +1,6 @@
 extern alias production;
 
+using HutongGames.PlayMaker;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 using production::SSMP.Game.Client.Save;
@@ -81,7 +82,43 @@ internal static class HostSyncCheck {
         CheckPrison(rules);
         CheckFleaCaravan(rules);
         CheckNpcProgress(rules);
+        CheckNuuJournal(rules);
         Console.WriteLine("Bay and permanent host save sync passed.");
+    }
+
+    private static void CheckNuuJournal(CoopHostSyncData rules) {
+        var host = JObject.Parse("""{"playerData":{"hasJournal":false,"QuestCompletionData":{"savedData":[]}}}""");
+        var guest = JObject.Parse("""
+            {"playerData":{"hasJournal":true,"QuestCompletionData":{"savedData":[
+              {"Name":"Journal","Data":{"IsAccepted":true,"IsCompleted":true}}]}}}
+            """);
+        var joined = CoopHostSync.Merge(host, guest, rules, out _)!["playerData"]!;
+        var journal = joined["QuestCompletionData"]!["savedData"]!.SingleOrDefault()?["Data"];
+        if ((bool?) joined["hasJournal"] != true || journal != null) {
+            throw new Exception("Joining must keep the personal journal without accepting the host's missing wish.");
+        }
+
+        var choice = new FsmState("Convo Choice");
+        var repeat = new FsmState("Journal Repeat");
+        var dialogue = new Fsm {
+            Name = "Dialogue", ActiveState = new FsmState("Has Journal?"), States = [choice, repeat]
+        };
+        FsmState Next(bool accepted, bool completed, string scene = "Halfway_01",
+            string path = "_NPCs/Hunter Fan Control/Nuu") =>
+            Session.JournalDialogueState(dialogue, choice, scene, path, accepted, completed);
+
+        if (Next((bool?) journal?["IsAccepted"] == true, (bool?) journal?["IsCompleted"] == true) != repeat) {
+            throw new Exception("Nuu left a returning guest at Convo Choice with no tracked Journal wish and no exit.");
+        }
+        if (Next(true, false) != choice || Next(false, true) != choice || Next(true, true) != choice ||
+            Next(false, false, "Greymoor_03") != choice || Next(false, false, path: "Other/Nuu") != choice) {
+            throw new Exception("Nuu offered the journal again or another conversation was redirected.");
+        }
+        dialogue.ActiveState = new FsmState("Talk Journal Declined");
+        if (Next(false, false) != choice) throw new Exception("A different dialogue transition was intercepted.");
+        dialogue.ActiveState = new FsmState("Has Journal?");
+        dialogue.States = [choice];
+        if (Next(false, false) != choice) throw new Exception("Missing journal branch should preserve the original state.");
     }
 
     private static void CheckNpcProgress(CoopHostSyncData rules) {
