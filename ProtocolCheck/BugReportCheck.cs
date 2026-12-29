@@ -78,8 +78,27 @@ internal static class BugReportCheck {
                 Uri.UnescapeDataString(invalid.CreateDraft(true, true, "").Url).Contains("?title=[Bug] SSMP&body="),
             "invalid context should be omitted safely");
         CheckUpload(report);
+        CheckRescueSummary();
         CheckGameplaySummary();
         Console.WriteLine("Bug report: diagnostics, drafts, privacy, archive selection, opt-out, upload framing and receipts passed.");
+    }
+
+    private static void CheckRescueSummary() {
+        BugReportLog.RecordInfo("19:00:00.001", "CoopSave", "A death reached the player 7s after standing up, at (31, 49)");
+        BugReportLog.RecordInfo("19:00:00.002", "CoopSave",
+            "The room itself killed the player and is putting them straight back: from (31, 49)");
+        BugReportLog.RecordInfo("19:00:00.003", "CoopSave",
+            "Knocked out in 'PrivateScene', so lying at (31, 49) until PrivateName pulls them up");
+        BugReportLog.RecordInfo("19:00:00.004", "CoopSave",
+            "Not taking the news that PrivateName went down in 'PrivateScene': private-key");
+        BugReportLog.Record(false, "19:00:00.005", "CoopSave", "Could not find the cocoon to show for a member");
+        BugReportLog.Record(true, "19:00:00.006", "CoopSave", "Could not hold a death for a rescue:\nprivate-key");
+        var events = BugReportLog.Snapshot().Where(line => line.StartsWith("19:")).Select(line => line[13..]);
+        Require(events.SequenceEqual([
+            "INFO CoopSave: Local death started", "INFO CoopSave: Hazard respawn", "INFO CoopSave: Local knockout",
+            "INFO CoopSave: Partner down notice ignored", "WARN CoopSave: Rescue cocoon unavailable",
+            "ERROR CoopSave: Rescue failed during death"
+        ]), "Rescue diagnostics must distinguish death, hazard, knockout and missing cocoons without player details.");
     }
 
     private static void CheckGameplaySummary() {
@@ -105,6 +124,22 @@ internal static class BugReportCheck {
                 summary.Contains("x3") && summary.Contains("control"),
             "Gameplay diagnostics must distinguish grabs, group quiet arena reports and explain quick-save failure.");
         Require(!summary.Contains("PrivateName") && !summary.Contains("private-key"), "Private log text in public events.");
+        BugReportLog.Record(false, "21:00:00.001", "CoopSave",
+            "Team quick save/load: PrivateName · Get back on the ground and regain control before saving.");
+        BugReportLog.Record(false, "21:00:00.002", "CoopSave",
+            "Team quick save/load: PrivateName · 组员 · 请等角色落地并恢复控制后再存档。");
+        BugReportLog.Record(false, "21:00:00.003", "CoopSave",
+            "Team quick save/load: PrivateName · 请在 Boss 战外、全员存活时存档。");
+        BugReportLog.Record(false, "21:00:00.004", "CoopSave",
+            "Team quick save/load: Wait for everyone to enter the same room.");
+        BugReportLog.Record(false, "21:00:00.005", "CoopSave", "Team quick save/load: PrivateName · private-key");
+        var quick = BugReportLog.Snapshot();
+        Require(quick[^4].EndsWith("Quick save blocked: waiting for ground and control (x3)") &&
+                quick[^3].EndsWith("Quick save blocked: in combat or player down") &&
+                quick[^2].EndsWith("Quick save/load blocked: waiting for the team") &&
+                quick[^1].EndsWith("Team quick save/load failed") &&
+                !quick.Any(line => line.Contains("PrivateName") || line.Contains("private-key")),
+            "A guest's quick-save refusal must keep the same public reason on the host without disclosing the name.");
     }
 
     private static void CheckUpload(BugReport report) {

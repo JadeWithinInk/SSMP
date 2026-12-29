@@ -52,9 +52,8 @@ internal static class BugReportLog {
         ("Could not report the start of boss room ", "Boss room start could not be reported"),
         ("Cleared the quick-load fade that did not finish", "Quick-load fade did not finish"),
         ("Cleared the quick-load return fade that did not finish", "Quick-load return fade did not finish"),
-        ("Team quick save/load: 请等角色落地并恢复控制后再存档。", "Quick save blocked: waiting for ground and control"),
-        ("Team quick save/load: Get back on the ground and regain control before saving.", "Quick save blocked: waiting for ground and control"),
-        ("Team quick save/load: ", "Team quick save/load failed"),
+        ("Could not find the cocoon to show for a member", "Rescue cocoon unavailable"),
+        ("Could not hold a death for a rescue:", "Rescue failed during death"),
     ];
 
     private static readonly Regex Component = new(@"\A[A-Za-z_][A-Za-z0-9_.]{0,55}\z", RegexOptions.CultureInvariant);
@@ -76,6 +75,12 @@ internal static class BugReportLog {
         _ when origin == "BossRoomCoop" && message.Contains(" plays the end of the boss of the memory '") => "Memory boss ending",
         _ when origin == "BossRoomCoop" && message.StartsWith("Holding back the fight of '", StringComparison.Ordinal)
             => "Waiting for party dialogue",
+        _ when origin == "CoopSave" && message.StartsWith("A death reached the player ", StringComparison.Ordinal) => "Local death started",
+        _ when origin == "CoopSave" && message.StartsWith("The room itself killed the player and is putting them straight back:", StringComparison.Ordinal)
+            => "Hazard respawn",
+        _ when origin == "CoopSave" && message.StartsWith("Knocked out in '", StringComparison.Ordinal) => "Local knockout",
+        _ when origin == "CoopSave" && message.StartsWith("Not taking the news that ", StringComparison.Ordinal) &&
+            message.Contains(" went down in '") => "Partner down notice ignored",
         _ when origin == "CoopSave" && message.StartsWith("Spawned rescue cocoon ", StringComparison.Ordinal) => "Rescue cocoon spawned",
         _ when origin == "CoopSave" && message.StartsWith("Waiting for ", StringComparison.Ordinal) &&
             message.Contains(" to open the cocoon in '") => "Local player down",
@@ -94,6 +99,23 @@ internal static class BugReportLog {
     }
 
     private static void Record(History history, bool error, string timestamp, string origin, string message) {
+        const string quick = "Team quick save/load: ";
+        if (origin == "CoopSave" && message.StartsWith(quick, StringComparison.Ordinal)) {
+            const string separator = " · ";
+            var split = message.LastIndexOf(separator, StringComparison.Ordinal);
+            var reason = message.Substring(split < quick.Length ? quick.Length : split + separator.Length);
+            var refusal = reason switch {
+                "请等角色落地并恢复控制后再存档。" or "Get back on the ground and regain control before saving."
+                    => "Quick save blocked: waiting for ground and control",
+                "请在 Boss 战外、全员存活时存档。" or "Save outside the boss fight with everyone alive."
+                    => "Quick save blocked: in combat or player down",
+                "请等全队进入同一个房间。" or "Wait for everyone to enter the same room."
+                    => "Quick save/load blocked: waiting for the team",
+                _ => "Team quick save/load failed"
+            };
+            history.Add(timestamp, origin, error ? "ERROR" : "WARN", refusal);
+            return;
+        }
         if (!error && origin == "ArenaCoop") {
             if (QuietBattle.Match(message) is { Success: true } match) {
                 history.Add(timestamp, origin, "WARN", $"No kills for 30s (wave index {match.Groups[1]}, {match.Groups[2]} left)");
