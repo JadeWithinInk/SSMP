@@ -34,6 +34,21 @@ function Test-ArrayMethod($member) {
     }
 }
 
+function Assert-AnimationHooks($plugin) {
+    $manager = $plugin.GetType('SSMP.Animation.AnimationManager')
+    $register = $manager.Methods.Where({$_.Name -ceq 'RegisterHooks'})[0].Body.Instructions
+    $unregister = $manager.Methods.Where({$_.Name -ceq 'DeregisterHooks'})[0].Body.Instructions
+    foreach ($eventName in 'SpriteAnimatorWarpClipToLocalTime', 'SpriteAnimatorProcessEvents') {
+        $add = $register.Where({$_.Operand.Name -ceq "add_$eventName"})
+        $remove = $unregister.Where({$_.Operand.Name -ceq "remove_$eventName"})
+        if ($add.Count -ne 1 -or $remove.Count -ne 1 -or
+            $add[0].Previous.Previous.OpCode.Code -ne 'Ldftn' -or
+            $add[0].Previous.Previous.Operand -ne $remove[0].Previous.Previous.Operand) {
+            throw "Unbalanced animation hook $eventName (add=$($add.Count), remove=$($remove.Count))"
+        }
+    }
+}
+
 function Assert-TinkHook($game, $patcher) {
     $methods = $game.GetType('TinkEffect').Methods.Where({
         $_.HasThis -and $_.FullName -ceq 'System.Boolean TinkEffect::TryDoTinkReactionNoDamager(UnityEngine.GameObject,System.Boolean,System.Boolean,System.Boolean,UnityEngine.Vector2&)'
@@ -108,6 +123,7 @@ try {
         } elseif (!$member.Resolve()) { throw "Missing game member $($member.FullName)" }
     }
     $patcher = $plugin.GetType('SSMP.Game.Client.GamePatcher')
+    Assert-AnimationHooks $plugin
     Assert-TinkHook $game $patcher
     $map = $game.GetType('GameMap')
     $quick = $map.Methods.Where({$_.Name -ceq 'TryOpenQuickMap'})[0]

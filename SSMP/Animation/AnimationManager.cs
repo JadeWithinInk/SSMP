@@ -975,6 +975,8 @@ internal class AnimationManager {
     /// </summary>
     public void DeregisterHooks() {
         SceneManager.activeSceneChanged -= OnSceneChange;
+        EventHooks.SpriteAnimatorWarpClipToLocalTime -= Tk2dSpriteAnimatorOnWarpClipToLocalTime;
+        EventHooks.SpriteAnimatorProcessEvents -= Tk2dSpriteAnimatorOnProcessEvents;
 
         HeroController.OnHeroInstanceSet -= CreateHeroHooks;
         FsmStateActionInjector.UninjectAll();
