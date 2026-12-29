@@ -41,9 +41,18 @@ internal sealed partial class SilkComboView {
                 var reach = Clamp(Vector2.Dot(centre, axis), 0f, SilkCombo.StormRadius);
                 var bend = Clamp(Vector2.Dot(centre, normal), -1.6f, 1.6f);
                 var open = SmoothStep(0f, 1f, (age + .015f) / .068f);
-                var advance = Min(length, reach + 2.15f);
+                var advance = length;
                 Split(axis, normal, advance, reach, bend, open, closing, true);
                 Split(axis, normal, advance, reach, bend, open, closing, false);
+            }
+            if (closing >= PierceSpin.PassInterval && closing < 3 * PierceSpin.PassInterval && length > .001f) {
+                var second = closing < 2 * PierceSpin.PassInterval;
+                var t = closing / PierceSpin.PassInterval - (second ? 1f : 2f);
+                var side = normal * ((second ? 1f : -1f) * PierceSpin.PathRadius);
+                var bow = side * (1.25f - 1.6f * t);
+                var from = delta * (.7f * t);
+                Arc(from, Vector2.Lerp(from, delta, .24f) + bow, Vector2.Lerp(from, delta, .76f) + bow,
+                    delta, .075f, second ? Pearl : White, (1f - t) * .9f);
             }
             var pickup = closing < 0f ? SmoothStep(0f, 1f, length / 3.1f) : 1f;
             if (pickup > 0f) Orbit(carrier - entry, delta.x >= 0f, pickup, closing);
@@ -90,7 +99,7 @@ internal sealed partial class SilkComboView {
             var side = upper ? 1f : -1f;
             var back = SmoothStep(0f, 1f, closing / (upper ? .19f : .145f));
             var rest = axis * reach + normal * bend;
-            var height = (upper ? 1.48f : .94f) * open;
+            var height = PierceSpin.PathRadius * (upper ? 1.35f : 1.16f) * open;
             var n = normal * side;
             var lead = advance * (upper ? 1f : .82f);
             var root = n * (.12f + .35f * open);

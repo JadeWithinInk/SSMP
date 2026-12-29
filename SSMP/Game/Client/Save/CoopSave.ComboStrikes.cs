@@ -67,7 +67,7 @@ internal partial class CoopSave {
         foreach (var shape in _comboShapes) {
             if (!ComboEnemy(shape, out var part, out var enemy)) continue;
             var origin = a;
-            if (form == ComboForm.Web && length > 0f) {
+            if (form is (ComboForm.Web or ComboForm.Pierce) && length > 0f) {
                 var along = Vector2.Dot((Vector2) shape.bounds.center - a, delta) / delta.sqrMagnitude;
                 origin += delta * Mathf.Clamp01(along);
             }
