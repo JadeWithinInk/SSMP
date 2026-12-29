@@ -36,6 +36,18 @@ internal readonly record struct BindCue(ushort Owner, ulong Serial, ComboAction 
     }
 }
 
+internal readonly record struct CocoonCrack(float At, float Radius) {
+    internal const float Duration = .31f;
+
+    internal bool Carries(ComboShow prior, ComboShow next, float now) =>
+        prior is { Form: ComboForm.Cocoon, Phase: ComboPhase.Live, Mask: 1 or 2 } &&
+        next is { Form: ComboForm.Cocoon, Phase: ComboPhase.Burst } &&
+        prior.Token == next.Token && prior.Mask == next.CocoonBlock &&
+        prior.First == next.First && prior.Second == next.Second &&
+        prior.FirstCast == next.FirstCast && prior.SecondCast == next.SecondCast &&
+        now - At is >= 0f and < Duration;
+}
+
 internal readonly record struct CocoonClaim(Guid Token, ulong Serial, int Side, float At) {
     internal bool? Result(ComboShow show) {
         if (show.Form != ComboForm.Cocoon || show.Token != Token ||

@@ -169,6 +169,22 @@ internal static class TwinCocoonCheck {
         var burst = live with { Phase = ComboPhase.Burst, Mask = 1, C = new(2, 0) };
         Require(claim.Result(burst) == true && claim.Result(burst with { Mask = 2, C = new(1, 0) }) == false,
             "Blue health and shield ownership were confused during a reordered burst.");
+        var shield = live with { Mask = 2 };
+        var crack = new CocoonCrack(5f, shield.Radius);
+        Require(crack.Carries(shield, burst, 5f) &&
+            crack.Carries(shield, burst with { Mask = 3 }, 5.30f) &&
+            !crack.Carries(shield, burst, 4.99f) &&
+            !crack.Carries(shield, burst, 5.32f) &&
+            !crack.Carries(live, burst, 5f) &&
+            !crack.Carries(shield, burst with { C = new(1, 0) }, 5f) &&
+            !crack.Carries(shield, burst with { Token = Guid.NewGuid() }, 5f) &&
+            !crack.Carries(shield, burst with { First = 4 }, 5f) &&
+            !crack.Carries(shield, burst with { Second = 4 }, 5f) &&
+            !crack.Carries(shield, burst with { FirstCast = 13 }, 5f) &&
+            !crack.Carries(shield, burst with { SecondCast = 13 }, 5f) &&
+            !crack.Carries(shield, burst with { Phase = ComboPhase.Stop }, 5f) &&
+            !crack.Carries(burst, burst, 5f),
+            "Opening a cocoon lost a fresh crack or replayed an unrelated block.");
     }
 
     private static void Require(bool ok, string reason) {

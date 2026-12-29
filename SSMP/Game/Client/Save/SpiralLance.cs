@@ -56,6 +56,9 @@ internal readonly record struct LanceState(float Span, bool Locked, bool Solid) 
     internal Vector2? Pass { get; init; }
     internal bool Drilling => Steps > 0 && Released == 0f;
 
+    internal float PlaybackStartAge(float latency) =>
+        Locked && Age == 0f ? -MathF.Min(latency, 1f / 60f) : Age + latency;
+
     internal bool Due(float age) => Drilling && age + .0001f >= Inserted + Steps * SpiralLance.Interval;
 
     internal bool Follows(LanceState prior) =>

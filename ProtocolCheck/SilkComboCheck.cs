@@ -28,16 +28,25 @@ internal static class SilkComboCheck {
         Darts();
         Stormpiercer();
         CarriedStorm();
+        PierceFeedback();
         LanceDrill();
         GuardPairing();
         GuardSettlement();
         RunePairing();
         RuneFlight();
         Finish();
+        CoopEventOrderCheck.CheckSilkComboDelivery();
         Console.WriteLine("Silk combos passed: authority, event order, timing, geometry, cooldowns and settlement.");
     }
 
     private static void DoubleStitchChecks() {
+        var flight = new NailApproach(41, 110, Vector2.UnitX);
+        Require(flight.Resolve(41, 110, default) == Vector2.UnitX &&
+            flight.Resolve(41, 110, -Vector2.UnitX) == -Vector2.UnitX &&
+            flight.Resolve(42, 110, default) == default &&
+            flight.Resolve(41, 111, default) == default &&
+            default(NailApproach).Resolve(41, 110, default) == default,
+            "A buffered nail forgot its approach or borrowed one from another frame or target.");
         var cast = Cast(ComboAction.Silk, -3);
         var packet = cast.Packet(42, "Hall", 3);
         packet.StateName = "Pale Nails";
@@ -635,6 +644,23 @@ internal static class SilkComboCheck {
             "Two guests lost their pending combo when the scene host stopped playing.");
     }
 
+    private static void PierceFeedback() {
+        foreach (var age in new[] { 0f, .01f, .05f, .085f, .1f, .179f, .18f, .2f }) {
+            var flash = new PierceFlash();
+            var first = flash.Age(age);
+            var expected = age < .18f ? MathF.Min(age, .025f) : age;
+            Require(MathF.Abs(first - expected) < .00001f && flash.Age(age) == first,
+                "Pierce lost or replayed the first confirmed slash.");
+            Require(MathF.Abs(flash.Age(age + .03f) - first - .03f) < .00001f &&
+                flash.Age(age + .09f) >= PierceFlash.Duration,
+                "A repeated Pierce confirmation prolonged the slash.");
+        }
+        var late = new PierceFlash();
+        Require(late.Age(.1f) < PierceFlash.Duration && late.Age(.159f) < PierceFlash.Duration &&
+            late.Age(.161f) >= PierceFlash.Duration && new PierceFlash().Age(.18f) >= PierceFlash.Duration,
+            "A late Pierce slash must have 60 ms left unless the confirmation window has closed.");
+    }
+
     private static void CarriedStorm() {
         Require(PierceSpin.Boost(44f) == 80f && PierceSpin.Boost(-44f) == -80f &&
             PierceSpin.Boost(0f) == 0f && PierceSpin.PathRadius == 1.65f,
@@ -1018,6 +1044,36 @@ internal static class SilkComboCheck {
         Require(pair.EndedStorm == 1 && !pair.FinalWave &&
             book.Accept(2, Cast(ComboAction.StormEnd, 2, 11.2f), 11.2f, 11.2f) &&
             pair.FinalWave, "A paired finish did not emit exactly one wave.");
+
+        foreach (var first in new ushort[] { 1, 2 }) {
+            var other = (ushort) (3 - first);
+            foreach (var lag in new[] { .05f, .10f, .20f }) {
+                pair = Match(ComboAction.Storm);
+                book.Accept(first, Cast(ComboAction.StormEnd, first, 11), 11, 11);
+                const float at = 11 + 17 / 60f;
+                var end = Cast(ComboAction.StormEnd, other, at);
+                for (var frame = 1; 11 + frame / 60f < at + lag; ++frame)
+                    Require(!pair.StormWaitExpired(11 + frame / 60f),
+                        $"The host discarded a synchronized finish before delivery at {lag}s one-way latency.");
+                Require(book.Accept(other, end, at, at + lag) && pair.FinalWave &&
+                    !book.Accept(other, end, at, at + lag + .03f), "Delayed finish lost or repeated.");
+            }
+            pair = Match(ComboAction.Storm);
+            book.Accept(first, Cast(ComboAction.StormEnd, first, 11), 11, 11);
+            Require(!pair.StormWaitExpired(11.54f) && pair.StormWaitExpired(11.56f),
+                "A missing partner did not time out after the delivery allowance.");
+            book.Forget(other, 11.56f);
+            Require(!book.Accept(other, Cast(ComboAction.StormEnd, other, 11.28f), 11.28f, 11.57f) &&
+                !pair.FinalWave, "A departed partner revived a storm.");
+            pair = Match(ComboAction.Storm);
+            book.Accept(first, Cast(ComboAction.StormEnd, first, 11), 11, 11);
+            book.Accept(other, Cast(ComboAction.StormEnd, other, 11.31f), 11.31f, 11.51f);
+            Require(!pair.FinalWave, "Network grace extended the players' timing window.");
+            pair = Match(ComboAction.Storm);
+            book.Accept(first, Cast(ComboAction.StormEnd, first, 11), 11, 11);
+            book.Accept(other, Cast(ComboAction.Cancel, other, 11.28f), 11.28f, 11.48f);
+            Require(pair.Cancelled && !pair.FinalWave, "Interrupted storm emitted a delayed finisher.");
+        }
     }
 
     private static void LanceDrill() {
@@ -1039,6 +1095,21 @@ internal static class SilkComboCheck {
         var second = first.Strike(.25f, 12f);
         var third = second.Strike(.30f, 12f);
         var fourth = third.Strike(.35f, 12f);
+        Require(state.PlaybackStartAge(0f) == 0f && state.PlaybackStartAge(.005f) == -.005f &&
+            first.PlaybackStartAge(.1f) == first.Age + .1f, "Lance playback shifted the host or a drill in progress.");
+        foreach (var lag in new[] { .05f, .1f, .2f, .3f }) {
+            var initial = state.PlaybackStartAge(lag);
+            var contact = state.Strike(.2075f, 11.9224f);
+            var before = SpiralLance.Sample(initial + .20583f, 19.82f, state);
+            Require(before.Tip <= contact.Pin, $"A {lag}s late launch crossed its drill target before confirmation.");
+            foreach (var stage in new[] { first, second, third, fourth }) {
+                var displayed = MathF.Max(stage.Age, initial + stage.Pulse + .015f);
+                Require(displayed - stage.Pulse < .048f, "A drill blade expired before the first confirmed frame.");
+            }
+            Require((state with { Locked = false }).PlaybackStartAge(lag) == lag &&
+                fourth.PlaybackStartAge(lag) == fourth.Age + lag,
+                "An empty throw or an in-flight snapshot replayed the entire launch.");
+        }
         Require(first.Steps == 1 && !first.Due(.249f) && first.Due(.25f) && first.Strike(.21f, 11) == first &&
             fourth.Steps == 4 && !fourth.Drilling && fourth.Strike(.5f, 11) == fourth &&
             !third.Follows(fourth) && fourth.Follows(first) && !first.Follows(second),

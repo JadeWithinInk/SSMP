@@ -5,6 +5,11 @@ using SSMP.Networking.Packet.Data;
 
 namespace SSMP.Game.Client.Save;
 
+internal readonly record struct NailApproach(int Target, int Frame, Vector2 Direction) {
+    internal Vector2 Resolve(int target, int frame, Vector2 current) =>
+        current == Vector2.Zero && Target == target && Frame == frame ? Direction : current;
+}
+
 internal readonly record struct NailContact(uint Run, ulong Serial, uint Strike, int Index, Vector2 Point,
     Vector2 Direction) {
     internal const string Name = "Pale Nail Hit";
