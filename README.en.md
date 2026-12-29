@@ -36,7 +36,9 @@ Everyone shares their location by default, even without a compass equipped. Exis
 
 Hosts can open **Pause → Options → Room settings** during a game or **Settings → Room rules** in the multiplayer lobby. The menu covers enemy health scaling, location sharing, overhead names, teammates' cloaks and hats, and co-op actions. Changes are saved on the host's machine and sent to the players in the room. Guests can view the room rules.
 
-Your teammates need 5 hits in total to break you out of your first rescue cocoon. Each successful rescue adds 2 hits to your next cocoon, up to 13. Extra hits grant silk as usual. Each player’s count carries over between rooms and resets to 5 when they rest at a bench or the whole party wipes. During sparring, stand beside a downed teammate and press Up to help them up as usual.
+**Room rules → Increase hits after each rescue** is on by default. Your teammates need 5 hits in total to break you out of your first rescue cocoon. Each successful rescue adds 2 hits to your next cocoon, up to 13. Extra hits grant silk as usual. Each player’s count carries over between rooms and resets to 5 when they rest at a bench or the whole party wipes.
+
+If the host turns the rule off, every new cocoon takes 5 hits. Turning it back on restarts the count at 5. Changing the rule leaves existing cocoons unchanged. During sparring, stand beside a downed teammate and press Up to help them up as usual.
 
 While waiting in a rescue cocoon, press Jump to watch a surviving teammate in the same room. Use Left or Right to switch, then Jump to return. Only the camera moves. Teammates can track rescue progress in the teammate HUD.
 

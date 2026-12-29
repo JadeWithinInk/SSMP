@@ -225,6 +225,19 @@ public class ServerSettings : IServerSettings, IEquatable<ServerSettings> {
         }
     } = true;
 
+    internal int RescueRuleRevision { get; private set; }
+
+    /// <inheritdoc />
+    public bool IncreaseRescueHits {
+        get;
+        set {
+            if (field == value) return;
+            field = value;
+            RescueRuleRevision++;
+            ChangeEvent?.Invoke(nameof(IncreaseRescueHits));
+        }
+    } = true;
+
     /// <inheritdoc />
     public byte EnemyRosaryDropMultiplier {
         get;

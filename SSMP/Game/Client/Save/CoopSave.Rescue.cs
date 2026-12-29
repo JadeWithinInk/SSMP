@@ -1879,7 +1879,7 @@ internal partial class CoopSave {
 
         var gameManager = global::GameManager.instance;
         EndRebirth(null);
-        var needed = RescueProgress.Target(_rescueProgress.Needed, knockedOut, chase);
+        var needed = _rescueProgress.Begin(ActionSettings(), knockedOut, chase);
         _rescue = new PendingRescue(scene, position, needed) {
             // Taken now, before the death shown over the player has played any of itself out, so it is the music of
             // the room rather than the music of the death
