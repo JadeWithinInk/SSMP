@@ -15,6 +15,7 @@ internal static class EncounterCatchUpCheck {
         CheckLavaRoof();
         CheckSeparateEntrances();
         CheckArenaHostTransfer();
+        CheckLastWaveHandoff();
         CheckDelayedArenaCallbacks();
         CheckBoss();
         Console.WriteLine(
@@ -175,6 +176,28 @@ internal static class EncounterCatchUpCheck {
             "A silent new host leaves the original deadline in place and releases the waiting player once");
 
         static bool CanAnswer(string scene, SceneAuthority authority) => scene == arenaRoom && authority.Role == true;
+    }
+
+    private static void CheckLastWaveHandoff() {
+        var waves = new[] { "Wave 1", "Wave 2", "Wave 4", "Wave 5" };
+        var called = new HashSet<string>(waves[..3]);
+        var occupied = new HashSet<string> { waves[3] };
+        bool Recheck(int wave = 3, int current = 3, BattleSceneStatus? host = BattleSceneStatus.Running) =>
+            ArenaCatchUpOrder.ShouldRecheckLastWave(host, wave, current, waves, called, w => !occupied.Contains(w));
+
+        Check(!Recheck(), "A scheduled last wave must not end during its spawn delay.");
+        called.Add(waves[3]);
+        Check(!Recheck(), "A zero count from the former host cannot bypass a remaining enemy.");
+        occupied.Clear();
+        Check(Recheck(), "Ant_05b needs a native recount after promotion if the follower cleared the last wave.");
+        Check(!Recheck(host: null) && !Recheck(host: BattleSceneStatus.Won) &&
+              !Recheck(host: BattleSceneStatus.AlreadyWon) && !Recheck(2, 2) && !Recheck(3, 2) && !Recheck(-1, -1),
+            "Do not repeat a completed handoff or end a different, pending or earlier wave.");
+        occupied.Add(waves[1]);
+        Check(!Recheck(), "An enemy from a previous wave still blocks the final recount.");
+        occupied.Clear();
+        called.Remove(waves[3]);
+        Check(!Recheck(), "An empty wave must actually have started before the handoff.");
     }
 
     private static void CheckArena() {
