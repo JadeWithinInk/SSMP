@@ -1,6 +1,7 @@
 extern alias production;
 
 using Newtonsoft.Json;
+using production::SSMP.Game.Client.Save;
 using production::SSMP.Game.Settings;
 using production::SSMP.Networking;
 using production::SSMP.Networking.Packet;
@@ -11,6 +12,7 @@ namespace ProtocolCheck;
 
 internal static class CoopSettingsCheck {
     public static void Run() {
+        CheckRescueRuleReset();
         const int ruleCount = 11;
         const int all = (1 << ruleCount) - 1;
         var legacy = JsonConvert.DeserializeObject<ServerSettings>(
@@ -88,6 +90,33 @@ internal static class CoopSettingsCheck {
                 "Joining a room must carry every co-op setting without shifting the roster.");
         }
         Console.WriteLine("Co-op actions passed: defaults, persistence, host control, live updates and late join.");
+    }
+
+    private static void CheckRescueRuleReset() {
+        var host = new ServerSettings();
+        var guest = new ServerSettings();
+        var progress = new RescueProgress();
+        ushort Target() => progress.Begin(guest, false, false);
+        void ReceiveLatest() {
+            var wire = new Packet();
+            new ServerSettingsUpdate { ServerSettings = host.GetCopy() }.WriteData(wire);
+            var update = new ServerSettingsUpdate();
+            update.ReadData(new Packet(wire.ToArray()));
+            guest.SetAllProperties(update.ServerSettings);
+        }
+
+        for (var i = 0; i < 4; i++) progress.Rescued(Target());
+        Require(Target() == 13, "The guest did not reach the highest cocoon target.");
+        host.IncreaseRescueHits = false;
+        host.IncreaseRescueHits = true;
+        Require(!JsonConvert.SerializeObject(host).Contains(nameof(ServerSettings.RescueRuleRevision)),
+            "A room's live rescue reset must not be saved in the host configuration.");
+        ReceiveLatest();
+        Require(guest.IncreaseRescueHits && Target() == 5,
+            "Receiving only the final enabled state must reset the guest's rescue count.");
+        progress.Rescued(5);
+        ReceiveLatest();
+        Require(Target() == 7, "Replaying the host's reset cleared a later rescue.");
     }
 
     private static int Flags(ServerSettings s) =>

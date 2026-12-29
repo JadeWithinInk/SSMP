@@ -225,18 +225,20 @@ public class ServerSettings : IServerSettings, IEquatable<ServerSettings> {
         }
     } = true;
 
-    internal int RescueRuleRevision { get; private set; }
-
     /// <inheritdoc />
     public bool IncreaseRescueHits {
         get;
         set {
             if (field == value) return;
             field = value;
-            RescueRuleRevision++;
+            if (value) RescueRuleRevision = unchecked((byte) (RescueRuleRevision + 1));
             ChangeEvent?.Invoke(nameof(IncreaseRescueHits));
         }
     } = true;
+
+    /// <summary>Marks a restart even when a teammate only receives the final enabled setting.</summary>
+    [JsonIgnore]
+    public byte RescueRuleRevision { get; private set; }
 
     /// <inheritdoc />
     public byte EnemyRosaryDropMultiplier {
