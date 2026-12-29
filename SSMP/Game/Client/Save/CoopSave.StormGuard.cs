@@ -277,7 +277,7 @@ internal partial class CoopSave {
         if (show.GuardBeat >= StormGuard.Catch) {
             battle.Exit = ComboVector(show.C);
             if (battle.Caught == 0f) battle.Caught = started;
-            if (show.GuardBeat > StormGuard.Catch) battle.Cut = started;
+            if (show.GuardBeat > StormGuard.Catch) battle.Cut = Time.time - StormGuard.CutStartAge(delay);
         }
     }
 

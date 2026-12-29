@@ -1240,6 +1240,17 @@ internal static class SilkComboCheck {
             StormGuard.Advance(first, slash, 1) == null && StormGuard.Advance(first, slash with { Serial = 3 }, 2) == null &&
             StormGuard.Advance(first, end with { Point = new(32, 2) }, 2) == null,
             "A missing dash packet blocked a catch or a stale event moved another defender.");
+        Require(StormGuard.CutStartAge(0f) == 0f && StormGuard.CutStartAge(.01f) == .01f &&
+            StormGuard.CutStartAge(.225f) == .225f && StormGuard.CutStartAge(.3f) == .3f,
+            "A prompt or expired guard cut moved in time.");
+        foreach (var delay in new[] { .05f, .1005f, .2f }) {
+            var start = StormGuard.CutStartAge(delay);
+            Require(start is >= 0f and <= .017f, "The confirmed guard cut lost its first visible frame.");
+        }
+        var opening = landed with { GuardBeat = StormGuard.Catch + 1 };
+        var finisher = landed with { GuardBeat = StormGuard.Final };
+        Require(StormGuard.Follows(opening, finisher) && !StormGuard.Follows(opening, opening) &&
+            !StormGuard.Follows(finisher, opening), "A missing middle cut blocked the finisher or replayed an old cut.");
         var prior = landed;
         var total = 0;
         foreach (var age in new[] { .15f, .20f, .25f }) {
