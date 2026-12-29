@@ -184,6 +184,12 @@ internal partial class CoopSave {
         if (IsSceneHost?.Invoke() == true) {
             AcceptCombo(ComboWire.Self, input, input.Time, Time.unscaledTime, link);
         } else if (IsSceneClient?.Invoke() == true) {
+            if (input.Action is ComboAction.Bind or ComboAction.Heal or ComboAction.HealFull ||
+                input.Action == ComboAction.Cancel && _bindPreviews.TryGetValue(ComboWire.Self, out var preview) &&
+                preview.Cue.Serial == input.Serial) {
+                var action = input.Action == ComboAction.HealFull ? ComboAction.Heal : input.Action;
+                ShowBindCue(new(ComboWire.Self, input.Serial, action), input.Time);
+            }
             SendToRoomMembers(input.Packet(_checkKey, _visitRoom, _visit));
         }
     }
@@ -212,6 +218,11 @@ internal partial class CoopSave {
                     fx.View.StormBeat(ComboVector(contact.Position), elapsed);
                     break;
                 }
+                return;
+            }
+            if (data.StateName == BindCue.Name) {
+                if (!host && BindCue.Read(data, _checkKey, _visitRoom, _visit, out var cue) &&
+                    (cue.Owner == ComboWire.Self || _checkedMembers.Contains(cue.Owner))) ShowBindCue(cue, at);
                 return;
             }
             if (data.StateName == StormEchoNotice.Name) {
@@ -277,6 +288,10 @@ internal partial class CoopSave {
         LanceContact nail = default) {
         if (show.FromEcho) TakeEcho(show);
         if (_pendingTwinHit is { } pending) pending.Granted ??= pending.Claim.Result(show);
+        if (show.Form == ComboForm.Cocoon) {
+            ShowBindCue(new(show.First, show.FirstCast, ComboAction.Cancel), started);
+            ShowBindCue(new(show.Second, show.SecondCast, ComboAction.Cancel), started);
+        }
         var impact = show.WebImpact;
         var latency = Time.time - started;
         if (impact) {
@@ -394,6 +409,7 @@ internal partial class CoopSave {
 
     private void ForgetComboPlayer(ushort peer) {
         ForgetEchoes(peer);
+        ForgetBindCue(peer);
         _nailInbox.Forget(peer);
         _combos.Forget(peer, Time.unscaledTime);
         for (var i = _comboEffects.Count - 1; i >= 0; i--) {
@@ -511,6 +527,7 @@ internal partial class CoopSave {
                 _stormWindup = null;
                 _echoAntic = null;
                 ForgetEchoes(ComboWire.Self);
+                ForgetBindCue(ComboWire.Self);
                 _combos.Forget(ComboWire.Self, now);
                 _nailInbox.Forget(ComboWire.Self);
             }
@@ -523,13 +540,15 @@ internal partial class CoopSave {
             }
             if (host) {
                 while (_combos.Match(now, silk, ComboRelation, StillCastingStorm, StillBinding,
-                    LanceOpen, GuardOpen, RuneOpen, EchoRelation) is { } pair)
+                    LanceOpen, GuardOpen, RuneOpen, EchoRelation, BindDistanceSquared) is { } pair)
                     BeginCombo(pair);
+                PublishBindCues(now);
                 while (_combos.TakeLinkedWeb(WebPartner) is { } web) {
                     if (silk) BeginLinkedWeb(web);
                 }
             }
             DrawStormEchoes(now);
+            DrawBindCues(now);
             CollectRuneCasts();
             for (var i = _comboEffects.Count - 1; i >= 0; --i) {
                 var fx = _comboEffects[i];

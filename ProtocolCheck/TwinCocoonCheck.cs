@@ -8,6 +8,7 @@ internal static class TwinCocoonCheck {
     internal static void Run() {
         NativeEvasion();
         SharedShield();
+        BindCues();
         var cast = new TwinCocoon();
         var contact = new EnemyHit(new object());
         bool Block() => cast.Block(contact, 1f, true, out _);
@@ -32,9 +33,12 @@ internal static class TwinCocoonCheck {
             "The partner received a shield or a reward before healing.");
         cast.Start(9);
         Require(cast.Finish(false, 6, 8, 8, 1f) == ComboAction.HealFull, "Overflow was lost.");
+        Require(!Block(), "Residual silk protected the first binder before pairing.");
+        cast.Arm(9, true);
+        Require(cast.Block(contact, 1.5f, false, out var used) && used, "The first binder could not share the shield.");
         cast.Arm(9, true);
         Require(!Block() && cast.End(9, true, true, 7, 8, 2f) == (false, true),
-            "Late pairing protected a completed bind or spent its overflow twice.");
+            "Late pairing rearmed a spent shield or spent its overflow twice.");
         cast.Start(10);
         Require(cast.Finish(false, 8, 8, 8, 1f) == ComboAction.HealFull &&
             cast.End(10, true, true, 8, 8, 2f) == (false, false), "An unpaired full-health bind gave a reward.");
@@ -97,6 +101,26 @@ internal static class TwinCocoonCheck {
                 !cast.Block(damaging with { Source = new object() }, 1.04f, true, out spent) && !spent,
                 $"The next damaging contact did not consume exactly one shield: {damaging}.");
         }
+    }
+
+    private static void BindCues() {
+        var start = new BindCue(ComboWire.Self, 1UL << 40, ComboAction.Bind);
+        var heal = start with { Action = ComboAction.Heal };
+        var stop = start with { Action = ComboAction.Cancel };
+        Require(heal.Follows(start) && !start.Follows(heal) && !heal.Follows(heal) && stop.Follows(heal) &&
+            !heal.Follows(stop) && (start with { Serial = start.Serial + 1 }).Follows(stop),
+            "A late cue revived or extended a consumed bind.");
+        Require(heal.Remaining(.75f) == .5f && heal.Remaining(1.5f) == 0 && stop.Remaining(0) == 0,
+            "Residual silk did not fade from the actual heal.");
+        var data = heal.Packet(42, "Hall", 3, 12, 1, 10);
+        data.PlayerId = 4;
+        data.TargetId = 5;
+        Require(BindCue.Read(data, 42, "Hall", 3, out var cue) && cue == (heal with { Owner = 4 }) &&
+            !BindCue.Read(data, 42, "Hall", 4, out _), "A host cue lost its owner or crossed a room visit.");
+        data.Amounts[2] = 5;
+        Require(BindCue.Read(data, 42, "Hall", 3, out cue) && cue == heal, "A local cue was not remapped.");
+        data.Part = ComboWire.Input;
+        Require(!BindCue.Read(data, 42, "Hall", 3, out _), "A guest forged a visual result.");
     }
 
     private static void SharedShield() {

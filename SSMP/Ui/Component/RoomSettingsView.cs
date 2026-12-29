@@ -227,7 +227,7 @@ internal sealed class RoomSettingsView {
                     "Join an active Thread Storm with Thread Storm or Sharpdart.\n" +
                     "For a 3s web, cast within 0.5s of each other or cast solo while linked.\n" +
                     "While linked, dash apart within 0.5s of each other for Snap Slash.\n" +
-                    "Start binding before a nearby ally heals to share a one-hit shield.",
+                    "Bind as an ally binds or within 1.5s after they heal to share a shield.",
                     "空中长按合作键架针，地面加按下。队友可连续下劈借力。合作键＋回血援助。\n" +
                     "站稳后按合作键＋上掷出织针，命中后自动把队友拉到身边。\n" +
                     "开启抓取且安全时自动抓起队友，再按合作键扔出。途中可按跳跃取消。\n" +
@@ -247,7 +247,7 @@ internal sealed class RoomSettingsView {
                     "队友的灵丝风暴持续时，可同招合体或用丝刃冲刺穿入。\n" +
                     "两人在 0.5 秒内施放丝技可触发天罗地网，持续 3 秒。连线后一人即可。\n" +
                     "连线后，两人在 0.5 秒内分别向外冲刺可使出断弦斩。\n" +
-                    "趁附近队友敷丝尚未回血时开始敷丝，结成双生蚕茧，共挡一次敌人攻击。")) +
+                    "附近队友敷丝时或回血后 1.5 秒内，接着敷丝即可结茧，共挡一击。")) +
                 "\n" + Pick("Rebind in Pause → Co-op save → Co-op key.", "改键请前往「暂停 → 联机存档 → 合作键」。");
         });
         page.Height += helpHeight;
