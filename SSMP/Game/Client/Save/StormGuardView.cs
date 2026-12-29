@@ -300,8 +300,11 @@ internal sealed partial class SilkComboView {
                 var src = p + Vector2.up * (count == 1 ? -.31f : .43f);
                 var bright = 1f - Ease(t / .082f);
                 var half = 2.42f + .88f * Out(t / .065f);
+                var start = src - d * half;
+                var end = src + d * half;
                 Glow(src, d, 3.07f, .60f, .69f * bright);
-                Blade(src - d * half, src + d * half, .087f, Silk, bright, .62f);
+                Blade(start, end, .145f, Rim, .88f * bright * bright, .62f);
+                Blade(start, end, .087f, Silk, bright, .62f);
                 for (var i = -1; i <= 1; i += 2) {
                     var h = d * i;
                     Blade(src + h * 1.21f + Vector2.up * .17f, src + h * (half + .65f) + Vector2.up * .23f,

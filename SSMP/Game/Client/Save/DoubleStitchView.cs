@@ -38,18 +38,19 @@ internal sealed partial class SilkComboView {
             var thread = SmoothStep(0f, 1f, (show.Duration - age) / .105f) * (1f - split);
             var slope = last ? axis : axis * .8f + normal * (.6f * side);
             var bend = new Vector2(-slope.y, slope.x);
+            Glint(Vector3.zero, axis, normal, last ? .78f : .56f, White, 1f - SmoothStep(0f, 1f, age / .075f));
             for (var sign = -1; sign <= 1; sign += 2) {
                 var outwards = slope * sign;
                 var curl = bend * (side * sign);
                 var inner = mark + (outwards * .88f + curl * .49f) * split;
                 var outer = mark + outwards * (.57f + .17f * pierce + .74f * split);
-                StitchStrand(inner, outer, curl * (.059f - .38f * split), .064f, thread, .62f + .38f * split);
+                StitchStrand(inner, outer, curl * (.059f - .38f * split), .064f, thread, .62f + .38f * split,
+                    stitch: true);
                 if (last && split > 0f && split < 1f) {
                     var end = outer + curl * (.18f + .53f * split);
                     StitchStrand(end - outwards * .36f, end, curl * -.081f, .044f, Sin(PI * split));
                 }
             }
-            Glint(Vector3.zero, axis, normal, last ? .78f : .56f, White, 1f - SmoothStep(0f, 1f, age / .075f));
             if (_sounded != true && age < .1f) Chime(show.Form, contact, true, show.StitchIndex);
             _sounded = true;
         }
@@ -75,13 +76,14 @@ internal sealed partial class SilkComboView {
         }
     }
 
-    private void StitchStrand(Vector2 from, Vector2 to, Vector2 bow, float width, float alpha, float taper = 1f) {
+    private void StitchStrand(Vector2 from, Vector2 to, Vector2 bow, float width, float alpha, float taper = 1f,
+        bool stitch = false) {
         if (alpha <= .001f) return;
         for (var i = 0; i <= 12; i++) {
             var t = i / 12f;
             Path[i] = Vector2.Lerp(from, to, t) + bow * (4f * t * (1f - t));
         }
-        Stroke(13, width + .048f, StitchInk, alpha * .66f, taper);
+        Stroke(13, width + (stitch ? .096f : .048f), StitchInk, alpha * (stitch ? .88f : .66f), taper);
         Stroke(13, width, White, alpha, taper);
     }
 }

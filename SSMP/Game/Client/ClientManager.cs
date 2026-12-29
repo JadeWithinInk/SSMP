@@ -453,6 +453,7 @@ internal class ClientManager {
         _coopSave.GuardClock = _coopAttackCheck;
         _animationManager.LocalComboClip = _coopSave.OnComboClip;
         _animationManager.LocalPaleNails = _coopSave.OnPaleNails;
+        _coopHits.TrackNail = _coopSave.TrackNail;
         _coopHits.SampleNail = _coopSave.SampleNail;
         _coopHits.NailWound = _coopSave.OnNailWound;
         _coopHits.KeepsSummonLoss = _coopSave.KeepsSummonLoss;

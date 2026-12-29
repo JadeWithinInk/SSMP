@@ -365,9 +365,14 @@ internal readonly record struct ComboPair(ComboCast A, ComboCast B, ComboForm Fo
     }
 
     internal bool Grow => !EchoTwin && MathF.Abs(A.Extended - B.Extended) <= SilkCombo.Window;
+    private const float FinishWindow = .3f;
+    private const float FinishTimeout = FinishWindow + .25f;
     internal bool FinalWave => !EchoTwin && A.State == ComboAction.StormEnd && B.State == ComboAction.StormEnd &&
-        MathF.Abs(A.Changed - B.Changed) <= .3f;
+        MathF.Abs(A.Changed - B.Changed) <= FinishWindow;
     internal int EndedStorm => A.State == ComboAction.StormEnd ? 1 : B.State == ComboAction.StormEnd ? 2 : 0;
+    internal bool StormWaitExpired(float now) =>
+        A.State == ComboAction.StormEnd && now - A.Changed > FinishTimeout ||
+        B.State == ComboAction.StormEnd && now - B.Changed > FinishTimeout;
 }
 
 internal readonly record struct StormContact(Guid Token, Vector2 Position) {
@@ -388,6 +393,17 @@ internal readonly record struct StormContact(Guid Token, Vector2 Position) {
             token == Guid.Empty) return false;
         contact = new(token, new(x, y));
         return true;
+    }
+}
+
+internal struct PierceFlash {
+    internal const float Duration = .085f;
+    internal const float ConfirmationWindow = .18f;
+    private float? _offset;
+
+    internal float Age(float age) {
+        _offset ??= age < ConfirmationWindow ? MathF.Max(0f, age - .025f) : 0f;
+        return age - _offset.Value;
     }
 }
 

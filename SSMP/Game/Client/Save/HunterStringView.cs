@@ -52,8 +52,8 @@ internal sealed partial class SilkComboView {
             if (_reach > .004f) {
                 var origin = Clamp(Vector2.Dot(last.Point - centre, _axis), -_reach, _reach);
                 var taut = Max(flash, birth);
+                Spine(origin, since, taut, age);
                 if (snap < .015f) {
-                    Spine(origin, since, taut, age);
                     Wrap(age, taut, birth);
                 } else {
                     Recoil(snap, fade);
@@ -209,7 +209,6 @@ internal sealed partial class SilkComboView {
                 Arc(start, a + bow * .17f, b + bow * .14f, tip, .061f, fade);
                 Arc(start, a - bow * 1.77f, b - bow * .85f, tip + bow * .46f, .036f, fade);
             }
-            Scatter(Vector2.zero, t, 5, fade);
         }
     }
 }

@@ -27,6 +27,8 @@ internal sealed partial class SilkComboView {
         internal const float TravelTime = .1f;
         internal readonly StormVisibility Visibility = new();
         private static readonly Color Pearl = new(.89f, .94f, 1f);
+        private static readonly Color Ink = new(.009f, .012f, .024f);
+        private PierceFlash _flash;
 
         internal void Draw(Vector2 entry, Vector2 tip, Vector2 storm, Vector2 impact, float age, float closing,
             bool struck, Vector2 carrier) {
@@ -56,14 +58,15 @@ internal sealed partial class SilkComboView {
             }
             var pickup = closing < 0f ? SmoothStep(0f, 1f, length / 3.1f) : 1f;
             if (pickup > 0f) Orbit(carrier - entry, delta.x >= 0f, pickup, closing);
-            if (struck && closing >= 0f && closing < .085f) {
+            var elapsed = struck && closing >= 0f ? _flash.Age(closing) : -1f;
+            if (elapsed is >= 0f and < PierceFlash.Duration) {
                 var point = impact - entry;
                 var cut = normal * .79f - axis * .61f;
-                var t = closing / .085f;
+                var t = elapsed / PierceFlash.Duration;
                 var fade = 1f - SmoothStep(0f, 1f, t);
                 var start = point - cut * (.90f - .74f * t);
                 var end = point + cut * (1.68f + .36f * t);
-                Arc(start, point - axis * .14f, point - axis * .24f, end, .18f * fade, White, fade);
+                Arc(start, point - axis * .14f, point - axis * .24f, end, .18f * fade, White, fade, outline: true);
             }
             mesh.Finish();
         }
@@ -119,7 +122,8 @@ internal sealed partial class SilkComboView {
                 (.45f + .55f * open) * (1f - back * back));
         }
 
-        private void Arc(Vector2 a, Vector2 b, Vector2 c, Vector2 d, float width, Color tint, float alpha) {
+        private void Arc(Vector2 a, Vector2 b, Vector2 c, Vector2 d, float width, Color tint, float alpha,
+            bool outline = false) {
             if (alpha <= .001f) return;
             const int steps = 36;
             for (var i = 0; i <= steps; i++) {
@@ -128,6 +132,7 @@ internal sealed partial class SilkComboView {
                 mesh.Path[i] = a * (s * s * s) + b * (3f * t * s * s) + c * (3f * t * t * s) + d * (t * t * t);
             }
             mesh.Stroke(steps + 1, width * 2.8f, tint, alpha * .14f, 1f);
+            if (outline) mesh.Stroke(steps + 1, width * 1.48f, Ink, alpha * alpha * .82f, 1f);
             mesh.Stroke(steps + 1, width, tint, alpha, 1f);
         }
     }

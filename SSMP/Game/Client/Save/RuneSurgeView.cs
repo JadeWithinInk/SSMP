@@ -1,4 +1,6 @@
 using System.Collections.Generic;
+using HutongGames.PlayMaker.Actions;
+using SSMP.Util;
 using UnityEngine;
 using static UnityEngine.Mathf;
 
@@ -25,8 +27,29 @@ internal sealed partial class SilkComboView {
             _rune.Draw(pose);
             Finish();
             _rune.Visibility.ApplyRuneSurge(caster, pose);
+            if (_sounded != true && pose.Age >= RuneSurge.Vent) {
+                _sounded = true;
+                if (pose.Age - RuneSurge.Vent < 8f) PlayRuneWave(pose.Centre);
+            }
         } catch (System.Exception error) {
             Fail(error);
+        }
+    }
+
+    private static void PlayRuneWave(Vector2 centre) {
+        try {
+            var hero = HeroController.SilentInstance;
+            if (hero == null || hero.silkSpecialFSM == null ||
+                hero.silkSpecialFSM.GetStateOrNull("Initial Silk Cost") is not { } state) return;
+            foreach (var action in state.Actions) {
+                if (action is not PlayAudioEvent sound || sound.audioClip.Value is not AudioClip clip || clip == null)
+                    continue;
+                new AudioEvent { Clip = clip, PitchMin = 1.18f, PitchMax = 1.18f, Volume = .35f }
+                    .SpawnAndPlayOneShot(centre);
+                return;
+            }
+        } catch (System.Exception error) {
+            SSMP.Logging.Logger.Warn($"Rune wave sound unavailable: {error.Message}");
         }
     }
 
@@ -261,7 +284,7 @@ internal sealed partial class SilkComboView {
 
         private void Wheel(float age, float angle, float r, float spin, float squeeze, IReadOnlyList<RuneLight> runes) {
             var enter = Ease((age + 6) / 10f);
-            var arcLight = enter * (1f - .36f * squeeze);
+            var arcLight = enter * (.58f + .24f * squeeze);
             var rotation = angle - .31f;
             for (var i = 0; i < 3; i++) {
                 var a = rotation + 2.0944f * i;
@@ -272,7 +295,7 @@ internal sealed partial class SilkComboView {
             }
             var extent = .74f * (1 - Ease((squeeze - .23f) / .77f));
             var light = 1f - Ease((squeeze - .58f) / .42f);
-            var reach = (.97f + .65f * squeeze) * enter;
+            var reach = (.63f + .99f * squeeze) * enter;
             for (var i = 0; i < runes.Count; i++) {
                 var phase = runes[i].Socket + angle;
                 var v = Direction(phase);
@@ -284,10 +307,10 @@ internal sealed partial class SilkComboView {
                         var radius = r + (.31f + k * .36f + 2.18f * squeeze) * (1 - f) * (1 - f);
                         _path[j] = Socket(a, radius);
                     }
-                    Stroke(33, k == 0 ? .157f : .055f, enter * (k == 0 ? .83f : .69f) * light, false, .78f);
+                    Stroke(33, k == 0 ? .134f : .055f, enter * (k == 0 ? .57f : .42f) * light, false, .78f);
                 }
                 var tilt = Sin(phase) * .22f * enter + .14f * Sin(age * .18f + i);
-                Seal(p, tilt, extent * (1 + .16f * Sin(phase * 2f + .35f)), light, i);
+                Seal(p, tilt, extent * (1 + .12f * enter + .16f * Sin(phase * 2f + .35f)), light, i);
                 var glint = Bell((Repeat(spin * 2f + i * .177f, 1) - .45f) * 7f);
                 Flare(p, Turn(v), .77f, light * glint * .81f);
             }
@@ -334,6 +357,7 @@ internal sealed partial class SilkComboView {
         private void Wave(float t, float distance) {
             const float max = RuneSurge.Range;
             var flash = 1 - Ease((t - .32f) / 4.81f);
+            var rim = 1 - Ease((t - 10f) / 8.3f);
             var wave = 1 - Ease((t - 6f) / 12.3f);
             var fan = 1 - Ease((t - 3f) / 15f);
             var launch = Out(t / 11f);
@@ -341,10 +365,10 @@ internal sealed partial class SilkComboView {
             Glow(Vector2.zero, Vector2.right, 11.1f, 5.28f, .64f * flash);
             Glow(Vector2.zero, Vector2.up, 4.2f, 1.61f, .93f * flash);
             Flare(Vector2.zero, Vector2.right, 3.62f, flash);
-            if (wave > .002f) {
+            if (rim > .002f) {
                 for (var i = 0; i < 6; i++) {
                     var a = i * PI / 3 + .31f;
-                    Curl(a - .86f, 1.65f, distance, .09f, .23f, wave * .95f, i, true);
+                    Curl(a - .86f, 1.65f, distance, .09f, .23f, rim * .95f, i, true);
                     Curl(a - .83f, 1.44f, distance * (.88f + .026f * Sin(i)), .29f, .073f, wave * .88f, i + 7);
                     Curl(a - .24f, 1.13f, distance * .76f, .26f, .048f, wave * .63f, i + 3);
                 }

@@ -294,13 +294,15 @@ internal partial class CoopSave {
         }
         var impact = show.WebImpact;
         var latency = Time.time - started;
+        CocoonCrack? crack = show is { Form: ComboForm.Cocoon, Phase: ComboPhase.Live, Mask: 1 or 2 }
+            ? new(started, show.Radius) : null;
         if (impact) {
             started -= show.D.Y;
             if (Time.time - started >= show.Duration) return;
         }
         if (show.Form == ComboForm.Lance && show.Phase == ComboPhase.Live) {
-            started -= show.Lance.Age;
-            if (Time.time - started >= show.Duration) return;
+            if (latency + show.Lance.Age >= show.Duration) return;
+            started = Time.time - show.Lance.PlaybackStartAge(latency);
         }
         if (show.Form == ComboForm.RuneSurge && show.Phase == ComboPhase.Live) {
             started -= show.C.X;
@@ -344,8 +346,11 @@ internal partial class CoopSave {
                 if (prior.Storm != null) {
                     prior.Storm.Refresh(started, show.Radius, show.Mask != 0);
                     prior.Started = started;
-                } else if (show.Form == ComboForm.Cocoon && show.Mask != 0 && prior.Includes(ComboWire.Self)) {
-                    _twin.Arm(show.First == ComboWire.Self ? show.FirstCast : show.SecondCast, false);
+                } else if (crack.HasValue) {
+                    prior.View.BrokenShell ??= crack;
+                    if (prior.Includes(ComboWire.Self)) {
+                        _twin.Arm(show.First == ComboWire.Self ? show.FirstCast : show.SecondCast, false);
+                    }
                 }
                 return;
             }
@@ -353,6 +358,7 @@ internal partial class CoopSave {
                 show.SupersedesWeb(prior.Show) ||
                 show.Form == ComboForm.Web && show.Phase == ComboPhase.Live &&
                 prior.Show.Form == ComboForm.Web && prior.Includes(show.First) && prior.Includes(show.Second)) {
+                if (prior.View.BrokenShell is { } hit && hit.Carries(prior.Show, show, Time.time)) crack = hit;
                 RemoveCombo(i, prior.Show.Token != show.Token);
             }
         }
@@ -376,6 +382,7 @@ internal partial class CoopSave {
             started = Mathf.Max(started, Time.time - .025f);
         }
         var effect = new ComboEffect(show, started, pair) { Lance = lance, NailTarget = nail };
+        effect.View.BrokenShell = crack;
         _comboEffects.Add(effect);
         if (!show.FromEcho) TakeEcho(show);
         if (show.EchoBeat) ShowEchoBeat(show, latency + show.Lance.Age);
@@ -662,7 +669,7 @@ internal partial class CoopSave {
                     D = ComboPoint(centre),
                     Radius = PierceSpin.Radius
                 };
-                SendCombo(bloom, pair);
+                SendCombo(bloom, pair, age: age);
                 break;
             case ComboForm.Storm:
             case ComboForm.Corridor:
@@ -715,8 +722,7 @@ internal partial class CoopSave {
             return false;
         }
         if (!pair.EchoTwin && pair.EndedStorm != 0) {
-            if (pair.A.State == ComboAction.StormEnd && now - pair.A.Changed > .45f ||
-                pair.B.State == ComboAction.StormEnd && now - pair.B.Changed > .45f) {
+            if (pair.StormWaitExpired(now)) {
                 SendCombo(show with { Phase = ComboPhase.Stop }, pair);
                 return false;
             }
