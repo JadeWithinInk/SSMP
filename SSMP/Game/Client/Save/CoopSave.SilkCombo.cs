@@ -446,7 +446,7 @@ internal partial class CoopSave {
             ComboForm.Storm => (StormMotion.VortexRadius, 2f),
             ComboForm.Corridor => (1.65f, 2f),
             ComboForm.Cross => (1.45f, .55f),
-            ComboForm.Pierce => (.85f, SilkComboView.RiftDuration),
+            ComboForm.Pierce => (PierceSpin.PathRadius, SilkComboView.RiftDuration),
             ComboForm.Lance => (SpiralLance.Radius, SpiralLance.Lifetime),
             ComboForm.StormGuard => (SilkCombo.StormRadius, StormGuard.Window),
             ComboForm.RuneSurge => (RuneSurge.Range, RuneSurge.Wait),
@@ -608,7 +608,7 @@ internal partial class CoopSave {
                     _webHits.Clear();
                     StrikeCombo(show.Form, a, b, show.Radius, 10, show.Token);
                     foreach (var hit in _webHits) SendCombo(show.WithWebHit(ComboPoint(hit), age), fx.Pair);
-                } else if (fx.Pair is { } active && show.Phase == ComboPhase.Live &&
+                } else if (fx.Pair is { } active && (show.Phase == ComboPhase.Live || fx.Spin != null) &&
                     !TickComboHit(fx, active, a, b, age, now)) continue;
                 if (fx.Storm is { } motion)
                     fx.Visibility!.Apply(first, second, motion.Opacity(Time.time), show.Form == ComboForm.Corridor, show.FromEcho);
@@ -653,9 +653,10 @@ internal partial class CoopSave {
                 }
                 break;
             case ComboForm.Pierce:
-                if (fx.Hit) break;
-                fx.Hit = true;
-                if (StrikeCombo(form, a, b, radius, 8, token) is not { } centre) break;
+                var damage = fx.Spin!.TakePass(age);
+                if (damage == 0) break;
+                var impact = StrikeCombo(form, a, b, PierceSpin.PathRadius, damage, token);
+                if (show.Phase == ComboPhase.Burst || impact is not { } centre) break;
                 var bloom = show with {
                     Phase = ComboPhase.Burst,
                     D = ComboPoint(centre),

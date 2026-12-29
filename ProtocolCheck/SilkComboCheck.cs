@@ -636,7 +636,17 @@ internal static class SilkComboCheck {
     }
 
     private static void CarriedStorm() {
+        Require(PierceSpin.Boost(44f) == 80f && PierceSpin.Boost(-44f) == -80f &&
+            PierceSpin.Boost(0f) == 0f && PierceSpin.PathRadius == 1.65f,
+            "A crossing lost its directional boost or widened path.");
         var spin = new PierceSpin();
+        Require(spin.TakePass(0f) == 8 && spin.TakePass(.04f) == 0 &&
+            spin.TakePass(.1f) == 3 && spin.TakePass(.1f) == 0 &&
+            spin.TakePass(.2f) == 3 && spin.TakePass(.29f) == 0 && spin.TakePass(.4f) == 0,
+            "The crossing did not strike exactly three times across Live and Burst.");
+        var late = new PierceSpin();
+        Require(late.TakePass(0f) == 8 && late.TakePass(.23f) == 3 && late.TakePass(.24f) == 0 &&
+            new PierceSpin().TakePass(.31f) == 0, "A skipped pass was replayed.");
         int Hit(int target, float time) {
             var amount = spin.Damage(target, time);
             if (amount > 0) spin.Confirm(target, time);
@@ -1271,6 +1281,17 @@ internal static class SilkComboCheck {
             StormGuard.Advance(first, slash, 1) == null && StormGuard.Advance(first, slash with { Serial = 3 }, 2) == null &&
             StormGuard.Advance(first, end with { Point = new(32, 2) }, 2) == null,
             "A missing dash packet blocked a catch or a stale event moved another defender.");
+        Require(StormGuard.CutStartAge(0f) == 0f && StormGuard.CutStartAge(.01f) == .01f &&
+            StormGuard.CutStartAge(.225f) == .225f && StormGuard.CutStartAge(.3f) == .3f,
+            "A prompt or expired guard cut moved in time.");
+        foreach (var delay in new[] { .05f, .1005f, .2f }) {
+            var start = StormGuard.CutStartAge(delay);
+            Require(start is >= 0f and <= .017f, "The confirmed guard cut lost its first visible frame.");
+        }
+        var opening = landed with { GuardBeat = StormGuard.Catch + 1 };
+        var finisher = landed with { GuardBeat = StormGuard.Final };
+        Require(StormGuard.Follows(opening, finisher) && !StormGuard.Follows(opening, opening) &&
+            !StormGuard.Follows(finisher, opening), "A missing middle cut blocked the finisher or replayed an old cut.");
         var prior = landed;
         var total = 0;
         foreach (var age in new[] { .15f, .20f, .25f }) {

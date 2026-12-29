@@ -96,6 +96,8 @@ internal static class StormGuard {
         };
     }
 
+    internal static float CutStartAge(float delay) => delay < .225f ? MathF.Min(delay, 1f / 60f) : delay;
+
     internal static int NextDamage(int beat, float age) => beat switch {
         Catch when age >= .1499f => 4,
         Catch + 1 when age >= .1999f => 4,
