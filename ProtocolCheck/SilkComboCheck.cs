@@ -636,7 +636,17 @@ internal static class SilkComboCheck {
     }
 
     private static void CarriedStorm() {
+        Require(PierceSpin.Boost(44f) == 80f && PierceSpin.Boost(-44f) == -80f &&
+            PierceSpin.Boost(0f) == 0f && PierceSpin.PathRadius == 1.65f,
+            "A crossing lost its directional boost or widened path.");
         var spin = new PierceSpin();
+        Require(spin.TakePass(0f) == 8 && spin.TakePass(.04f) == 0 &&
+            spin.TakePass(.1f) == 3 && spin.TakePass(.1f) == 0 &&
+            spin.TakePass(.2f) == 3 && spin.TakePass(.29f) == 0 && spin.TakePass(.4f) == 0,
+            "The crossing did not strike exactly three times across Live and Burst.");
+        var late = new PierceSpin();
+        Require(late.TakePass(0f) == 8 && late.TakePass(.23f) == 3 && late.TakePass(.24f) == 0 &&
+            new PierceSpin().TakePass(.31f) == 0, "A skipped pass was replayed.");
         int Hit(int target, float time) {
             var amount = spin.Damage(target, time);
             if (amount > 0) spin.Confirm(target, time);

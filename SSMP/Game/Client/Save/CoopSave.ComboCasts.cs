@@ -246,7 +246,7 @@ internal partial class CoopSave {
         if (!TryTetherBody(hero, out var origin, out var offset, out var size) ||
             hero.GetComponent<tk2dSpriteAnimator>() is not { CurrentClip.frames.Length: > 0, ClipFps: > 0f } anim)
             return;
-        var boosted = speed.x + Mathf.Clamp(speed.x * .25f, -12f, 12f);
+        var boosted = PierceSpin.Boost(speed.x);
         var remaining = anim.CurrentClip.frames.Length / anim.ClipFps - anim.ClipTimeSeconds;
         var reach = Mathf.Abs(boosted) * Mathf.Max(Time.fixedDeltaTime, remaining) + .05f;
         Physics2D.BoxCast(origin + offset, size, 0f, Vector2.right * Mathf.Sign(boosted),

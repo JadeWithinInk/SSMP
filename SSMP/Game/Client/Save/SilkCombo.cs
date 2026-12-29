@@ -389,6 +389,20 @@ internal readonly record struct StormContact(Guid Token, Vector2 Position) {
 }
 
 internal sealed class PierceSpin {
+    internal const float PathRadius = 1.65f;
+    internal const float PassInterval = .1f;
+    private int _nextPass;
+
+    internal static float Boost(float speed) => speed + System.Math.Clamp(speed * .85f, -36f, 36f);
+
+    internal int TakePass(float age) {
+        if (!(age >= 0f && age < 3 * PassInterval)) return 0;
+        var pass = (int) (age / PassInterval);
+        if (pass < _nextPass) return 0;
+        _nextPass = pass + 1;
+        return pass == 0 ? 8 : 3;
+    }
+
     internal const float Window = .54f;
     internal const float Radius = 1.9f;
     internal const float Margin = .38f;
