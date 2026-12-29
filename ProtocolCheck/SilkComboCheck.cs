@@ -897,7 +897,48 @@ internal static class SilkComboCheck {
         Send(1, ComboAction.Bind, 10);
         Send(1, ComboAction.Heal, 10.3f);
         Send(2, ComboAction.Bind, 10.3f);
-        Require(Match(10.3f) == null, "A completed bind was reused by a new one.");
+        Require(Match(10.3f) is { Form: ComboForm.Cocoon }, "A simultaneous heal and start failed to pair.");
+        book.Clear(9);
+        Send(1, ComboAction.Bind, 10);
+        Send(1, ComboAction.HealFull, 11);
+        Send(2, ComboAction.Bind, 12.5f, 6, 13);
+        var joined = Match(13);
+        Require(joined is { Form: ComboForm.Cocoon, BlueMask: 2 },
+            "A timely bind delivered late lost the last instant of residual silk or its overflow.");
+        var shell = new ComboShow(Guid.NewGuid(), ComboForm.Cocoon, ComboPhase.Live, 0, 1, 2, 1, 1,
+            default, default, default, default, 1.45f, 3f);
+        var hit = Cast(ComboAction.Block, 0, 12) with { CocoonToken = shell.Token };
+        Require(joined!.Value.TryBlock(shell, 1, hit) == null &&
+            joined.Value.TryBlock(shell, 1, hit with { Time = 12.9f }) == null &&
+            joined.Value.TryBlock(shell, 1, hit with { Time = 13.1f }) is { Mask: 1 },
+            "A follow-up shield ignored the time the cocoon formed.");
+        Send(3, ComboAction.Bind, 12.5f, 1, 13);
+        Require(Match(13) == null, "The same residual silk was paired twice.");
+        Require(Send(2, ComboAction.Heal, 13.7f) && joined is { Healed: true, Cancelled: false, BlueMask: 2 },
+            "The second heal had to finish before the residual silk expired.");
+        book.Clear(9);
+        Send(1, ComboAction.Bind, 10);
+        Send(1, ComboAction.Heal, 11);
+        Send(2, ComboAction.Bind, 12.501f);
+        Require(Match(12.501f) == null, "Network tolerance extended residual silk.");
+        book.Clear(9);
+        Send(1, ComboAction.Bind, 10, 15);
+        Send(1, ComboAction.Heal, 11, 15);
+        Send(2, ComboAction.Bind, 12);
+        Require(book.Match(12, true, (_, _) => ComboLink.Free, bindDistanceSquared: (_, _) => 36f)
+            is { Form: ComboForm.Cocoon }, "A moving binder was judged at the original position.");
+        book.Clear(9);
+        Send(1, ComboAction.Bind, 10);
+        Send(1, ComboAction.Heal, 11);
+        Send(2, ComboAction.Bind, 12);
+        Require(book.Match(12, true, (_, _) => ComboLink.Free, bindDistanceSquared: (_, _) => 37f) == null &&
+            Match(12.6f) == null, "Approaching later revived a missed follow-up.");
+        book.Clear(9);
+        Send(1, ComboAction.Bind, 10);
+        Send(1, ComboAction.Heal, 11);
+        book.Accept(1, Cast(ComboAction.Bind, 0, 11.2f, 2), 11.2f, 11.2f);
+        Send(2, ComboAction.Bind, 12);
+        Require(Match(12) is { A.Start.Serial: 2 }, "A previous heal stole a new bind.");
         book.Clear(9);
         Send(1, ComboAction.Bind, 10);
         Send(1, ComboAction.HealFull, 10.9f);
@@ -909,7 +950,7 @@ internal static class SilkComboCheck {
         Send(2, ComboAction.Bind, 10.7f);
         var late = Match(10.7f);
         Send(1, ComboAction.Heal, 10.6f, arrived: 10.8f);
-        Require(late is { Cancelled: true }, "An earlier end arriving late granted a false pair.");
+        Require(late is { Cancelled: false }, "A late heal cancelled a valid follow-up.");
         book.Clear(9);
         Send(1, ComboAction.Bind, 10);
         Send(2, ComboAction.Bind, 10.7f, 6.01f);

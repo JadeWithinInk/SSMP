@@ -4,6 +4,24 @@ using static UnityEngine.Mathf;
 namespace SSMP.Game.Client.Save;
 
 internal sealed partial class SilkComboView {
+    internal void DrawBindCue(Vector3 from, Vector3 to, float age, float remaining) {
+        if (_failed) return;
+        try {
+            if (age < 0f || remaining <= 0f) {
+                Hide();
+                return;
+            }
+            Orient(to - from);
+            from.z -= .21f;
+            if (!Begin(from)) return;
+            _cocoon ??= new TwinCocoonView(this);
+            _cocoon.Cue(age, remaining);
+            Finish();
+        } catch (System.Exception error) {
+            Fail(error);
+        }
+    }
+
     private sealed class TwinCocoonView(SilkComboView mesh) {
         private static readonly Color Ink = new(.022f, .024f, .049f);
         private static readonly Color Pearl = new(.89f, .94f, .98f);
@@ -19,6 +37,27 @@ internal sealed partial class SilkComboView {
         private static float Seed(int n) => Repeat(Sin(n * 18.71f + 4.23f) * 571.17f, 1f);
         private static Vector2 Perp(Vector2 v) => new(-v.y, v.x);
         private Vector2 Local(float x, float y) => Centre + _axis * x + _normal * y;
+
+        internal void Cue(float age, float remaining) {
+            var reach = Max(1.1f, mesh._half * 1.52f) * Unwind(age / .24f);
+            var fade = Ease(age / .12f) * Ease(remaining / .55f);
+            for (var i = -1; i <= 1; i++) {
+                var phase = age * 5.2f + i * 2.1f;
+                var length = reach * (1f - .14f * Abs(i) + .06f * Sin(phase));
+                var alpha = fade * (i == 0 ? .92f : .68f);
+                for (var j = 0; j <= 24; j++) {
+                    var t = j / 24f;
+                    var wave = .19f * Sin(phase - t * 6.7f) + i * (.32f * t - .09f);
+                    mesh.Path[j] = mesh._axis * (length * t) + mesh._normal * wave +
+                        Vector3.up * (.22f + .48f * Sin(PI * t) + .34f * t);
+                }
+                Strand(25, (i == 0 ? .047f : .032f) * Lerp(.25f, 1f, remaining), alpha, true);
+                var drift = Repeat(age * 1.32f + i * .33f, 1f);
+                var k = Min(23, (int) (drift * 24f));
+                var point = Vector3.Lerp(mesh.Path[k], mesh.Path[k + 1], drift * 24f - k);
+                mesh.Glow(point, mesh._axis, mesh._normal, .48f, .21f, Pearl, alpha * Sin(PI * drift));
+            }
+        }
 
         internal void Draw(ComboShow show, float age, float fade, Vector2 firstDrift, Vector2 secondDrift) {
             _axis = mesh._axis;
@@ -36,6 +75,13 @@ internal sealed partial class SilkComboView {
             var since = age - _brokenAt;
             var shell = 1f - Ease(since / .12f);
             var weave = Unwind(age / .20f);
+            if (age < .20f && _half > .12f) {
+                var slack = 1f - Unwind(age / .09f);
+                var bow = Vector2.up * (.75f * slack);
+                Arc(Local(-_half, 0f), Local(-_half * .4f, .38f * slack) + bow,
+                    Local(_half * .4f, -.38f * slack) + bow, Local(_half, 0f),
+                    .045f + .025f * (1f - slack), 1f - Ease((age - .09f) / .11f), true);
+            }
             var breath = Sin(age * 8f);
             var radius = show.Radius * (.84f + .16f * weave + .025f * breath);
             var light = (.80f + .20f * shell) * fade;

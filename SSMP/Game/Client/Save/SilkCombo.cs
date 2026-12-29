@@ -282,6 +282,7 @@ internal sealed class ComboCast(ushort peer, ComboInput input, float at) {
     internal readonly ComboInput Start = input;
     internal readonly float At = at;
     internal bool Used;
+    internal bool BindChecked;
     internal SeenSilk? PendingWeb;
     internal bool WoveWeb;
     internal ComboCast? NailStorm;
@@ -301,9 +302,10 @@ internal sealed class ComboCast(ushort peer, ComboInput input, float at) {
     internal float EntryUntil(float? started) => Storming ? float.PositiveInfinity :
         State == ComboAction.StormEnd ? SilkCombo.EchoUntil(Changed, started) : float.NegativeInfinity;
 
-    internal bool OverlapsBind(ComboCast other) =>
+    internal bool CanJoinBind(ComboCast other) =>
         Start.Action == ComboAction.Bind && other.Start.Action == ComboAction.Bind &&
-        (Binding || Healed && Changed > other.At) && (other.Binding || other.Healed && other.Changed > At);
+        (Binding || Healed && other.At <= Changed + SilkCombo.BindTail) &&
+        (other.Binding || other.Healed && At <= other.Changed + SilkCombo.BindTail);
 
     internal bool Is(ushort actor, ComboInput signal) =>
         Peer == actor && Start.Run == signal.Run && Start.Serial == signal.Serial;
@@ -342,11 +344,11 @@ internal sealed class ComboCast(ushort peer, ComboInput input, float at) {
 }
 
 internal readonly record struct ComboPair(ComboCast A, ComboCast B, ComboForm Form, Vector2 Entry = default,
-    Vector2 Eye = default) {
+    Vector2 Eye = default, float FormedAt = 0f) {
     internal bool EchoTwin { get; init; }
     internal bool FoldEcho(float age) => EchoTwin && (!A.Storming || age >= SilkCombo.EchoTwinDuration);
     internal bool Cancelled => A.State == ComboAction.Cancel || B.State == ComboAction.Cancel ||
-        Form == ComboForm.Cocoon && !A.OverlapsBind(B) ||
+        Form == ComboForm.Cocoon && !A.CanJoinBind(B) ||
         Form == ComboForm.RuneSurge && !RuneSurge.Overlaps(A, B);
     internal bool Healed => A.Healed && B.Healed;
     internal int BlueMask => (A.State == ComboAction.HealFull ? 2 : 0) | (B.State == ComboAction.HealFull ? 1 : 0);
@@ -357,7 +359,8 @@ internal readonly record struct ComboPair(ComboCast A, ComboCast B, ComboForm Fo
             show.Token == Guid.Empty || show.First != A.Peer || show.Second != B.Peer ||
             show.FirstCast != A.Start.Serial || show.SecondCast != B.Start.Serial) return null;
         var cast = peer == A.Peer ? A : B;
-        if (!cast.Is(peer, claim) || claim.Time < cast.Start.Time) return null;
+        if (!cast.Is(peer, claim) || claim.Time < cast.Start.Time ||
+            cast.At + (claim.Time - cast.Start.Time) < FormedAt) return null;
         return show with { Mask = peer == A.Peer ? 1 : 2 };
     }
 
@@ -466,6 +469,7 @@ internal sealed class StormMotion(float started, float radius) {
 internal sealed class SilkCombo {
     internal static bool CrosscutEnabled => false;
     internal const float Window = .5f;
+    internal const float BindTail = 1.5f;
     internal const float StormRadius = 2.5f;
     internal const float EchoDuration = .8f, EchoGrace = .45f, EchoTwinDuration = .46f;
     internal const float StormInterval = .28f;
@@ -574,7 +578,8 @@ internal sealed class SilkCombo {
             var cast = _casts[i];
             if (cast.Start.Nails && now - cast.At <= DoubleStitch.Lifetime + 1f) continue;
             if (cast.State == ComboAction.StormEnd && now - cast.Changed <= EchoDuration + EchoGrace + 1f) continue;
-            if (now - cast.Changed <= (cast.Used ? 6f : Window + 1f)) continue;
+            var lifetime = cast.Healed ? BindTail : Window;
+            if (now - cast.Changed <= (cast.Used ? 6f : lifetime + 1f)) continue;
             if (!cast.Used && cast.Storming && (stillCasting == null || stillCasting(cast.Peer))) continue;
             if (!cast.Used && cast.Binding && (stillBinding == null || stillBinding(cast.Peer))) continue;
             _casts.RemoveAt(i);
@@ -612,7 +617,8 @@ internal sealed class SilkCombo {
         }
         if (_casts.Count >= 128) return false;
         foreach (var prior in _casts) {
-            if (prior.Peer != peer || prior.Used || !(prior.Storming || prior.Binding)) continue;
+            if (prior.Peer != peer || prior.Used) continue;
+            if (!prior.Storming && !prior.Binding && !(prior.Healed && input.Action == ComboAction.Bind)) continue;
             if (prior.Start.Run == input.Run && prior.Start.Serial > input.Serial) return false;
             prior.State = ComboAction.Cancel;
         }
@@ -686,7 +692,8 @@ internal sealed class SilkCombo {
         Func<ComboCast, ComboCast, Vector2, bool>? lanceOpen = null,
         Func<ComboCast, ComboCast, bool>? guardOpen = null,
         Func<ComboCast, ComboCast, bool>? runeOpen = null,
-        Func<ComboCast, ComboCast, ComboLink>? echoLink = null) {
+        Func<ComboCast, ComboCast, ComboLink>? echoLink = null,
+        Func<ushort, ushort, float>? bindDistanceSquared = null) {
         Expire(now, stillCasting, stillBinding);
         ComboPair? best = null;
         var bestRank = -1;
@@ -702,7 +709,9 @@ internal sealed class SilkCombo {
                 var rage = a.Start.Rage && b.Start.Action == ComboAction.Storm ||
                     b.Start.Rage && a.Start.Action == ComboAction.Storm;
                 var twins = a.Start.Action == ComboAction.Storm && b.Start.Action == ComboAction.Storm;
-                if (!together && !guard && !rage && !a.OverlapsBind(b) && !twins &&
+                var binds = a.Start.Action == ComboAction.Bind && b.Start.Action == ComboAction.Bind;
+                if (binds && a.BindChecked && b.BindChecked && (a.Healed || b.Healed)) continue;
+                if (!together && !guard && !rage && !binds && !twins &&
                     !((a.State == ComboAction.DartEnd || a.Spear != null) && b.Start.Action == ComboAction.Storm) &&
                     !((b.State == ComboAction.DartEnd || b.Spear != null) && a.Start.Action == ComboAction.Storm)) continue;
                 var echoTwin = twins && !(a.Storming && b.Storming);
@@ -710,6 +719,7 @@ internal sealed class SilkCombo {
                 if (echoTwin && (!wind.Storming || wind.At < echo.Changed ||
                     wind.At >= echo.EntryUntil(wind.Started) || HasLivePartner(wind, link))) continue;
                 var distance = echoTwin ? Vector2.DistanceSquared(wind.Start.Position, echo.End) :
+                    binds && bindDistanceSquared != null ? bindDistanceSquared(a.Peer, b.Peer) :
                     Vector2.DistanceSquared(a.Start.Position, b.Start.Position);
                 var relation = echoTwin && echoLink != null ? echoLink(wind, echo) : link(a.Peer, b.Peer);
                 var paired = relation == ComboLink.Linked;
@@ -735,12 +745,16 @@ internal sealed class SilkCombo {
                 if (form == ComboForm.Sever && _sever.TryGetValue(Key(a, b), out var until) &&
                     MathF.Max(a.At, b.At) < until) continue;
                 best = echoTwin ? new ComboPair(wind, echo, form, Eye: echo.End) { EchoTwin = true } :
-                    new ComboPair(a, b, form, entry, eye);
+                    new ComboPair(a, b, form, entry, eye, now);
                 bestRank = rank;
                 nearest = distance;
             }
         }
-        if (best is { } pair) {
+        if (best == null) {
+            foreach (var cast in _casts) {
+                if (cast.Start.Action == ComboAction.Bind) cast.BindChecked = true;
+            }
+        } else if (best is { } pair) {
             if (pair.Form == ComboForm.Web && (pair.A.Start.Nails || pair.B.Start.Nails)) {
                 pair.A.WoveWeb = pair.B.WoveWeb = true;
                 pair.A.Used = !pair.A.Start.Nails && !pair.A.Storming;
@@ -792,7 +806,7 @@ internal sealed class SilkCombo {
         var x = a.Start;
         var y = b.Start;
         if (x.Action == ComboAction.Bind || y.Action == ComboAction.Bind) {
-            return distance <= 36f && a.OverlapsBind(b) ? ComboForm.Cocoon : null;
+            return distance <= 36f && a.CanJoinBind(b) ? ComboForm.Cocoon : null;
         }
         if (x.Action == ComboAction.Dash || y.Action == ComboAction.Dash) {
             return x.Action == y.Action && web && linked && x.Right != y.Right &&

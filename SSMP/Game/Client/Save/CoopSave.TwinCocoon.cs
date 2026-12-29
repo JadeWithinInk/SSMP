@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using GlobalEnums;
 using HutongGames.PlayMaker;
 using UnityEngine;
@@ -13,6 +14,80 @@ internal partial class CoopSave {
     private Fsm? _twinBind;
     private bool _replayingTwinHit;
     private PendingTwinHit? _pendingTwinHit;
+    private readonly Dictionary<ushort, BindPreview> _bindPreviews = [];
+
+    private sealed class BindPreview {
+        internal BindCue Cue;
+        internal float Started, Changed;
+        internal SilkComboView? View;
+    }
+
+    private bool ShowBindCue(BindCue cue, float at) {
+        if (!_bindPreviews.TryGetValue(cue.Owner, out var preview)) {
+            _bindPreviews[cue.Owner] = preview = new();
+        }
+        if (!cue.Follows(preview.Cue)) return false;
+        if (cue.Serial != preview.Cue.Serial) preview.Started = at;
+        preview.Changed = at;
+        preview.Cue = cue;
+        if (cue.Action == ComboAction.Cancel) preview.View?.Hide();
+        return true;
+    }
+
+    private void PublishBindCues(float now) {
+        foreach (var cast in _combos.Casts) {
+            if (cast.Start.Action != ComboAction.Bind || cast.Used || now - cast.Changed > 1f) continue;
+            var cue = new BindCue(cast.Peer, cast.Start.Serial, cast.Healed ? ComboAction.Heal : cast.State);
+            if (ShowBindCue(cue, cast.Changed))
+                SendToRoomMembers(cue.Packet(_checkKey, _visitRoom, _visit, GuardClock.RunId, ++_comboRevision, cast.Changed));
+        }
+    }
+
+    private float BindDistanceSquared(ushort first, ushort second) =>
+        ComboActor(first, out var a) && ComboActor(second, out var b)
+            ? ((Vector2) (a.transform.position - b.transform.position)).sqrMagnitude : float.PositiveInfinity;
+
+    private GameObject? BindTarget(ushort owner, GameObject caster) {
+        if (owner != ComboWire.Self) {
+            return ComboActor(ComboWire.Self, out var hero) &&
+                ((Vector2) (caster.transform.position - hero.transform.position)).sqrMagnitude <= 36f &&
+                OpenNeedlePath(caster.transform, hero.transform) ? hero : null;
+        }
+        GameObject? nearest = null;
+        var best = 36f;
+        foreach (var peer in _checkedMembers) {
+            if (!ActionPeer(peer, out var actor)) continue;
+            var distance = ((Vector2) (caster.transform.position - actor.transform.position)).sqrMagnitude;
+            if (distance > 36f || !OpenNeedlePath(caster.transform, actor.transform)) continue;
+            if (_cross.Joined && !_cross.Suspended && _cross.Peer == peer) return actor;
+            if (distance > best) continue;
+            nearest = actor;
+            best = distance;
+        }
+        return nearest;
+    }
+
+    private void DrawBindCues(float now) {
+        foreach (var (owner, preview) in _bindPreviews) {
+            var age = now - preview.Changed;
+            var remaining = preview.Cue.Remaining(age);
+            if (remaining <= 0f || preview.Cue.Action == ComboAction.Bind && age > 1.5f && !StillBinding(owner)) {
+                preview.View?.Clear();
+                preview.View = null;
+                continue;
+            }
+            if (!ComboActor(owner, out var actor) || BindTarget(owner, actor) is not { } target) {
+                preview.View?.Hide();
+                continue;
+            }
+            preview.View ??= new SilkComboView();
+            preview.View.DrawBindCue(SilkHand(actor), SilkHand(target), now - preview.Started, remaining);
+        }
+    }
+
+    private void ForgetBindCue(ushort peer) {
+        if (_bindPreviews.Remove(peer, out var preview)) preview.View?.Clear();
+    }
 
     private sealed record PendingTwinHit(CocoonClaim Claim, HeroController Hero, DamageHero Source, int Amount,
         DamagePropertyFlags Flags, CollisionSide Side, bool Audio, ulong Key, int Visit, string Room) {
@@ -95,6 +170,8 @@ internal partial class CoopSave {
     }
 
     private void ClearTwinCocoon() {
+        foreach (var preview in _bindPreviews.Values) preview.View?.Clear();
+        _bindPreviews.Clear();
         SettleTwinHit(true);
         _twin.Clear();
         _twinBind = null;

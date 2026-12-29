@@ -1,7 +1,40 @@
 using System;
 using System.Collections.Generic;
+using SSMP.Networking.Packet.Data;
 
 namespace SSMP.Game.Client.Save;
+
+internal readonly record struct BindCue(ushort Owner, ulong Serial, ComboAction Action) {
+    internal const string Name = "Bind Silk";
+
+    internal bool Follows(BindCue prior) => Serial > prior.Serial || Serial == prior.Serial &&
+        (Action == ComboAction.Cancel && prior.Action != ComboAction.Cancel ||
+         Action == ComboAction.Heal && prior.Action == ComboAction.Bind);
+
+    internal float Remaining(float age) => Action switch {
+        ComboAction.Bind => 1f,
+        ComboAction.Heal => System.Math.Clamp(1f - age / SilkCombo.BindTail, 0f, 1f),
+        _ => 0f
+    };
+
+    internal CoopSaveUpdate Packet(ulong key, string scene, int visit, uint run, ulong revision, float at) => new() {
+        Kind = CoopSaveUpdateKind.SilkCombo, Key = key, Scene = scene, Part = ComboWire.Result,
+        PartCount = ushort.MaxValue, StateName = Name, Sequence = revision, PlayTime = at,
+        Amounts = [visit, unchecked((int) run), Owner, unchecked((int) Serial), unchecked((int) (Serial >> 32)), (int) Action]
+    };
+
+    internal static bool Read(CoopSaveUpdate data, ulong key, string scene, int visit, out BindCue cue) {
+        cue = default;
+        if (data.Part != ComboWire.Result || data.StateName != Name || data.PartCount != ushort.MaxValue ||
+            data.TargetId == ComboWire.Self || data.TargetId == data.PlayerId || data.PlayerId == ComboWire.Self ||
+            data.Amounts is not [_, _, var owner, var low, var high, var action] || owner is < 0 or > ushort.MaxValue ||
+            owner == data.PlayerId || (low | high) == 0 || !ComboWire.Valid(data, key, scene, visit) ||
+            action is not ((int) ComboAction.Bind or (int) ComboAction.Heal or (int) ComboAction.Cancel)) return false;
+        var local = owner == data.TargetId ? ComboWire.Self : owner == ComboWire.Self ? data.PlayerId : (ushort) owner;
+        cue = new(local, unchecked((uint) low | ((ulong) high << 32)), (ComboAction) action);
+        return true;
+    }
+}
 
 internal readonly record struct CocoonClaim(Guid Token, ulong Serial, int Side, float At) {
     internal bool? Result(ComboShow show) {
@@ -56,7 +89,11 @@ internal sealed class TwinCocoon {
             return;
         }
         for (var i = 0; i < _finished.Count; i++) {
-            if (_finished[i].Number == number) _finished[i] = _finished[i] with { Paired = true };
+            var receipt = _finished[i];
+            if (receipt.Number != number || receipt.Paired) continue;
+            if (protectedHere && !Binding && i == _finished.Count - 1 && ShieldSerial == 0) ShieldSerial = number;
+            _finished[i] = receipt with { Paired = true };
+            return;
         }
     }
 
