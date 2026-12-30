@@ -20,8 +20,8 @@ internal sealed class BugReportMenu {
 
     private readonly GameObject _root;
     private readonly RectTransform _panel;
-    private readonly Text _title, _notice, _preview, _status, _pageLabel, _logTimes;
-    private readonly InputField _summary;
+    private readonly Text _title, _notice, _emailNotice, _preview, _status, _pageLabel, _logTimes;
+    private readonly InputField _summary, _email;
     private readonly NativeMenuAction _previous, _includeButton, _next, _logsButton, _open, _copy, _export, _back, _manual;
     private CanvasGroup? _source;
     private GameObject? _returnTo;
@@ -54,44 +54,48 @@ internal sealed class BugReportMenu {
         _panel = (RectTransform) new GameObject("Report panel", typeof(RectTransform)).transform;
         _panel.SetParent(root, false);
         _panel.anchorMin = _panel.anchorMax = Centre;
-        _panel.sizeDelta = new Vector2(1180, 820);
+        _panel.sizeDelta = new Vector2(1180, 900);
         _panel.gameObject.AddComponent<Image>().color = new Color(.06f, .06f, .06f);
 
-        _title = Label("Title", 350, 60, 40);
-        _notice = Label("Notice", 289, 62, 20);
+        _title = Label("Title", 390, 60, 40);
+        _notice = Label("Notice", 329, 62, 20);
         _notice.color = CenteredMenuStyle.Muted;
-        _summary = CreateSummary();
-        _preview = Label("Diagnostics", 48, 138, 21);
+        _summary = CreateInput(265, 54, 24, BugReport.MaxDescriptionLength);
+        _email = CreateInput(205, 48, 22, BugReportUpload.MaxEmailLength + 1);
+        _emailNotice = Label("Email notice", 162, 32, 19);
+        _emailNotice.color = CenteredMenuStyle.Muted;
+        _preview = Label("Diagnostics", 8, 138, 21);
         _preview.supportRichText = false;
-        _pageLabel = Label("Page", -38, 32, 19);
+        _pageLabel = Label("Page", -78, 32, 19);
         _pageLabel.color = CenteredMenuStyle.Muted;
-        _logTimes = Label("Sessions", -139, 36, 19);
+        _logTimes = Label("Sessions", -179, 36, 19);
         _logTimes.color = CenteredMenuStyle.Muted;
-        _status = Label("Status", -336, 76, 19);
+        _status = Label("Status", -376, 86, 19);
         _status.supportRichText = false;
         _status.color = CenteredMenuStyle.Muted;
-        foreach (var y in new[] { 127, -61 }) {
+        foreach (var y in new[] { 87, -101 }) {
             foreach (var x in new[] { -246, 246 }) {
                 CenteredMenuStyle.AddImage(_panel, "Thread", new Vector2(x, y), new Vector2(470, 1), CenteredMenuStyle.Trim);
             }
             CenteredMenuStyle.AddDiamond(_panel, "Knot", new Vector2(0, y), 9, CenteredMenuStyle.Ivory);
         }
 
-        _previous = AddButton("Previous", -360, 162, 220, 23, () => SetPage(_page - 1));
-        _includeButton = AddButton("Include", 0, 162, 410, 25, ToggleDiagnostics);
-        _next = AddButton("Next", 360, 162, 220, 23, () => SetPage(_page + 1));
-        _logsButton = AddButton("Logs", 0, -96, 600, 25, ToggleLogs);
-        _open = AddButton("Submit", 0, -196, 460, 34, () => StartReport(true));
-        _copy = AddButton("Copy", -387, -263, 234, 22, CopyDiagnostics);
-        _export = AddButton("Export", -128, -263, 218, 22, () => StartReport(false));
-        _manual = AddButton("Draft", 142, -263, 224, 22, OpenDraft);
-        _back = AddButton("Back", 389, -263, 170, 22, () => _closing = true);
+        _previous = AddButton("Previous", -360, 122, 220, 23, () => SetPage(_page - 1));
+        _includeButton = AddButton("Include", 0, 122, 410, 25, ToggleDiagnostics);
+        _next = AddButton("Next", 360, 122, 220, 23, () => SetPage(_page + 1));
+        _logsButton = AddButton("Logs", 0, -136, 600, 25, ToggleLogs);
+        _open = AddButton("Submit", 0, -236, 460, 34, () => StartReport(true));
+        _copy = AddButton("Copy", -387, -303, 234, 22, CopyDiagnostics);
+        _export = AddButton("Export", -128, -303, 218, 22, () => StartReport(false));
+        _manual = AddButton("Draft", 142, -303, 224, 22, OpenDraft);
+        _back = AddButton("Back", 389, -303, 170, 22, () => _closing = true);
 
-        Navigate(_summary, down: _includeButton);
-        Navigate(_previous.Selectable, right: _includeButton, up: _summary, down: _logsButton);
-        Navigate(_next.Selectable, left: _includeButton, up: _summary, down: _logsButton);
-        Navigate(_logsButton.Selectable, up: _includeButton.Selectable, down: _open);
-        Navigate(_open.Selectable, up: _logsButton.Selectable, down: _export);
+        Navigate(_summary, down: _email);
+        Navigate(_email, up: _summary, down: _includeButton.Selectable);
+        Navigate(_previous.Selectable, right: _includeButton, up: _email, down: _logsButton.Selectable);
+        Navigate(_next.Selectable, left: _includeButton, up: _email, down: _logsButton.Selectable);
+        Navigate(_logsButton.Selectable, up: _includeButton.Selectable, down: _open.Selectable);
+        Navigate(_open.Selectable, up: _logsButton.Selectable, down: _export.Selectable);
         Navigate(_copy.Selectable, right: _export, up: _open.Selectable);
         Navigate(_export.Selectable, left: _copy, right: _manual, up: _open.Selectable);
         Navigate(_manual.Selectable, left: _export, right: _back, up: _open.Selectable);
@@ -124,6 +128,11 @@ internal sealed class BugReportMenu {
         ((Text) _summary.placeholder).text = Lang.Pick(
             $"Describe what happened (up to {BugReport.MaxDescriptionLength} characters)",
             $"请描述遇到的问题和发生时间（最多 {BugReport.MaxDescriptionLength} 字）");
+        _email.SetTextWithoutNotify("");
+        ((Text) _email.placeholder).text = Lang.Pick("Contact email (optional)", "联系邮箱（选填）");
+        _emailNotice.text = Lang.Pick(
+            "Email stays private. Confirm to get replies and updates for 30 days after submission.",
+            "邮箱不公开。通过邮件确认后，可收到提交后 30 天内的回复和处理进展。");
         _status.text = "";
         _previous.SetText(Lang.Pick("Previous", "上一页"));
         _next.SetText(Lang.Pick("Next", "下一页"));
@@ -150,14 +159,14 @@ internal sealed class BugReportMenu {
 
     private void FitPanel() {
         var area = ((RectTransform) _root.transform).rect;
-        _panel.localScale = Vector3.one * Mathf.Min(1f, Mathf.Min(area.width / 1240f, area.height / 880f));
+        _panel.localScale = Vector3.one * Mathf.Min(1f, Mathf.Min(area.width / 1240f, area.height / 960f));
     }
 
     internal void Tick() {
         if (Time.frameCount == _openedFrame) return;
         FitPanel();
         var actions = InputHandler.Instance.inputActions;
-        if (_summary.isFocused || _endedEditFrame == Time.frameCount) {
+        if (_summary.isFocused || _email.isFocused || _endedEditFrame == Time.frameCount) {
             if (actions.MenuCancel.WasPressed && actions.MenuCancel.LastInputType == InControl.BindingSourceType.DeviceBindingSource) {
                 PadNavigation.StopTyping();
             }
@@ -184,19 +193,20 @@ internal sealed class BugReportMenu {
         _report = null;
         _operation?.Cancel();
         _operation = null;
-        _summary.readOnly = false;
+        _summary.readOnly = _email.readOnly = false;
         _lines = _logs = [];
         _session = null;
         _summary.SetTextWithoutNotify("");
+        _email.SetTextWithoutNotify("");
     }
 
-    private InputField CreateSummary() {
-        var input = new InputComponent(new ComponentGroup(), Vector2.zero, new Vector2(ContentWidth, 54), "", "",
-            CenteredMenuStyle.InputSprites, Resources.FontManager.ChineseFont, 24, BugReport.MaxDescriptionLength);
+    private InputField CreateInput(int y, int height, int fontSize, int limit) {
+        var input = new InputComponent(new ComponentGroup(), Vector2.zero, new Vector2(ContentWidth, height), "", "",
+            CenteredMenuStyle.InputSprites, Resources.FontManager.ChineseFont, fontSize, limit);
         var rect = (RectTransform) input.GameObject.transform;
         rect.SetParent(_panel, false);
         rect.anchorMin = rect.anchorMax = Centre;
-        rect.anchoredPosition = new Vector2(0, 225);
+        rect.anchoredPosition = new Vector2(0, y);
         var field = input.GameObject.GetComponent<InputField>();
         field.textComponent.supportRichText = false;
         field.onEndEdit.AddListener(_ => _endedEditFrame = Time.frameCount);
@@ -230,10 +240,10 @@ internal sealed class BugReportMenu {
     }
 
     private static void Navigate(Selectable button, NativeMenuAction? left = null, NativeMenuAction? right = null,
-        Selectable? up = null, NativeMenuAction? down = null) {
+        Selectable? up = null, Selectable? down = null) {
         button.navigation = new Navigation {
             mode = Navigation.Mode.Explicit, selectOnLeft = left?.Selectable, selectOnRight = right?.Selectable,
-            selectOnUp = up, selectOnDown = down?.Selectable
+            selectOnUp = up, selectOnDown = down
         };
     }
 
@@ -278,7 +288,7 @@ internal sealed class BugReportMenu {
         var pages = (_lines.Length + LinesPerPage - 1) / LinesPerPage;
         _previous.Root.SetActive(pages > 1);
         _next.Root.SetActive(pages > 1);
-        Navigate(_includeButton.Selectable, pages > 1 ? _previous : null, pages > 1 ? _next : null, _summary, _logsButton);
+        Navigate(_includeButton.Selectable, pages > 1 ? _previous : null, pages > 1 ? _next : null, _email, _logsButton.Selectable);
         _preview.alignment = pages > 0 ? TextAnchor.MiddleLeft : TextAnchor.MiddleCenter;
         if (pages == 0) {
             _preview.text = Lang.Pick("Public diagnostics are off.", "公开诊断已关闭。");
@@ -292,9 +302,17 @@ internal sealed class BugReportMenu {
 
     private void OpenDraft() {
         if (_report == null || _operation != null) return;
+        var email = _email.text.Trim();
+        if (email.Length > 0 && BugReportUpload.ValidEmail(email) &&
+            _summary.text.IndexOf(email, StringComparison.OrdinalIgnoreCase) >= 0) {
+            _status.text = Lang.Pick("Remove your email from the public description before opening GitHub.",
+                "问题描述会公开，请先从描述中移除联系邮箱，再打开 GitHub 草稿。");
+            _summary.Select();
+            return;
+        }
         var draft = _report.CreateDraft(Lang.IsChinese, _include, _summary.text);
-        _status.text = Lang.Pick("Browser drafts include up to 40 characters, limited diagnostics and no log files.",
-            "浏览器草稿最多带入前 40 字和部分诊断，不上传日志。");
+        _status.text = Lang.Pick("Browser drafts include up to 40 characters and limited diagnostics. No logs or email.",
+            "浏览器草稿最多带入前 40 字和部分诊断，不上传日志或联系邮箱。");
         Application.OpenURL(draft.Url);
     }
 
@@ -321,13 +339,19 @@ internal sealed class BugReportMenu {
             _summary.Select();
             return;
         }
+        var email = submit ? _email.text.Trim() : "";
+        if (!BugReportUpload.ValidEmail(email)) {
+            _status.text = Lang.Pick("Check your email address or leave it blank.", "请检查邮箱地址，或留空后提交。");
+            _email.Select();
+            return;
+        }
         var folder = Path.Combine(Application.persistentDataPath, "ssmp", "bug-reports");
         var logs = _includeLogs ? _logs : Array.Empty<string>();
         var diagnostics = _report.Text;
         using var operation = new CancellationTokenSource();
         _operation = operation;
         var token = operation.Token;
-        _summary.readOnly = true;
+        _summary.readOnly = _email.readOnly = true;
         _status.text = Lang.Pick("Preparing report…", "正在整理反馈…");
         (string? Path, int Count) archive = default;
         try {
@@ -350,7 +374,7 @@ internal sealed class BugReportMenu {
             }
             _id ??= Guid.NewGuid().ToString("N");
             _status.text = Lang.Pick("Submitting…   ", "正在提交…   ") + counts;
-            var result = await BugReportUpload.Submit(_id, description, _include ? diagnostics : "", _session, archive, token);
+            var result = await BugReportUpload.Submit(_id, description, _include ? diagnostics : "", _session, archive, email, token);
             token.ThrowIfCancellationRequested();
             if (result.Issue < 0) {
                 Failed(archive.Path, Lang.Pick("Too many reports. Please retry later.", "提交过于频繁，请稍后重试。"));
@@ -373,6 +397,12 @@ internal sealed class BugReportMenu {
                     $"服务已收到，等待 GitHub 建单。回执号 {result.Pending}");
             }
             _status.text += "   ·   " + counts;
+            if (email.Length > 0) {
+                _status.text += result.EmailDeclined
+                    ? Lang.Pick("\nEmail notifications unavailable. Keep the reference above.", "\n未能订阅邮件通知，请保留上方编号。")
+                    : Lang.Pick("\nCheck your inbox after the issue is created and confirm within 48 hours.",
+                        "\n请在建单后查收邮件，并在收到后 48 小时内确认订阅。");
+            }
             if (archive.Count < logs.Length) {
                 _status.text += Lang.Pick("\nSome logs were too large or unreadable.", "\n部分日志过大或无法读取，已跳过。");
             }
@@ -385,7 +415,7 @@ internal sealed class BugReportMenu {
         } finally {
             if (_operation == operation) {
                 _operation = null;
-                _summary.readOnly = false;
+                _summary.readOnly = _email.readOnly = false;
             }
         }
     }

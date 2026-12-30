@@ -18,12 +18,39 @@ sudo -u ssmp-feedback python3 -I -B /opt/ssmp-feedback/server.py related 260
 
 房主在首次广播存档目录时生成随机编号，后续目录更新和同房重连沿用。重新开房会换号。断开后，在本次游戏进程中还能反馈刚离开的房间。只有带日志的反馈才会发送编号。每人单独建单，查询时列出同编号的其他记录。同房可能有多个问题，需要对照描述和时间。旧版房主、尚未收到目录、重启游戏或没有可用日志时，无法自动配对。
 
+## 邮件通知
+
+玩家可以在游戏内提交单次反馈时选填联系邮箱。地址随本次 HTTPS 请求交给反馈服务，保存在东京服务器的私有订阅表中。游戏不记住邮箱，公开 Issue、GitHub 草稿、导出的诊断和 `related` 输出均不带邮箱字段。描述本身会公开，请勿在描述中填写个人信息。
+
+1. GitHub 建单后，服务发送包含问题编号的确认邮件。建单排队时先显示回执号。确认前不向该邮箱发送玩家描述、附件或评论。
+2. 玩家在 48 小时内打开链接并按「确认订阅」。直接访问链接不会更改订阅，避免邮件预览误操作。确认链接只能使用一次，公开的回执号不能用来管理订阅。
+3. 后台检查对应 Issue 的时间线，发送维护者回复全文、关闭及重新打开通知。首次检查包含确认前已有的回复。只转发仓库所有者、组织成员和协作者的评论。同批更新合并为一封邮件，单独的新评论至少等一分钟，便于合并紧接着的关单。
+4. 玩家可以随时通过邮件中的独立链接取消本次订阅。退订即删除该订阅，已交给邮件服务商的邮件无法撤回。确认信发出 48 小时后仍未确认的地址会被清理。全部订阅最迟随提交满 30 天的反馈一起清理。旧反馈没有邮箱，无法补发。
+
+### 启用发信
+
+先更新服务端，再分发带邮箱输入框的客户端。旧服务只接受原有五个字段。部署时将 `server.py` 和 `notifications.py` 一起放在 `/opt/ssmp-feedback/`，由 root 管理，服务账户只读。更新 Nginx 的 `/v1/mail/` 反代，检查配置后重新加载。首次运行会在现有数据库中新建订阅表，保留历史反馈。
+
+在现有 `/etc/ssmp-feedback/credentials` 中保留 GitHub 配置，按发信服务商提供的参数增加以下变量。使用连接时即启用 TLS 的 SMTP 服务。
+
+| 变量 | 用途 |
+| --- | --- |
+| `SSMP_SMTP_HOST` | SMTP 主机名 |
+| `SSMP_SMTP_PORT` | TLS 端口，默认 465 |
+| `SSMP_SMTP_USER` | 发信账号 |
+| `SSMP_SMTP_PASSWORD` | 专用发信授权码 |
+| `SSMP_SMTP_FROM` | 可选，默认为发信账号。账号不是邮箱地址时须指定已获授权的发件地址 |
+
+重启服务后生效。缺少配置时照常建单，不保存新邮箱。配置存在但投递失败时，后台从 1 分钟开始退避重试，最长间隔 1 小时。日志仅记录首个失败的异常类型。单个工作线程每 2 秒最多处理一份订阅，正常检查间隔至少 5 分钟，排队时会延长。成功投递后保存已处理的事件编号，若邮件服务已收信但确认响应丢失，重试可能重复发信。
+
+离线回归使用 `python -B -m unittest discover -s feedback -p "test_server.py"`。上线验收使用维护者自己的测试邮箱，分别检查建单、确认、回复后立即关闭、重新打开、退订和退订后停止发信。不要在公开报告或日志中粘贴邮箱和管理链接。
+
 ## 服务维护
 
 - 源码在 `/opt/ssmp-feedback/server.py`，服务单元在 `/etc/systemd/system/ssmp-feedback.service`。使用 Python 3.12 标准库。服务账户为 `ssmp-feedback`，禁止登录。
-- 专用凭据在 `/etc/ssmp-feedback/credentials`，仅 root 可读写。只配置 `SSMP_GITHUB_TOKEN`，使用仅授权本仓库 Issues 读写的细粒度令牌。到期前更换，随后重启该服务。不要将令牌放入命令参数、客户端或仓库。
+- 专用凭据在 `/etc/ssmp-feedback/credentials`，仅 root 可读写。`SSMP_GITHUB_TOKEN` 使用仅授权本仓库 Issues 读写的细粒度令牌。到期前更换，随后重启该服务。不要将令牌或发信授权码放入命令参数、客户端或仓库。
 - `/var/lib/ssmp-feedback` 由 systemd 管理，目录权限 0700。SQLite 记录与 ZIP 保存 30 天，每 10 分钟清理。GitHub 建单成功后删除本地待发正文，公开 Issue 仍会保留。没有下载日志的 HTTP 路由。
-- Nginx 站点为 `/etc/nginx/sites-available/ssmp-feedback`，通过 `sites-enabled` 加载。Certbot 使用 `/var/www/ssmp-feedback` 完成 HTTP 验证，由 `snap.certbot.renew.timer` 续期。域名使用 sslip.io 的 IP 映射，地址变更时须同步修改站点、证书和客户端。
+- Nginx 站点为 `/etc/nginx/sites-available/ssmp-feedback`，通过 `sites-enabled` 加载。Certbot 使用 `/var/www/ssmp-feedback` 完成 HTTP 验证，由 `snap.certbot.renew.timer` 续期。域名使用 sslip.io 的 IP 映射，地址变更时须同步修改站点、证书、客户端和邮件内的链接。
 - 同一 IP 每小时最多 6 份新反馈，全站每小时 30 份、每天 120 份。ZIP 总量上限 2 GB，磁盘不足 1 GiB 暂停接收。遇到滥用可先执行 `sudo systemctl stop ssmp-feedback`，保留本地导出和旧的 GitHub 草稿入口。
 
 ```sh
@@ -39,3 +66,5 @@ sudo journalctl -u ssmp-feedback --since today --no-pager
 请求类型为 `application/octet-stream`，正文依次为 4 字节大端 JSON 长度、UTF-8 JSON 和可选 ZIP。JSON 最多 16 KiB，包含随机请求号 `id`、描述 `description`、公开诊断 `diagnostics`、私有房间编号 `session` 与日志数 `logs`。最多 3 份日志，ZIP 最多 24,000,000 字节，解压总量最多 256 MiB。服务端校验文件名、内容及大小，禁止上传其他类型的附件。
 
 已建单返回 HTTP 200 和 `issue`。GitHub 暂不可用时返回 HTTP 202 和 `receipt`，服务端先按回执查重，再重试建单。重复提交相同请求号会返回已有结果。修改描述或选项会生成新请求号。HTTP 400 表示格式不合法，429 表示限流或容量不足。客户端未收到确认时保留本地 ZIP。
+
+邮箱留空时省略 `email`，填写时额外发送该字段，支持最长 254 字符的常用 ASCII 邮箱地址。每个地址每小时最多接受 3 份订阅。未启用发信或订阅达到上限时，响应附带 `"email": false`，反馈本身仍然有效。重复提交相同请求号不会更换邮箱或恢复已取消的订阅。

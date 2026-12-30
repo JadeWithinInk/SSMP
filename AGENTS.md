@@ -111,6 +111,7 @@
 - 用 `--encounter-dps` 核对联机无记录、有记录和离线时的战报入口。1.1.33404 的暂停菜单实测 `defaultHighlight` 为空，从 `Controls` 下的 `ContinueButton` 和 `OptionsButton` 定位。首战前和关闭 DPS 后打开「暂停 → 最近战报」，核对空页、多人翻页和返回焦点。8 秒速报结束不应清空完整战报。
 - 用 `--bug-report` 分别核对公开的 Issue 内容与私下上传的日志。关闭诊断后标题也不能带出场景名，关闭日志后不能发送房间随机编号。实测从联机首页和暂停设置进入，检查中文输入、手柄翻页、返回焦点及提交失败后保留 ZIP 和重试。同一房间的两人分别提交时，应各有一条 Issue，只有维护者能用随日志上传的编号配对。
 - 反馈附件按原始字节核对超长行、换行和末行。重启后从联机首页反馈，区分本次菜单和此前启动的场景。用 `python -B -m unittest discover -s feedback -p "test_server.py"` 核对附件计数和同局关联，排查时用 `related` 查私有附件。
+- 反馈邮箱用 `--bug-report` 核对留空时的五字段请求和订阅未启用时的回执。服务端测试另查建单后发信、确认前的回复、合并关单和退订。回执号出现在公开 Issue 源文中，确认和退订分别使用私有链接。部署顺序见[邮件通知](feedback/README.md#邮件通知)。
 - 用 `--boss-party` 核对 `heart_death_outro` 发出文字后的返回。壳王卡汗结局的 `End Dialogue` 与开战前的同名对白要按子状态机实例区分。双端错开读完对白的时间，另试一人已离开意境，核对原生 `Return`、画面恢复和随后快读。
 - 用 `--creature-lifecycle` 核对 `Greymoor_20c` 剪刀怪抓取。队友倒地后不再是追踪目标，随后仍可能收到其主导的 `Start Hero` 或 `Pre Grab Check`。实测交换场景主机，核对旁观者、真实本机抓取、`Snap Cancel`、破茧和战后控制。
 - `Clam Goomba`、`Dustroach`、`Dustroach Pollywog`、`Swamp Shaman` 和 `Gloomfly` 的 `Grab Start` 都调用 `grab_hero_damage_start`。用 `--creature-lifecycle` 分开核对队友主导的抓取和场景主机发来的步骤。双端实测 `Bay_Island_Clam` 时让被抓者倒地，再让旁观者真正被抓，检查取消、吐出和恢复操作。

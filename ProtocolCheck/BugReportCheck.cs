@@ -80,7 +80,7 @@ internal static class BugReportCheck {
         CheckUpload(report);
         CheckRescueSummary();
         CheckGameplaySummary();
-        Console.WriteLine("Bug report: diagnostics, drafts, privacy, archive selection, opt-out, upload framing and receipts passed.");
+        Console.WriteLine("Bug report: diagnostics, drafts, privacy, archive selection, opt-out, email, upload framing and receipts passed.");
     }
 
     private static void CheckRescueSummary() {
@@ -216,21 +216,36 @@ internal static class BugReportCheck {
         var id = Guid.NewGuid().ToString("N");
         foreach (var diagnostics in new[] { false, true }) {
             foreach (var attach in new[] { false, true }) {
-                using var content = BugReportUpload.Content(id, "描述", diagnostics ? report.Text : "", session,
-                    attach ? archive : (null, 0));
-                var bytes = content.ReadAsByteArrayAsync().GetAwaiter().GetResult();
-                var length = BinaryPrimitives.ReadInt32BigEndian(bytes);
-                var info = JObject.Parse(Encoding.UTF8.GetString(bytes, 4, length));
-                Require((string?) info["id"] == id && (string?) info["description"] == "描述" &&
-                    (string?) info["diagnostics"] == (diagnostics ? report.Text : "") &&
-                    (string?) info["session"] == (attach ? session : "") && (int?) info["logs"] == (attach ? 3 : 0) &&
-                    bytes.AsSpan(length + 4).SequenceEqual(attach ? File.ReadAllBytes(archive.Path!) : Array.Empty<byte>()),
-                    "Report choices or wire format changed.");
+                foreach (var email in new[] { "", "Player+test@sub.example.org" }) {
+                    using var content = BugReportUpload.Content(id, "描述", diagnostics ? report.Text : "", session,
+                        attach ? archive : (null, 0), email);
+                    var bytes = content.ReadAsByteArrayAsync().GetAwaiter().GetResult();
+                    var length = BinaryPrimitives.ReadInt32BigEndian(bytes);
+                    var info = JObject.Parse(Encoding.UTF8.GetString(bytes, 4, length));
+                    Require((string?) info["id"] == id && (string?) info["description"] == "描述" &&
+                        (string?) info["diagnostics"] == (diagnostics ? report.Text : "") &&
+                        (string?) info["session"] == (attach ? session : "") && (int?) info["logs"] == (attach ? 3 : 0) &&
+                        bytes.AsSpan(length + 4).SequenceEqual(attach ? File.ReadAllBytes(archive.Path!) : Array.Empty<byte>()),
+                        "Report choices or wire format changed.");
+                    Require(email.Length == 0 ? info.Count == 5 && info["email"] == null :
+                        info.Count == 6 && (string?) info["email"] == email, "Email must be optional private metadata.");
+                }
             }
         }
-        Require(BugReportUpload.Receipt(201, "{\"issue\":260}") == (260, "") &&
-            BugReportUpload.Receipt(202, "{\"issue\":0,\"receipt\":\"abcdef1234567890\"}") == (0, "abcdef1234567890"),
-            "Created and queued responses must be distinct.");
+        var domainLabel = new string('b', 63);
+        var longest = $"{new string('a', 64)}@{domainLabel}.{domainLabel}.{new string('c', 57)}.org";
+        Require(longest.Length == 254 && BugReportUpload.ValidEmail(longest) && BugReportUpload.ValidEmail("a@b.xn--p1ai"),
+            "A valid contact address should fit at the length limit or use an ASCII international domain.");
+        foreach (var bad in new[] { "a@b", "a @example.org", "a@@example.org", "a@-example.org", "a@example..org",
+                     "a..b@example.org", "a@example.org\r\nBcc:b@example.org", new string('a', 65) + "@example.org",
+                     "a@example.org\n", "a@foo-.org", "a@示例.org", longest + "s" }) {
+            Require(!BugReportUpload.ValidEmail(bad), "Invalid recipient address accepted.");
+        }
+        Require(BugReportUpload.Receipt(201, "{\"issue\":260}") == (260, "", false) &&
+            BugReportUpload.Receipt(202, "{\"issue\":0,\"receipt\":\"abcdef1234567890\"}") == (0, "abcdef1234567890", false) &&
+            BugReportUpload.Receipt(200, "{\"issue\":260,\"email\":false}") == (260, "", true) &&
+            BugReportUpload.Receipt(202, "{\"issue\":0,\"receipt\":\"abcdef1234567890\",\"email\":false}") ==
+                (0, "abcdef1234567890", true), "Email availability must not change the issue or pending reference.");
         foreach (var status in new[] { 200, 202, 403 }) {
             try {
                 BugReportUpload.Receipt(status, "{\"issue\":0,\"receipt\":\"bad\"}");
