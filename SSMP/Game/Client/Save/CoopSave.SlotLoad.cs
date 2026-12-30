@@ -217,6 +217,7 @@ internal partial class CoopSave {
     }
 
     private static void RestoreAnchorFields(PlayerData data, QuickMember member) {
+        SlotContinuation.ClearMapState(member.Transient);
         foreach (var field in QuickTransientFields) {
             if (member.Transient == null || !member.Transient.TryGetValue(field.Name, out var token)) {
                 Logger.Warn($"Missing transient field '{field.Name}' in slot {member.Slot}.");

@@ -955,6 +955,31 @@ internal partial class UiManager {
         GM.StartCoroutine(PrepareMenuReturn(GM, save));
     }
 
+    private static void CloseMapBeforeMenuReturn(GameManager game) {
+        var hero = game.hero_ctrl;
+        if (game.IsInSceneTransition || game.RespawningHero || game.playerData == null || hero == null ||
+            hero.cState is not { dead: false, hazardDeath: false, hazardRespawning: false, transitioning: false }) return;
+
+        if (game.playerData.isInventoryOpen) {
+            var inventory = game.inventoryFSM;
+            if (inventory == null || !inventory.isActiveAndEnabled || !inventory.Active) return;
+            var panes = inventory.FsmVariables;
+            var mapPane = panes.FindFsmGameObject("Map Pane")?.Value;
+            if (mapPane != null && mapPane == panes.FindFsmGameObject("Current Pane")?.Value) {
+                inventory.SendEvent("INVENTORY CANCEL");
+            }
+            return;
+        }
+
+        if (game.playerData.atBench) return;
+        var map = hero.gameObject.LocateMyFSM("Map Control");
+        if (map == null || !map.isActiveAndEnabled || !map.Active ||
+            map.FsmVariables.FindFsmBool("Quick Map Open") is not { Value: true } ||
+            map.Fsm.GetState("Fall Cancel") == null) return;
+        if (map.FsmVariables.FindFsmBool("Queued Quick Map") is { } queued) queued.Value = false;
+        map.SetState("Fall Cancel");
+    }
+
     /// <summary>
     /// Returns to the main menu once a scene that is still loading has loaded, because the game doesn't wait for it and
     /// would load both at once, like when the connection is lost while the hero goes through a door.
@@ -980,6 +1005,11 @@ internal partial class UiManager {
         }
 
         if (_coopSave?.SteelPending == true) yield break;
+        try {
+            CloseMapBeforeMenuReturn(GM);
+        } catch (Exception e) {
+            Logger.Warn($"Could not close the map before returning to the main menu: {e}");
+        }
         Logger.Info("Going back to the main menu with the world and the menus stopped, as from the game's pause menu");
         var timeScale = TimeManager.TimeScale;
         GM.SetTimeScale(0f);

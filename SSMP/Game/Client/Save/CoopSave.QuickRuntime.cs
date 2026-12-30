@@ -181,6 +181,7 @@ internal partial class CoopSave {
                 var value = field.GetValue(gm.playerData);
                 transient[field.Name] = value == null ? JValue.CreateNull() : JToken.FromObject(value);
             }
+            SlotContinuation.ClearMapState(transient);
             captured = new QuickMember {
                 Version = 1, Player = LocalKey, Slot = _sessionSlot, Scene = scene,
                 EntryGate = CheckpointGate(scene, gm.GetEntryGateName()),

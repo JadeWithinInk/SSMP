@@ -129,6 +129,7 @@
 - 联机时序、协议、存档和结算逻辑的改动可以补 ProtocolCheck 用例。文案、界面布局、资源替换和数值微调不补。
 - `ProtocolCheck` 不带参数或选项拼错时，会运行耗时很长的状态空间搜索。选项名以 `ProtocolCheck/Program.cs` 为准。
 - `ProtocolCheck` 用例失败时直接抛异常，由 `Main` 开头的兜底处理打印堆栈并以退出码 1 结束。不要移除，否则进程按崩溃退出（`0xe0434352`），Windows 可能弹出“应用程序错误”窗口。
+- 用 `--slot-continuation` 核对旧快照中的 `isInventoryOpen` 和 `disablePause`。快捷地图由英雄的 `Map Control` 收起，背包地图由 `Inventory Control` 处理 `INVENTORY CANCEL`。双端分别让客机按住快捷地图、打开背包地图和停在其他背包页时由房主关房，在同一进程重进并快读，检查移动、攻击、暂停、再次看图和保存位置。
 - 地图头像要分别核对快捷地图、背包世界总览和放大地图。用兼容性脚本检查 `TryOpenQuickMap` 实际调用的罗盘方法，部分游戏会直接调用 `PositionCompassAndCorpseNoUpdate`。总览由 `InventoryWideMap.UpdatePositions` 单独定位，实测时让两人先站在同一处，再分区移动。
 - 排查牵引中途断丝时，比较普通帧收到队友消息和物理帧读取消息的时间。用 `--tether-session` 覆盖同房远距选人、持续拉动及物理时钟落后 6.359 和 0.309 毫秒的情况。仅已确认的锚点可容忍一个未缩放物理步，最多 40 毫秒。用 `--tether-path` 核对直线拖拽和撞墙停滞，用 `--tether-motion` 检查收线和落地时序。双端实测隔平台发针、撞刺受伤和换房断丝。自动侧挂应沿用牵引的配对编号。风暴共御和救援爬行仍使用牵引文件里的碰撞检查。
 - 交叉丝线的连线、缠翅和守护分别由 `--cross-silk`、`--silk-snare`、`--shared-guard` 覆盖。缠翅每波的时间窗和数量上限只控制捕获，不能跳过后续触线伤害或结束连线。

@@ -18,7 +18,11 @@ internal static class SlotContinuationCheck {
         var guest = Game(50);
         byte[] Capture(string key, int slot, float x, string gate, JObject game) => QuickSaveTransfer.Pack(new JObject {
             ["Version"] = 1, ["Player"] = key, ["Slot"] = slot, ["Scene"] = scene, ["X"] = x,
-            ["Y"] = 5, ["EntryGate"] = gate, ["Game"] = game, ["Marker"] = new JObject()
+            ["Y"] = 5, ["EntryGate"] = gate, ["Game"] = game, ["Marker"] = new JObject(),
+            ["Transient"] = new JObject {
+                ["isInventoryOpen"] = key == "guest", ["disablePause"] = key == "host",
+                ["silkParts"] = 2, ["disableInventory"] = true
+            }
         }.ToString());
         var record = new QuickSaveRecord(scene, DateTime.UtcNow, new() {
             ["host"] = Capture("host", 1, 2, "left1", host), ["guest"] = Capture("guest", 3, 6, "right1", guest)
@@ -31,7 +35,14 @@ internal static class SlotContinuationCheck {
             throw new Exception("Reopening the original team lost their saved positions.");
         }
         foreach (var (key, slot, gate) in new[] { ("host", 1, "left1"), ("guest", 3, "right1") }) {
-            var saved = (string?) UnifiedSlotDocument.Member(anchor, key)["EntryGate"];
+            var member = UnifiedSlotDocument.Member(anchor, key);
+            var transient = (JObject) member["Transient"]!;
+            SlotContinuation.ClearMapState(transient);
+            if ((bool?) transient["isInventoryOpen"] != false || (bool?) transient["disablePause"] != false ||
+                (int?) transient["silkParts"] != 2 || (bool?) transient["disableInventory"] != true) {
+                throw new Exception($"Rejoining as {key} restored a map lock or changed unrelated player state: {transient}");
+            }
+            var saved = (string?) member["EntryGate"];
             var entry = new SlotContinuation.AnchorEntry(slot, key, scene, 41, saved);
             if (!entry.ContainsDoor(scene, []) || !entry.ContainsDoor(scene + "_sub", ["_sub"]) ||
                 entry.ContainsDoor("OtherRoom", ["_sub"]) || entry.ContainsDoor(scene + "_other", ["_sub"])) {
@@ -48,6 +59,14 @@ internal static class SlotContinuationCheck {
                 throw new Exception("Only the current player's actual anchor arrival can recover a real checkpoint door.");
             }
         }
+        var closed = new JObject { ["isInventoryOpen"] = false, ["disablePause"] = false };
+        var unchanged = closed.DeepClone();
+        SlotContinuation.ClearMapState(closed);
+        if (!JToken.DeepEquals(closed, unchanged)) throw new Exception("A closed map changed on rejoin.");
+        var incomplete = new JObject { ["silkParts"] = 2 };
+        SlotContinuation.ClearMapState(incomplete);
+        if (incomplete.Count != 1) throw new Exception("Missing transient fields were silently supplied.");
+
         var captured = (JObject) UnifiedSlotDocument.Member(anchor, "guest")["Game"]!;
         var latest = Game(80);
         JObject? Pick(int slot, string key, bool coOp, JObject? native, JObject? stamped = null) =>
