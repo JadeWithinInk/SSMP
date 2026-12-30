@@ -8,12 +8,17 @@ import shutil
 import sqlite3
 import struct
 import sys
+import threading
 import time
 import zipfile
 import zlib
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
+
+if sys.flags.isolated:
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+import notifications
 
 
 MAX_META = 16384
@@ -23,6 +28,7 @@ MAX_HOURLY = 30
 RETENTION = 30 * 86400
 ISSUES = "/repos/JadeWithinInk/SSMP/issues"
 STATE = Path(os.environ.get("STATE_DIRECTORY", "/var/lib/ssmp-feedback"))
+MAIL_PATH = re.compile(r"/v1/mail/(confirm|unsubscribe)/([0-9a-f]{64})")
 
 
 class Busy(Exception):
@@ -57,6 +63,18 @@ def validate_zip(data, count):
         raise ValueError from error
 
 
+def valid_email(value):
+    if not isinstance(value, str) or not value.isascii() or len(value) > 254:
+        return False
+    local, _, domain = value.partition("@")
+    labels = domain.split(".")
+    return (len(local) <= 64 and all(re.fullmatch(r"[a-zA-Z0-9!#$%&'*+/=?^_`{|}~-]+", part)
+                                     for part in local.split("."))
+            and len(labels) >= 2
+            and all(re.fullmatch(r"[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?", part) for part in labels)
+            and (labels[-1].lower().startswith("xn--") or len(labels[-1]) >= 2 and labels[-1].isalpha()))
+
+
 def unpack(raw):
     size = int.from_bytes(raw[:4], "big")
     if not 0 < size <= MAX_META or len(raw) < size + 4:
@@ -65,7 +83,8 @@ def unpack(raw):
         meta = json.loads(raw[4:4 + size].decode("utf-8"))
     except RecursionError as error:
         raise ValueError from error
-    if (type(meta) is not dict or set(meta) != {"id", "description", "diagnostics", "session", "logs"}
+    if (type(meta) is not dict or set(meta) - {"email"} != {"id", "description", "diagnostics", "session", "logs"}
+            or "email" in meta and not valid_email(meta["email"])
             or type(meta["logs"]) is not int or not 0 <= meta["logs"] <= 3):
         raise ValueError
     for key in ("id", "description", "diagnostics", "session"):
@@ -81,6 +100,8 @@ def unpack(raw):
 
 def issue_payload(meta, receipt):
     def plain(text):
+        if "email" in meta:
+            text = re.sub(re.escape(meta["email"]), "[邮箱已隐藏]", text, flags=re.IGNORECASE)
         text = re.sub(r"[\x00-\x09\x0b-\x1f\u202a-\u202e\u2066-\u2069]", " ", text)
         text = re.sub(r"(?i)[a-f0-9]{32,}|(?:github_pat_|gh[pousr]_)\w+", "[redacted]", text)
         return text.translate(str.maketrans("@#<>\x60~!", "＠＃＜＞｀～！")).strip()
@@ -128,23 +149,38 @@ class GitHub:
 
 
 class Reports:
-    def __init__(self, root, github):
+    def __init__(self, root, github, mail_enabled=False):
         self.root = root
         self.github = github
+        self.mail_enabled = mail_enabled
         self.db = sqlite3.connect(root / "feedback.sqlite3")
         self.db.row_factory = sqlite3.Row
         self.db.execute("PRAGMA secure_delete=ON")
+        self.db.execute("PRAGMA foreign_keys=ON")
         self.db.execute("""CREATE TABLE IF NOT EXISTS reports (
             id TEXT PRIMARY KEY, receipt TEXT UNIQUE, created INTEGER, session TEXT, bytes INTEGER,
             payload TEXT, issue INTEGER DEFAULT 0, retry INTEGER DEFAULT 0, attempts INTEGER DEFAULT 0)""")
+        self.db.execute("""CREATE TABLE IF NOT EXISTS subscriptions (
+            receipt TEXT PRIMARY KEY REFERENCES reports(receipt) ON DELETE CASCADE,
+            email TEXT NOT NULL COLLATE NOCASE, token TEXT UNIQUE, unsubscribe TEXT UNIQUE NOT NULL,
+            confirmed INTEGER DEFAULT 0, invited INTEGER DEFAULT 0, cursor TEXT NOT NULL DEFAULT '[]',
+            due INTEGER DEFAULT 0, failures INTEGER DEFAULT 0)""")
         self.cleanup = 0
         self.accepted = {}
 
+    def result(self, receipt, issue, email):
+        result = {"issue": issue} if issue else {"issue": 0, "receipt": receipt}
+        if email and not self.db.execute("SELECT 1 FROM subscriptions WHERE receipt=? AND email=?",
+                                         (receipt, email)).fetchone():
+            result["email"] = False
+        return result
+
     def submit(self, raw, address=None):
         meta, data = unpack(raw)
+        email = meta.get("email")
         old = self.db.execute("SELECT * FROM reports WHERE id=?", (meta["id"],)).fetchone()
         if old:
-            return {"issue": old["issue"]} if old["issue"] else {"issue": 0, "receipt": old["receipt"]}
+            return self.result(old["receipt"], old["issue"], email)
         now = int(time.time())
         recent = [t for t in self.accepted.get(address, ()) if t > now - 3600]
         hourly, daily, used = self.db.execute(
@@ -163,9 +199,26 @@ class Reports:
         with self.db:
             self.db.execute("INSERT INTO reports(id, receipt, created, session, bytes, payload) VALUES (?, ?, ?, ?, ?, ?)",
                             (meta["id"], receipt, now, meta["session"], len(data), json.dumps(issue_payload(meta, receipt))))
+            if email and self.mail_enabled:
+                count = self.db.execute("""SELECT count(*) FROM subscriptions JOIN reports USING(receipt)
+                    WHERE email=? AND created>?""", (email, now - 3600)).fetchone()[0]
+                if count < 3:
+                    self.db.execute("INSERT INTO subscriptions(receipt,email,token,unsubscribe) VALUES (?,?,?,?)",
+                                    (receipt, email, secrets.token_hex(32), secrets.token_hex(32)))
         self.accepted[address] = recent + [now]
         issue = self.publish(receipt)
-        return {"issue": issue} if issue else {"issue": 0, "receipt": receipt}
+        return self.result(receipt, issue, email)
+
+    def mail_action(self, action, token):
+        now = int(time.time())
+        with self.db:
+            if action == "unsubscribe":
+                return self.db.execute("DELETE FROM subscriptions WHERE unsubscribe=?", (token,)).rowcount == 1
+            if action == "confirm":
+                return self.db.execute("""UPDATE subscriptions SET confirmed=1, token=NULL, due=0, failures=0
+                    WHERE token=? AND invited>0 AND invited>? AND confirmed=0 AND receipt IN
+                    (SELECT receipt FROM reports WHERE created>?)""", (token, now - 48 * 3600, now - RETENTION)).rowcount == 1
+            return False
 
     def publish(self, receipt):
         row = self.db.execute("SELECT * FROM reports WHERE receipt=?", (receipt,)).fetchone()
@@ -189,6 +242,8 @@ class Reports:
         if now >= self.cleanup:
             with self.db:
                 self.db.execute("DELETE FROM reports WHERE created <= ?", (now - RETENTION,))
+                self.db.execute("DELETE FROM subscriptions WHERE confirmed=0 AND invited>0 AND invited<=?",
+                                (now - 48 * 3600,))
             keep = {row[0] for row in self.db.execute("SELECT receipt FROM reports WHERE bytes>0")}
             for path in self.root.glob("*.zip"):
                 if path.stem not in keep and re.fullmatch("[a-f0-9]{16}", path.stem):
@@ -228,17 +283,48 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         if self.path == "/healthz":
             return self.reply(200, {"ok": True})
+        if match := MAIL_PATH.fullmatch(self.path):
+            return self.mail_page(match[1])
         self.reply(404)
 
+    def mail_page(self, action, result=None):
+        label = "确认订阅" if action == "confirm" else "取消订阅"
+        if result is None:
+            body = ("<p>仅管理本次 SSMP 反馈的邮件通知。订阅最长保留至提交后 30 天。</p>"
+                    f'<form method="post"><button name="action" value="{action}">{label}</button></form>')
+        elif result:
+            body = "订阅已确认，后续回复和状态变化将通过邮件通知。" if action == "confirm" else "已取消本次反馈的邮件通知。"
+        else:
+            body = "链接已使用或已失效。"
+        page = ('<!doctype html><html lang="zh-CN"><meta charset="utf-8">'
+                '<meta name="viewport" content="width=device-width, initial-scale=1">'
+                '<title>SSMP 反馈通知</title><h1>SSMP 反馈通知</h1>' + body + '</html>').encode()
+        self.send_response(200 if result is not False else 410)
+        self.send_header("Content-Type", "text/html; charset=utf-8")
+        self.send_header("Content-Length", str(len(page)))
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Referrer-Policy", "no-referrer")
+        self.send_header("Content-Security-Policy", "default-src 'none'; form-action 'self'; frame-ancestors 'none'")
+        self.end_headers()
+        self.wfile.write(page)
+
     def do_POST(self):
-        if self.path != "/v1/reports":
+        mail = MAIL_PATH.fullmatch(self.path)
+        if not mail and self.path != "/v1/reports":
             return self.reply(404)
         try:
             size = int(self.headers.get("Content-Length", "0"))
+            self.connection.settimeout(15)
+            if mail:
+                expected = ("action=" + mail[1]).encode()
+                if (size != len(expected) or "Transfer-Encoding" in self.headers
+                        or self.headers.get_content_type() != "application/x-www-form-urlencoded"
+                        or self.rfile.read(size) != expected):
+                    return self.reply(400)
+                return self.mail_page(mail[1], self.server.reports.mail_action(*mail.groups()))
             if (not 4 < size <= 4 + MAX_META + MAX_ZIP or "Transfer-Encoding" in self.headers
                     or self.headers.get_content_type() != "application/octet-stream"):
                 return self.reply(400)
-            self.connection.settimeout(15)
             raw = self.rfile.read(size)
             if len(raw) != size:
                 return self.reply(400)
@@ -257,15 +343,43 @@ class Service(HTTPServer):
         self.reports.maintain()
 
 
+def mail_configured():
+    port = os.environ.get("SSMP_SMTP_PORT", "465")
+    return (all(os.environ.get("SSMP_SMTP_" + key, "").strip() for key in ("HOST", "USER", "PASSWORD"))
+            and valid_email(os.environ.get("SSMP_SMTP_FROM") or os.environ.get("SSMP_SMTP_USER"))
+            and bool(re.fullmatch("[0-9]{1,5}", port)) and 0 < int(port) <= 65535)
+
+
+def deliver_mail(root, github, stop):
+    db = sqlite3.connect(root / "feedback.sqlite3")
+    db.row_factory = sqlite3.Row
+    try:
+        while not stop.wait(2):
+            try:
+                notifications.work(db, github, notifications.smtp_send, int(time.time()))
+            except Exception as error:
+                db.rollback()
+                print("Mail worker:", type(error).__name__, file=sys.stderr)
+                stop.wait(60)
+    finally:
+        db.close()
+
+
 def serve(reports, port=18736):
     with Service(("127.0.0.1", port), Handler) as service:
         service.reports = reports
-        service.serve_forever(1)
+        stop = threading.Event()
+        if reports.mail_enabled:
+            threading.Thread(target=deliver_mail, args=(reports.root, reports.github, stop), daemon=True).start()
+        try:
+            service.serve_forever(1)
+        finally:
+            stop.set()
 
 
 if __name__ == "__main__":
     os.umask(0o077)
-    store = Reports(STATE, GitHub())
+    store = Reports(STATE, GitHub(), mail_configured())
     if len(sys.argv) == 1:
         serve(store)
     elif len(sys.argv) == 3 and sys.argv[1] == "related":
