@@ -186,4 +186,5 @@
 - 核对安装说明时区分两种包。GitHub 完整包自带加载器和更新器，Nexus 工作流按 `.github/scripts/nexus_package.py` 生成插件包，需要另装 Windows x64 版 BepInEx 5。
 - 新增暂停菜单入口时，对照中英文 README 和 `installer/INSTALL.txt` 核对入口、适用存档和结算规则。首领重战按场次统计，同一首领可有多个场地。
 - 发布前在中英文 README 和离线 INSTALL.txt 中核对组合技的触发条件与命中方式。设计文档保留的旧版录像可能与发版效果不同。
+- 穿云破阵的沿线扫击和绕身残丝分别看 `PierceSpin.TakePass` 与 `PierceSpin.Damage`。单敌上限包括两部分，原生丝刃冲刺伤害另算。
 - 游戏编译参考版本在 SSMP/DlcReference.targets 中维护。存档优先写入运行中游戏的版本和修订号，读不到版本时才回退到 GameVersion.BuiltFor。用 --host-sync 和 --version-mismatch 分别核对存档与模组握手。
