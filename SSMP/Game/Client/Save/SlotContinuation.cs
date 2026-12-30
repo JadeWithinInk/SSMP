@@ -7,6 +7,12 @@ using Newtonsoft.Json.Linq;
 namespace SSMP.Game.Client.Save;
 
 internal static class SlotContinuation {
+    internal static void ClearMapState(JObject? transient) {
+        if (transient == null) return;
+        if (transient.ContainsKey("isInventoryOpen")) transient["isInventoryOpen"] = false;
+        if (transient.ContainsKey("disablePause")) transient["disablePause"] = false;
+    }
+
     internal readonly record struct AnchorEntry(int Slot, string Player, string Scene, int Room, string? Gate) {
         internal bool ContainsDoor(string doorScene, IEnumerable<string> suffixes) {
             var scene = Scene;
