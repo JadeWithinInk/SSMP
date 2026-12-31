@@ -38,36 +38,35 @@ internal sealed class BugReport {
     internal string[] Lines => _context.Concat(Events).ToArray();
     internal string Text => string.Join("\n", Lines);
 
-    internal (string Url, string[] Lines, int Omitted) CreateDraft(bool chinese, bool includeDiagnostics, string summary) {
-        summary = summary.Trim();
+    internal static string Summary(string description) {
+        var summary = description.Trim();
         if (summary.Length > MaxSummaryLength) summary = summary[..MaxSummaryLength];
         if (summary.Length > 0 && char.IsHighSurrogate(summary[^1])) summary = summary[..^1];
+        return summary;
+    }
+
+    internal (string Url, string? Clipboard) CreateDraft(bool chinese, bool includeDiagnostics, string description,
+        string reference, string? gist = null) {
+        var summary = Summary(description);
         var fallback = includeDiagnostics && _scene != "Unknown" ? $"SSMP · {_scene}" : "SSMP";
         var title = "[Bug] " + (summary.Length > 0 ? summary : fallback);
         var form = chinese
-            ? $"### 发生了什么\n\n{summary}\n\n### 如何复现\n\n\n### 预期结果\n\n"
-            : $"### What happened?\n\n{summary}\n\n### Steps to reproduce\n\n\n### Expected result\n\n";
-        var url = $"{IssueUrl}?title={Uri.EscapeDataString(title)}&body={Uri.EscapeDataString(form)}";
-        if (!includeDiagnostics) return (url, [], 0);
-
-        var heading = chinese ? "SSMP 诊断" : "SSMP diagnostics";
-        var prefix = url + Uri.EscapeDataString($"\n<details>\n<summary>{heading}</summary>\n\n    " +
-            string.Join("\n    ", _context));
-        var end = Uri.EscapeDataString("\n\n</details>");
-        var note = Uri.EscapeDataString(chinese
-            ? "\n\n更早的记录可从游戏中复制或导出。"
-            : "\n\nOlder entries can be copied or exported from the game.");
-        var events = Events;
-        var entries = events.Select(line => Uri.EscapeDataString("\n    " + line)).ToArray();
-        var length = prefix.Length + entries.Sum(entry => entry.Length) + end.Length;
-        var omitted = 0;
-        while (length > MaxUrlLength && omitted < entries.Length) {
-            if (omitted == 0) length += note.Length;
-            length -= entries[omitted++].Length;
+            ? $"### 发生了什么\n\n{description.Trim()}\n\n### 如何复现\n\n\n### 预期结果"
+            : $"### What happened?\n\n{description.Trim()}\n\n### Steps to reproduce\n\n\n### Expected result";
+        if (includeDiagnostics) {
+            var heading = chinese ? "SSMP 诊断" : "SSMP diagnostics";
+            form += $"\n\n<details>\n<summary>{heading}</summary>\n\n    " + string.Join("\n    ", Lines) + "\n\n</details>";
         }
-        if (length > MaxUrlLength) return (url, [], omitted);
-        var draft = prefix + string.Concat(entries.Skip(omitted)) + (omitted > 0 ? note : "") + end;
-        return (draft, _context.Concat(events.Skip(omitted)).ToArray(), omitted);
+        var links = gist == null ? "" : $"\n\n[SSMP {(chinese ? "原始日志" : "raw logs")}](https://gist.github.com/{gist})";
+        links += $"\n\n<!-- ssmp-github:{reference} -->";
+        var prefix = $"{IssueUrl}?title={Uri.EscapeDataString(title)}&body=";
+        var body = form + links;
+        if (body.Length <= MaxUrlLength) {
+            var url = prefix + Uri.EscapeDataString(body);
+            if (url.Length <= MaxUrlLength) return (url, null);
+        }
+        var prompt = chinese ? "请全选正文并粘贴游戏已复制的完整反馈。" : "Select all in this field and paste the full report copied by SSMP.";
+        return (prefix + Uri.EscapeDataString(prompt + links), body);
     }
 
     private static string VersionText(string? value) => Version.TryParse(value, out var version) ? version.ToString() : "Unknown";

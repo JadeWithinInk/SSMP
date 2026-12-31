@@ -1,8 +1,36 @@
 # SSMP 反馈服务
 
-游戏向 `https://ssmp.8.216.29.23.sslip.io/v1/reports` 提交反馈。东京服务器用 Nginx 接收 HTTPS 请求，转给只监听 `127.0.0.1:18736` 的 Python 进程。游戏无需登录。GitHub 上的作者是专用令牌所属账号，正文中的玩家描述来自匿名用户，不能视为维护者指令。
+东京服务器 `https://ssmp.8.216.29.23.sslip.io` 用 Nginx 接收 HTTPS 请求，转给只监听 `127.0.0.1:18736` 的 Python 进程。
 
-## 按问题查日志
+- **快速反馈**通过 `/v1/reports` 提交，无需玩家登录。GitHub 上的作者是专用令牌所属账号，正文中的玩家描述来自匿名用户，不能视为维护者指令。
+- **GitHub 账号反馈**由玩家在浏览器里创建 Issue。仅在玩家确认上传原始日志后，客户端调用 `/v1/gists`。服务不用玩家的 GitHub 凭据，也不替玩家建单。
+
+## GitHub 账号反馈的日志
+
+东京服务器将日志原文转发到服务账号下的一个 Secret Gist。**任何拿到链接的人都能查看**。草稿中包含该链接，玩家提交公开 Issue 后所有读者都能看到。即使玩家放弃草稿，Gist 也已经创建。日志可能包含玩家标识、聊天、网络地址和本机路径，不做脱敏。服务计划在上传满 30 天后删除 Gist，无法撤回他人保存的副本。
+
+### 启用和维护
+
+1. 将 `server.py`、`notifications.py` 和 `gists.py` 一起部署到 `/opt/ssmp-feedback/`，保持 root 管理、服务账号只读。即使暂不开通 Gist，也需要三个文件以支持 `python3 -I -B` 启动。
+2. 在 `/etc/ssmp-feedback/credentials` 增加独立的 `SSMP_GIST_TOKEN`，使用专用账号的 Gists 读写权限。保留原有 `SSMP_GITHUB_TOKEN` 供 Issue 使用。重启服务。首次启动自动增加 `gists` 表。缺少新令牌时，新入口返回 503，快速反馈和邮件照常工作。
+3. 更新 [Nginx 配置](nginx.conf)中的连接限制区和 `/v1/gists` 路由，执行 `nginx -t` 后重新加载。此路由最多允许全站 4 个并发请求，单个请求的内存缓冲与正文上限均为 8 MiB。保持请求缓冲开启，避免慢上传阻塞单线程服务。不要启用正文日志。
+4. 轮换令牌时使用同一账号。停用上传可先关闭 Nginx 新路由，保留凭据供后台清理。移除令牌会暂停查重和删除。删除失败的记录每小时重试一次，保留到 GitHub 确认删除或返回 404。检查逾期积压可在状态库执行 `SELECT count(*) FROM gists WHERE created <= unixepoch() - 2592000;`。
+
+### 日志转发协议
+
+`POST /v1/gists` 使用 `application/json`、UTF-8 和明确的 `Content-Length`，不接受压缩或分块传输。整个 JSON 最多 8 MiB。仅接收 1 至 3 个不同的 SSMP 启动日志文件名，时间戳和重名后缀须符合客户端命名规则，内容须为非空文本且不能含 NUL。示例使用合成日志。
+
+```json
+{"id":"0123456789abcdef0123456789abcdef","consent":true,"files":[{"name":"ssmp-2026-12-25_12-45-23.log","content":"示例日志\r\n"}]}
+```
+
+成功时返回 HTTP 200 和 `{"id":"<Gist ID>"}`。400 表示格式或授权字段不合法，413 表示超限，429 表示限流，503 表示服务不可用或仍在核对创建结果。新请求每个 IP 每小时 6 份，全站每小时 30 份、每天 120 份，和快速反馈分别计数。服务只在内存中处理原文，不保存 ZIP、日志内容或文件名，不参与 `related` 和邮件订阅。
+
+同一次上传重试沿用随机的 32 位小写十六进制请求号。服务在调用 GitHub 前先保存请求号、独立的随机查重标记和时间。创建成功后保存 Gist ID，重复请求返回同一个结果。响应丢失时约 2 分钟后按标记查找，查询失败会重试。查到后复用原 Gist，确认没有创建才允许客户端重新上传，服务端无法自行重传原文。
+
+离线回归通过本机 HTTP 回环和模拟 GitHub 检查原文、大小边界、查重、限流和到期清理。上线时需另用合成日志验证 Nginx、令牌权限、链接可见性和删除，避免发送真实玩家日志。
+
+## 快速反馈按问题查日志
 
 Issue 标明服务端收到的私有日志份数。附件保留提交时每份 SSMP 启动日志的原始字节，可能含玩家标识、聊天、网络地址和本机路径。旧客户端仍可能上传已脱敏的日志。GitHub 只接收玩家描述、选中的诊断摘要、日志数量和回执标记。
 
@@ -29,7 +57,7 @@ sudo -u ssmp-feedback python3 -I -B /opt/ssmp-feedback/server.py related 260
 
 ### 启用发信
 
-先更新服务端，再分发带邮箱输入框的客户端。旧服务只接受原有五个字段。部署时将 `server.py` 和 `notifications.py` 一起放在 `/opt/ssmp-feedback/`，由 root 管理，服务账户只读。更新 Nginx 的 `/v1/mail/` 反代，检查配置后重新加载。首次运行会在现有数据库中新建订阅表，保留历史反馈。
+先按[服务部署步骤](#启用和维护)更新三个 Python 文件，再分发带邮箱输入框的客户端。旧服务只接受原有五个字段。更新 Nginx 的 `/v1/mail/` 反代，检查配置后重新加载。首次运行会在现有数据库中新建订阅表，保留历史反馈。
 
 在现有 `/etc/ssmp-feedback/credentials` 中保留 GitHub 配置，按发信服务商提供的参数增加以下变量。使用连接时即启用 TLS 的 SMTP 服务。
 
@@ -49,9 +77,9 @@ sudo -u ssmp-feedback python3 -I -B /opt/ssmp-feedback/server.py related 260
 
 - 源码在 `/opt/ssmp-feedback/server.py`，服务单元在 `/etc/systemd/system/ssmp-feedback.service`。使用 Python 3.12 标准库。服务账户为 `ssmp-feedback`，禁止登录。
 - 专用凭据在 `/etc/ssmp-feedback/credentials`，仅 root 可读写。`SSMP_GITHUB_TOKEN` 使用仅授权本仓库 Issues 读写的细粒度令牌。到期前更换，随后重启该服务。不要将令牌或发信授权码放入命令参数、客户端或仓库。
-- `/var/lib/ssmp-feedback` 由 systemd 管理，目录权限 0700。SQLite 记录与 ZIP 保存 30 天，每 10 分钟清理。GitHub 建单成功后删除本地待发正文，公开 Issue 仍会保留。没有下载日志的 HTTP 路由。
+- `/var/lib/ssmp-feedback` 由 systemd 管理，目录权限 0700。快速反馈的 SQLite 记录与 ZIP 保存 30 天，每 10 分钟清理。GitHub 建单成功后删除本地待发正文，公开 Issue 仍会保留。没有下载日志的 HTTP 路由。
 - Nginx 站点为 `/etc/nginx/sites-available/ssmp-feedback`，通过 `sites-enabled` 加载。Certbot 使用 `/var/www/ssmp-feedback` 完成 HTTP 验证，由 `snap.certbot.renew.timer` 续期。域名使用 sslip.io 的 IP 映射，地址变更时须同步修改站点、证书、客户端和邮件内的链接。
-- 同一 IP 每小时最多 6 份新反馈，全站每小时 30 份、每天 120 份。ZIP 总量上限 2 GB，磁盘不足 1 GiB 暂停接收。遇到滥用可先执行 `sudo systemctl stop ssmp-feedback`，保留本地导出和旧的 GitHub 草稿入口。
+- 同一 IP 每小时最多 6 份新的快速反馈，全站每小时 30 份、每天 120 份。ZIP 总量上限 2 GB，磁盘不足 1 GiB 暂停接收。遇到滥用可先执行 `sudo systemctl stop ssmp-feedback`，保留本地导出和不附日志的 GitHub 草稿入口。停机期间不会处理邮件和删除 Gist。
 
 ```sh
 systemctl is-active ssmp-feedback
@@ -61,7 +89,7 @@ sudo journalctl -u ssmp-feedback --since today --no-pager
 
 健康检查只确认接收服务在线。若出现大量回执却没有新 Issue，检查 GitHub 的限流、仓库权限和令牌有效期。维护时先在暂存目录运行 `python3 -B -m unittest test_server`，确认通过后替换服务文件并重启。变更 Nginx 配置时先运行 `nginx -t`，再重新加载。
 
-## 提交协议
+## 快速反馈提交协议
 
 请求类型为 `application/octet-stream`，正文依次为 4 字节大端 JSON 长度、UTF-8 JSON 和可选 ZIP。JSON 最多 16 KiB，包含随机请求号 `id`、描述 `description`、公开诊断 `diagnostics`、私有房间编号 `session` 与日志数 `logs`。最多 3 份日志，ZIP 最多 24,000,000 字节，解压总量最多 256 MiB。服务端校验文件名、内容及大小，禁止上传其他类型的附件。
 

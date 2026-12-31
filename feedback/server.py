@@ -18,6 +18,7 @@ from pathlib import Path
 
 if sys.flags.isolated:
     sys.path.insert(0, str(Path(__file__).resolve().parent))
+import gists
 import notifications
 
 
@@ -167,6 +168,7 @@ class Reports:
             due INTEGER DEFAULT 0, failures INTEGER DEFAULT 0)""")
         self.cleanup = 0
         self.accepted = {}
+        self.gists = gists.Gists(self.db, RETENTION)
 
     def result(self, receipt, issue, email):
         result = {"issue": issue} if issue else {"issue": 0, "receipt": receipt}
@@ -255,6 +257,7 @@ class Reports:
         ).fetchone()
         if pending:
             self.publish(pending[0])
+        self.gists.maintain(now)
 
     def related(self, reference):
         reference = str(reference)
@@ -310,11 +313,26 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         mail = MAIL_PATH.fullmatch(self.path)
-        if not mail and self.path != "/v1/reports":
+        if not mail and self.path not in ("/v1/reports", "/v1/gists"):
             return self.reply(404)
         try:
             size = int(self.headers.get("Content-Length", "0"))
             self.connection.settimeout(15)
+            address = self.headers.get("X-Real-IP", self.client_address[0])
+            if self.path == "/v1/gists":
+                if size > gists.MAX_BODY:
+                    return self.reply(413)
+                if (size <= 0 or len(self.headers.get_all("Content-Length", [])) != 1
+                        or "Transfer-Encoding" in self.headers or "Content-Encoding" in self.headers
+                        or self.headers.get_content_type() != "application/json"
+                        or self.headers.get_content_charset("utf-8") != "utf-8"):
+                    return self.reply(400)
+                if not gists.configured():
+                    return self.reply(503)
+                raw = self.rfile.read(size)
+                if len(raw) != size:
+                    return self.reply(400)
+                return self.reply(200, {"id": self.server.reports.gists.submit(raw, address)})
             if mail:
                 expected = ("action=" + mail[1]).encode()
                 if (size != len(expected) or "Transfer-Encoding" in self.headers
@@ -328,10 +346,10 @@ class Handler(BaseHTTPRequestHandler):
             raw = self.rfile.read(size)
             if len(raw) != size:
                 return self.reply(400)
-            result = self.server.reports.submit(raw, self.headers.get("X-Real-IP", self.client_address[0]))
+            result = self.server.reports.submit(raw, address)
         except ValueError:
             return self.reply(400)
-        except Busy:
+        except (Busy, gists.Limited):
             return self.reply(429)
         except (OSError, sqlite3.Error):
             return self.reply(503)

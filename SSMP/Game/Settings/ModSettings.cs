@@ -31,6 +31,8 @@ internal class ModSettings {
     [JsonProperty(NullValueHandling = NullValueHandling.Ignore)]
     public Keybinds Keybinds { get; private set; } = new();
 
+    public bool GitHubFeedback { get; set; }
+
     public bool CoopActionsHintShown { get; set; }
 
     public string ConnectAddress {

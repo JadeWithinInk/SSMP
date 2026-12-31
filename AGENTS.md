@@ -33,6 +33,7 @@
 | --- | --- |
 | 文档、`CHANGELOG.md`、`installer/INSTALL.txt` | 不跑测试 |
 | `SSMP/`、`ProtocolCheck/` | `dotnet run --project ProtocolCheck/ProtocolCheck.csproj -c Release -- --regressions` |
+| `feedback/` | `python -B -m unittest discover -s feedback -p "test_server.py"`（本机回环，模拟 GitHub 和邮件，真实 Gist 验证见[反馈服务](feedback/README.md#日志转发协议)） |
 | `MMS/` | `dotnet build MMS/MMS.csproj -c Release` |
 | `tools/*.py` | `python -B -m unittest discover -s tools` |
 | `.github/workflows/build.yml`、`.github/scripts/*ci_scope.py` | `python -B -m unittest discover -s .github/scripts -p "test_ci_scope.py"` |

@@ -120,17 +120,25 @@ GitHub offers the full package. Nexus and Heybox require BepInEx 5 and may lag b
 
 ### Reporting a bug
 
-Open **Report a bug** from the multiplayer home screen or pause settings. Describe the problem, check the diagnostics and log options, then submit. You don't need to sign in to GitHub.
+Open **Report a bug** from the multiplayer home screen or pause settings. Include the time and steps to reproduce. **Your description and any diagnostics you include will appear in a public GitHub issue.** Leave out private details. You can turn diagnostics and log uploads off separately, copy diagnostics or export a local file. After a restart, the preview labels recent scenes and key events from earlier sessions.
+
+Both options support up to three recent SSMP session logs, including the current one. **Raw logs are unredacted** and may contain player IDs, chat, network addresses and local paths.
+
+#### Quick report
+
+No GitHub sign-in is required. Log uploads are on by default. Only maintainers can access the logs, which are stored in Tokyo for 30 days. The issue shows only the log count. If submission fails, SSMP keeps the ZIP on your device so you can retry. For multiplayer problems, the host and affected teammates should each submit a report while still in the same room. A private, random room ID accompanies the logs so maintainers can match reports.
 
 To receive updates, fill in **Contact email** and confirm your subscription within 48 hours of receiving the email. For 30 days after submission, you’ll get an email when a maintainer replies or the issue is closed or reopened. Your address stays private. You can unsubscribe from any notification.
 
-**Your description and any diagnostic summary you include will appear in a public GitHub issue.** Leave out private details. You can turn diagnostics and log uploads off separately, copy diagnostics or export a local file.
+#### Report with your GitHub account
 
-By default, submitting a report uploads up to three recent SSMP session logs, including the current one. **Raw logs are unredacted** and may contain player IDs, chat, network addresses and local paths. You can turn off **Upload raw logs** before submitting. Only maintainers can access the logs, which are stored in Tokyo for 30 days. If submission fails, SSMP keeps the ZIP on your device so you can retry.
+Sign in to GitHub in your browser, review the draft and submit it. You don't need to grant SSMP access to your account. For long reports, paste the copied text into the issue when prompted. This option skips the contact email and the separate room ID.
 
-If you report from the main menu after restarting, the public preview labels any recent scenes and key events found in an earlier session. GitHub shows the number of private logs received. The log files stay private.
+**Log uploads are off by default.** If enabled, you must confirm each upload. As soon as you confirm, the Tokyo server forwards the UTF-8 logs to a single secret gist under the service account. The draft includes the link. **Anyone with the link can read the logs. Posting the public issue makes the link visible to everyone.** The upload happens even if you never submit the issue. The service schedules deletion of the gist after 30 days. Copies saved by others may remain. If the logs exceed the limit or the upload fails, retry or turn logs off to continue.
 
-For multiplayer problems, the host and affected teammates should each submit a report while still in the same room. Include the time and steps to reproduce. Each report creates a separate issue. With log uploads enabled, SSMP sends a random ID for this room with the logs so the maintainer can match reports. Both the logs and the ID stay private.
+#### My reports
+
+SSMP remembers your last reporting method. **My reports** lets you view and refresh the last 50 records on this device. Reports awaiting a matching issue show as pending. Clearing the list only removes local records. Published issues and gists are unaffected.
 
 See the [build and packaging guide](installer/README.md).
 

@@ -7,6 +7,8 @@ using SSMP.Logging;
 namespace ProtocolCheck;
 
 internal static class BugReportCheck {
+    private const string Reference = "0123456789abcdef0123456789abcdef";
+
     internal static void Run() {
         var empty = Report([]);
         Require(empty.Text.Contains("No recent SSMP diagnostic events."), "empty diagnostics should explain missing history");
@@ -24,7 +26,7 @@ internal static class BugReportCheck {
         BugReportLog.RecordInfo("12:00:00.004", "ClientManager", "Connection to server timed out, moving to main menu");
         BugReportLog.RecordInfo("12:00:00.005", "ChatBox", $"Received chat: {secret}");
         var report = Report(BugReportLog.Snapshot());
-        var draft = report.CreateDraft(true, true, "");
+        var draft = report.CreateDraft(true, true, "", Reference);
         var decoded = Uri.UnescapeDataString(draft.Url);
         Require(decoded.StartsWith("https://github.com/JadeWithinInk/SSMP/issues/new?title=[Bug] SSMP · Bone_01&body="),
             "a report without a summary should identify the last gameplay scene");
@@ -39,16 +41,19 @@ internal static class BugReportCheck {
         }
 
         const string summary = "切图后卡住 &body=extra #1 + 50%";
-        var custom = report.CreateDraft(true, true, $"  {summary}  ");
+        var custom = report.CreateDraft(true, true, $"  {summary}  ", Reference);
         Require(custom.Url.Contains($"?title={Uri.EscapeDataString("[Bug] " + summary)}&body=") &&
                 custom.Url.Count(c => c == '&') == 1 &&
                 Uri.UnescapeDataString(custom.Url).Contains($"### 发生了什么\n\n{summary}\n"),
             "the summary should be encoded in the title and description");
-        var withoutDiagnostics = report.CreateDraft(false, false, summary);
+        var description = new string('x', 41) + " and the last detail";
+        Require(Uri.UnescapeDataString(report.CreateDraft(false, false, description, Reference).Url).Contains(description),
+            "the GitHub draft must keep the full description beyond its short title");
+        var withoutDiagnostics = report.CreateDraft(false, false, summary, Reference);
         var optOut = Uri.UnescapeDataString(withoutDiagnostics.Url);
         Require(optOut.Contains($"What happened?\n\n{summary}") && !optOut.Contains("<details>") &&
-                !optOut.Contains("NetClient") && !optOut.Contains("Bone_01") && withoutDiagnostics.Lines.Length == 0 &&
-                !Uri.UnescapeDataString(report.CreateDraft(true, false, "").Url).Contains("Bone_01"),
+                !optOut.Contains("NetClient") && !optOut.Contains("Bone_01") && optOut.Contains($"<!-- ssmp-github:{Reference} -->") &&
+                !Uri.UnescapeDataString(report.CreateDraft(true, false, "", Reference).Url).Contains("Bone_01"),
             "opting out should only keep the player-written summary and template");
 
         Parallel.For(0, BugReportLog.Capacity * 2, _ => {
@@ -59,28 +64,34 @@ internal static class BugReportCheck {
         BugReportLog.Record(false, "12:30:00.000", "LastEvent", "last");
         var events = BugReportLog.Snapshot();
         var longReport = Report(events);
-        var fullSummary = new string('丝', BugReport.MaxSummaryLength);
-        var limited = longReport.CreateDraft(true, true, fullSummary);
+        var fullSummary = new string('丝', BugReport.MaxDescriptionLength);
+        var gist = new string('b', 32);
+        var limited = longReport.CreateDraft(true, true, fullSummary, Reference, gist);
         var longDecoded = Uri.UnescapeDataString(limited.Url);
         Require(events.Length == BugReportLog.Capacity && !longReport.Text.Contains("12:00:00.001"), "older records were not evicted");
-        Require(limited.Url.Length <= BugReport.MaxUrlLength && longDecoded.Contains(fullSummary) && longDecoded.Contains("LastEvent") &&
-                longDecoded.Contains("更早的记录可从游戏中复制或导出"), "draft should retain recent entries within URL budget");
-        Require(limited.Omitted > 0 && limited.Lines.Length + limited.Omitted == events.Length + 4 &&
-                longDecoded.Contains("\n\n    " + string.Join("\n    ", limited.Lines) + "\n\n"),
-            "preview should contain exactly the diagnostics included in the draft");
-        var boundary = fullSummary[..^1] + "🐛";
-        Require(longReport.CreateDraft(true, true, boundary).Url == longReport.CreateDraft(true, true, fullSummary[..^1]).Url,
-            "the description limit should not leave a partial surrogate pair");
+        Require(limited.Url.Length <= BugReport.MaxUrlLength && longDecoded.Contains("粘贴") &&
+                limited.Clipboard != null && limited.Clipboard.Contains(fullSummary) &&
+                limited.Clipboard.Contains("\n\n    " + string.Join("\n    ", longReport.Lines) + "\n\n"),
+            "a long draft must copy all text and selected diagnostics within the browser URL budget");
+        foreach (var body in new[] { longDecoded, limited.Clipboard! }) {
+            Require(body.Contains($"https://gist.github.com/{gist}") && body.Contains($"<!-- ssmp-github:{Reference} -->"),
+                "both versions of a draft need its link and matching reference");
+        }
+        var boundary = new string('a', BugReport.MaxSummaryLength - 1) + "🐛";
+        Require(BugReport.Summary(boundary) == boundary[..^2] &&
+                Uri.UnescapeDataString(longReport.CreateDraft(true, false, boundary, Reference).Url).Contains(boundary),
+            "the title limit must preserve surrogate pairs in the complete description");
         Require(longReport.Text.Split('\n').Length == events.Length + 4, "export should retain the entire snapshot");
 
         var invalid = new BugReport("0.5.29", null, "Offline", path, "Bad\n<scene>", []);
         Require(!invalid.Text.Contains(path) && !invalid.Text.Contains("<scene>") && invalid.Text.Contains("Silksong: Unknown") &&
-                Uri.UnescapeDataString(invalid.CreateDraft(true, true, "").Url).Contains("?title=[Bug] SSMP&body="),
+                Uri.UnescapeDataString(invalid.CreateDraft(true, true, "", Reference).Url).Contains("?title=[Bug] SSMP&body="),
             "invalid context should be omitted safely");
         CheckUpload(report);
+        CheckHistory().GetAwaiter().GetResult();
         CheckRescueSummary();
         CheckGameplaySummary();
-        Console.WriteLine("Bug report: diagnostics, drafts, privacy, archive selection, opt-out, email, upload framing and receipts passed.");
+        Console.WriteLine("Bug report: diagnostics, drafts, history, Gist, private archives, opt-out, email and receipts passed.");
     }
 
     private static void CheckRescueSummary() {
@@ -169,6 +180,38 @@ internal static class BugReportCheck {
         var logs = SessionLogFiles.Recent(folder, current);
         Require(logs.SequenceEqual([current, second, third]), "Current session or same-second ordering lost.");
         Require(SessionLogFiles.DisplayTime(second) == "12-27 11:22:33", "Duplicate log timestamp displayed incorrectly.");
+        using (var upload = BugReportArchive.Gist(Reference, logs, default)) {
+            var bytes = upload.ReadAsByteArrayAsync().GetAwaiter().GetResult();
+            var data = JObject.Parse(Encoding.UTF8.GetString(bytes));
+            Require(upload.Headers.ContentLength == bytes.Length && upload.Headers.ContentType?.MediaType == "application/json" &&
+                data.Count == 3 && data.Value<string>("id") == Reference && data.Value<bool>("consent") &&
+                data["files"] is JArray { Count: 3 }, "Gist upload must only send file data, consent and a request ID.");
+            for (var i = 0; i < logs.Length; i++) {
+                var file = data["files"]![i]!;
+                Require((string?) file["name"] == Path.GetFileName(logs[i]) &&
+                    (string?) file["content"] == (i == 0 ? Encoding.UTF8.GetString(original) : File.ReadAllText(logs[i])), "Gist must preserve complete raw UTF-8 log text.");
+            }
+            try {
+                using var invalid = BugReportArchive.Gist(Reference, logs, default, bytes.Length - 1);
+                throw new InvalidOperationException("Oversized encoded Gist should fail, never truncate.");
+            } catch (InvalidDataException) {
+            }
+        }
+        foreach (var invalid in new[] { Array.Empty<string>(), [second, second], [Path.Combine(folder, "ssmp-private.log")] }) {
+            try {
+                using var upload = BugReportArchive.Gist(Reference, invalid, default);
+                throw new InvalidOperationException("Unexpected file selection sent to Gist.");
+            } catch (IOException) {
+            }
+        }
+        Require(BugReportUpload.GistId($"{{\"id\":\"{Reference}\"}}") == Reference, "Gist response not recognized.");
+        foreach (var invalid in new[] { "{}", "{\"id\":\"a/b\"}", "{\"id\":1234567890123456}" }) {
+            try {
+                BugReportUpload.GistId(invalid);
+                throw new InvalidOperationException("Invalid Gist ID accepted.");
+            } catch (HttpRequestException) {
+            }
+        }
         var archive = BugReportArchive.Create(folder, logs, default);
         writer.Write("new line after snapshot\n"u8);
         writer.Flush();
@@ -208,7 +251,7 @@ internal static class BugReportCheck {
                 restarted.Text.Contains("Memory boss ending") && restarted.Text.Contains("Waiting for party dialogue") &&
                 !restarted.Text.Contains("WrongScene") &&
                 !restarted.Text.Contains("private-token") && !restarted.Text.Contains("No recent") &&
-                !restarted.CreateDraft(false, false, "").Url.Contains("Coral_Tower"),
+                !restarted.CreateDraft(false, false, "", Reference).Url.Contains("Coral_Tower"),
             "After restart the public preview should identify the earlier session without adding private text.");
         Require(!Report([]).NeedsPrevious && BugReportLog.Previous([current], current, _ => false).Length == 0,
             "An earlier launch should not replace the current game or be inferred from the current log.");
@@ -260,5 +303,82 @@ internal static class BugReportCheck {
 
     private static void Require(bool condition, string message) {
         if (!condition) throw new InvalidOperationException(message);
+    }
+
+    private static async Task CheckHistory() {
+        var temp = Directory.CreateTempSubdirectory("ssmp-history-");
+        try {
+            await CheckHistory(temp.FullName);
+        } finally {
+            temp.Delete(true);
+        }
+    }
+
+    private static async Task CheckHistory(string folder) {
+        const string id = "0123456789abcdef0123456789abcdef";
+        const string receipt = "0123456789abcdef";
+        var history = new BugReportHistory(folder);
+        history.Record("快速", false, 12, "");
+        history.Record("等待中", false, 0, receipt);
+        history.Record("草稿", true, 0, id);
+        history.Record("草稿", true, 0, id);
+        history.Record("错误标识", true, 0, "private-token");
+        history = new BugReportHistory(folder);
+        Require(history.Entries.Count == 3 && history.Entries[0].Title == "草稿" &&
+            history.Entries[0].CreatedUtc.Kind == DateTimeKind.Utc && history.Entries[0].Closed == null,
+            "History must persist only valid, distinct reports, newest first.");
+
+        static object Issue(int number, string body, string state = "open", string repo = "JadeWithinInk/SSMP") =>
+            new { number, body, state, html_url = $"https://github.com/{repo}/issues/{number}" };
+        var issues = JArray.FromObject(new object[] {
+            Issue(12, "", "closed"),
+            Issue(13, $"<!-- ssmp-report:{receipt} -->"),
+            Issue(14, $"<!-- ssmp-github:{id} -->", repo: "Other/SSMP"),
+            Issue(15, $"ssmp-github:{id}"),
+            new { number = 16, body = $"<!-- ssmp-github:{id} -->", state = "open",
+                html_url = "https://github.com/JadeWithinInk/SSMP/issues/16", pull_request = new { } }
+        });
+        history = new BugReportHistory(folder, (_, _) => Task.FromResult(issues.ToString()));
+        Require(await history.RefreshAsync(default) && history.Entries[0].Issue == 0 &&
+            history.Entries[1].Issue == 13 && history.Entries[1].Closed == false && history.Entries[2].Closed == true,
+            "Only matching repository issues and exact report comments may update history.");
+        issues.Add(JObject.FromObject(Issue(17, $"<!-- ssmp-github:{id} -->")));
+        Require(await history.RefreshAsync(default), "History refresh failed.");
+        history.Record("草稿", true, 0, id);
+        history = new BugReportHistory(folder, (_, _) => throw new HttpRequestException());
+        Require(!await history.RefreshAsync(default) && history.Entries.Count == 3 && history.Entries[0].Issue == 17 &&
+            history.Entries[0].Closed == false, "Offline refresh or retry lost a resolved draft.");
+
+        var response = new TaskCompletionSource<string>();
+        history = new BugReportHistory(folder, (_, _) => response.Task);
+        var refresh = history.RefreshAsync(default);
+        Require(history.Clear(), "Unable to clear history.");
+        issues[0]!["state"] = "open";
+        response.SetResult(issues.ToString());
+        await refresh;
+        Require(new BugReportHistory(folder).Entries.Count == 0, "A late refresh undid clear.");
+        for (var i = 1; i <= 51; i++) history.Record("反馈", false, i, "");
+        var saved = new BugReportHistory(folder).Entries;
+        Require(saved.Count == 50 && saved[0].Issue == 51 && saved[^1].Issue == 2, "History limit changed.");
+        var pages = 0;
+        var pageBody = JArray.FromObject(Enumerable.Range(100, 100).Select(i => Issue(i, ""))).ToString();
+        history = new BugReportHistory(folder, (page, _) => {
+            Require(page == ++pages, "Expected sequential GitHub pages.");
+            return Task.FromResult(pageBody);
+        });
+        Require(await history.RefreshAsync(default) && pages == 3, "History must bound requests for old reports.");
+        using var cancellation = new CancellationTokenSource();
+        history = new BugReportHistory(folder, (_, _) => {
+            cancellation.Cancel();
+            return Task.FromResult(issues.ToString());
+        });
+        try {
+            await history.RefreshAsync(cancellation.Token);
+            throw new InvalidOperationException("Canceled refresh completed.");
+        } catch (OperationCanceledException) {
+            Require(history.Entries.Single(entry => entry.Issue == 12).Closed == null, "Canceled refresh changed state.");
+        }
+        File.WriteAllText(Directory.GetFiles(folder).Single(), "{");
+        Require(new BugReportHistory(folder).Entries.Count == 0, "Broken history must not prevent feedback.");
     }
 }
