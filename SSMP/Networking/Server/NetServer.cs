@@ -387,9 +387,7 @@ internal class NetServer {
                         LinkWatch.TookInFromOtherPlayer();
                     }
 
-                    lock (_quickEpochLock) {
-                        _packetManager.HandleServerUpdatePacket(id, inOrder, client.UpdateManager.QuickEpoch);
-                    }
+                    DispatchUpdate(client, inOrder);
                 }
             }
         }
@@ -614,10 +612,18 @@ internal class NetServer {
         }
     }
 
-    private readonly object _quickEpochLock = new();
+    internal object UpdateDispatchLock { get; } = new();
+
+    internal void DispatchUpdate(NetServerClient client, ServerUpdatePacket packet) {
+        lock (UpdateDispatchLock) {
+            if (IsCurrent(client)) {
+                _packetManager.HandleServerUpdatePacket(client.Id, packet, client.UpdateManager.QuickEpoch);
+            }
+        }
+    }
 
     internal void BeginQuickEpoch(ulong epoch, IEnumerable<ushort> players, Action<ushort> resetPlayer) {
-        lock (_quickEpochLock) {
+        lock (UpdateDispatchLock) {
             foreach (var id in players) {
                 var manager = GetUpdateManagerForClient(id);
                 if (manager == null || manager.QuickEpoch.Value == epoch) continue;
