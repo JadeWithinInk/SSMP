@@ -15,6 +15,7 @@
         <Compile Include="../SSMP/Game/Client/Save/MemberHolds.cs" Link="MemberHolds.cs"/>
         <Compile Include="../SSMP/Logging/BugReport.cs" Link="BugReport.cs"/>
         <Compile Include="../SSMP/Logging/BugReportUpload.cs" Link="BugReportUpload.cs"/>
+        <Compile Include="../SSMP/Logging/BugReportHistory.cs" Link="BugReportHistory.cs"/>
         <Compile Include="../SSMP/Logging/BugReportArchive.cs" Link="BugReportArchive.cs"/>
         <Compile Include="../SSMP/Logging/BugReportLog.cs" Link="BugReportLog.cs"/>
         <Compile Include="../SSMP/Logging/SessionLogFiles.cs" Link="SessionLogFiles.cs"/>

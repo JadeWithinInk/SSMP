@@ -1388,7 +1388,7 @@ internal partial class UiManager {
 
     private void OpenBugReport(GameObject source) {
         if (_giftInterface is { IsOpen: true } || _bugReportMenu is { IsOpen: true }) return;
-        _bugReportMenu ??= new BugReportMenu(UiGameObject!.transform);
+        _bugReportMenu ??= new BugReportMenu(UiGameObject!.transform, _modSettings);
         var transport = (_lastConnectionAttempt?.Transport ?? _connectInterface.ReportTransport) switch {
             TransportType.SteamRelay => "Steam relay",
             TransportType.Udp => "Direct IP",

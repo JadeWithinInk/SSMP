@@ -15,19 +15,17 @@ import notifications
 import server
 
 
-def archive(names=("ssmp-2026-12-25_12-45-23.log",), content=b"private trace"):
-    stream = io.BytesIO()
-    with zipfile.ZipFile(stream, "w", zipfile.ZIP_DEFLATED) as out:
-        for name in names:
-            out.writestr(name, content)
-    return stream.getvalue()
+def packet(**changes):
+    fields = dict(id="a" * 32, description="被抓住了", diagnostics="Scene: Aqueduct_03", session="", upload="")
+    fields.update(changes)
+    return json.dumps(fields).encode()
 
 
-def packet(data=None, **changes):
-    fields = dict(id="a" * 32, description="被抓住了", diagnostics="Scene: Aqueduct_03", session="b" * 32, logs=1)
+def legacy_packet(data=b"", **changes):
+    fields = dict(id="a" * 32, description="被抓住了", diagnostics="", session="", logs=0)
     fields.update(changes)
     meta = json.dumps(fields).encode()
-    return len(meta).to_bytes(4, "big") + meta + (archive() if data is None else data)
+    return len(meta).to_bytes(4, "big") + meta + data
 
 
 class FakeGitHub:
@@ -43,6 +41,208 @@ class FakeGitHub:
         return next((i for i, item in enumerate(self.issues, 1) if receipt in item["body"]), None)
 
 
+class TestGists(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.path = Path(temp.name)
+        self.store = server.Reports(self.path, FakeGitHub())
+        self.addCleanup(self.store.db.close)
+        self.service = server.Service(("127.0.0.1", 0), server.Handler)
+        self.addCleanup(self.service.server_close)
+        self.service.reports = self.store
+        self.service.timeout = 3
+        self.enterContext(patch.dict(os.environ, SSMP_GIST_TOKEN="test-gist", SSMP_GITHUB_TOKEN="test-issue"))
+        self.https = self.enterContext(patch("http.client.HTTPSConnection")).return_value
+        self.gist = {"id": "ab" * 16, "public": False}
+        self.response(201, self.gist)
+        self.log = {"name": "ssmp-2026-12-25_12-45-23.log", "content": "合成日志 🐛\r\n尾行"}
+        self.data = {"id": "c" * 32, "consent": True, "files": [self.log]}
+
+    def response(self, status, result):
+        response = self.https.getresponse.return_value
+        response.status = status
+        response.read.return_value = json.dumps(result).encode()
+
+    def post(self, body=None, path="/v1/gists", **headers):
+        raw = body if body is not None else json.dumps(self.data, ensure_ascii=False).encode()
+        result = []
+
+        def upload():
+            conn = http.client.HTTPConnection(*self.service.server_address, timeout=3)
+            try:
+                conn.request("POST", path, raw, {"Content-Type": "application/json; charset=utf-8", **headers})
+                response = conn.getresponse()
+                result.append((response.status, json.loads(response.read())))
+            finally:
+                conn.close()
+
+        thread = threading.Thread(target=upload)
+        thread.start()
+        self.service.handle_request()
+        thread.join()
+        return result[0]
+
+    def test_legacy_http(self):
+        headers = {"Content-Type": "application/octet-stream"}
+        stream = io.BytesIO()
+        with zipfile.ZipFile(stream, "w") as out:
+            out.writestr("ssmp-2026-12-25_12-45-23.log", "private trace")
+        for raw in (legacy_packet(stream.getvalue(), logs=1), legacy_packet(logs=1),
+                    legacy_packet(stream.getvalue()), legacy_packet(logs=False), legacy_packet(session="f" * 32)):
+            self.assertEqual(self.post(raw, path="/v1/reports", **headers)[0], 400)
+        self.assertFalse(list(self.path.glob("*.zip")))
+        self.assertFalse(self.store.github.issues)
+        self.assertEqual(self.post(legacy_packet(), path="/v1/reports", **headers),
+                         (200, {"issue": 1}))
+        self.assertIn("未附日志", self.store.github.issues[0]["body"])
+
+    def test_quick_report_with_gist(self):
+        self.assertEqual(self.post()[0], 200)
+
+        def report(**changes):
+            fields = dict(id="d" * 32, description="卡住", diagnostics="", session="f" * 32,
+                          upload=self.data["id"], email="test@example.org")
+            fields.update(changes)
+            return self.post(json.dumps(fields).encode(), path="/v1/reports")
+
+        for upload in ("", None, "../", self.gist["id"], "a" * 32):
+            self.assertEqual(report(upload=upload)[0], 400)
+        self.assertEqual(report(logs=1)[0], 400)
+        self.assertEqual(report(gist="https://example.org")[0], 400)
+        self.assertFalse(self.store.github.issues)
+        self.assertEqual(report(), (200, {"issue": 1, "email": False}))
+        self.assertEqual(report(), (200, {"issue": 1, "email": False}))
+        self.assertEqual(len(self.store.github.issues), 1)
+        body = self.store.github.issues[0]["body"]
+        self.assertIn("https://gist.github.com/" + self.gist["id"], body)
+        for private in (self.data["id"], "f" * 32, "test@example.org", "合成日志", "私有日志"):
+            self.assertNotIn(private, body)
+        self.assertEqual(self.store.related(1)[0]["gist"], self.gist["id"])
+        self.assertEqual(report(id="b" * 32, upload="", session="")[0], 200)
+        self.assertIn("未附日志", self.store.github.issues[1]["body"])
+        self.assertEqual(len(self.store.related(1)), 1)
+        self.assertFalse(list(self.path.glob("*.zip")))
+        with patch("time.time", return_value=server.time.time() + server.RETENTION):
+            self.assertEqual(report(id="e" * 32)[0], 400)
+
+    def test_queued_report_reuses_gist_after_restart(self):
+        self.assertEqual(self.post()[0], 200)
+        data = packet(upload=self.data["id"])
+        github = self.store.github
+        with patch.object(github, "create", side_effect=TimeoutError):
+            queued = self.store.submit(data)
+        self.assertEqual(queued["issue"], 0)
+        self.store.db.close()
+        self.store = self.service.reports = server.Reports(self.path, github)
+        self.addCleanup(self.store.db.close)
+        self.assertEqual(self.store.submit(data), queued)
+        with patch("time.time", return_value=server.time.time() + 180):
+            self.store.maintain()
+        self.assertEqual(self.store.submit(data), {"issue": 1})
+        self.assertEqual(len(github.issues), 1)
+        self.assertIn("https://gist.github.com/" + self.gist["id"], github.issues[0]["body"])
+        self.assertEqual(self.store.related(queued["receipt"])[0]["gist"], self.gist["id"])
+        self.https.request.assert_called_once()
+        self.assertFalse(list(self.path.glob("*.zip")))
+
+    def test_forward_only_and_deduplicate(self):
+        self.data["files"] += [dict(self.log, name=f"ssmp-2026-12-25_12-45-23-{n}.log") for n in (2, 21)]
+        for _ in range(2):
+            self.assertEqual(self.post(), (200, {"id": self.gist["id"]}))
+        self.https.request.assert_called_once()
+        method, path, body, headers = self.https.request.call_args.args
+        self.assertEqual((method, path, headers["Authorization"]), ("POST", "/gists", "Bearer test-gist"))
+        payload = json.loads(body)
+        self.assertIs(payload["public"], False)
+        self.assertNotIn(self.data["id"], payload["description"])
+        self.assertEqual(payload["files"], {file["name"]: {"content": file["content"]} for file in self.data["files"]})
+        self.assertFalse(self.store.github.issues)
+        self.assertFalse(list(self.path.glob("*.zip")))
+        self.assertNotIn("合成日志", str(list(self.store.db.iterdump())))
+
+    def test_full_size_json(self):
+        self.log["content"] = '\\\\""\\\"🐛\r\n'
+        remaining = 8 * 1024 * 1024 - len(json.dumps(self.data, ensure_ascii=False).encode())
+        self.log["content"] += "z" * remaining
+        self.assertEqual(self.post(), (200, {"id": self.gist["id"]}))
+        payload = json.loads(self.https.request.call_args.args[2])
+        self.assertEqual(payload["files"][self.log["name"]]["content"], self.log["content"])
+
+    def test_invalid_and_disabled(self):
+        for changes in (dict(consent=False), dict(consent=1), dict(id=""), dict(email="x@example.org"),
+                        dict(files=[]), dict(files=[self.log] * 4), dict(files=[self.log] * 2),
+                        dict(files=[dict(self.log, name="../" + self.log["name"])]),
+                        dict(files=[dict(self.log, name="ssmp-2026-02-30_12-45-23.log")]),
+                        dict(files=[dict(self.log, name="ssmp-2026-12-25_12-45-23-22.log")]),
+                        dict(files=[dict(self.log, content="\0")]), dict(files=[dict(self.log, content=42)]),
+                        dict(files=[dict(self.log, content="\ud800")]), dict(files=[dict(self.log, extra=True)])):
+            with self.subTest(changes=changes):
+                self.assertEqual(self.post(json.dumps({**self.data, **changes}).encode())[0], 400)
+        for raw in (b"\xff", b"[" * 1000, b'{"consent":false,' + json.dumps(self.data).encode()[1:], b"[0," * 1000):
+            self.assertEqual(self.post(raw)[0], 400)
+        for name, value in (("Content-Type", "text/plain"), ("Content-Type", "application/json;charset=utf-16"),
+                            ("Content-Encoding", "gzip"), ("Transfer-Encoding", "chunked")):
+            self.assertEqual(self.post(**{name: value})[0], 400)
+        self.assertEqual(self.post(**{"Content-Length": str(8 * 1024 * 1024 + 1)})[0], 413)
+        os.environ.pop("SSMP_GIST_TOKEN")
+        self.assertEqual(self.post()[0], 503)
+        self.assertEqual(self.store.submit(packet()), {"issue": 1})
+        self.https.request.assert_not_called()
+
+    def test_timeout_recover_and_expire(self):
+        with patch.object(self.https, "getresponse", side_effect=TimeoutError):
+            self.assertEqual(self.post()[0], 503)
+            self.assertEqual(self.post()[0], 503)
+            self.https.request.assert_called_once()
+        description = json.loads(self.https.request.call_args.args[2])["description"]
+        self.response(200, [dict(self.gist, description=description)])
+        self.store.db.close()
+        self.store = self.service.reports = server.Reports(self.path, FakeGitHub())
+        self.addCleanup(self.store.db.close)
+        now = int(server.time.time())
+        with patch("time.time", return_value=now + 180):
+            self.store.maintain()
+            self.assertEqual(self.post(), (200, {"id": self.gist["id"]}))
+        self.assertEqual([call.args[0] for call in self.https.request.call_args_list], ["POST", "GET"])
+        with patch("time.time", return_value=now + server.RETENTION):
+            with patch.dict(os.environ, SSMP_GIST_TOKEN=""):
+                self.store.maintain()
+                self.assertEqual(self.https.request.call_count, 2)
+            self.response(503, {})
+            self.store.maintain()
+            self.assertEqual(self.https.request.call_args.args[:2], ("DELETE", "/gists/" + self.gist["id"]))
+            self.assertEqual(self.store.db.execute("SELECT count(*) FROM gists").fetchone()[0], 1)
+        with patch("time.time", return_value=now + server.RETENTION + 3600):
+            self.response(204, {})
+            self.store.maintain()
+            self.assertEqual(self.store.db.execute("SELECT count(*) FROM gists").fetchone()[0], 0)
+
+    def test_only_retry_after_confirmed_absence(self):
+        self.response(503, {})
+        self.assertEqual(self.post()[0], 503)
+        now = int(server.time.time())
+        with patch("time.time", return_value=now + 180):
+            self.store.maintain()
+            self.assertEqual(self.post()[0], 503)
+        with patch("time.time", return_value=now + 3780):
+            self.response(200, [])
+            self.store.maintain()
+            self.response(201, self.gist)
+            self.assertEqual(self.post(), (200, {"id": self.gist["id"]}))
+        self.assertEqual([call.args[0] for call in self.https.request.call_args_list], ["POST", "GET", "GET", "POST"])
+
+    def test_rate_limit_and_invalid_response(self):
+        for n in range(6):
+            self.data["id"] = f"{n:032x}"
+            self.assertEqual(self.post()[0], 200)
+        self.data["id"] = "a" * 32
+        self.assertEqual(self.post()[0], 429)
+        self.response(201, {"id": "../../", "public": False})
+        self.assertEqual(self.post(**{"X-Real-IP": "127.0.0.2"})[0], 503)
+        self.assertEqual(self.store.submit(packet(), "127.0.0.1"), {"issue": 1})
+
+
 class TestFeedback(unittest.TestCase):
     def setUp(self):
         temp = tempfile.TemporaryDirectory()
@@ -53,26 +253,34 @@ class TestFeedback(unittest.TestCase):
         self.addCleanup(self.store.db.close)
 
     def test_privacy_and_related(self):
-        first = packet(description="@team <img src='a'> ![x](url) ~~~ closes #22", diagnostics="\n```\n@someone")
+        def attached(key, session="b" * 32, **fields):
+            ref = key * 32
+            with self.store.db:
+                self.store.db.execute("INSERT INTO gists(id,created,gist) VALUES (?,?,?)",
+                                      (ref, int(server.time.time()), key * 31 + "9"))
+            return packet(id=key * 32, upload=ref, session=session, **fields)
+
+        first = attached("a", description="@team <img src='a'> ![x](url) ~~~ closes #22", diagnostics="\n```\n@someone")
         self.assertEqual(self.store.submit(first), {"issue": 1})
         self.assertEqual(self.store.submit(first), {"issue": 1})
-        self.assertEqual(self.store.submit(packet(id="c" * 32)), {"issue": 2})
-        self.store.submit(packet(id="d" * 32, session="e" * 32))
+        self.assertEqual(self.store.submit(attached("c")), {"issue": 2})
+        self.store.submit(attached("d", session="e" * 32))
         for private in ("private trace", "a" * 32, "b" * 32, "@team", "@someone", "<img", "#22", "~~~", "!["):
             self.assertNotIn(private, str(self.github.issues[0]))
         self.assertEqual([row["issue"] for row in self.store.related(1)], [1, 2])
-        self.assertEqual(len(list(self.path.glob("*.zip"))), 3)
+        self.assertFalse(list(self.path.glob("*.zip")))
+        self.assertEqual([row["gist"] for row in self.store.related(1)], ["a" * 31 + "9", "c" * 31 + "9"])
 
     def test_opt_out(self):
         for key in ("1", "2"):
-            self.store.submit(packet(b"", id=key * 32, diagnostics="", logs=0, session=""))
+            self.store.submit(packet(id=key * 32, diagnostics=""))
         self.assertNotIn("Aqueduct", str(self.github.issues))
         self.assertFalse(list(self.path.glob("*.zip")))
         self.assertEqual(len(self.store.related(1)), 1)
         self.assertIn("未附日志", self.github.issues[0]["body"])
 
     def test_email_optional(self):
-        raw = packet(b"", email="player+ssmp@example.org", session="", logs=0)
+        raw = packet(email="player+ssmp@example.org")
         self.assertEqual(self.store.submit(raw), {"issue": 1, "email": False})
         self.assertNotIn("example.org", str(self.github.issues))
 
@@ -278,34 +486,50 @@ class TestFeedback(unittest.TestCase):
             self.github.request.assert_called_once_with("/repos/JadeWithinInk/SSMP/issues/1/timeline?per_page=100&page=1")
             send.assert_called_once()
 
-    def test_isolated_service_import_and_private_lookup(self):
+    def test_isolated_service_import_and_gist_lookup(self):
         row = self.invite()
+        upload = "2" * 32
+        gist = "3" * 32
+        with self.store.db:
+            self.store.db.execute("INSERT INTO gists(id,created,gist) VALUES (?,?,?)", (upload, self.now, gist))
+        self.store.submit(packet(id="b" * 32, upload=upload))
         result = subprocess.run([sys.executable, "-I", "-B", server.__file__, "related", "1"],
                                 cwd=self.path, env={**os.environ, "STATE_DIRECTORY": str(self.path)},
                                 capture_output=True, check=True, timeout=10)
-        self.assertIn(row["receipt"].encode(), result.stdout)
+        self.assertTrue(result.stdout.startswith(b"1 "))
+        self.assertTrue(result.stdout.strip().endswith(b" -"))
+        related = subprocess.run([sys.executable, "-I", "-B", server.__file__, "related", "2"],
+                                 cwd=self.path, env={**os.environ, "STATE_DIRECTORY": str(self.path)},
+                                 capture_output=True, check=True, timeout=10)
+        self.assertIn(("https://gist.github.com/" + gist).encode(), related.stdout)
+        self.assertNotIn(upload.encode(), related.stdout)
         for key in ("email", "token", "unsubscribe"):
             self.assertNotIn(row[key].encode(), result.stdout + result.stderr)
 
-    def test_original_logs_remain_private(self):
-        data = archive([f"ssmp-2026-12-25_12-45-2{i}.log" for i in range(3)],
-                       b"Username: SyntheticPlayer\r\nchat: test\n" + b"x" * 70000)
-        self.store.submit(packet(data, logs=3, diagnostics=""))
-        self.assertEqual(next(self.path.glob("*.zip")).read_bytes(), data)
-        body = self.github.issues[0]["body"]
-        self.assertIn("已收到 3 份私有日志", body)
-        for private in ("SyntheticPlayer", ".log", "chat:", "SSMP 诊断", "b" * 32):
-            self.assertNotIn(private, body)
+    def test_historical_zip_expires_without_upload(self):
+        now = int(server.time.time())
+        receipt = "1" * 16
+        old = self.path / (receipt + ".zip")
+        old.write_bytes(b"historical private data")
+        with self.store.db:
+            self.store.db.execute("""INSERT INTO reports(id,receipt,created,session,bytes,issue)
+                                     VALUES (?,?,?,'',?,1)""", ("a" * 32, receipt, now, old.stat().st_size))
+        with patch("time.time", return_value=now + server.RETENTION - 3600):
+            self.store.maintain()
+            self.assertTrue(old.exists())
+            self.assertIsNone(self.store.related(1)[0]["gist"])
+        with patch("time.time", return_value=now + server.RETENTION):
+            self.store.maintain()
+        self.assertFalse(old.exists())
+        self.assertFalse(self.github.issues)
 
     def test_reject_invalid(self):
         for raw in (b"", b"\xff" * 4, packet(description=" "), packet(description="x" * 501),
-                    packet(logs=True), packet(logs=0), packet(logs=4), packet(id="../bad"), packet(extra="x"),
-                    packet(b"", logs=0), packet(b"corrupt"), packet(archive(["../ssmp-2026-12-25_12-45-23.log"])),
-                    packet(archive(["secret.txt"])), packet(archive(content=b"\x00")), packet(archive()[:-1])):
+                    packet(logs=True), packet(logs=0), packet(upload=1), packet(id="../bad"), packet(extra="x"),
+                    packet(session="b" * 32), packet(upload="0" * 32), packet() + b"extra",
+                    packet().replace(b'"upload":', b'"upload":"", "upload":')):
             with self.assertRaises(ValueError):
                 self.store.submit(raw)
-        with patch.object(server, "MAX_EXPANDED", 5), self.assertRaises(ValueError):
-            self.store.submit(packet())
         self.assertFalse(self.github.issues)
         self.assertFalse(list(self.path.glob("*.zip")))
 
@@ -364,6 +588,7 @@ class TestFeedback(unittest.TestCase):
 
 if __name__ == "__main__":
     if sys.argv[1:2] == ["smoke"]:
+        os.environ.pop("SSMP_GIST_TOKEN", None)
         with tempfile.TemporaryDirectory() as root:
             server.serve(server.Reports(Path(root), FakeGitHub()), int(sys.argv[2]) if len(sys.argv) > 2 else 18737)
     else:
