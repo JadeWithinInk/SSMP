@@ -32,7 +32,7 @@ internal sealed partial class BugReportMenu {
     private BugReport? _report;
     private string[] _logs = [], _lines = [];
     private string? _session, _id, _pending, _draftReference, _gistId, _gistRequest;
-    private bool _confirmUpload, _quickLogs;
+    private bool _confirmUpload;
     private bool GitHub => _settings.GitHubFeedback;
     private static string Folder => Path.Combine(Application.persistentDataPath, "ssmp", "bug-reports");
     private CancellationTokenSource? _operation;
@@ -119,7 +119,7 @@ internal sealed partial class BugReportMenu {
         _logs = SessionLogFiles.Recent(Path.Combine(BepInEx.Paths.BepInExRootPath, SessionLogFiles.FolderName),
             SessionLog.Current?.Path);
         _gistId = _gistRequest = null;
-        _quickLogs = _logs.Length > 0;
+        _includeLogs = false;
         ResetSubmission();
         _source = source.GetComponent<CanvasGroup>() ?? source.AddComponent<CanvasGroup>();
         _wasInteractable = _source.interactable;
@@ -266,15 +266,14 @@ internal sealed partial class BugReportMenu {
     }
 
     private void ApplyChannel() {
-        _includeLogs = !GitHub && _quickLogs;
         _mode.SetText(GitHub ? Lang.Pick("GitHub account  ·  Switch", "GitHub 账号反馈  ·  切换")
             : Lang.Pick("Quick report  ·  Switch", "快速反馈  ·  切换"));
         _notice.text = GitHub ? Lang.Pick(
             "Submit in your browser with your GitHub account. Your description and selected diagnostics will be public.\nGitHub handles replies. No SSMP account or email required.",
             "使用自己的 GitHub 账号在浏览器中提交，描述和所选诊断会公开。\n回复由 GitHub 通知，无需填写邮箱。")
             : Lang.Pick(
-                "GitHub shows your description, selected diagnostics and log count.\nRaw logs may include IDs, chat, IPs and paths. Maintainers only · Tokyo · 30 days.",
-                "GitHub 公开描述、选中的诊断和日志份数，请勿填写隐私信息。\n原始日志可能含玩家标识、聊天、IP 和路径，仅维护者可见，在东京保存 30 天。");
+                "SSMP posts your description and selected diagnostics to GitHub. No sign-in required.\nIf you attach logs, anyone can read them via the public issue link.",
+                "由 SSMP 代为提交，无需登录。描述和勾选的诊断会公开到 GitHub。\n附带日志时，任何人都可以通过公开 Issue 中的链接查看原始日志。");
         _email.gameObject.SetActive(!GitHub);
         _emailNotice.rectTransform.anchoredPosition = new Vector2(0, GitHub ? 193 : 162);
         _emailNotice.rectTransform.sizeDelta = new Vector2(ContentWidth, GitHub ? 76 : 32);
@@ -299,11 +298,7 @@ internal sealed partial class BugReportMenu {
     private void ToggleLogs() {
         if (_operation != null || _logs.Length == 0) return;
         _includeLogs = !_includeLogs;
-        if (GitHub) _draftReference = null;
-        else {
-            _quickLogs = _includeLogs;
-            ResetSubmission();
-        }
+        ResetSubmission();
         RefreshChoices();
     }
 
@@ -328,7 +323,7 @@ internal sealed partial class BugReportMenu {
         _includeButton.SetText(_include
             ? Lang.Pick("Public diagnostics: On", "公开诊断：开启")
             : Lang.Pick("Public diagnostics: Off", "公开诊断：关闭"));
-        _logsButton.SetText(GitHub && _includeLogs && _gistId != null
+        _logsButton.SetText(_includeLogs && _gistId != null
             ? Lang.Pick("Attach uploaded Gist: On", "附上已上传的 Gist 链接：开启")
             : _includeLogs ? Lang.Pick($"Upload raw logs ({_logs.Length}): On", $"上传原始日志：开启（{_logs.Length} 份）")
             : Lang.Pick("Upload raw logs: Off", "上传原始日志：关闭"));
@@ -357,28 +352,20 @@ internal sealed partial class BugReportMenu {
         _pageLabel.text = Lang.Pick("Public diagnostics", "公开诊断预览") + $"   {_page + 1} / {pages}";
     }
 
-    private async Task OpenDraft(string description, string[] logs, CancellationToken token) {
-        var email = _email.text.Trim();
-        if (email.Length > 0 && BugReportUpload.ValidEmail(email) &&
-            description.IndexOf(email, StringComparison.OrdinalIgnoreCase) >= 0) {
-            _status.text = Lang.Pick("Remove your email from the public description before opening GitHub.",
-                "问题描述会公开，请先从描述中移除联系邮箱，再打开 GitHub 草稿。");
-            _summary.Select();
-            return;
+    private async Task<bool> UploadLogs(string[] logs, CancellationToken token) {
+        if (!_confirmUpload) {
+            _confirmUpload = true;
+            _open.SetText(GitHub ? Lang.Pick("Confirm and upload logs", "确认并上传日志")
+                : Lang.Pick("Upload and submit", "确认上传并提交"));
+            _status.text = Lang.Pick(
+                "Raw logs may include IDs, chat, IPs and paths. Anyone with the Gist link can read them.\nUpload starts now on confirmation, even if the issue is never posted. Deletion is scheduled after 30 days.",
+                "原始日志可能含玩家标识、聊天、IP 和路径。确认后立即上传，任何持有链接的人均可查看。\n即使未提交 Issue，日志也已上传。预计 30 天后删除。");
+            return false;
         }
-        if (logs.Length > 0 && _gistId == null) {
-            if (!_confirmUpload) {
-                _confirmUpload = true;
-                _open.SetText(Lang.Pick("Confirm and upload logs", "确认并上传日志"));
-                _status.text = Lang.Pick(
-                    "Confirm to upload the raw logs now. Anyone with the link can read them, even without an issue.\nPosting the issue makes the link public. Turn logs off to skip.",
-                    "确认后立即上传原始日志，即使不提交 Issue，有链接的人也能查看。\n提交后链接将公开。如不愿公开，请关闭日志。");
-                return;
-            }
-            _confirmUpload = false;
-            _open.SetText(Lang.Pick("Open GitHub draft", "打开 GitHub 草稿"));
-            _status.text = Lang.Pick("Uploading logs to Gist…", "正在上传日志到 Gist…");
-            var request = _gistRequest ??= Guid.NewGuid().ToString("N");
+        ResetButton();
+        _status.text = Lang.Pick("Uploading logs to Gist…", "正在上传日志到 Gist…");
+        var request = _gistRequest ??= Guid.NewGuid().ToString("N");
+        try {
             using var content = await Task.Run(() => {
                 SessionLog.Current?.Flush();
                 return BugReportArchive.Gist(request, logs, token);
@@ -388,13 +375,24 @@ internal sealed partial class BugReportMenu {
             token.ThrowIfCancellationRequested();
             if (gist == null) {
                 _status.text = Lang.Pick("Too many uploads. Retry later or turn off logs.", "上传过于频繁，请稍后重试或关闭日志。");
-                return;
+                return false;
             }
             _gistId = gist;
             RefreshChoices();
+            return true;
+        } catch (InvalidDataException) when (!token.IsCancellationRequested) {
+            _status.text = Lang.Pick("Logs exceed the 8 MiB request limit. Turn logs off to continue.",
+                "日志请求超过 8 MiB，未截断日志。请关闭日志后继续。");
+        } catch (Exception) when (!token.IsCancellationRequested) {
+            _status.text = Lang.Pick("Log upload not confirmed. Retry or turn logs off to continue.",
+                "未确认日志上传结果，请重试或关闭日志后继续。");
         }
+        return false;
+    }
+
+    private void OpenDraft(string description) {
         _draftReference ??= Guid.NewGuid().ToString("N");
-        var draft = _report!.CreateDraft(Lang.IsChinese, _include, description, _draftReference, logs.Length > 0 ? _gistId : null);
+        var draft = _report!.CreateDraft(Lang.IsChinese, _include, description, _draftReference, _includeLogs ? _gistId : null);
         if (draft.Clipboard != null) GUIUtility.systemCopyBuffer = draft.Clipboard;
         Application.OpenURL(draft.Url);
         _history.Record(BugReport.Summary(description), true, 0, _draftReference);
@@ -435,7 +433,14 @@ internal sealed partial class BugReportMenu {
             _email.Select();
             return;
         }
-        var folder = Folder;
+        var contact = _email.text.Trim();
+        if (submit && GitHub && contact.Length > 0 && BugReportUpload.ValidEmail(contact) &&
+            description.IndexOf(contact, StringComparison.OrdinalIgnoreCase) >= 0) {
+            _status.text = Lang.Pick("Remove your email from the public description before opening GitHub.",
+                "问题描述会公开，请先从描述中移除联系邮箱，再打开 GitHub 草稿。");
+            _summary.Select();
+            return;
+        }
         var logs = _includeLogs ? _logs : Array.Empty<string>();
         var diagnostics = _report.Text;
         using var operation = new CancellationTokenSource();
@@ -443,22 +448,16 @@ internal sealed partial class BugReportMenu {
         var token = operation.Token;
         _summary.readOnly = _email.readOnly = true;
         _status.text = Lang.Pick("Preparing report…", "正在整理反馈…");
-        (string? Path, int Count) archive = default;
         try {
-            if (submit && GitHub) {
-                await OpenDraft(description, logs, token);
-                return;
-            }
-            if (logs.Length > 0) {
+            if (!submit) {
+                var folder = Folder;
                 _status.text = Lang.Pick("Compressing original logs…", "正在压缩原始日志…");
-                archive = await Task.Run(() => {
-                    SessionLog.Current?.Flush();
-                    return BugReportArchive.Create(folder, logs, token);
+                var archive = await Task.Run(() => {
+                    if (logs.Length > 0) SessionLog.Current?.Flush();
+                    return BugReportArchive.ExportZip(folder, logs, token);
                 }, token);
                 token.ThrowIfCancellationRequested();
-            }
-            var counts = Lang.Pick($"Logs: {archive.Count}/{logs.Length}", $"日志 {archive.Count}/{logs.Length} 份");
-            if (!submit) {
+                var counts = Lang.Pick($"Logs: {archive.Count}/{logs.Length}", $"日志 {archive.Count}/{logs.Length} 份");
                 Directory.CreateDirectory(folder);
                 var path = Path.Combine(folder, $"SSMP-report-{DateTime.UtcNow:yyyyMMdd-HHmmss-fff}.txt");
                 File.WriteAllText(path, diagnostics);
@@ -466,19 +465,20 @@ internal sealed partial class BugReportMenu {
                 _status.text = Lang.Pick($"Saved locally. Path copied. {counts}\n{folder}", $"已保存并复制路径，{counts}\n{folder}");
                 return;
             }
-            _id ??= Guid.NewGuid().ToString("N");
-            _status.text = Lang.Pick("Submitting…   ", "正在提交…   ") + counts;
-            var result = await BugReportUpload.Submit(_id, description, _include ? diagnostics : "", _session, archive, email, token);
+            if (_includeLogs && _gistId == null && !await UploadLogs(logs, token)) return;
             token.ThrowIfCancellationRequested();
-            if (result.Issue < 0) {
-                Failed(archive.Path, Lang.Pick("Too many reports. Please retry later.", "提交过于频繁，请稍后重试。"));
+            if (GitHub) {
+                OpenDraft(description);
                 return;
             }
-            if (archive.Path != null) {
-                try {
-                    File.Delete(archive.Path);
-                } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) {
-                }
+            _id ??= Guid.NewGuid().ToString("N");
+            _status.text = Lang.Pick("Submitting…", "正在提交…");
+            var result = await BugReportUpload.Submit(_id, description, _include ? diagnostics : "", _session,
+                _includeLogs ? _gistRequest : null, email, token);
+            token.ThrowIfCancellationRequested();
+            if (result.Issue < 0) {
+                _status.text = Lang.Pick("Too many reports. Please retry later.", "提交过于频繁，请稍后重试。");
+                return;
             }
             _issue = result.Issue;
             _history.Record(BugReport.Summary(description), false, _issue, result.Pending);
@@ -491,27 +491,22 @@ internal sealed partial class BugReportMenu {
                 _status.text = Lang.Pick($"Received, waiting for GitHub. Reference {result.Pending}",
                     $"服务已收到，等待 GitHub 建单。回执号 {result.Pending}");
             }
-            _status.text += "   ·   " + counts;
+            if (_includeLogs) _status.text += Lang.Pick("   ·   Gist attached", "   ·   已附日志链接");
             if (email.Length > 0) {
                 _status.text += result.EmailDeclined
                     ? Lang.Pick("\nEmail notifications unavailable. Keep the reference above.", "\n未能订阅邮件通知，请保留上方编号。")
                     : Lang.Pick("\nCheck your inbox after the issue is created and confirm within 48 hours.",
                         "\n请在建单后查收邮件，并在收到后 48 小时内确认订阅。");
             }
-            if (archive.Count < logs.Length) {
-                _status.text += Lang.Pick("\nSome logs were too large or unreadable.", "\n部分日志过大或无法读取，已跳过。");
-            }
         } catch (OperationCanceledException) when (token.IsCancellationRequested) {
-        } catch (InvalidDataException) when (submit && GitHub && !token.IsCancellationRequested) {
-            _status.text = Lang.Pick("Logs exceed the 8 MiB request limit. Turn logs off to continue.",
-                "日志请求超过 8 MiB，未截断日志。请关闭日志后继续。");
         } catch (Exception) {
             if (token.IsCancellationRequested) return;
             if (submit && GitHub) {
                 _status.text = Lang.Pick("Could not prepare the GitHub draft. Retry or turn off logs.",
                     "未能生成 GitHub 草稿，请重试或关闭日志后继续。");
             } else if (submit) {
-                Failed(archive.Path, Lang.Pick("No confirmation. Retry with the same description.", "未确认提交结果，可用原描述重试。"));
+                _open.SetText(Lang.Pick("Retry", "重试提交"));
+                _status.text = Lang.Pick("No confirmation. Retry with the same description.", "未确认提交结果，可用原描述重试。");
             } else {
                 _status.text = Lang.Pick("Export failed. You can still copy diagnostics.", "导出失败，仍可复制诊断。");
             }
@@ -521,13 +516,5 @@ internal sealed partial class BugReportMenu {
                 _summary.readOnly = _email.readOnly = false;
             }
         }
-    }
-
-    private void Failed(string? zip, string reason) {
-        _open.SetText(Lang.Pick("Retry", "重试提交"));
-        _status.text = reason;
-        if (zip == null) return;
-        GUIUtility.systemCopyBuffer = zip;
-        _status.text += Lang.Pick("\nSaved ZIP path copied.", "\n日志 ZIP 已保留，路径已复制。");
     }
 }

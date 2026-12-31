@@ -1,4 +1,3 @@
-using System.Buffers.Binary;
 using System.IO.Compression;
 using System.Text;
 using Newtonsoft.Json.Linq;
@@ -91,7 +90,7 @@ internal static class BugReportCheck {
         CheckHistory().GetAwaiter().GetResult();
         CheckRescueSummary();
         CheckGameplaySummary();
-        Console.WriteLine("Bug report: diagnostics, drafts, history, Gist, private archives, opt-out, email and receipts passed.");
+        Console.WriteLine("Bug report: diagnostics, drafts, history, Gist, local archives, opt-out, email and receipts passed.");
     }
 
     private static void CheckRescueSummary() {
@@ -212,7 +211,7 @@ internal static class BugReportCheck {
             } catch (HttpRequestException) {
             }
         }
-        var archive = BugReportArchive.Create(folder, logs, default);
+        var archive = BugReportArchive.ExportZip(folder, logs, default);
         writer.Write("new line after snapshot\n"u8);
         writer.Flush();
         Require(archive.Count == 3 && File.Exists(archive.Path), "Missing logs from the archive.");
@@ -223,15 +222,15 @@ internal static class BugReportCheck {
             using var bytes = new MemoryStream();
             stream.CopyTo(bytes);
             var expected = logs[i] == current ? original : File.ReadAllBytes(logs[i]);
-            Require(bytes.ToArray().SequenceEqual(expected), "Private archive changed session log bytes.");
+            Require(bytes.ToArray().SequenceEqual(expected), "Local archive changed session log bytes.");
         }
-        var limited = BugReportArchive.Create(folder, logs, default, new FileInfo(archive.Path!).Length - 1);
+        var limited = BugReportArchive.ExportZip(folder, logs, default, new FileInfo(archive.Path!).Length - 1);
         using var trimmed = ZipFile.OpenRead(limited.Path!);
         Require(limited.Count == 2 && trimmed.Entries[0].Name == Path.GetFileName(current), "Archive size fallback lost newest session.");
         using (var locked = new FileStream(second, FileMode.Open, FileAccess.ReadWrite, FileShare.None)) {
-            Require(BugReportArchive.Create(folder, logs, default).Count == 2, "Locked log blocked the others.");
+            Require(BugReportArchive.ExportZip(folder, logs, default).Count == 2, "Locked log blocked the others.");
         }
-        Require(BugReportArchive.Create(folder, logs, default, 1) == (null, 0) &&
+        Require(BugReportArchive.ExportZip(folder, logs, default, 1) == (null, 0) &&
             !Directory.EnumerateFiles(folder, "*.partial").Any(), "Oversized ZIP or partial files remained.");
         File.WriteAllText(second, "[Info   :      SSMP] 20:39:00.123 [ClientManager] Scene changed from  to Menu_Title\n");
         File.WriteAllText(third, new string('x', 4 * 1024 * 1024) + "\n" + """
@@ -261,14 +260,15 @@ internal static class BugReportCheck {
             foreach (var attach in new[] { false, true }) {
                 foreach (var email in new[] { "", "Player+test@sub.example.org" }) {
                     using var content = BugReportUpload.Content(id, "描述", diagnostics ? report.Text : "", session,
-                        attach ? archive : (null, 0), email);
+                        attach ? Reference : null, email);
                     var bytes = content.ReadAsByteArrayAsync().GetAwaiter().GetResult();
-                    var length = BinaryPrimitives.ReadInt32BigEndian(bytes);
-                    var info = JObject.Parse(Encoding.UTF8.GetString(bytes, 4, length));
+                    Require(content.Headers.ContentType?.MediaType == "application/json" && bytes[0] == '{',
+                        "Quick reports must send JSON metadata only, with no ZIP framing.");
+                    var info = JObject.Parse(Encoding.UTF8.GetString(bytes));
                     Require((string?) info["id"] == id && (string?) info["description"] == "描述" &&
                         (string?) info["diagnostics"] == (diagnostics ? report.Text : "") &&
-                        (string?) info["session"] == (attach ? session : "") && (int?) info["logs"] == (attach ? 3 : 0) &&
-                        bytes.AsSpan(length + 4).SequenceEqual(attach ? File.ReadAllBytes(archive.Path!) : Array.Empty<byte>()),
+                        (string?) info["session"] == (attach ? session : "") && (string?) info["upload"] == (attach ? Reference : "") &&
+                        info["logs"] == null && info["gist"] == null,
                         "Report choices or wire format changed.");
                     Require(email.Length == 0 ? info.Count == 5 && info["email"] == null :
                         info.Count == 6 && (string?) info["email"] == email, "Email must be optional private metadata.");

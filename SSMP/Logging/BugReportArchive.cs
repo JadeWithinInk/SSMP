@@ -54,7 +54,7 @@ internal static class BugReportArchive {
         return content;
     }
 
-    internal static (string? Path, int Count) Create(string folder, string[] logs, CancellationToken token,
+    internal static (string? Path, int Count) ExportZip(string folder, string[] logs, CancellationToken token,
         long maxBytes = 24_000_000) {
         token.ThrowIfCancellationRequested();
         if (logs.Length == 0) return (null, 0);

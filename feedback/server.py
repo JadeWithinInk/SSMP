@@ -1,17 +1,12 @@
 import http.client
-import io
 import json
 import os
 import re
 import secrets
-import shutil
 import sqlite3
-import struct
 import sys
 import threading
 import time
-import zipfile
-import zlib
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
@@ -23,8 +18,6 @@ import notifications
 
 
 MAX_META = 16384
-MAX_ZIP = 24_000_000
-MAX_EXPANDED = 256 * 1024 * 1024
 MAX_HOURLY = 30
 RETENTION = 30 * 86400
 ISSUES = "/repos/JadeWithinInk/SSMP/issues"
@@ -34,34 +27,6 @@ MAIL_PATH = re.compile(r"/v1/mail/(confirm|unsubscribe)/([0-9a-f]{64})")
 
 class Busy(Exception):
     pass
-
-
-def validate_zip(data, count):
-    if not count and not data:
-        return
-    if not count or not 22 <= len(data) <= MAX_ZIP:
-        raise ValueError
-    signature, disk, start, entries, total, size, offset, comment = struct.unpack_from("<4s4H2IH", data, len(data) - 22)
-    if (signature != b"PK\x05\x06" or disk or start or entries != count or total != count or comment
-            or size > 1024 * count or offset + size + 22 != len(data)):
-        raise ValueError
-    try:
-        with zipfile.ZipFile(io.BytesIO(data)) as logs:
-            if (len(logs.infolist()) != count or len(set(logs.namelist())) != count
-                    or sum(item.file_size for item in logs.infolist()) > MAX_EXPANDED):
-                raise ValueError
-            for item in logs.infolist():
-                if (not re.fullmatch(r"ssmp-[0-9]{4}-[0-9]{2}-[0-9]{2}_[0-9]{2}-[0-9]{2}-[0-9]{2}(?:-[0-9]+)?\.log",
-                                     item.orig_filename)
-                        or item.flag_bits & 1 or item.external_attr >> 28 not in (0, 8)
-                        or item.compress_type not in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED)):
-                    raise ValueError
-                with logs.open(item) as stream, io.TextIOWrapper(stream, encoding="utf-8") as text:
-                    while chunk := text.read(65536):
-                        if "\0" in chunk:
-                            raise ValueError
-    except (zipfile.BadZipFile, RuntimeError, OSError, EOFError, struct.error, zlib.error, LookupError) as error:
-        raise ValueError from error
 
 
 def valid_email(value):
@@ -79,10 +44,10 @@ def valid_email(value):
 def unpack(raw, legacy):
     size = int.from_bytes(raw[:4], "big") if legacy else len(raw)
     offset = 4 if legacy else 0
-    if not 0 < size <= MAX_META or len(raw) < size + offset:
+    if not 0 < size <= MAX_META or len(raw) != size + offset:
         raise ValueError
     try:
-        meta = json.loads(raw[offset:offset + size].decode("utf-8"), object_pairs_hook=gists.unique_object)
+        meta = json.loads(raw[offset:].decode("utf-8"), object_pairs_hook=gists.unique_object)
     except RecursionError as error:
         raise ValueError from error
     fields = {"id", "description", "diagnostics", "session", "logs" if legacy else "upload"}
@@ -90,7 +55,7 @@ def unpack(raw, legacy):
             or "email" in meta and not valid_email(meta["email"])):
         raise ValueError
     if legacy:
-        if type(meta["logs"]) is not int or not 0 <= meta["logs"] <= 3:
+        if type(meta["logs"]) is not int or meta.pop("logs") != 0:
             raise ValueError
         meta["upload"] = ""
     elif not isinstance(meta["upload"], str) or not re.fullmatch("(?:[0-9a-f]{32})?", meta["upload"]):
@@ -101,9 +66,9 @@ def unpack(raw, legacy):
         meta[key].encode("utf-8")
     if (not re.fullmatch("[a-f0-9]{32}", meta["id"]) or not meta["description"].strip()
             or len(meta["description"]) > 500 or len(meta["diagnostics"]) > 8192
-            or meta["session"] and (not (meta["upload"] or meta.get("logs")) or not re.fullmatch("[a-f0-9]{32}", meta["session"]))):
+            or meta["session"] and (not meta["upload"] or not re.fullmatch("[a-f0-9]{32}", meta["session"]))):
         raise ValueError
-    return meta, raw[offset + size:]
+    return meta
 
 
 def issue_payload(meta, receipt, gist):
@@ -121,8 +86,6 @@ def issue_payload(meta, receipt, gist):
         body += "\n\n### SSMP 诊断\n\n\x60\x60\x60text\n" + plain(meta["diagnostics"]) + "\n\x60\x60\x60"
     if gist:
         body += f"\n\n[SSMP 原始日志](https://gist.github.com/{gist})（上传 30 天后计划删除）"
-    elif meta.get("logs"):
-        body += f"\n\n已收到 {meta['logs']} 份私有日志，仅维护者可查看。"
     else:
         body += "\n\n未附日志。"
     return {"title": "[Bug] " + title, "body": body + f"\n\n<!-- ssmp-report:{receipt} -->"}
@@ -193,32 +156,24 @@ class Reports:
             result["email"] = False
         return result
 
-    def submit(self, raw, address=None, *, legacy=True):
-        meta, data = unpack(raw, legacy)
+    def submit(self, raw, address=None, *, legacy=False):
+        meta = unpack(raw, legacy)
         email = meta.get("email")
         old = self.db.execute("SELECT * FROM reports WHERE id=?", (meta["id"],)).fetchone()
         if old:
             return self.result(old["receipt"], old["issue"], email)
         now = int(time.time())
         recent = [t for t in self.accepted.get(address, ()) if t > now - 3600]
-        hourly, daily, used = self.db.execute(
-            "SELECT sum(created>?), sum(created>?), sum(bytes) FROM reports", (now - 3600, now - 86400)
+        hourly, daily = self.db.execute(
+            "SELECT sum(created>?), count(*) FROM reports WHERE created>?", (now - 3600, now - 86400)
         ).fetchone()
-        if (len(recent) >= 6 or (hourly or 0) >= MAX_HOURLY or (daily or 0) >= 120 or (used or 0) + len(data) > 2_000_000_000
-                or shutil.disk_usage(self.root).free < 1024 ** 3):
+        if len(recent) >= 6 or (hourly or 0) >= MAX_HOURLY or daily >= 120:
             raise Busy
-        if legacy:
-            validate_zip(data, meta["logs"])
         gist = self.gists.resolve(meta["upload"], now) if meta["upload"] else None
         receipt = secrets.token_hex(8)
-        if data:
-            with (self.root / (receipt + ".zip")).open("xb") as stream:
-                stream.write(data)
-                stream.flush()
-                os.fsync(stream.fileno())
         with self.db:
-            self.db.execute("INSERT INTO reports(id, receipt, created, session, bytes, payload) VALUES (?, ?, ?, ?, ?, ?)",
-                            (meta["id"], receipt, now, meta["session"], len(data), json.dumps(issue_payload(meta, receipt, gist))))
+            self.db.execute("INSERT INTO reports(id, receipt, created, session, bytes, payload) VALUES (?, ?, ?, ?, 0, ?)",
+                            (meta["id"], receipt, now, meta["session"], json.dumps(issue_payload(meta, receipt, gist))))
             if gist:
                 self.db.execute("INSERT INTO report_gists(receipt,upload) VALUES (?,?)", (receipt, meta["upload"]))
             if email and self.mail_enabled:
@@ -364,7 +319,7 @@ class Handler(BaseHTTPRequestHandler):
             kind = self.headers.get_content_type()
             legacy = kind == "application/octet-stream"
             if (kind not in ("application/json", "application/octet-stream")
-                    or not 0 < size <= (4 + MAX_META + MAX_ZIP if legacy else MAX_META)
+                    or not 0 < size <= (4 + MAX_META if legacy else MAX_META)
                     or "Transfer-Encoding" in self.headers or "Content-Encoding" in self.headers
                     or len(self.headers.get_all("Content-Length", [])) != 1
                     or self.headers.get_content_charset("utf-8") != "utf-8"):

@@ -15,19 +15,17 @@ import notifications
 import server
 
 
-def archive(names=("ssmp-2026-12-25_12-45-23.log",), content=b"private trace"):
-    stream = io.BytesIO()
-    with zipfile.ZipFile(stream, "w", zipfile.ZIP_DEFLATED) as out:
-        for name in names:
-            out.writestr(name, content)
-    return stream.getvalue()
+def packet(**changes):
+    fields = dict(id="a" * 32, description="被抓住了", diagnostics="Scene: Aqueduct_03", session="", upload="")
+    fields.update(changes)
+    return json.dumps(fields).encode()
 
 
-def packet(data=None, **changes):
-    fields = dict(id="a" * 32, description="被抓住了", diagnostics="Scene: Aqueduct_03", session="b" * 32, logs=1)
+def legacy_packet(data=b"", **changes):
+    fields = dict(id="a" * 32, description="被抓住了", diagnostics="", session="", logs=0)
     fields.update(changes)
     meta = json.dumps(fields).encode()
-    return len(meta).to_bytes(4, "big") + meta + (archive() if data is None else data)
+    return len(meta).to_bytes(4, "big") + meta + data
 
 
 class FakeGitHub:
@@ -85,8 +83,23 @@ class TestGists(unittest.TestCase):
         thread.join()
         return result[0]
 
+    def test_legacy_http(self):
+        headers = {"Content-Type": "application/octet-stream"}
+        stream = io.BytesIO()
+        with zipfile.ZipFile(stream, "w") as out:
+            out.writestr("ssmp-2026-12-25_12-45-23.log", "private trace")
+        for raw in (legacy_packet(stream.getvalue(), logs=1), legacy_packet(logs=1),
+                    legacy_packet(stream.getvalue()), legacy_packet(logs=False), legacy_packet(session="f" * 32)):
+            self.assertEqual(self.post(raw, path="/v1/reports", **headers)[0], 400)
+        self.assertFalse(list(self.path.glob("*.zip")))
+        self.assertFalse(self.store.github.issues)
+        self.assertEqual(self.post(legacy_packet(), path="/v1/reports", **headers),
+                         (200, {"issue": 1}))
+        self.assertIn("未附日志", self.store.github.issues[0]["body"])
+
     def test_quick_report_with_gist(self):
         self.assertEqual(self.post()[0], 200)
+
         def report(**changes):
             fields = dict(id="d" * 32, description="卡住", diagnostics="", session="f" * 32,
                           upload=self.data["id"], email="test@example.org")
@@ -112,6 +125,26 @@ class TestGists(unittest.TestCase):
         self.assertFalse(list(self.path.glob("*.zip")))
         with patch("time.time", return_value=server.time.time() + server.RETENTION):
             self.assertEqual(report(id="e" * 32)[0], 400)
+
+    def test_queued_report_reuses_gist_after_restart(self):
+        self.assertEqual(self.post()[0], 200)
+        data = packet(upload=self.data["id"])
+        github = self.store.github
+        with patch.object(github, "create", side_effect=TimeoutError):
+            queued = self.store.submit(data)
+        self.assertEqual(queued["issue"], 0)
+        self.store.db.close()
+        self.store = self.service.reports = server.Reports(self.path, github)
+        self.addCleanup(self.store.db.close)
+        self.assertEqual(self.store.submit(data), queued)
+        with patch("time.time", return_value=server.time.time() + 180):
+            self.store.maintain()
+        self.assertEqual(self.store.submit(data), {"issue": 1})
+        self.assertEqual(len(github.issues), 1)
+        self.assertIn("https://gist.github.com/" + self.gist["id"], github.issues[0]["body"])
+        self.assertEqual(self.store.related(queued["receipt"])[0]["gist"], self.gist["id"])
+        self.https.request.assert_called_once()
+        self.assertFalse(list(self.path.glob("*.zip")))
 
     def test_forward_only_and_deduplicate(self):
         self.data["files"] += [dict(self.log, name=f"ssmp-2026-12-25_12-45-23-{n}.log") for n in (2, 21)]
@@ -220,26 +253,34 @@ class TestFeedback(unittest.TestCase):
         self.addCleanup(self.store.db.close)
 
     def test_privacy_and_related(self):
-        first = packet(description="@team <img src='a'> ![x](url) ~~~ closes #22", diagnostics="\n```\n@someone")
+        def attached(key, session="b" * 32, **fields):
+            ref = key * 32
+            with self.store.db:
+                self.store.db.execute("INSERT INTO gists(id,created,gist) VALUES (?,?,?)",
+                                      (ref, int(server.time.time()), key * 31 + "9"))
+            return packet(id=key * 32, upload=ref, session=session, **fields)
+
+        first = attached("a", description="@team <img src='a'> ![x](url) ~~~ closes #22", diagnostics="\n```\n@someone")
         self.assertEqual(self.store.submit(first), {"issue": 1})
         self.assertEqual(self.store.submit(first), {"issue": 1})
-        self.assertEqual(self.store.submit(packet(id="c" * 32)), {"issue": 2})
-        self.store.submit(packet(id="d" * 32, session="e" * 32))
+        self.assertEqual(self.store.submit(attached("c")), {"issue": 2})
+        self.store.submit(attached("d", session="e" * 32))
         for private in ("private trace", "a" * 32, "b" * 32, "@team", "@someone", "<img", "#22", "~~~", "!["):
             self.assertNotIn(private, str(self.github.issues[0]))
         self.assertEqual([row["issue"] for row in self.store.related(1)], [1, 2])
-        self.assertEqual(len(list(self.path.glob("*.zip"))), 3)
+        self.assertFalse(list(self.path.glob("*.zip")))
+        self.assertEqual([row["gist"] for row in self.store.related(1)], ["a" * 31 + "9", "c" * 31 + "9"])
 
     def test_opt_out(self):
         for key in ("1", "2"):
-            self.store.submit(packet(b"", id=key * 32, diagnostics="", logs=0, session=""))
+            self.store.submit(packet(id=key * 32, diagnostics=""))
         self.assertNotIn("Aqueduct", str(self.github.issues))
         self.assertFalse(list(self.path.glob("*.zip")))
         self.assertEqual(len(self.store.related(1)), 1)
         self.assertIn("未附日志", self.github.issues[0]["body"])
 
     def test_email_optional(self):
-        raw = packet(b"", email="player+ssmp@example.org", session="", logs=0)
+        raw = packet(email="player+ssmp@example.org")
         self.assertEqual(self.store.submit(raw), {"issue": 1, "email": False})
         self.assertNotIn("example.org", str(self.github.issues))
 
@@ -445,34 +486,50 @@ class TestFeedback(unittest.TestCase):
             self.github.request.assert_called_once_with("/repos/JadeWithinInk/SSMP/issues/1/timeline?per_page=100&page=1")
             send.assert_called_once()
 
-    def test_isolated_service_import_and_private_lookup(self):
+    def test_isolated_service_import_and_gist_lookup(self):
         row = self.invite()
+        upload = "2" * 32
+        gist = "3" * 32
+        with self.store.db:
+            self.store.db.execute("INSERT INTO gists(id,created,gist) VALUES (?,?,?)", (upload, self.now, gist))
+        self.store.submit(packet(id="b" * 32, upload=upload))
         result = subprocess.run([sys.executable, "-I", "-B", server.__file__, "related", "1"],
                                 cwd=self.path, env={**os.environ, "STATE_DIRECTORY": str(self.path)},
                                 capture_output=True, check=True, timeout=10)
-        self.assertIn(row["receipt"].encode(), result.stdout)
+        self.assertTrue(result.stdout.startswith(b"1 "))
+        self.assertTrue(result.stdout.strip().endswith(b" -"))
+        related = subprocess.run([sys.executable, "-I", "-B", server.__file__, "related", "2"],
+                                 cwd=self.path, env={**os.environ, "STATE_DIRECTORY": str(self.path)},
+                                 capture_output=True, check=True, timeout=10)
+        self.assertIn(("https://gist.github.com/" + gist).encode(), related.stdout)
+        self.assertNotIn(upload.encode(), related.stdout)
         for key in ("email", "token", "unsubscribe"):
             self.assertNotIn(row[key].encode(), result.stdout + result.stderr)
 
-    def test_original_logs_remain_private(self):
-        data = archive([f"ssmp-2026-12-25_12-45-2{i}.log" for i in range(3)],
-                       b"Username: SyntheticPlayer\r\nchat: test\n" + b"x" * 70000)
-        self.store.submit(packet(data, logs=3, diagnostics=""))
-        self.assertEqual(next(self.path.glob("*.zip")).read_bytes(), data)
-        body = self.github.issues[0]["body"]
-        self.assertIn("已收到 3 份私有日志", body)
-        for private in ("SyntheticPlayer", ".log", "chat:", "SSMP 诊断", "b" * 32):
-            self.assertNotIn(private, body)
+    def test_historical_zip_expires_without_upload(self):
+        now = int(server.time.time())
+        receipt = "1" * 16
+        old = self.path / (receipt + ".zip")
+        old.write_bytes(b"historical private data")
+        with self.store.db:
+            self.store.db.execute("""INSERT INTO reports(id,receipt,created,session,bytes,issue)
+                                     VALUES (?,?,?,'',?,1)""", ("a" * 32, receipt, now, old.stat().st_size))
+        with patch("time.time", return_value=now + server.RETENTION - 3600):
+            self.store.maintain()
+            self.assertTrue(old.exists())
+            self.assertIsNone(self.store.related(1)[0]["gist"])
+        with patch("time.time", return_value=now + server.RETENTION):
+            self.store.maintain()
+        self.assertFalse(old.exists())
+        self.assertFalse(self.github.issues)
 
     def test_reject_invalid(self):
         for raw in (b"", b"\xff" * 4, packet(description=" "), packet(description="x" * 501),
-                    packet(logs=True), packet(logs=0), packet(logs=4), packet(id="../bad"), packet(extra="x"),
-                    packet(b"", logs=0), packet(b"corrupt"), packet(archive(["../ssmp-2026-12-25_12-45-23.log"])),
-                    packet(archive(["secret.txt"])), packet(archive(content=b"\x00")), packet(archive()[:-1])):
+                    packet(logs=True), packet(logs=0), packet(upload=1), packet(id="../bad"), packet(extra="x"),
+                    packet(session="b" * 32), packet(upload="0" * 32), packet() + b"extra",
+                    packet().replace(b'"upload":', b'"upload":"", "upload":')):
             with self.assertRaises(ValueError):
                 self.store.submit(raw)
-        with patch.object(server, "MAX_EXPANDED", 5), self.assertRaises(ValueError):
-            self.store.submit(packet())
         self.assertFalse(self.github.issues)
         self.assertFalse(list(self.path.glob("*.zip")))
 

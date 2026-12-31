@@ -122,19 +122,19 @@ GitHub offers the full package. Nexus and Heybox require BepInEx 5 and may lag b
 
 Open **Report a bug** from the multiplayer home screen or pause settings. Include the time and steps to reproduce. **Your description and any diagnostics you include will appear in a public GitHub issue.** Leave out private details. You can turn diagnostics and log uploads off separately, copy diagnostics or export a local file. After a restart, the preview labels recent scenes and key events from earlier sessions.
 
-Both options support up to three recent SSMP session logs, including the current one. **Raw logs are unredacted** and may contain player IDs, chat, network addresses and local paths.
+**Log uploads are off by default for both methods.** Once you confirm, the Tokyo service forwards up to three recent SSMP session logs, including the current one, to a single secret gist. Raw logs are unredacted and may contain player IDs, chat, network addresses and local paths. **Anyone with the link can read the logs. Posting the issue makes the link public.**
+
+The upload may succeed even if the issue fails or you abandon the draft. The service schedules deletion 30 days after upload. Copies saved by others may remain. Requests over 8 MiB are rejected without truncating logs. If uploading fails, retry or turn logs off to continue. ZIP files are for local export only.
 
 #### Quick report
 
-No GitHub sign-in is required. Log uploads are on by default. Only maintainers can access the logs, which are stored in Tokyo for 30 days. The issue shows only the log count. If submission fails, SSMP keeps the ZIP on your device so you can retry. For multiplayer problems, the host and affected teammates should each submit a report while still in the same room. A private, random room ID accompanies the logs so maintainers can match reports.
+SSMP creates the issue for you. No GitHub sign-in is required. For multiplayer problems, the host and affected teammates should each submit a report while still in the same room. When you attach logs, a random room ID helps maintainers match reports. The issue omits this ID.
 
 To receive updates, fill in **Contact email** and confirm your subscription within 48 hours of receiving the email. For 30 days after submission, you’ll get an email when a maintainer replies or the issue is closed or reopened. Your address stays private. You can unsubscribe from any notification.
 
 #### Report with your GitHub account
 
 Sign in to GitHub in your browser, review the draft and submit it. You don't need to grant SSMP access to your account. For long reports, paste the copied text into the issue when prompted. This option skips the contact email and the separate room ID.
-
-**Log uploads are off by default.** If enabled, you must confirm each upload. As soon as you confirm, the Tokyo server forwards the UTF-8 logs to a single secret gist under the service account. The draft includes the link. **Anyone with the link can read the logs. Posting the public issue makes the link visible to everyone.** The upload happens even if you never submit the issue. The service schedules deletion of the gist after 30 days. Copies saved by others may remain. If the logs exceed the limit or the upload fails, retry or turn logs off to continue.
 
 #### My reports
 

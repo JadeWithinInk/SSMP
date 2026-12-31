@@ -1,9 +1,6 @@
 using System;
-using System.Buffers.Binary;
 using System.IO;
-using System.Net;
 using System.Net.Http;
-using System.Net.Http.Headers;
 using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading;
@@ -52,9 +49,9 @@ internal static class BugReportUpload {
     }
 
     internal static async Task<(int Issue, string Pending, bool EmailDeclined)> Submit(string id, string description,
-        string diagnostics, string? session, (string? Path, int Count) archive, string email, CancellationToken token) {
+        string diagnostics, string? session, string? upload, string email, CancellationToken token) {
         using var client = Client();
-        using var content = Content(id, description, diagnostics, session, archive, email);
+        using var content = Content(id, description, diagnostics, session, upload, email);
         using var response = await client.PostAsync(Endpoint + "/reports", content, token).ConfigureAwait(false);
         if ((int) response.StatusCode == 429) return (-1, "", false);
         response.EnsureSuccessStatusCode();
@@ -62,19 +59,20 @@ internal static class BugReportUpload {
     }
 
     internal static HttpContent Content(string id, string description, string diagnostics, string? session,
-        (string? Path, int Count) archive, string email) {
-        if (!ValidEmail(email)) throw new InvalidDataException();
+        string? upload, string email) {
+        if (!ValidEmail(email) || upload != null && !Regex.IsMatch(upload, @"\A[0-9a-f]{32}\z"))
+            throw new InvalidDataException();
         var metadata = JObject.FromObject(new {
             id,
             description,
             diagnostics,
-            session = archive.Count > 0 ? session ?? "" : "",
-            logs = archive.Count
+            session = upload == null ? "" : session ?? "",
+            upload = upload ?? ""
         });
         if (email.Length > 0) metadata["email"] = email;
-        var header = Encoding.UTF8.GetBytes(metadata.ToString(Formatting.None));
-        if (header.Length > 16384) throw new InvalidDataException();
-        return new ReportContent(header, archive.Path);
+        var json = metadata.ToString(Formatting.None);
+        if (Encoding.UTF8.GetByteCount(json) > 16384) throw new InvalidDataException();
+        return new StringContent(json, Encoding.UTF8, "application/json");
     }
 
     internal static (int Issue, string Pending, bool EmailDeclined) Receipt(int status, string json) {
@@ -86,37 +84,5 @@ internal static class BugReportUpload {
         if (status == 202 && result.Value<int?>("issue") == 0 && result.Value<string>("receipt") is { } receipt &&
             Regex.IsMatch(receipt, @"\A[a-f0-9]{16}\z")) return (0, receipt, declined);
         throw new InvalidDataException();
-    }
-
-    private sealed class ReportContent : HttpContent {
-        private readonly byte[] _header;
-        private readonly FileStream? _file;
-
-        internal ReportContent(byte[] header, string? path) {
-            Headers.ContentType = new MediaTypeHeaderValue("application/octet-stream");
-            _header = header;
-            if (path != null) _file = File.OpenRead(path);
-        }
-
-        protected override bool TryComputeLength(out long length) {
-            length = 4 + _header.Length + (_file?.Length ?? 0);
-            return true;
-        }
-
-        protected override async Task SerializeToStreamAsync(Stream stream, TransportContext? context) {
-            var size = new byte[4];
-            BinaryPrimitives.WriteInt32BigEndian(size, _header.Length);
-            await stream.WriteAsync(size, 0, size.Length).ConfigureAwait(false);
-            await stream.WriteAsync(_header, 0, _header.Length).ConfigureAwait(false);
-            if (_file != null) {
-                _file.Position = 0;
-                await _file.CopyToAsync(stream).ConfigureAwait(false);
-            }
-        }
-
-        protected override void Dispose(bool disposing) {
-            if (disposing) _file?.Dispose();
-            base.Dispose(disposing);
-        }
     }
 }
