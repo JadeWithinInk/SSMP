@@ -33,15 +33,26 @@ jobs:
           fetch-depth: 2
           persist-credentials: false
 
+      - name: Check whitespace and select C# formatting
+        id: changes
+        run: |
+          git -c core.whitespace=-blank-at-eol diff --check HEAD^1 HEAD
+          files=$(git diff --find-renames --diff-filter=AMR --name-only HEAD^1 HEAD -- '*.cs')
+          if [[ -n "$files" ]]; then
+            echo "csharp=true" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Setup .NET
+        if: steps.changes.outputs.csharp == 'true'
         uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73
         with:
           dotnet-version: ${{ env.DOTNET_VERSION }}
 
-      - name: Check formatting
+      - name: Check C# formatting
+        if: steps.changes.outputs.csharp == 'true'
         run: |
-          git -c core.whitespace=-blank-at-eol diff --check HEAD^1 HEAD
-          python3 .github/scripts/check_format.py HEAD^1
+          trap 'echo "C# format check: ${SECONDS}s (exit $?)" >> "$GITHUB_STEP_SUMMARY"' EXIT
+          python3 -B .github/scripts/check_format.py HEAD^1
 
   build-and-regressions:
     runs-on: ubuntu-latest
@@ -49,6 +60,7 @@ jobs:
 
     steps:
       - name: Checkout
+        id: checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           fetch-depth: 2
@@ -60,13 +72,36 @@ jobs:
         run: python3 -B .github/scripts/ci_scope.py >> "$GITHUB_OUTPUT"
 
       - name: Check CI selection rules
-        if: steps.scope.outputs.solution == 'true'
+        id: rules
+        if: steps.scope.outputs.rules == 'true'
         run: python3 -B -m unittest discover -s .github/scripts -p 'test_ci_scope.py'
 
       - name: Check combat survey tools
         id: tools
         if: steps.scope.outputs.tools == 'true'
         run: python3 -B -m unittest discover -s tools
+
+      - name: Check feedback service on loopback
+        id: feedback
+        if: steps.scope.outputs.feedback == 'true'
+        run: python3 -B -m unittest discover -s feedback -p 'test_server.py'
+
+      - name: Check Nexus packaging and sync offline
+        id: nexus
+        if: steps.scope.outputs.nexus == 'true'
+        run: python3 -B -m unittest discover -s .github/scripts -p 'test_nexus*.py'
+
+      - name: Check release notes and changelog
+        id: changelog
+        if: steps.scope.outputs.changelog == 'true'
+        env:
+          APPDATA: ${{ runner.temp }}
+        run: pwsh -NoProfile -File installer/test-release-changelog.ps1
+
+      - name: Check reproducible release ZIP
+        id: zip
+        if: steps.scope.outputs.zip == 'true'
+        run: pwsh -NoProfile -File installer/test-release-zip.ps1
 
       - name: Setup .NET
         id: dotnet
@@ -81,32 +116,59 @@ jobs:
             ProtocolCheck/ProtocolCheck.csproj
 
       - name: Warm NuGet cache on main
+        id: warm
         if: github.event_name == 'push' && steps.dotnet.outputs.cache-hit != 'true'
-        run: dotnet restore ProtocolCheck/ProtocolCheck.csproj
+        run: |
+          trap 'echo "duration=${SECONDS}s" >> "$GITHUB_OUTPUT"' EXIT
+          dotnet restore ProtocolCheck/ProtocolCheck.csproj
 
       - name: Build Release
         id: solution
         if: steps.scope.outputs.solution == 'true'
-        run: dotnet build SSMP.sln --configuration Release -p:LangVersion=preview
+        run: |
+          trap 'echo "duration=${SECONDS}s" >> "$GITHUB_OUTPUT"' EXIT
+          dotnet build SSMP.sln --configuration Release -p:LangVersion=preview
 
       - name: Build MMS
         id: mms
         if: steps.scope.outputs.mms == 'true'
-        run: dotnet build MMS/MMS.csproj --configuration Release
+        run: |
+          trap 'echo "duration=${SECONDS}s" >> "$GITHUB_OUTPUT"' EXIT
+          dotnet build MMS/MMS.csproj --configuration Release
 
-      - name: Build SSMP and run protocol regressions
+      - name: Build ProtocolCheck and run regressions
         id: protocol
         if: steps.scope.outputs.protocol == 'true'
-        run: dotnet run --project ProtocolCheck/ProtocolCheck.csproj --configuration Release -- --regressions
+        run: |
+          trap 'echo "duration=${SECONDS}s" >> "$GITHUB_OUTPUT"' EXIT
+          options=()
+          if [[ "${{ steps.solution.outcome }}" == "success" ]]; then
+            options+=(-p:BuildProjectReferences=false)
+          fi
+          dotnet run --project ProtocolCheck/ProtocolCheck.csproj --configuration Release "${options[@]}" -- --regressions
 
       - name: Summarize checks
-        if: always() && github.event_name == 'pull_request'
+        if: always()
+        env:
+          STEPS: ${{ toJSON(steps) }}
         run: |
-          {
-            echo "### PR checks"
-            echo "- Solution: ${{ steps.solution.outcome }}"
-            echo "- MMS standalone: ${{ steps.mms.outcome }}"
-            echo "- SSMP and protocol regressions: ${{ steps.protocol.outcome }}"
-            echo "- Python tools: ${{ steps.tools.outcome }}"
-            echo "- NuGet cache hit: ${{ steps.dotnet.outputs.cache-hit || 'n/a' }}"
-          } >> "$GITHUB_STEP_SUMMARY"
+          python3 - >> "$GITHUB_STEP_SUMMARY" <<'PY'
+          import json, os
+          steps = json.loads(os.environ["STEPS"])
+          main = os.environ["GITHUB_EVENT_NAME"] == "push"
+          print("### NuGet cache warm-up" if main else "### PR checks")
+          failed = [name for name, step in steps.items() if step.get("outcome") == "failure"]
+          if failed:
+              print("**Failed:** " + ", ".join(failed))
+          dotnet = steps.get("dotnet", {})
+          cache = dotnet.get("outputs", {}).get("cache-hit") or "n/a"
+          print(f"\nNuGet cache hit: {cache}\n")
+          print("| Step | Result | Duration |\n|---|---|---:|")
+          names = ("checkout", "dotnet", "warm") if main else (
+              "checkout", "scope", "rules", "tools", "feedback", "nexus", "changelog",
+              "zip", "dotnet", "solution", "mms", "protocol")
+          for name in names:
+              step = steps.get(name, {})
+              duration = step.get("outputs", {}).get("duration", "-")
+              print(f"| {name} | {step.get('outcome', 'skipped')} | {duration} |")
+          PY

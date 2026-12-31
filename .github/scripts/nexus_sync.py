@@ -2,7 +2,7 @@ import json
 import os
 import re
 import time
-from http.client import HTTPSConnection, HTTPException
+from http.client import HTTPSConnection, HTTPException, IncompleteRead
 from urllib.parse import urlsplit
 from xml.etree import ElementTree as ET
 
@@ -19,17 +19,28 @@ VERSION = r"\d+\.\d+\.\d+"
 def request(method, url, data, headers):
     parts = urlsplit(url)
     check(parts.scheme == "https" and parts.hostname, "Expected HTTPS")
-    conn = HTTPSConnection(parts.hostname, timeout=60)
-    try:
-        path = parts.path + ("?" + parts.query if parts.query else "")
-        conn.request(method, path, data, headers)
-        response = conn.getresponse()
-        check(200 <= response.status < 300, f"{method} {parts.hostname} returned HTTP {response.status}")
-        return response.read(), response.getheader("ETag")
-    except (OSError, HTTPException) as exc:
-        raise SystemExit(f"{method} {parts.hostname} failed ({type(exc).__name__}). Check before retrying.") from None
-    finally:
-        conn.close()
+    path = parts.path + ("?" + parts.query if parts.query else "")
+    attempts = 3 if method == "GET" else 1
+    for attempt in range(1, attempts + 1):
+        conn = HTTPSConnection(parts.hostname, timeout=60)
+        try:
+            conn.request(method, path, data, headers)
+            response = conn.getresponse()
+            if 200 <= response.status < 300:
+                return response.read(), response.getheader("ETag")
+            error = f"{method} {parts.hostname} returned HTTP {response.status}"
+            if response.status not in (502, 503, 504) or response.getheader("Retry-After"):
+                raise SystemExit(error)
+        except (OSError, HTTPException) as exc:
+            error = f"{method} {parts.hostname} failed ({type(exc).__name__})"
+            if not isinstance(exc, (ConnectionError, TimeoutError, IncompleteRead)):
+                raise SystemExit(error) from None
+        finally:
+            conn.close()
+        if attempt == attempts:
+            raise SystemExit(f"{error}. Check before retrying.")
+        print(f"{error}. Retrying in {attempt}s.")
+        time.sleep(attempt)
 
 
 def api(path, method="GET", data=None):
@@ -66,10 +77,11 @@ def upload(version, payload, owner):
     check(ET.fromstring(result).tag.split("}")[-1] == "CompleteMultipartUploadResult", "Upload incomplete")
     path = "/uploads/" + session["id"]
     api(path + "/finalise", "POST")
-    for _ in range(36):
+    for poll in range(36):
+        if poll:
+            time.sleep(5)
         if api(path)["state"] == "available":
             return session["id"]
-        time.sleep(5)
     raise SystemExit("Upload still processing. No file version created.")
 
 
@@ -115,11 +127,11 @@ def sync(version, payload, publish):
     if number(version) == number(current["version"]):
         check(version == current["version"], "Inconsistent numeric version formatting")
         print("Version already present. Skipping upload.")
-    elif not publish:
-        print("Read-only check. Would upload a new version.")
-        return
+        result = "Existing version verified"
     else:
         check(current["security_scan_status"] == "cleared", "Existing file has not cleared scanning")
+        if not publish:
+            return "Would upload a new version"
         upload_id = upload(version, payload, mod["uploader"]["id"])
         check(target()[1]["id"] == previous, "Nexus changed during upload. Check before retrying.")
         api(VERSIONS, "POST", {
@@ -131,7 +143,10 @@ def sync(version, payload, publish):
                            f"All players must use the JadeWithinInk fork at {version}. DLC supported.",
         })
         print("Submitted one version. Checking Nexus.")
-    for _ in range(48 if publish else 1):
+        result = "Uploaded and verified"
+    for poll in range(48 if publish else 1):
+        if poll:
+            time.sleep(10)
         updated = next((v for v in api(VERSIONS)["versions"] if v["version"] == version
                         and v["category"] == "main"), None)
         if updated:
@@ -140,8 +155,6 @@ def sync(version, payload, publish):
             check(state != "quarantined", "Nexus quarantined the file")
             if state == "cleared":
                 break
-        if publish:
-            time.sleep(10)
     else:
         raise SystemExit("Nexus file is not cleared yet. Check the page before retrying.")
     mod, current = target()
@@ -153,11 +166,17 @@ def sync(version, payload, publish):
             api(f"/mods/{MOD}", "PATCH", {"description": revised})
             saved = api(PAGE)["description"].replace("\r\n", "\n").replace("\n<br />", "\n")
             check(saved == revised, "Review Nexus description after update")
+            result += ", description updated"
         else:
-            print("Read-only check. Would refresh version references.")
+            result += ", would refresh version references"
     print(f"Nexus {version} verified, {len(payload)} bytes, scan cleared.")
+    return result
 
 
 if __name__ == "__main__":
-    sync((OUT / "version.txt").read_text(encoding="ascii"), (OUT / "plugin.zip").read_bytes(),
-         os.getenv("PUBLISH") == "true")
+    version = (OUT / "version.txt").read_text(encoding="ascii")
+    result = sync(version, (OUT / "plugin.zip").read_bytes(), os.getenv("PUBLISH") == "true")
+    print(f"Nexus {version}: {result}")
+    if os.getenv("GITHUB_OUTPUT"):
+        with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
+            print(f"result={version} - {result}", file=output)
