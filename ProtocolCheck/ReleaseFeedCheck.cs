@@ -40,7 +40,7 @@ internal static class ReleaseFeedCheck {
               "assets":[{
                 "name":"silksong-coop-mod-1.10.0.zip","size":123,"state":"uploaded",
                 "digest":"sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
-                "browser_download_url":"https://github.com/JadeWithinInk/SSMP/releases/download/v1.10.0/silksong-coop-mod-1.10.0.zip"
+                "browser_download_url":"https://github.com/JadeWithinInk/Silksong-Multiplayer/releases/download/v1.10.0/silksong-coop-mod-1.10.0.zip"
               }]
             }
             """;
@@ -58,6 +58,7 @@ internal static class ReleaseFeedCheck {
             release.Replace("prerelease\":false", "prerelease\":true"),
             release.Replace("v1.10.0", "v1.10.0-rc"),
             release.Replace("JadeWithinInk", "unknown"),
+            release.Replace("Silksong-Multiplayer", "SSMP"),
             release.Replace("uploaded", "starter"),
             release.Replace(".zip", ".tar.gz"),
             release.Replace("sha256:", "missing:"),

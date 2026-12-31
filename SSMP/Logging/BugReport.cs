@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text.RegularExpressions;
+using SSMP.Util;
 
 namespace SSMP.Logging;
 
@@ -9,7 +10,7 @@ internal sealed class BugReport {
     internal const int MaxUrlLength = 1900;
     internal const int MaxSummaryLength = 40;
     internal const int MaxDescriptionLength = 500;
-    private const string IssueUrl = "https://github.com/JadeWithinInk/SSMP/issues/new";
+    private const string IssueUrl = GitHubRepository.Issues + "/new";
     private static readonly Regex SceneName = new(@"\A[A-Za-z][A-Za-z0-9_]{0,63}\z", RegexOptions.CultureInvariant);
 
     private readonly string[] _context;

@@ -8,12 +8,12 @@ using System.Threading;
 using System.Threading.Tasks;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
+using SSMP.Util;
 
 namespace SSMP.Logging;
 
 internal sealed class BugReportHistory {
     private const int Limit = 50;
-    private const string Repo = "JadeWithinInk/SSMP";
     private static readonly Regex Marker = new(@"<!-- (?:ssmp-github:(?<id>[0-9a-f]{32})|ssmp-report:(?<id>[0-9a-f]{16})) -->");
     private readonly string _path;
     private readonly Func<int, CancellationToken, Task<string>> _fetch;
@@ -106,7 +106,7 @@ internal sealed class BugReportHistory {
                 foreach (var issue in issues.OfType<JObject>()) {
                     if (issue["pull_request"] != null || issue["number"]?.Type != JTokenType.Integer ||
                         !int.TryParse(issue["number"]!.ToString(), out var number) || number <= 0 ||
-                        issue["html_url"]?.ToString() != $"https://github.com/{Repo}/issues/{number}" ||
+                        issue["html_url"]?.ToString() != $"{GitHubRepository.Issues}/{number}" ||
                         issue["state"]?.ToString() is not ("open" or "closed")) continue;
                     states[number] = issue["state"]!.ToString() == "closed";
                     if (issue["body"]?.Type != JTokenType.String) continue;
@@ -141,7 +141,7 @@ internal sealed class BugReportHistory {
             Timeout = TimeSpan.FromSeconds(12), MaxResponseContentBufferSize = 8 * 1024 * 1024
         };
         client.DefaultRequestHeaders.UserAgent.ParseAdd("SSMP-Feedback");
-        var url = $"https://api.github.com/repos/{Repo}/issues?state=all&sort=updated&direction=desc&per_page=100&page={page}";
+        var url = $"{GitHubRepository.Api}/issues?state=all&sort=updated&direction=desc&per_page=100&page={page}";
         using var response = await client.GetAsync(url, token).ConfigureAwait(false);
         response.EnsureSuccessStatusCode();
         return await response.Content.ReadAsStringAsync().ConfigureAwait(false);

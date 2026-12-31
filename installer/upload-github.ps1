@@ -42,7 +42,7 @@ param(
     [string] $NotesFile,
 
     # The repository that takes the release, as owner/name.
-    [string] $Repo = 'JadeWithinInk/SSMP',
+    [string] $Repo = 'JadeWithinInk/Silksong-Multiplayer',
 
     [switch] $WithoutUpdater,
 

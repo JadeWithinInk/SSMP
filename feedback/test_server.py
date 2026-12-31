@@ -483,7 +483,7 @@ class TestFeedback(unittest.TestCase):
             stop.wait.side_effect = [False, True]
             self.github.request.side_effect = while_checking
             server.deliver_mail(self.path, self.github, stop)
-            self.github.request.assert_called_once_with("/repos/JadeWithinInk/SSMP/issues/1/timeline?per_page=100&page=1")
+            self.github.request.assert_called_once_with("/repos/JadeWithinInk/Silksong-Multiplayer/issues/1/timeline?per_page=100&page=1")
             send.assert_called_once()
 
     def test_isolated_service_import_and_gist_lookup(self):

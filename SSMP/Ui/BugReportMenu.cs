@@ -412,7 +412,7 @@ internal sealed partial class BugReportMenu {
     private async void StartReport(bool submit) {
         if (_report == null || _operation != null) return;
         if (submit && !GitHub && _issue > 0) {
-            Application.OpenURL($"https://github.com/JadeWithinInk/SSMP/issues/{_issue}");
+            Application.OpenURL($"{GitHubRepository.Issues}/{_issue}");
             return;
         }
         if (submit && !GitHub && _pending != null) {

@@ -96,7 +96,9 @@ def target():
 
 
 def description_for(text, version):
-    prefix = re.escape("https://github.com/" + REPO)
+    url = "https://github.com/" + REPO
+    text = re.sub(rf"https://github\.com/JadeWithinInk/SSMP(?=/(?:tree|commits)/v{VERSION}(?:/|\]))", url, text)
+    prefix = re.escape(url)
     pattern = rf"(\[b\]SSMP |{prefix}/(?:tree|commits)/v|]Version |同一分支的 ){VERSION}(?= – Shared Save|/|\]| source and build scripts| 正式版)"
     return re.sub(pattern, lambda match: match[1] + version, text)
 

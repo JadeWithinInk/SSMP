@@ -104,7 +104,7 @@ internal sealed partial class BugReportMenu {
     private void ViewReport(int row) {
         var entry = _history.Entries[_historyPage * _rows.Length + row];
         ShowPage(_historyPage);
-        if (entry.Issue > 0) Application.OpenURL($"https://github.com/JadeWithinInk/SSMP/issues/{entry.Issue}");
+        if (entry.Issue > 0) Application.OpenURL($"{GitHubRepository.Issues}/{entry.Issue}");
         else if (entry.GitHub) _historyStatus.text = Lang.Pick("Submit the draft in your browser, then refresh.",
             "请在浏览器中提交草稿，再刷新记录。");
         else {

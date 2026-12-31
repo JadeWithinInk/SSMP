@@ -35,7 +35,8 @@ class PackageTests(unittest.TestCase):
             self.assertEqual(set(archive.namelist()), {pkg.BASE + name for name in
                              ["SSMP.dll", "BouncyCastle.Cryptography.dll", "LICENSE", "LICENSE-BouncyCastle.md",
                               "README.txt"]})
-            self.assertIn(self.sha.encode(), archive.read(pkg.BASE + "README.txt"))
+            readme = archive.read(pkg.BASE + "README.txt")
+            self.assertIn(b"https://github.com/JadeWithinInk/Silksong-Multiplayer/tree/" + self.sha.encode(), readme)
 
     def test_legacy_cosmetics_stay_out_of_plugin_zip(self):
         current = self.build()
@@ -98,7 +99,9 @@ class SyncTests(unittest.TestCase):
     def test_description_only_touches_release_references(self):
         body = ("[url=https://github.com/JadeWithinInk/SSMP/tree/v0.7.0]Version 0.7.0 source and build scripts[/url] "
                 "https://github.com/JadeWithinInk/SSMP/commits/v0.7.0/ 同一分支的 0.7.0 正式版")
-        self.assertEqual(nx.description_for(body, "0.7.10"), body.replace("0.7.0", "0.7.10"))
+        migrated = body.replace("JadeWithinInk/SSMP", "JadeWithinInk/Silksong-Multiplayer")
+        for source in (body, migrated):
+            self.assertEqual(nx.description_for(source, "0.7.10"), migrated.replace("0.7.0", "0.7.10"))
         custom = "BepInEx 5.4.23.6 / changelog 0.7.0 / https://github.com/Candy-649/SSMP/tree/v0.7.0"
         self.assertEqual(nx.description_for(custom, "0.7.10"), custom)
 

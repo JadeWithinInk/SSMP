@@ -4,7 +4,9 @@
 
 和好友一起玩《空洞骑士：丝之歌》，用房主的世界继续同一段冒险。Boss、机关和任务进度会同步，念珠、消耗品和装备搭配由各自保管。本分支基于 Extremelyd1 的 SSMP 和 Candy-649 的联机存档版本。
 
-[安装包发布页](https://github.com/JadeWithinInk/SSMP/releases) · [更新日志](CHANGELOG.md) · [完整玩家手册](installer/INSTALL.txt) · [安装脚本](installer/install.ps1)
+[安装包发布页](https://github.com/JadeWithinInk/Silksong-Multiplayer/releases) · [更新日志](CHANGELOG.md) · [完整玩家手册](installer/INSTALL.txt) · [安装脚本](installer/install.ps1)
+
+**从 0.7.15 或更早版本升级时，请手动更新一次。** 旧版更新器仍访问原仓库。新版发布后，请退出游戏，从上方安装包发布页下载新版完整 ZIP，解压并运行 `INSTALL.bat`。此后请用新包里的 `UPDATE.bat`。
 
 ## 功能一览
 
@@ -124,7 +126,7 @@
 
 | 遇到的情况 | 怎么做 |
 | --- | --- |
-| 更新到本分支的正式版 | 退出游戏，双击本分支安装包里的 `UPDATE.bat`。它会联网检查 GitHub Releases。如果旧包没有更新器，下载新版完整包，解压后运行其中的 `INSTALL.bat`。 |
+| 更新到本分支的正式版 | 退出游戏，双击本分支安装包里的 `UPDATE.bat`。它会联网检查 GitHub Releases。如果旧包是 0.7.15 或更早版本，或没有更新器，请下载新版完整包，解压后运行其中的 `INSTALL.bat`。 |
 | 提示模组版本不同 | 房主和加入者都使用本分支的同一个安装包，再重新开房。 |
 | 主菜单没有「开始联机」 | 核对游戏 EXE 同目录下是否有 `winhttp.dll`，再检查 `BepInEx\plugins\SSMP\SSMP.dll` 和日志 `BepInEx\LogOutput.log`。往次启动的日志在 `BepInEx\SSMP-logs\`，保留最近 10 天。 |
 | 想找回安装前的存档 | 安装器会尝试把已有存档备份到解压目录的 `save-backups\`，保留最近三份。删除安装包目录前，请先另存需要的备份。游戏内对齐存档前的备份另存在存档目录的 `ssmp\coop-backups\` 下。 |
