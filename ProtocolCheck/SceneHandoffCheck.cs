@@ -5,6 +5,7 @@ using System.Reflection;
 using production::SSMP.Game.Client.Entity;
 using production::SSMP.Game.Server;
 using production::SSMP.Game.Settings;
+using production::SSMP.Logging;
 using production::SSMP.Networking;
 using production::SSMP.Networking.Client;
 using production::SSMP.Networking.Packet;
@@ -25,6 +26,7 @@ internal static partial class CoopEventOrderCheck {
         CheckRejoinWhileTimeoutDispatches();
         CheckWaitingRoomReplacement();
         CheckOverlappingSaveMembers();
+        CheckConcurrentHandoffs();
         CheckRepeatedSceneEntries();
         CheckConnectionAndEntryOrder();
         foreach (var legacy in new[] { false, true }) {
@@ -345,6 +347,157 @@ internal static partial class CoopEventOrderCheck {
 
     private enum DisconnectCause { Disconnect, Timeout, Reconnect }
 
+    private static void CheckConcurrentHandoffs() {
+        var failures = new List<string>();
+        foreach (var udp in new[] { false, true }) {
+            foreach (var split in new[] { false, true }) CheckDoubleTimeout(udp, split, failures);
+            foreach (var died in new[] { false, true }) CheckDisconnectingSuccessor(udp, died, failures);
+            foreach (var hostTimesOut in new[] { false, true }) CheckEntryDuringTimeout(udp, hostTimesOut, failures);
+        }
+        Require(failures.Count == 0, string.Join(Environment.NewLine, failures));
+    }
+
+    private static void CheckDoubleTimeout(bool udp, bool split, List<string> failures) {
+        var room = new HandoffRoom(udp);
+        using var old = room.Add("old", "arena", true);
+        using var one = room.Add("one", "arena");
+        using var two = room.Add("two", "arena");
+        using var outside = room.Add("outside", "other", true);
+        using var log = new TransferLog(old.Id);
+        var departing = Task.Run(() => room.Disconnect(old, timeout: true));
+        NetServerClient survivor;
+        try {
+            Require(log.Assigned.Wait(TimeSpan.FromSeconds(5)), "The first timeout did not choose a successor.");
+            var interim = room.Players[one.Id].IsSceneHost ? one : two;
+            survivor = interim == one ? two : one;
+            if (split) Flush(survivor.UpdateManager);
+            room.Disconnect(interim, timeout: true);
+            if (split) Flush(survivor.UpdateManager);
+        } finally {
+            log.Resume.Set();
+            departing.GetAwaiter().GetResult();
+        }
+        var authority = new SceneAuthority();
+        authority.Set(false, -1, false);
+        var dispatcher = new PendingDispatcher();
+        var packets = new PacketManager(dispatcher);
+        var takeovers = 0;
+        packets.RegisterClientUpdatePacketHandler<HostTransfer>(ClientUpdatePacketId.SceneHostTransfer, role => {
+            Require(role.SceneName == "arena", "The handoff targeted another scene.");
+            if (authority.CanApply(role.OriginalOrder, true) &&
+                authority.Set(!role.Demote, role.OriginalOrder, true)) takeovers++;
+        });
+        Flush(survivor.UpdateManager);
+        room.DispatchReplies(survivor, packets, dispatcher);
+        if (room.Players.Count != 2 || !room.Players[survivor.Id].IsSceneHost || !room.Players[outside.Id].IsSceneHost ||
+            authority.Role != true || takeovers != 1) {
+            failures.Add($"Double timeout UDP={udp} split={split} server={room.Players[survivor.Id].IsSceneHost} " +
+                         $"client={authority.Role} takeovers={takeovers}");
+        }
+    }
+
+    private static void CheckDisconnectingSuccessor(bool udp, bool died, List<string> failures) {
+        var room = new HandoffRoom(udp);
+        using var old = room.Add("old", "arena", true);
+        using var one = room.Add("one", "arena");
+        using var two = room.Add("two", "arena");
+        var interim = room.Players.Keys.First(id => id != old.Id) == one.Id ? one : two;
+        var survivor = interim == one ? two : one;
+        var first = room.Players.Keys.First(id => id != interim.Id) == old.Id ? old : survivor;
+        var second = first == old ? survivor : old;
+        var selected = false;
+        FlushFirstDuringBroadcast(first.UpdateManager, second.UpdateManager,
+            () => room.Disconnect(interim, timeout: true), () => {
+                var wire = new CapturingTransport(udp);
+                var sender = new ClientUpdateManager { Transport = wire };
+                if (died) {
+                    sender.SetCoopSaveUpdate(new CoopSaveUpdate {
+                        Kind = CoopSaveUpdateKind.RescueLost, Sequence = 1, Scene = "arena",
+                        TargetId = CoopTargets.Everyone
+                    });
+                } else {
+                    sender.SetLeftScene("arena");
+                }
+                Flush(sender);
+                room.Deliver(old, wire.Frames.Single());
+                selected = room.Players[survivor.Id].IsSceneHost && !room.Players[interim.Id].IsSceneHost;
+            }).GetAwaiter().GetResult();
+        if (!selected) failures.Add($"Selected a disconnecting successor UDP={udp} permanentDeath={died}");
+    }
+
+    private static void CheckEntryDuringTimeout(bool udp, bool hostTimesOut, List<string> failures) {
+        var room = new HandoffRoom(udp);
+        using var leaving = room.Add("leaving", "arena", hostTimesOut);
+        using var one = room.Add("one", "");
+        using var two = room.Add("two", "");
+        var first = room.Players.Keys.First(id => id != leaving.Id) == one.Id ? one : two;
+        var second = first == one ? two : one;
+        if (!hostTimesOut) {
+            room.Players[first.Id].CurrentScene = "arena";
+            room.Players[first.Id].IsSceneHost = true;
+        }
+        FlushFirstDuringBroadcast(first.UpdateManager, second.UpdateManager,
+            () => room.Disconnect(leaving, timeout: true), () => {
+                if (!hostTimesOut) Move(first, enter: false);
+                Move(second, enter: true);
+                Flush(second.UpdateManager);
+                if (hostTimesOut) Move(first, enter: true);
+            }).GetAwaiter().GetResult();
+        var dispatcher = new PendingDispatcher();
+        var packets = new PacketManager(dispatcher);
+        var rosters = new List<ClientPlayerAlreadyInScene>();
+        var transfers = new List<HostTransfer>();
+        packets.RegisterClientUpdatePacketHandler<ClientPlayerAlreadyInScene>(
+            ClientUpdatePacketId.PlayerAlreadyInScene, rosters.Add);
+        packets.RegisterClientUpdatePacketHandler<HostTransfer>(ClientUpdatePacketId.SceneHostTransfer, transfers.Add);
+        Flush(second.UpdateManager);
+        room.DispatchReplies(second, packets, dispatcher);
+        if (rosters is not [{ SceneHost: true, PlayerEnterSceneList.Count: 0 }] || transfers.Count > 0 ||
+            !room.Players[second.Id].IsSceneHost || room.Players[first.Id].IsSceneHost) {
+            failures.Add($"Entry during timeout UDP={udp} hostLeft={hostTimesOut} " +
+                         $"entry={rosters.SingleOrDefault()?.SceneHost} notifications={transfers.Count} " +
+                         $"server={room.Players[second.Id].IsSceneHost}/{room.Players[first.Id].IsSceneHost}");
+        }
+
+        void Move(NetServerClient player, bool enter) {
+            var wire = new CapturingTransport(udp);
+            var sender = new ClientUpdateManager { Transport = wire };
+            if (enter) sender.SetEnterSceneData("arena", new(1, 0), false, 0, 2);
+            else sender.SetLeftScene("arena");
+            Flush(sender);
+            room.Deliver(player, wire.Frames.Single());
+        }
+    }
+
+    private sealed class TransferLog : ILogger, IDisposable {
+        private readonly string _prefix;
+        internal readonly ManualResetEventSlim Assigned = new();
+        internal readonly ManualResetEventSlim Resume = new();
+
+        internal TransferLog(ushort old) {
+            _prefix = $"Player {old} left scene. Host transferred to ";
+            Logger.AddLogger(this);
+        }
+
+        public void Info(string message) {
+            if (!message.StartsWith(_prefix, StringComparison.Ordinal)) return;
+            Assigned.Set();
+            Require(Resume.Wait(TimeSpan.FromSeconds(5)), "A transfer held up its successor.");
+        }
+
+        public void Dispose() {
+            ((List<ILogger>) typeof(Logger).GetField("Loggers", BindingFlags.Static | BindingFlags.NonPublic)!.GetValue(null)!)
+                .Remove(this);
+            Assigned.Dispose();
+            Resume.Dispose();
+        }
+
+        public void Message(string message) { }
+        public void Debug(string message) { }
+        public void Warn(string message) { }
+        public void Error(string message) { }
+    }
+
     private static void CheckOverlappingSaveMembers() {
         var failures = new List<string>();
         foreach (var (name, key) in new[] { ("peer", "key"), ("renamed", "key"), ("peer", "different") }) {
@@ -416,6 +569,13 @@ internal static partial class CoopEventOrderCheck {
             using var replacement = room.AddLink("runner");
             Require(typeof(NetServer).GetMethod("DetachClient", Flags)!.Invoke(room.Network, [old]) is true,
                 "Timeout did not detach the previous connection.");
+            var wire = new CapturingTransport(legacy);
+            var sender = new ClientUpdateManager { Transport = wire };
+            sender.SetEnterSceneData("other", new(1, 0), false, 0, 2);
+            Flush(sender);
+            room.Deliver(old, wire.Frames.Single());
+            Require(room.Players[old.Id].CurrentScene == "arena" && !room.Players[observer.Id].IsSceneHost,
+                "An update from the detached connection started a handoff before timeout cleanup.");
             var joined = room.Join(replacement);
             Require(joined.ConnectionResult == ServerConnectionResult.Accepted &&
                     joined.PlayerInfos.All(player => player.Id != old.Id), "The stale connection blocked a rejoin.");
@@ -825,7 +985,7 @@ internal static partial class CoopEventOrderCheck {
             foreach (var frame in Read<ServerUpdatePacket, ServerUpdatePacketId>(bytes)) {
                 ingress.OnReceivePacket<ServerUpdatePacket, ServerUpdatePacketId>(frame);
                 foreach (var ready in ingress.TakeInOrder<ServerUpdatePacket, ServerUpdatePacketId>(frame)) {
-                    _packets.HandleServerUpdatePacket(sender.Id, ready, ingress.QuickEpoch);
+                    Network.DispatchUpdate(sender, ready);
                     afterDispatch?.Invoke();
                 }
             }

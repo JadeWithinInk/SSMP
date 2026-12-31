@@ -385,8 +385,7 @@ internal abstract partial class ServerManager {
         var alreadyPlayersInScene = false;
 
         foreach (var (key, otherPlayerData) in _playerData) {
-            // Skip source player
-            if (key == playerData.Id) {
+            if (key == playerData.Id || otherPlayerData.Disconnecting) {
                 continue;
             }
 
@@ -568,12 +567,38 @@ internal abstract partial class ServerManager {
     /// <param name="playerData">The player that left the scene.</param>
     /// <param name="disconnected">Whether the player disconnected from the server.</param>
     private void HandlePlayerLeaveScene(ServerPlayerData playerData, bool disconnected) {
+        (string Scene, bool PendingRescue, string? Transfer)? departure;
+        lock (_netServer.UpdateDispatchLock) {
+            departure = ApplySceneDeparture(playerData, disconnected);
+        }
+        if (departure is not { } left) return;
+        if (left.Transfer != null) Logger.Info(left.Transfer);
+
         var id = playerData.Id;
-        if (!_playerData.TryGetValue(id, out var current) || current != playerData) return;
+        lock (_bossParty) {
+            if (disconnected && !((ICollection<KeyValuePair<ushort, ServerPlayerData>>) _playerData)
+                    .Remove(new(id, playerData))) return;
+            if (disconnected && _lobbyHold?.Host == playerData) {
+                if (_lobbyHold.RematchSize != null) _bossParty.Clear();
+                _lobbyHold = null;
+            }
+            if (_bossParty.TracksVisits) {
+                _bossParty.Leave(id, RemainingSeats(), disconnected);
+            }
+            if (left.PendingRescue) ResumeReturnedParty(left.Scene);
+            ReleaseWaitingPlayers();
+        }
+    }
+
+    private (string Scene, bool PendingRescue, string? Transfer)? ApplySceneDeparture(
+        ServerPlayerData playerData, bool disconnected
+    ) {
+        var id = playerData.Id;
+        if (!_playerData.TryGetValue(id, out var current) || current != playerData) return null;
         var room = playerData.CurrentScene;
         if (!disconnected && room.Length == 0) {
             Logger.Warn($"Handling player leave scene for ID {id}, but there was no last scene registered");
-            return;
+            return null;
         }
 
         Logger.Info($"Handling player leave scene (dc: {disconnected}) for ID {id}, left scene: {room}");
@@ -588,16 +613,16 @@ internal abstract partial class ServerManager {
 
         var scenePlayers = new List<ServerPlayerData>();
         foreach (var (otherId, otherPlayer) in _playerData) {
-            if (otherId != id && otherPlayer.CurrentScene == room) {
+            if (otherId != id && !otherPlayer.Disconnecting && otherPlayer.CurrentScene == room) {
                 scenePlayers.Add(otherPlayer);
             }
         }
 
         // Run on by a player alive in it: one who died there for good is on their way out of it as well
-        var newHost = scenePlayers.Find(player => !player.DiedForGood);
-        if (playerData.IsSceneHost && newHost != null) {
-            HandOverSceneHost(playerData, newHost, room, scenePlayers, "left scene");
-        }
+        var newHost = scenePlayers.Find(player => player.IsSceneHost && !player.DiedForGood) ??
+                      scenePlayers.Find(player => !player.DiedForGood);
+        var transfer = playerData.IsSceneHost && newHost is { IsSceneHost: false }
+            ? HandOverSceneHost(playerData, newHost, room, scenePlayers, "left scene") : null;
 
         var scene = SceneOf(room);
         if (!disconnected) {
@@ -616,19 +641,7 @@ internal abstract partial class ServerManager {
             EndRoom(room);
         }
 
-        lock (_bossParty) {
-            if (disconnected && !((ICollection<KeyValuePair<ushort, ServerPlayerData>>) _playerData)
-                    .Remove(new(id, playerData))) return;
-            if (disconnected && _lobbyHold?.Host == playerData) {
-                if (_lobbyHold.RematchSize != null) _bossParty.Clear();
-                _lobbyHold = null;
-            }
-            if (_bossParty.TracksVisits) {
-                _bossParty.Leave(id, RemainingSeats(), disconnected);
-            }
-            if (pendingRescue) ResumeReturnedParty(scene);
-            ReleaseWaitingPlayers();
-        }
+        return (scene, pendingRescue, transfer);
     }
 
     /// <summary>
@@ -666,7 +679,7 @@ internal abstract partial class ServerManager {
 
         var inTheRoom = new List<ServerPlayerData>();
         foreach (var other in _playerData.Values) {
-            if (other.Id != playerData.Id && other.CurrentScene == room) {
+            if (other.Id != playerData.Id && !other.Disconnecting && other.CurrentScene == room) {
                 inTheRoom.Add(other);
             }
         }
@@ -683,9 +696,15 @@ internal abstract partial class ServerManager {
 
         if (successor == null) {
             EndRoom(room, report);
+            lock (_bossParty) {
+                if (_bossParty.Waiting) {
+                    _bossParty.Prune(RemainingSeats());
+                    ReleaseWaitingPlayers();
+                }
+            }
         } else if (playerData.IsSceneHost) {
             inTheRoom.Add(playerData);
-            HandOverSceneHost(playerData, successor, room, inTheRoom, "died for good");
+            Logger.Info(HandOverSceneHost(playerData, successor, room, inTheRoom, "died for good"));
         }
     }
 
@@ -718,12 +737,6 @@ internal abstract partial class ServerManager {
             }
         }
 
-        lock (_bossParty) {
-            if (_bossParty.Waiting) {
-                _bossParty.Prune(RemainingSeats());
-                ReleaseWaitingPlayers();
-            }
-        }
         Logger.Info(
             $"Nobody alive is in '{sceneName}' any more, so the room is over: whoever comes in next runs it anew, " +
             $"and {string.Join(", ", names)} go(es) on in it as '{ended}' until they leave"
@@ -752,7 +765,7 @@ internal abstract partial class ServerManager {
     /// <param name="sceneName">The name of the scene.</param>
     /// <param name="told">The players in it to tell.</param>
     /// <param name="why">What the player who ran it did, for the log.</param>
-    private void HandOverSceneHost(
+    private string HandOverSceneHost(
         ServerPlayerData from,
         ServerPlayerData to,
         string sceneName,
@@ -762,11 +775,10 @@ internal abstract partial class ServerManager {
         to.IsSceneHost = true;
         from.IsSceneHost = false;
 
-        Logger.Info($"Player {from.Id} {why}. Host transferred to {to.Id} in scene {sceneName}");
-
         foreach (var player in told) {
             _netServer.GetUpdateManagerForClient(player.Id)?.SetSceneHostTransfer(sceneName, demote: player != to);
         }
+        return $"Player {from.Id} {why}. Host transferred to {to.Id} in scene {sceneName}";
     }
 
     /// <summary>
