@@ -76,17 +76,24 @@ def valid_email(value):
             and (labels[-1].lower().startswith("xn--") or len(labels[-1]) >= 2 and labels[-1].isalpha()))
 
 
-def unpack(raw):
-    size = int.from_bytes(raw[:4], "big")
-    if not 0 < size <= MAX_META or len(raw) < size + 4:
+def unpack(raw, legacy):
+    size = int.from_bytes(raw[:4], "big") if legacy else len(raw)
+    offset = 4 if legacy else 0
+    if not 0 < size <= MAX_META or len(raw) < size + offset:
         raise ValueError
     try:
-        meta = json.loads(raw[4:4 + size].decode("utf-8"))
+        meta = json.loads(raw[offset:offset + size].decode("utf-8"), object_pairs_hook=gists.unique_object)
     except RecursionError as error:
         raise ValueError from error
-    if (type(meta) is not dict or set(meta) - {"email"} != {"id", "description", "diagnostics", "session", "logs"}
-            or "email" in meta and not valid_email(meta["email"])
-            or type(meta["logs"]) is not int or not 0 <= meta["logs"] <= 3):
+    fields = {"id", "description", "diagnostics", "session", "logs" if legacy else "upload"}
+    if (type(meta) is not dict or set(meta) - {"email"} != fields
+            or "email" in meta and not valid_email(meta["email"])):
+        raise ValueError
+    if legacy:
+        if type(meta["logs"]) is not int or not 0 <= meta["logs"] <= 3:
+            raise ValueError
+        meta["upload"] = ""
+    elif not isinstance(meta["upload"], str) or not re.fullmatch("(?:[0-9a-f]{32})?", meta["upload"]):
         raise ValueError
     for key in ("id", "description", "diagnostics", "session"):
         if not isinstance(meta[key], str) or "\0" in meta[key]:
@@ -94,12 +101,12 @@ def unpack(raw):
         meta[key].encode("utf-8")
     if (not re.fullmatch("[a-f0-9]{32}", meta["id"]) or not meta["description"].strip()
             or len(meta["description"]) > 500 or len(meta["diagnostics"]) > 8192
-            or meta["session"] and (not meta["logs"] or not re.fullmatch("[a-f0-9]{32}", meta["session"]))):
+            or meta["session"] and (not (meta["upload"] or meta.get("logs")) or not re.fullmatch("[a-f0-9]{32}", meta["session"]))):
         raise ValueError
-    return meta, raw[4 + size:]
+    return meta, raw[offset + size:]
 
 
-def issue_payload(meta, receipt):
+def issue_payload(meta, receipt, gist):
     def plain(text):
         if "email" in meta:
             text = re.sub(re.escape(meta["email"]), "[邮箱已隐藏]", text, flags=re.IGNORECASE)
@@ -112,7 +119,12 @@ def issue_payload(meta, receipt):
     body = "来自游戏内的玩家反馈\n\n\x60\x60\x60text\n" + description + "\n\x60\x60\x60"
     if meta["diagnostics"]:
         body += "\n\n### SSMP 诊断\n\n\x60\x60\x60text\n" + plain(meta["diagnostics"]) + "\n\x60\x60\x60"
-    body += f"\n\n已收到 {meta['logs']} 份私有日志，仅维护者可查看。" if meta["logs"] else "\n\n未附日志。"
+    if gist:
+        body += f"\n\n[SSMP 原始日志](https://gist.github.com/{gist})（上传 30 天后计划删除）"
+    elif meta.get("logs"):
+        body += f"\n\n已收到 {meta['logs']} 份私有日志，仅维护者可查看。"
+    else:
+        body += "\n\n未附日志。"
     return {"title": "[Bug] " + title, "body": body + f"\n\n<!-- ssmp-report:{receipt} -->"}
 
 
@@ -169,6 +181,10 @@ class Reports:
         self.cleanup = 0
         self.accepted = {}
         self.gists = gists.Gists(self.db, RETENTION)
+        self.db.execute("""CREATE TABLE IF NOT EXISTS report_gists (
+            receipt TEXT PRIMARY KEY REFERENCES reports(receipt) ON DELETE CASCADE,
+            upload TEXT NOT NULL REFERENCES gists(id) ON DELETE CASCADE)""")
+        self.db.execute("CREATE INDEX IF NOT EXISTS report_upload ON report_gists(upload)")
 
     def result(self, receipt, issue, email):
         result = {"issue": issue} if issue else {"issue": 0, "receipt": receipt}
@@ -177,8 +193,8 @@ class Reports:
             result["email"] = False
         return result
 
-    def submit(self, raw, address=None):
-        meta, data = unpack(raw)
+    def submit(self, raw, address=None, *, legacy=True):
+        meta, data = unpack(raw, legacy)
         email = meta.get("email")
         old = self.db.execute("SELECT * FROM reports WHERE id=?", (meta["id"],)).fetchone()
         if old:
@@ -191,7 +207,9 @@ class Reports:
         if (len(recent) >= 6 or (hourly or 0) >= MAX_HOURLY or (daily or 0) >= 120 or (used or 0) + len(data) > 2_000_000_000
                 or shutil.disk_usage(self.root).free < 1024 ** 3):
             raise Busy
-        validate_zip(data, meta["logs"])
+        if legacy:
+            validate_zip(data, meta["logs"])
+        gist = self.gists.resolve(meta["upload"], now) if meta["upload"] else None
         receipt = secrets.token_hex(8)
         if data:
             with (self.root / (receipt + ".zip")).open("xb") as stream:
@@ -200,7 +218,9 @@ class Reports:
                 os.fsync(stream.fileno())
         with self.db:
             self.db.execute("INSERT INTO reports(id, receipt, created, session, bytes, payload) VALUES (?, ?, ?, ?, ?, ?)",
-                            (meta["id"], receipt, now, meta["session"], len(data), json.dumps(issue_payload(meta, receipt))))
+                            (meta["id"], receipt, now, meta["session"], len(data), json.dumps(issue_payload(meta, receipt, gist))))
+            if gist:
+                self.db.execute("INSERT INTO report_gists(receipt,upload) VALUES (?,?)", (receipt, meta["upload"]))
             if email and self.mail_enabled:
                 count = self.db.execute("""SELECT count(*) FROM subscriptions JOIN reports USING(receipt)
                     WHERE email=? AND created>?""", (email, now - 3600)).fetchone()[0]
@@ -266,8 +286,9 @@ class Reports:
             row = self.db.execute("SELECT receipt, session FROM reports WHERE issue=?", (int(reference),)).fetchone()
         if not row:
             return []
-        return self.db.execute("""SELECT issue, receipt, created, bytes FROM reports
-            WHERE receipt=? OR (session<>'' AND session=?) ORDER BY created, rowid""", tuple(row)).fetchall()
+        return self.db.execute("""SELECT r.issue, r.receipt, r.created, r.bytes, g.gist FROM reports r
+            LEFT JOIN report_gists rg ON rg.receipt=r.receipt LEFT JOIN gists g ON g.id=rg.upload
+            WHERE r.receipt=? OR (r.session<>'' AND r.session=?) ORDER BY r.created, r.rowid""", tuple(row)).fetchall()
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -340,13 +361,18 @@ class Handler(BaseHTTPRequestHandler):
                         or self.rfile.read(size) != expected):
                     return self.reply(400)
                 return self.mail_page(mail[1], self.server.reports.mail_action(*mail.groups()))
-            if (not 4 < size <= 4 + MAX_META + MAX_ZIP or "Transfer-Encoding" in self.headers
-                    or self.headers.get_content_type() != "application/octet-stream"):
+            kind = self.headers.get_content_type()
+            legacy = kind == "application/octet-stream"
+            if (kind not in ("application/json", "application/octet-stream")
+                    or not 0 < size <= (4 + MAX_META + MAX_ZIP if legacy else MAX_META)
+                    or "Transfer-Encoding" in self.headers or "Content-Encoding" in self.headers
+                    or len(self.headers.get_all("Content-Length", [])) != 1
+                    or self.headers.get_content_charset("utf-8") != "utf-8"):
                 return self.reply(400)
             raw = self.rfile.read(size)
             if len(raw) != size:
                 return self.reply(400)
-            result = self.server.reports.submit(raw, address)
+            result = self.server.reports.submit(raw, address, legacy=legacy)
         except ValueError:
             return self.reply(400)
         except (Busy, gists.Limited):
@@ -403,6 +429,7 @@ if __name__ == "__main__":
     elif len(sys.argv) == 3 and sys.argv[1] == "related":
         for row in store.related(sys.argv[2]):
             print(row["issue"] or row["receipt"], datetime.fromtimestamp(row["created"], timezone.utc).isoformat(),
+                  "https://gist.github.com/" + row["gist"] if row["gist"] else
                   STATE / (row["receipt"] + ".zip") if row["bytes"] else "-")
     else:
         sys.exit("Usage: server.py [related ISSUE_OR_RECEIPT]")

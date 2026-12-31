@@ -107,6 +107,12 @@ class Gists:
         db.execute("""CREATE TABLE IF NOT EXISTS gists (
             id TEXT PRIMARY KEY, marker TEXT UNIQUE, created INTEGER, gist TEXT, due INTEGER)""")
 
+    def resolve(self, key, now):
+        row = self.db.execute("SELECT gist FROM gists WHERE id=? AND created>?", (key, now - self.retention)).fetchone()
+        if not row or not row[0] or not re.fullmatch("[0-9a-f]{32}", row[0]):
+            raise ValueError
+        return row[0]
+
     def submit(self, raw, address):
         key, files = unpack(raw)
         now = int(time.time())

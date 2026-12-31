@@ -66,14 +66,14 @@ class TestGists(unittest.TestCase):
         response.status = status
         response.read.return_value = json.dumps(result).encode()
 
-    def post(self, body=None, **headers):
+    def post(self, body=None, path="/v1/gists", **headers):
         raw = body if body is not None else json.dumps(self.data, ensure_ascii=False).encode()
         result = []
 
         def upload():
             conn = http.client.HTTPConnection(*self.service.server_address, timeout=3)
             try:
-                conn.request("POST", "/v1/gists", raw, {"Content-Type": "application/json; charset=utf-8", **headers})
+                conn.request("POST", path, raw, {"Content-Type": "application/json; charset=utf-8", **headers})
                 response = conn.getresponse()
                 result.append((response.status, json.loads(response.read())))
             finally:
@@ -84,6 +84,34 @@ class TestGists(unittest.TestCase):
         self.service.handle_request()
         thread.join()
         return result[0]
+
+    def test_quick_report_with_gist(self):
+        self.assertEqual(self.post()[0], 200)
+        def report(**changes):
+            fields = dict(id="d" * 32, description="卡住", diagnostics="", session="f" * 32,
+                          upload=self.data["id"], email="test@example.org")
+            fields.update(changes)
+            return self.post(json.dumps(fields).encode(), path="/v1/reports")
+
+        for upload in ("", None, "../", self.gist["id"], "a" * 32):
+            self.assertEqual(report(upload=upload)[0], 400)
+        self.assertEqual(report(logs=1)[0], 400)
+        self.assertEqual(report(gist="https://example.org")[0], 400)
+        self.assertFalse(self.store.github.issues)
+        self.assertEqual(report(), (200, {"issue": 1, "email": False}))
+        self.assertEqual(report(), (200, {"issue": 1, "email": False}))
+        self.assertEqual(len(self.store.github.issues), 1)
+        body = self.store.github.issues[0]["body"]
+        self.assertIn("https://gist.github.com/" + self.gist["id"], body)
+        for private in (self.data["id"], "f" * 32, "test@example.org", "合成日志", "私有日志"):
+            self.assertNotIn(private, body)
+        self.assertEqual(self.store.related(1)[0]["gist"], self.gist["id"])
+        self.assertEqual(report(id="b" * 32, upload="", session="")[0], 200)
+        self.assertIn("未附日志", self.store.github.issues[1]["body"])
+        self.assertEqual(len(self.store.related(1)), 1)
+        self.assertFalse(list(self.path.glob("*.zip")))
+        with patch("time.time", return_value=server.time.time() + server.RETENTION):
+            self.assertEqual(report(id="e" * 32)[0], 400)
 
     def test_forward_only_and_deduplicate(self):
         self.data["files"] += [dict(self.log, name=f"ssmp-2026-12-25_12-45-23-{n}.log") for n in (2, 21)]
