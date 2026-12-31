@@ -81,6 +81,7 @@ internal static class HostSyncCheck {
         CheckPouchAlternatives(rules);
         CheckPrison(rules);
         CheckFleaCaravan(rules);
+        CheckFleaFestival(rules);
         CheckNpcProgress(rules);
         CheckNuuJournal(rules);
         Console.WriteLine("Bay and permanent host save sync passed.");
@@ -267,6 +268,90 @@ internal static class HostSyncCheck {
         var skipped = CoopHostSync.Merge(host, guest, rules, out _)!;
         if (!JToken.DeepEquals(wishes, skipped["playerData"]!["QuestCompletionData"]!["savedData"])) {
             throw new Exception("Travel added a skipped leader wish.");
+        }
+    }
+
+    private static void CheckFleaFestival(CoopHostSyncData rules) {
+        var host = JObject.Parse("""
+            {"playerData":{"FleaGamesCanStart":true,"FleaGamesStarted":true,"FleaGamesEnded":false,
+              "QuestCompletionData":{"savedData":[
+                {"Name":"Flea Games Pre","Data":{"IsAccepted":true,"IsCompleted":false,"CompletedCount":0}}
+              ]}}}
+            """);
+        var guest = JObject.Parse("""
+            {"playerData":{"QuestCompletionData":{"savedData":[
+              {"Name":"Flea Games Pre","Data":{"IsAccepted":true,"HasBeenSeen":true}}
+            ]}}}
+            """);
+        static JArray Wishes(JObject save) => (JArray) save["playerData"]!["QuestCompletionData"]!["savedData"]!;
+        static JToken? State(JObject save, string name) =>
+            Wishes(save).SingleOrDefault(entry => (string?) entry["Name"] == name)?["Data"];
+
+        var original = host.DeepClone();
+        var joined = CoopHostSync.Merge(host, guest, rules, out var report)!;
+        var pre = State(joined, "Flea Games Pre");
+        var games = State(joined, "Flea Games");
+        if ((bool?) pre?["IsCompleted"] != true || (bool?) pre?["WasEverCompleted"] != true ||
+            (bool?) pre?["HasBeenSeen"] != true || (int?) pre?["CompletedCount"] != 0 ||
+            (bool?) games?["IsAccepted"] != true || (bool?) games?["IsCompleted"] == true ||
+            (bool?) games?["WasEverCompleted"] == true || report.Rewards != 0 || !JToken.DeepEquals(original, host)) {
+            throw new Exception($"Festival started but the leader's wish did not advance: {Wishes(joined)}");
+        }
+
+        if (!JToken.DeepEquals(joined, CoopHostSync.Merge(host, joined, rules, out var again)) ||
+            again.Wishes != 0 || again.Rewards != 0) {
+            throw new Exception("Rejoining repeated a festival wish change or reward.");
+        }
+
+        var world = host["playerData"]!;
+        world["FleaGamesStarted"] = false;
+        var before = CoopHostSync.Merge(host, joined, rules, out _)!;
+        if ((bool?) State(before, "Flea Games Pre")?["IsCompleted"] != false || State(before, "Flea Games") != null) {
+            throw new Exception("Rolling back to the invitation skipped the festival introduction.");
+        }
+
+        world["FleaGamesStarted"] = true;
+        var invitation = State(host, "Flea Games Pre")!;
+        invitation["IsAccepted"] = false;
+        var skipped = CoopHostSync.Merge(host, joined, rules, out _)!;
+        if ((bool?) State(skipped, "Flea Games Pre")?["IsCompleted"] != false || State(skipped, "Flea Games") != null) {
+            throw new Exception("A skipped invitation granted festival progress.");
+        }
+
+        invitation["IsAccepted"] = true;
+        invitation["IsCompleted"] = true;
+        invitation["WasEverCompleted"] = true;
+        Wishes(host).Add(JObject.Parse("""{"Name":"Flea Games","Data":{"IsAccepted":false,"CompletedCount":0}}"""));
+        var pending = CoopHostSync.Merge(host, guest, rules, out _)!;
+        if ((bool?) State(pending, "Flea Games")?["IsAccepted"] != true) {
+            throw new Exception("The inactive festival wish was not accepted after the introduction.");
+        }
+
+        invitation["IsCompleted"] = false;
+        invitation["WasEverCompleted"] = false;
+        var main = State(host, "Flea Games")!;
+        main["IsAccepted"] = true;
+        State(joined, "Flea Games")!["HasBeenSeen"] = true;
+        var active = CoopHostSync.Merge(host, joined, rules, out _)!;
+        if ((bool?) State(active, "Flea Games Pre")?["IsCompleted"] != true ||
+            (bool?) State(active, "Flea Games")?["HasBeenSeen"] != true) {
+            throw new Exception("A synced festival wish left the invitation open or reset the player's read state.");
+        }
+
+        main["IsCompleted"] = true;
+        main["WasEverCompleted"] = true;
+        main["CompletedCount"] = 1;
+        var done = CoopHostSync.Merge(host, guest, rules, out var completed)!;
+        if (!JToken.DeepEquals(main, State(done, "Flea Games")) || completed.Rewards != 0 ||
+            (bool?) State(done, "Flea Games Pre")?["IsCompleted"] != true) {
+            throw new Exception("Closing the leader's wish changed the completed festival.");
+        }
+
+        world["FleaGamesEnded"] = true;
+        Wishes(host).Last!.Remove();
+        var ended = CoopHostSync.Merge(host, joined, rules, out _)!;
+        if (State(ended, "Flea Games") != null || (bool?) State(ended, "Flea Games Pre")?["IsCompleted"] != true) {
+            throw new Exception("An ended festival left a pending invitation or reopened the games.");
         }
     }
 

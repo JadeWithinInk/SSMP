@@ -166,6 +166,7 @@ internal partial class CoopSave {
 
         try {
             FinishFleaLeaderWish(playerData);
+            AlignFestivalWishes(playerData);
             _knownQuestVersion = QuestManager.Version;
             CoopSaveUpdate? update = null;
             foreach (var pair in playerData.QuestCompletionData.Enumerate()) {
@@ -207,6 +208,38 @@ internal partial class CoopSave {
         playerData.QuestCompletionData.SetData(name, wish);
         _knownWishes[name] = PackCompletion(wish);
         QuestManager.IncrementVersion();
+    }
+
+    private void AlignFestivalWishes(PlayerData playerData) {
+        const string invitationName = CoopHostSync.FestivalInvitation;
+        const string gamesName = CoopHostSync.FestivalGames;
+        if (_netClient.UpdateManager.RestoringQuickWorld ||
+            HeroController.instance is not { controlReqlinquished: false } ||
+            IsHeldByWishTalk(invitationName) || IsHeldByWishTalk(gamesName)) return;
+
+        var wishes = playerData.QuestCompletionData;
+        var invitation = wishes.GetData(invitationName);
+        var games = wishes.GetData(gamesName);
+        var (finish, accept) = CoopHostSync.FestivalWishChanges(
+            GetPlayerDataField(CoopHostSync.FestivalStarted)?.GetValue(playerData) is true,
+            GetPlayerDataField(CoopHostSync.FestivalEnded)?.GetValue(playerData) is true,
+            invitation.IsAccepted, invitation.IsCompleted, games.IsAccepted, games.IsCompleted || games.WasEverCompleted
+        );
+        if (finish) {
+            invitation.IsCompleted = true;
+            invitation.WasEverCompleted = true;
+            wishes.SetData(invitationName, invitation);
+            _knownWishes[invitationName] = PackCompletion(invitation);
+        }
+
+        if (accept) {
+            games.IsAccepted = true;
+            games.HasBeenSeen = false;
+            wishes.SetData(gamesName, games);
+            _knownWishes[gamesName] = PackCompletion(games);
+        }
+
+        if (finish || accept) QuestManager.IncrementVersion();
     }
 
     /// <summary>

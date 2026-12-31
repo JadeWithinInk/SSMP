@@ -261,6 +261,20 @@ internal static class CoopHostSync {
     internal static bool ShouldFinishFleaLeaderWish(int location, bool accepted, bool completed) =>
         accepted && !completed && location is 1 or 2 or 3;
 
+    internal const string FestivalInvitation = "Flea Games Pre";
+    internal const string FestivalGames = "Flea Games";
+    internal const string FestivalStarted = "FleaGamesStarted";
+    internal const string FestivalEnded = "FleaGamesEnded";
+
+    internal static (bool FinishInvitation, bool AcceptGames) FestivalWishChanges(
+        bool started, bool ended,
+        bool invitationAccepted, bool invitationCompleted,
+        bool gamesAccepted, bool gamesCompleted
+    ) {
+        if (!invitationAccepted || (!started && !ended)) return default;
+        return (!invitationCompleted, !ended && !gamesAccepted && !gamesCompleted);
+    }
+
     /// <summary>
     /// The masks that a new save starts with, and the shards that make one more (HeroController.AddToMaxHealth counts
     /// shards as (maxHealthBase - 5) * 4 of 20).
@@ -673,6 +687,7 @@ internal static class CoopHostSync {
             var mergedList = NamedList(_merged, "QuestCompletionData", true)!;
             var hostEntries = ByName(hostList);
             var mergedEntries = ByName(mergedList);
+            AlignFestivalWishes(hostEntries);
             foreach (var pair in hostEntries) {
                 if (IsOwnQuest(pair.Key)) {
                     continue;
@@ -707,6 +722,29 @@ internal static class CoopHostSync {
                     mergedList.RemoveAt(i);
                     _report.Wishes++;
                 }
+            }
+        }
+
+        private void AlignFestivalWishes(Dictionary<string, JObject> entries) {
+            if (!entries.TryGetValue(FestivalInvitation, out var invitation)) return;
+            entries.TryGetValue(FestivalGames, out var games);
+            var (finish, accept) = FestivalWishChanges(
+                Bool(_host, FestivalStarted), Bool(_host, FestivalEnded),
+                Bool(invitation["Data"], "IsAccepted"), Bool(invitation["Data"], "IsCompleted"),
+                Bool(games?["Data"], "IsAccepted"), games != null && IsCompleted(games)
+            );
+            if (finish) {
+                var next = (JObject) invitation.DeepClone();
+                next["Data"]!["IsCompleted"] = true;
+                next["Data"]!["WasEverCompleted"] = true;
+                entries[FestivalInvitation] = next;
+            }
+
+            if (accept) {
+                var next = games != null ? (JObject) games.DeepClone() : new JObject { ["Name"] = FestivalGames };
+                if (next["Data"] is not JObject) next["Data"] = new JObject();
+                next["Data"]!["IsAccepted"] = true;
+                entries[FestivalGames] = next;
             }
         }
 
