@@ -20,7 +20,7 @@ import notifications
 MAX_META = 16384
 MAX_HOURLY = 30
 RETENTION = 30 * 86400
-ISSUES = "/repos/JadeWithinInk/SSMP/issues"
+ISSUES = f"/repos/{notifications.ISSUES}"
 STATE = Path(os.environ.get("STATE_DIRECTORY", "/var/lib/ssmp-feedback"))
 MAIL_PATH = re.compile(r"/v1/mail/(confirm|unsubscribe)/([0-9a-f]{64})")
 

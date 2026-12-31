@@ -4,7 +4,11 @@
 
 Play *Hollow Knight: Silksong* with friends in the host's world. Bosses, mechanisms and quest progress stay in sync. Each player keeps their own rosaries, consumables and loadout. This fork builds on [Extremelyd1's multiplayer mod](https://github.com/Extremelyd1/SSMP) and [Candy-649's shared-save version](https://github.com/Candy-649/SSMP).
 
-[Installer releases](https://github.com/JadeWithinInk/SSMP/releases) · [Changelog in Chinese](CHANGELOG.md) · [Player guide in Chinese](installer/INSTALL.txt) · [Installer source](installer/install.ps1)
+[Installer releases](https://github.com/JadeWithinInk/Silksong-Multiplayer/releases) · [Changelog in Chinese](CHANGELOG.md) · [Player guide in Chinese](installer/INSTALL.txt) · [Installer source](installer/install.ps1)
+
+**Upgrading from 0.7.15 or earlier**
+
+The old updater still checks the previous repository. Once a newer version is available, close the game, download the new full ZIP from Installer releases above, extract it and run `INSTALL.bat`. Use the new package’s `UPDATE.bat` for future updates.
 
 ## Install on Windows
 
@@ -113,7 +117,7 @@ GitHub offers the full package. Nexus and Heybox require BepInEx 5 and may lag b
 
 | Situation | What to do |
 | --- | --- |
-| Update to this fork's latest stable release | Close the game and run the fork package's `UPDATE.bat`. It checks GitHub Releases online. If your old package lacks this updater, extract the new full ZIP and run its `INSTALL.bat`. |
+| Update to this fork's latest stable release | Close the game and run the fork package's `UPDATE.bat`. It checks GitHub Releases online. For versions up to 0.7.15 and packages without an updater, extract the new full ZIP and run its `INSTALL.bat`. |
 | Version mismatch | Reinstall the same fork package on every player's machine, then host again. |
 | Missing multiplayer menu | Look for `winhttp.dll` beside the game executable, then check `BepInEx\plugins\SSMP\SSMP.dll` and `BepInEx\LogOutput.log`. Logs of earlier game starts are kept for 10 days in `BepInEx\SSMP-logs\`. |
 | Find a save backup | The installer attempts to back up existing saves to `save-backups\` beside the script and keeps the latest three archives. Copy any backups you need before deleting the extracted package. In-game backups made before joining are under `ssmp\coop-backups\` in the save profile. |

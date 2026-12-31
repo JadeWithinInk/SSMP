@@ -33,8 +33,7 @@ internal sealed class ReleaseSection {
 }
 
 internal static class ReleaseFeed {
-    private const string Repository = "JadeWithinInk/SSMP";
-    private const string LatestUrl = $"https://api.github.com/repos/{Repository}/releases/latest";
+    private const string LatestUrl = GitHubRepository.Api + "/releases/latest";
     private const string Number = @"[0-9]+\.[0-9]+\.[0-9]+";
     private static readonly Regex Header = new($@"^## \[({Number})\] - ([0-9]{{4}}-[0-9]{{2}}-[0-9]{{2}})$");
     private static readonly Regex Link = new(@"\[([^\[\]]+)\]\([^)]+\)");
@@ -99,7 +98,7 @@ internal static class ReleaseFeed {
         }
 
         var package = $"silksong-coop-mod-{version}.zip";
-        var url = $"https://github.com/{Repository}/releases/download/{tag}/{package}";
+        var url = $"{GitHubRepository.Releases}/download/{tag}/{package}";
         var asset = assets.OfType<JObject>().SingleOrDefault(item => item.Value<string>("name") == package);
         if (asset == null || asset.Value<string>("state") != "uploaded" || asset.Value<long?>("size") is not > 0 ||
             asset.Value<string>("browser_download_url") != url ||
@@ -144,7 +143,7 @@ internal static class ReleaseFeed {
             var bundled = Bundled();
             if (bundled.Count > 0 && bundled[0].Version == latest) return bundled;
         }
-        var url = $"https://raw.githubusercontent.com/{Repository}/refs/tags/v{latest}/CHANGELOG.md";
+        var url = $"https://raw.githubusercontent.com/{GitHubRepository.Name}/refs/tags/v{latest}/CHANGELOG.md";
         try {
             var entries = Parse(await ReadAsync(url).ConfigureAwait(false), latest);
             if (entries.Count > 0 && entries[0].Version == latest) return entries;

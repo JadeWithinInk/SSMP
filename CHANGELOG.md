@@ -4,6 +4,8 @@
 
 ## [Unreleased]
 
+- 仓库已更名为 [Silksong-Multiplayer](https://github.com/JadeWithinInk/Silksong-Multiplayer)。更新检查和反馈入口已迁移。使用 0.7.15 或更早版本时，请手动下载新版完整包，解压并运行 `INSTALL.bat`，之后使用新包里的 `UPDATE.bat`。
+
 ## [0.7.15] - 2026-12-31
 
 ### 房间设置分三页，可预览怪物血量倍率

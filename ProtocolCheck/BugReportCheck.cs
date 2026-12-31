@@ -27,7 +27,7 @@ internal static class BugReportCheck {
         var report = Report(BugReportLog.Snapshot());
         var draft = report.CreateDraft(true, true, "", Reference);
         var decoded = Uri.UnescapeDataString(draft.Url);
-        Require(decoded.StartsWith("https://github.com/JadeWithinInk/SSMP/issues/new?title=[Bug] SSMP · Bone_01&body="),
+        Require(decoded.StartsWith("https://github.com/JadeWithinInk/Silksong-Multiplayer/issues/new?title=[Bug] SSMP · Bone_01&body="),
             "a report without a summary should identify the last gameplay scene");
         Require(decoded.Contains("### 发生了什么") && decoded.Contains("<details>"), "Chinese draft and diagnostics are missing");
         Require(decoded.Contains("Socket error during connection (SocketException)") &&
@@ -328,7 +328,7 @@ internal static class BugReportCheck {
             history.Entries[0].CreatedUtc.Kind == DateTimeKind.Utc && history.Entries[0].Closed == null,
             "History must persist only valid, distinct reports, newest first.");
 
-        static object Issue(int number, string body, string state = "open", string repo = "JadeWithinInk/SSMP") =>
+        static object Issue(int number, string body, string state = "open", string repo = "JadeWithinInk/Silksong-Multiplayer") =>
             new { number, body, state, html_url = $"https://github.com/{repo}/issues/{number}" };
         var issues = JArray.FromObject(new object[] {
             Issue(12, "", "closed"),
@@ -336,7 +336,7 @@ internal static class BugReportCheck {
             Issue(14, $"<!-- ssmp-github:{id} -->", repo: "Other/SSMP"),
             Issue(15, $"ssmp-github:{id}"),
             new { number = 16, body = $"<!-- ssmp-github:{id} -->", state = "open",
-                html_url = "https://github.com/JadeWithinInk/SSMP/issues/16", pull_request = new { } }
+                html_url = "https://github.com/JadeWithinInk/Silksong-Multiplayer/issues/16", pull_request = new { } }
         });
         history = new BugReportHistory(folder, (_, _) => Task.FromResult(issues.ToString()));
         Require(await history.RefreshAsync(default) && history.Entries[0].Issue == 0 &&

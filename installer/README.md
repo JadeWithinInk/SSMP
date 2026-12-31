@@ -6,7 +6,7 @@ Player instructions: [简体中文](../README.md) · [English](../README.en.md).
 | --- | --- |
 | `INSTALL.bat` | Starts `install.ps1`, preferring `pwsh` over `powershell`. Accepts `-GameDir` and returns the installer's exit code after the pause. |
 | `install.ps1` | Finds the game, backs up the saves, installs the BepInEx loader and copies the plugin in, then checks the result. |
-| `UPDATE.bat` / `update.ps1` | Updates an existing installation from the latest stable release of `JadeWithinInk/SSMP`. |
+| `UPDATE.bat` / `update.ps1` | Updates an existing installation from the latest stable release of `JadeWithinInk/Silksong-Multiplayer`. |
 | `INSTALL.txt` | Offline player guide in Chinese, included in the release ZIP. |
 
 ## Building a release archive
@@ -68,13 +68,15 @@ git push origin refs/tags/vX.Y.Z
 ```
 
 The [Release workflow](../.github/workflows/publish.yml) builds the tagged commit, stages the installer and
-publishes `silksong-coop-mod-X.Y.Z.zip` under [JadeWithinInk/SSMP Releases](https://github.com/JadeWithinInk/SSMP/releases). Players close the game and
+publishes `silksong-coop-mod-X.Y.Z.zip` under [JadeWithinInk/Silksong-Multiplayer Releases](https://github.com/JadeWithinInk/Silksong-Multiplayer/releases). Players close the game and
 run `UPDATE.bat` from the fork package to update the plugin. Players with an older offline package can
 install the new ZIP with `INSTALL.bat` once and use its updater for later releases.
 
-## Syncing the JadeWithinInk fork to Nexus Mods
+The updater checks the exact release asset URL. After a repository rename, check both the feed and the download URL. Packages through 0.7.15 require a one-time manual upgrade.
 
-[Sync Nexus Mods](https://github.com/JadeWithinInk/SSMP/actions/workflows/nexus.yml) runs from `main` after
+## Syncing to Nexus Mods
+
+[Sync Nexus Mods](https://github.com/JadeWithinInk/Silksong-Multiplayer/actions/workflows/nexus.yml) runs from `main` after
 the tag-triggered **Release** workflow succeeds. The job uses a read-only GitHub token and the
 `NEXUSMODS_API_KEY` secret from the `nexus-release` environment, restricted to the `main` branch.
 Keep the Nexus key out of repository files, command arguments and build jobs.
@@ -112,7 +114,7 @@ To inspect the fork's ZIP locally, stage it with `pack-npm.ps1` and run a dry ru
 `dist-github/`.
 
 ```
-pwsh -NoProfile -File installer/upload-github.ps1 -Repo JadeWithinInk/SSMP -DryRun
+pwsh -NoProfile -File installer/upload-github.ps1 -Repo JadeWithinInk/Silksong-Multiplayer -DryRun
 ```
 
 | File | What it is |

@@ -8,7 +8,7 @@ from datetime import date
 from pathlib import Path
 from zipfile import ZipFile, ZipInfo, ZIP_DEFLATED
 
-REPO = "JadeWithinInk/SSMP"
+REPO = "JadeWithinInk/Silksong-Multiplayer"
 BASE = "BepInEx/plugins/SSMP/"
 DLLS = ["SSMP.dll", "BouncyCastle.Cryptography.dll"]
 NOTICES = ["LICENSE", "LICENSE-BouncyCastle.md"]

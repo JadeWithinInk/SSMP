@@ -10,7 +10,7 @@ from email.utils import formatdate, make_msgid
 
 
 MAIL = "https://ssmp.8.216.29.23.sslip.io/v1/mail"
-ISSUES = "JadeWithinInk/SSMP/issues"
+ISSUES = "JadeWithinInk/Silksong-Multiplayer/issues"
 STATUS = {"closed": "已关闭", "reopened": "已重新打开"}
 
 

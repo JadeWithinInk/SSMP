@@ -13,6 +13,7 @@
         <Compile Include="../SSMP/Game/Client/Save/UnifiedSlotDocument.cs" Link="UnifiedSlotDocument.cs"/>
         <Compile Include="../SSMP/Game/Client/Save/QuickSaveStore.cs" Link="QuickSaveStore.cs"/>
         <Compile Include="../SSMP/Game/Client/Save/MemberHolds.cs" Link="MemberHolds.cs"/>
+        <Compile Include="../SSMP/Util/GitHubRepository.cs" Link="GitHubRepository.cs"/>
         <Compile Include="../SSMP/Logging/BugReport.cs" Link="BugReport.cs"/>
         <Compile Include="../SSMP/Logging/BugReportUpload.cs" Link="BugReportUpload.cs"/>
         <Compile Include="../SSMP/Logging/BugReportHistory.cs" Link="BugReportHistory.cs"/>

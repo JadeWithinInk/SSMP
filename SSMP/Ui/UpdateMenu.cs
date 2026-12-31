@@ -15,7 +15,7 @@ internal enum UpdatePage { Notes, Notice, Installed, Conflict, Downloads }
 
 internal sealed class UpdateMenu {
     private const float ViewHeight = 385f;
-    private const string Releases = "https://github.com/JadeWithinInk/SSMP/releases";
+    private const string Releases = GitHubRepository.Releases;
     private const string Nexus = "https://www.nexusmods.com/hollowknightsilksong/mods/1482?tab=files";
     private static readonly Vector2 Center = new(.5f, .5f);
     private static readonly Color Subtle = new(.8f, .83f, .9f);
