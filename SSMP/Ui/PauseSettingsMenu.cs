@@ -13,7 +13,7 @@ internal sealed class PauseSettingsMenu {
     private readonly GameObject _root;
     private readonly RoomSettingsView _view;
     private readonly ConnectInterface _connect;
-    private readonly RectTransform _roomBox, _personalBox;
+    private readonly RectTransform _panel, _personalBox;
     private readonly Text _title, _backLabel, _reportLabel;
     private readonly RectTransform _backButton, _reportButton;
     private CanvasGroup? _options;
@@ -23,7 +23,7 @@ internal sealed class PauseSettingsMenu {
 
     internal GameObject Root => _root;
     internal bool IsOpen => _root.activeSelf;
-    internal bool IsPersonal => _personalBox.gameObject.activeSelf;
+    internal bool IsPersonal => _panel.gameObject.activeSelf;
 
     internal PauseSettingsMenu(GameObject canvasRoot, ModSettings settings, RoomSettingsLink link, ConnectInterface connect,
         Action<GameObject> reportBug) {
@@ -39,7 +39,7 @@ internal sealed class PauseSettingsMenu {
         _root.AddComponent<Image>().color = new Color(0, 0, 0, .92f);
 
         var centre = new Vector2(.5f, .5f);
-        var panel = Rect("Settings panel", root, centre, centre);
+        var panel = _panel = Rect("Settings panel", root, centre, centre);
         panel.sizeDelta = new Vector2(660, 468);
         panel.localScale = Vector3.one * 1.6f;
         panel.gameObject.AddComponent<Image>().color = new Color(.12f, .12f, .12f);
@@ -48,17 +48,17 @@ internal sealed class PauseSettingsMenu {
         _title = WaitingRoomPanel.CreateLabel(panel, "Title", "", top, top, new Vector2(520, 40),
             new Vector2(0, -25), 25, Color.white, TextAnchor.MiddleCenter);
 
-        _roomBox = Rect("Room settings", panel, Vector2.zero, Vector2.one);
         _personalBox = Rect("Personal settings", panel, Vector2.zero, Vector2.one);
-        _roomBox.offsetMin = _personalBox.offsetMin = new Vector2(42, 72);
-        _roomBox.offsetMax = _personalBox.offsetMax = new Vector2(-42, -74);
-        _view = new RoomSettingsView(_roomBox, settings, allowOfflineChanges: false);
+        _personalBox.offsetMin = new Vector2(42, 72);
+        _personalBox.offsetMax = new Vector2(-42, -74);
+        _view = new RoomSettingsView(root, settings, () => _closing = true, inPause: true);
         _view.SetRoomSettings(link);
 
         var back = WaitingRoomPanel.CreateButton(panel, "Back", "", new Vector2(.5f, 0), new Vector2(.5f, 0),
             WaitingRoomPanel.ReadyOff, () => _closing = true, out _, out _backLabel);
         _backButton = (RectTransform) back.transform;
         _backButton.sizeDelta = new Vector2(120, 29);
+        _backButton.anchoredPosition = new Vector2(-90, 44);
         var report = WaitingRoomPanel.CreateButton(panel, "Report a bug", "", new Vector2(.5f, 0), new Vector2(.5f, 0),
             WaitingRoomPanel.ReadyOff, () => reportBug(_root), out _, out _reportLabel);
         _reportButton = (RectTransform) report.transform;
@@ -81,12 +81,10 @@ internal sealed class PauseSettingsMenu {
         _options = options.GetComponent<CanvasGroup>() ?? options.AddComponent<CanvasGroup>();
         _wasInteractable = _options.interactable;
         _options.interactable = false;
-        _title.text = personal ? Lang.Pick("Personal settings", "个人设置") : Lang.Pick("Room settings", "房间设置");
-        _personalBox.gameObject.SetActive(personal);
-        _roomBox.gameObject.SetActive(!personal);
+        _title.text = Lang.Pick("Personal settings", "个人设置");
+        _panel.gameObject.SetActive(personal);
+        _view.Root.gameObject.SetActive(!personal);
         _backLabel.text = Lang.Pick("Back", "返回");
-        _backButton.anchoredPosition = new Vector2(personal ? -90 : 0, 44);
-        _reportButton.gameObject.SetActive(personal);
         _reportLabel.text = BugReportMenu.ButtonText;
         _openedFrame = Time.frameCount;
         _closing = false;
@@ -96,6 +94,7 @@ internal sealed class PauseSettingsMenu {
         else _view.Refresh();
         EventSystem.current?.SetSelectedGameObject(null);
         PadNavigation.StartOver();
+        if (!personal) _view.Focus();
     }
 
     internal void Tick() {

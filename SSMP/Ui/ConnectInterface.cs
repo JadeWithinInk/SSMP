@@ -914,7 +914,8 @@ internal partial class ConnectInterface {
             _modSettings,
             _backgroundPanel.GetComponent<RectTransform>(),
             () => _usernameInput.GetInput(),
-            check => UpdatesRequested?.Invoke(check)
+            check => UpdatesRequested?.Invoke(check),
+            UpdateMenuChrome
         );
 
         var steamComponents = CreateSteamTab(currentY);
@@ -1386,6 +1387,7 @@ internal partial class ConnectInterface {
 
     private void UpdateMenuChrome() {
         var waiting = ShowsWaitingRoom;
+        var roomSettings = _activeTab == Tab.Settings && _settingsPanel.ShowingRoom;
         var headingWasHidden = !_menuHeading.gameObject.activeSelf;
         _homeGroup.SetActive(_activeTab == Tab.Home && !waiting);
         var offer = CanOfferLastRoom;
@@ -1397,7 +1399,9 @@ internal partial class ConnectInterface {
             _returnDetail.SetText(Lang.Pick($"{host} · Slot {room.Slot}", $"{host} · 存档 {room.Slot}"));
         }
         _identityGroup.SetActive(!waiting && _activeTab != Tab.Settings);
-        _menuHeading.gameObject.SetActive(!waiting);
+        _menuHeading.gameObject.SetActive(!waiting && !roomSettings);
+        _bugReportButton.Root.SetActive(!roomSettings);
+        _updatesButton.Root.SetActive(!roomSettings);
         _menuHeader.text = _activeTab switch {
             Tab.Matchmaking => MatchmakingTabText,
             Tab.Steam => Lang.Pick("Steam Multiplayer", "Steam 联机"),
@@ -1405,7 +1409,7 @@ internal partial class ConnectInterface {
             Tab.Settings => Lang.Pick("Multiplayer Settings", "联机设置"),
             _ => HeaderText
         };
-        _backButton.Root.SetActive(!waiting);
+        _backButton.Root.SetActive(!waiting && !roomSettings);
         _waitingSettings.Root.SetActive(waiting);
         if (!waiting && headingWasHidden) ShowMenuFleur();
     }

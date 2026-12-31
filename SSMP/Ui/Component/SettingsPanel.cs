@@ -158,8 +158,8 @@ internal class SettingsPanel : IRootedComponent {
     /// <summary>The boxes of this player's own choices, shown together.</summary>
     private readonly List<GameObject> _ownSections = [];
 
-    /// <summary>The box of the choices of the room.</summary>
-    private readonly GameObject _roomSection;
+    private readonly Action _updateMenuChrome;
+    internal bool ShowingRoom => !_personalMounted && _page == Page.Room;
 
     private readonly RoomSettingsView _roomView;
 
@@ -216,6 +216,7 @@ internal class SettingsPanel : IRootedComponent {
     /// <param name="menu">The menu the page is in, on whose bottom edge this player's Hornet sits.</param>
     /// <param name="username">The name that this player goes by, as it stands in the menu.</param>
     /// <param name="openUpdates">Opens the release notes and optionally checks for updates.</param>
+    /// <param name="updateMenuChrome">Refreshes the shared heading and footer when entering or leaving room settings.</param>
     public SettingsPanel(
         ComponentGroup parent,
         Vector2 position,
@@ -223,9 +224,11 @@ internal class SettingsPanel : IRootedComponent {
         Game.Settings.ModSettings modSettings,
         RectTransform menu,
         Func<string> username,
-        Action<bool> openUpdates
+        Action<bool> openUpdates,
+        Action updateMenuChrome
     ) {
         _modSettings = modSettings;
+        _updateMenuChrome = updateMenuChrome;
         _preview = SittingPreview.Create(menu, username);
         var previewRect = (RectTransform) _preview.transform;
         previewRect.anchoredPosition += new Vector2(-125f, 0f);
@@ -371,12 +374,8 @@ internal class SettingsPanel : IRootedComponent {
         PlaceInRow(check.Root, NetworkHeight - RowHeight, RowHeight);
         PlaceInRow(notes.Root, NetworkHeight - RowHeight, RowHeight);
 
-        var roomArea = new GameObject("RoomSettings", typeof(RectTransform)).GetComponent<RectTransform>();
-        StretchUnder(roomArea, _pages, 0f);
-        roomArea.offsetMin = new Vector2(-28f, 0f);
-        roomArea.offsetMax = new Vector2(28f, 0f);
-        _roomSection = roomArea.gameObject;
-        _roomView = new RoomSettingsView(roomArea, modSettings);
+        _roomView = new RoomSettingsView(_pages, modSettings, () => TryGoBack());
+        _roomView.Root.anchoredPosition = new Vector2(0f, 540f - position.y + size.y / 2f);
 
         var cloakArea = CreatePageArea("CloakSettings");
         _cloakSection = cloakArea.gameObject;
@@ -556,7 +555,7 @@ internal class SettingsPanel : IRootedComponent {
     private static string PageTitle(Page page) => page switch {
         Page.Own => Lang.Pick("Personal settings", "个人设置"),
         Page.Cloak => Lang.Pick("Outfit", "角色装扮"),
-        Page.Room => Lang.Pick("Room rules", "房间规则"),
+        Page.Room => Lang.Pick("Room settings", "房间设置"),
         _ => ""
     };
 
@@ -995,16 +994,18 @@ internal class SettingsPanel : IRootedComponent {
         if (selection != null && selection.transform.IsChildOf(_pages)) {
             eventSystem?.SetSelectedGameObject(null);
         }
+        var wasRoom = ShowingRoom;
         _page = page;
+        if (wasRoom != ShowingRoom) _updateMenuChrome();
         Refresh();
         ShowPreviewWithPage();
 
         if (_personalMounted || page == Page.Categories) return;
-        var active = page switch {
-            Page.Own => _ownContent.gameObject,
-            Page.Cloak => _cloakSection,
-            _ => _roomSection
-        };
+        if (page == Page.Room) {
+            _roomView.Focus();
+            return;
+        }
+        var active = page == Page.Own ? _ownContent.gameObject : _cloakSection;
         foreach (var control in active.GetComponentsInChildren<Selectable>()) {
             if (!control.IsInteractable() || control.navigation.mode == Navigation.Mode.None) continue;
             control.Select();
@@ -1276,8 +1277,8 @@ internal class SettingsPanel : IRootedComponent {
         }
 
         _cloakSection.SetActive(_page == Page.Cloak);
-        _roomSection.SetActive(_page == Page.Room);
-        if (_page == Page.Room) _roomView.Refresh();
+        _roomView.Root.gameObject.SetActive(ShowingRoom);
+        if (ShowingRoom) _roomView.Refresh();
         if (_page == Page.Cloak) {
             RefreshCloak();
             LayOutCloakPage();
@@ -1350,7 +1351,7 @@ internal class SettingsPanel : IRootedComponent {
     private void ShowPreviewWithPage() {
         if (_preview == null || _outfitPreview == null) return;
         var visible = !_personalMounted && GameObject.activeSelf;
-        _preview.gameObject.SetActive(visible && _page is Page.Own or Page.Room);
+        _preview.gameObject.SetActive(visible && _page == Page.Own);
         _outfitPreview.gameObject.SetActive(visible && _page == Page.Cloak);
     }
 
