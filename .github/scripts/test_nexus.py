@@ -2,7 +2,7 @@ import io
 import os
 import unittest
 from datetime import date
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 from zipfile import ZipFile
 
 import nexus_package as pkg
@@ -61,6 +61,43 @@ class PackageTests(unittest.TestCase):
             pkg.prepare()
 
 
+@patch("nexus_sync.time.sleep")
+@patch("nexus_sync.HTTPSConnection")
+class RequestTests(unittest.TestCase):
+    def test_read_recovers_after_disconnect_and_gateway_error(self, connection, sleep):
+        unavailable = Mock(status=503)
+        unavailable.getheader.return_value = None
+        ok = Mock(status=200)
+        ok.read.return_value = b"ready"
+        ok.getheader.return_value = "etag"
+        connection.return_value.getresponse.side_effect = [ConnectionResetError(), unavailable, ok]
+        self.assertEqual(nx.request("GET", nx.API, None, {}), (b"ready", "etag"))
+        self.assertEqual([call.args[0] for call in sleep.call_args_list], [1, 2])
+        self.assertEqual(connection.return_value.close.call_count, 3)
+
+    def test_read_stops_after_three_timeouts(self, connection, sleep):
+        connection.return_value.request.side_effect = TimeoutError()
+        with self.assertRaisesRegex(SystemExit, "TimeoutError"):
+            nx.request("GET", nx.API, None, {})
+        self.assertEqual(connection.return_value.request.call_count, 3)
+        self.assertEqual(sleep.call_count, 2)
+
+    def test_no_replay_for_writes_permanent_errors_or_retry_after(self, connection, sleep):
+        busy = Mock(status=503)
+        busy.getheader.return_value = "120"
+        gateway = Mock(status=502)
+        gateway.getheader.return_value = None
+        for method, failure in [("POST", TimeoutError()), ("PUT", gateway), ("GET", busy),
+                                ("PATCH", ConnectionResetError()), ("GET", Mock(status=403))]:
+            with self.subTest(method=method):
+                connection.reset_mock()
+                connection.return_value.getresponse.side_effect = [failure]
+                with self.assertRaises(SystemExit):
+                    nx.request(method, nx.API, None, {})
+                connection.return_value.request.assert_called_once()
+                sleep.assert_not_called()
+
+
 class SyncTests(unittest.TestCase):
     def setUp(self):
         self.previous = {"id": "100", "version": "0.7.0", "category": "main", "name": "SSMP",
@@ -70,6 +107,7 @@ class SyncTests(unittest.TestCase):
                     "description": "[b]SSMP 0.7.0 – Shared Save[/b]\r\n<br />Other 0.7.0 text"}
         self.files = [{"id": nx.FILE, "is_active": True}]
         self.team = [{"mod": {"id": nx.MOD}, "affiliation": "owner"}]
+        self.upload_state = "available"
         self.writes = []
         self.api = patch("nexus_sync.api", side_effect=self.call)
         self.api.start()
@@ -80,7 +118,7 @@ class SyncTests(unittest.TestCase):
             return {"/team-mods?game_id=8136&page_size=100": {"mods": self.team},
                     nx.PAGE: self.mod, f"/mods/{nx.MOD}/files": {"mod_files": self.files},
                     nx.VERSIONS: {"versions": [self.mod["main_file_version"]]},
-                    "/uploads/session": {"state": "available"}}[path]
+                    "/uploads/session": {"state": self.upload_state}}[path]
         self.writes.append((path, method, data))
         if path == "/uploads/multipart":
             return {"id": "session", "user": self.mod["uploader"], "part_size_bytes": 2,
@@ -106,8 +144,8 @@ class SyncTests(unittest.TestCase):
         self.assertEqual(nx.description_for(custom, "0.7.10"), custom)
 
     def test_no_write(self):
-        nx.sync("0.7.0", b"abc", True)
-        nx.sync("0.7.10", b"abc", False)
+        self.assertEqual(nx.sync("0.7.0", b"abc", True), "Existing version verified")
+        self.assertEqual(nx.sync("0.7.10", b"abc", False), "Would upload a new version")
         with self.assertRaisesRegex(SystemExit, "downgrade"):
             nx.sync("0.6.99", b"abc", True)
         with self.assertRaisesRegex(SystemExit, "size"):
@@ -121,11 +159,36 @@ class SyncTests(unittest.TestCase):
                 nx.sync("0.7.1", b"abc", True)
         self.assertFalse(self.writes)
 
+    def test_read_only_checks_scan_before_proposing_upload(self):
+        for state in ("pending", "quarantined"):
+            with self.subTest(state=state), patch.dict(self.previous, security_scan_status=state):
+                with self.assertRaisesRegex(SystemExit, "scanning"):
+                    nx.sync("0.7.1", b"abc", False)
+        self.assertFalse(self.writes)
+
+    @patch("nexus_sync.time.sleep")
+    def test_pending_scan_waits_only_between_polls(self, sleep):
+        self.previous["security_scan_status"] = "pending"
+        with self.assertRaisesRegex(SystemExit, "not cleared yet"):
+            nx.sync("0.7.0", b"abc", True)
+        self.assertEqual(sleep.call_count, 47)
+        self.assertFalse(self.writes)
+
+    @patch("nexus_sync.time.sleep")
+    @patch("nexus_sync.storage")
+    def test_upload_timeout_does_not_register_a_version(self, storage, sleep):
+        storage.side_effect = [(b"", '"a"'), (b"", '"b"'), (b"<CompleteMultipartUploadResult/>", None)]
+        self.upload_state = "pending"
+        with self.assertRaisesRegex(SystemExit, "still processing"):
+            nx.sync("0.7.1", b"abc", True)
+        self.assertEqual(sleep.call_count, 35)
+        self.assertEqual([w[0] for w in self.writes], ["/uploads/multipart", "/uploads/session/finalise"])
+
     @patch("nexus_sync.storage")
     def test_multipart_update_and_rerun(self, storage):
         storage.side_effect = [(b"", '"a"'), (b"", '"b"'), (b"<CompleteMultipartUploadResult/>", None)]
-        nx.sync("0.7.1", b"abc", True)
-        nx.sync("0.7.1", b"abc", True)
+        self.assertEqual(nx.sync("0.7.1", b"abc", True), "Uploaded and verified, description updated")
+        self.assertEqual(nx.sync("0.7.1", b"abc", True), "Existing version verified")
         self.assertEqual([c.args[2] for c in storage.call_args_list[:2]], [b"ab", b"c"])
         self.assertIn(b'<ETag>"b"</ETag>', storage.call_args_list[2].args[2])
         self.assertEqual([w[0] for w in self.writes],

@@ -26,7 +26,8 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Verify the tag matches the project version
+      - name: Verify the tag, project version and release notes
+        id: preflight
         run: |
           $project = [xml](Get-Content -LiteralPath SSMP/SSMP.csproj -Raw)
           $nodes = $project.SelectNodes('/Project/PropertyGroup/Version')
@@ -34,10 +35,13 @@ jobs:
             throw "Expected one project Version element, found $($nodes.Count)."
           }
           $version = $nodes[0].InnerText.Trim()
-          $expected = "$($env:GITHUB_REF_NAME.Substring(1)).0"
+          $releaseVersion = $env:GITHUB_REF_NAME.Substring(1)
+          $expected = "$releaseVersion.0"
           if ($version -ne $expected) {
             throw "Tag $env:GITHUB_REF_NAME requires project version $expected, found $version."
           }
+          . ./installer/release-changelog.ps1
+          Assert-PublishedChangelog (Read-ReleaseChangelog) $releaseVersion
 
       - name: Setup .NET
         uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73
@@ -45,15 +49,30 @@ jobs:
           dotnet-version: 9.x
 
       - name: Download BepInEx
+        id: loader
         run: |
           New-Item -ItemType Directory -Path dist-assets -Force | Out-Null
           Invoke-WebRequest 'https://github.com/BepInEx/BepInEx/releases/download/v5.4.23.6/BepInEx_win_x64_5.4.23.6.zip' `
             -OutFile 'dist-assets/BepInEx_win_x64_5.4.23.6.zip' -TimeoutSec 60 -MaximumRetryCount 2 -RetryIntervalSec 5
 
       - name: Build and stage the installer
+        id: stage
         run: ./installer/pack-npm.ps1
 
       - name: Publish the installer ZIP
+        id: release
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: ./installer/upload-github.ps1 -Repo $env:GITHUB_REPOSITORY
+
+      - name: Summarize release
+        if: always()
+        run: |
+          @(
+            "### Release $env:GITHUB_REF_NAME"
+            "- Commit: $env:GITHUB_SHA"
+            "- Version and changelog: ${{ steps.preflight.outcome }}"
+            "- BepInEx download: ${{ steps.loader.outcome }}"
+            "- Build and staging: ${{ steps.stage.outcome }}"
+            "- GitHub release: ${{ steps.release.outcome }}"
+          ) | Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY

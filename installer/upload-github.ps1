@@ -369,35 +369,39 @@ function Get-StagedFiles {
 }
 
 # The zip holds one folder named after the version, so unpacking it anywhere gives one tidy folder, as the npm package
-# does with its "package" folder. Made from a copy of the stage, since the npm-only files have to stay out.
+# does with its "package" folder.
 function New-ReleaseZip($stage) {
     $top = "$PackageName-$($stage.Version)"
     New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
     $zip = Join-Path (Resolve-Path $OutDir).Path "$top.zip"
-    $staged = Get-StagedFiles
-
-    $root = Join-Path ([System.IO.Path]::GetTempPath()) ("upload-github-" + [guid]::NewGuid().ToString('N'))
-    $base = Join-Path $root $top
-    New-Item -ItemType Directory -Path $base | Out-Null
+    $staged = [string[]](Get-StagedFiles)
+    [array]::Sort($staged, [StringComparer]::Ordinal)
+    $timestamp = [DateTimeOffset]::new(2000, 1, 1, 0, 0, 0, [TimeSpan]::Zero)
+    Add-Type -AssemblyName System.IO.Compression
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    $buffer = [IO.MemoryStream]::new()
     try {
-        # File by file, so the loader's dot-files come along whatever their attributes
-        foreach ($relative in $staged) {
-            $target = Join-Path $base $relative
-            New-Item -ItemType Directory -Force -Path (Split-Path $target) | Out-Null
-            Copy-Item -LiteralPath (Join-Path $StageDir $relative) -Destination $target
+        $writer = [IO.Compression.ZipArchive]::new($buffer, [IO.Compression.ZipArchiveMode]::Create, $true)
+        try {
+            foreach ($relative in $staged) {
+                $entry = $writer.CreateEntry("$top/$relative", [IO.Compression.CompressionLevel]::Optimal)
+                $entry.LastWriteTime = $timestamp
+                $inputFile = [IO.File]::OpenRead((Join-Path $StageDir $relative))
+                try {
+                    $output = $entry.Open()
+                    try { $inputFile.CopyTo($output) } finally { $output.Dispose() }
+                } finally { $inputFile.Dispose() }
+            }
+        } finally {
+            $writer.Dispose()
         }
-        if (Test-Path -LiteralPath $zip) { Remove-Item -LiteralPath $zip }
-        Add-Type -AssemblyName System.IO.Compression.FileSystem
-        [System.IO.Compression.ZipFile]::CreateFromDirectory(
-            $base, $zip, [System.IO.Compression.CompressionLevel]::Optimal, $true
-        )
+        if ($buffer.Length -gt $MaxZipBytes) { throw "$top.zip is over 100 MB, which this script does not upload." }
+        $bytes = $buffer.ToArray()
     } finally {
-        Remove-Item -LiteralPath $root -Recurse -Force
+        $buffer.Dispose()
     }
 
-    # Check the zip itself, not the folder it was made from
-    Add-Type -AssemblyName System.IO.Compression
-    $archive = [System.IO.Compression.ZipFile]::OpenRead($zip)
+    $archive = [IO.Compression.ZipArchive]::new([IO.MemoryStream]::new($bytes), [IO.Compression.ZipArchiveMode]::Read)
     try {
         $entries = @($archive.Entries | ForEach-Object { $_.FullName.Replace('\', '/') })
         $outside = @($entries | Where-Object { -not $_.StartsWith("$top/") })
@@ -430,8 +434,7 @@ function New-ReleaseZip($stage) {
         $archive.Dispose()
     }
 
-    $bytes = [System.IO.File]::ReadAllBytes($zip)
-    if ($bytes.Length -gt $MaxZipBytes) { throw "$top.zip is over 100 MB, which this script does not upload." }
+    [IO.File]::WriteAllBytes($zip, $bytes)
     return @{ Name = "$top.zip"; Path = $zip; Bytes = $bytes; Entries = $entries.Count; Hash = Get-FileSha256 $zip }
 }
 

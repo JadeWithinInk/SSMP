@@ -49,6 +49,36 @@ explanation instead, and is Chinese on purpose.
 
 **Keep the full play instructions in `INSTALL.txt`.** If the first-session flow changes, update the quick starts in both repository READMEs as well.
 
+## Pull request checks
+
+[PR Checks](../.github/workflows/build.yml) checks whitespace on every pull request. The format job
+sets up .NET only for added, modified or renamed C# files. The build job combines checks for both
+sides of a rename. The summary shows failures, skipped checks and the NuGet cache result. Timed
+commands report elapsed seconds, including any restore they perform. A dash means no timing was
+recorded. The format job reports C# timing separately.
+
+| Change | Checks |
+| --- | --- |
+| SSMP or ProtocolCheck | Build SSMP and run protocol regressions |
+| MMS or tools | Build MMS or run the Python tool tests, respectively |
+| Feedback Python files | Loopback tests with simulated GitHub and mail services |
+| Nexus workflow, packaging or sync code and tests | Offline packaging and sync tests |
+| Release log scripts, upload scripts, GitHub notes template or historical changelog | PowerShell changelog tests, including simulated backfill |
+| GitHub uploader or ZIP test | Repack an isolated fixture and compare ZIP hashes |
+| Root `CHANGELOG.md` | Always run protocol regressions. Skip the changelog tests only when the edit stays within `Unreleased` and no other change requires them. |
+| Shared build configuration or unclassified paths | Full solution including MMS, protocol regressions, selection rules and all test groups above |
+
+Keep linked C# files in [LinkedSources.props](../ProtocolCheck/LinkedSources.props). This file only lists
+sources. Keep package references and restore settings in
+[ProtocolCheck.csproj](../ProtocolCheck/ProtocolCheck.csproj), which contributes to the NuGet cache key
+along with the SSMP lock file and NuGet configuration. Update the `main` push paths with any changes
+to those inputs. Changes to either project file or source list run the selection tests and protocol
+regressions. The first build after moving the source list uses a new cache key.
+
+The solution builds SSMP and MMS. After a successful solution build, CI reuses SSMP and still builds
+ProtocolCheck before running regressions. A standalone protocol check builds its own dependencies.
+These checks never publish a release.
+
 ## Publishing a version
 
 Record player-facing changes under `Unreleased` in [CHANGELOG.md](../CHANGELOG.md). For a new release, move those
@@ -67,7 +97,12 @@ git tag vX.Y.Z origin/main
 git push origin refs/tags/vX.Y.Z
 ```
 
-The [Release workflow](../.github/workflows/publish.yml) builds the tagged commit, stages the installer and
+The [Release workflow](../.github/workflows/publish.yml) checks the tag against the project version and
+the dated changelog before setting up .NET or downloading BepInEx. If preflight fails, check the tagged
+commit and its release section before retrying. The uploader repeats the changelog check before publishing.
+The workflow summary shows the tag, commit and status of each release stage.
+
+After preflight, the workflow builds the tagged commit, stages the installer and
 publishes `silksong-coop-mod-X.Y.Z.zip` under [JadeWithinInk/Silksong-Multiplayer Releases](https://github.com/JadeWithinInk/Silksong-Multiplayer/releases). Players close the game and
 run `UPDATE.bat` from the fork package to update the plugin. Players with an older offline package can
 install the new ZIP with `INSTALL.bat` once and use its updater for later releases.
@@ -93,7 +128,12 @@ references in the description without copying the spoiler-containing release not
 requirements, AI disclosures and other page content remain editorial decisions.
 
 Use **Actions → Sync Nexus Mods → Run workflow** on `main` to check the latest release without writing.
-Select **publish** to retry a failed sync. A repeated version skips upload and checks the existing file.
+The summary distinguishes a proposed upload, a verified existing version and a completed upload.
+Even a read-only check requires the current file to have cleared scanning before proposing an upgrade.
+The client retries a disconnected or timed-out GET, an incomplete response or HTTP 502/503/504
+up to twice, after one and two seconds. A `Retry-After` header stops automatic retries.
+Writes are sent once. If the outcome of a write is unclear, inspect the Files tab and run a read-only
+check before selecting **publish** to retry. A repeated version skips upload and checks the existing file.
 A different size, older version, changed file identity or unresolved scan needs review. Check the Nexus
 Files tab after a timeout. A Nexus failure leaves the GitHub release intact.
 
@@ -109,6 +149,15 @@ Keep it separate from this fork's plugin-only page.
 | `nexus-file-description.txt` | The description each new version gets under it on the Files tab. |
 
 ## Putting a release on GitHub
+
+The uploader sorts ZIP paths in ordinal order and timestamps each entry at 2000-01-01 00:00.
+With identical staged bytes and the same compression runtime, changing file modification times
+does not affect the ZIP hash. A different DLL or compression runtime can still change it.
+
+Run `pwsh -NoProfile -File installer/test-release-zip.ps1` to test timestamps, file order, exclusions
+and content changes using temporary files. Add `-PluginPath bin/Release/netstandard2.1/SSMP.dll` to
+exercise the uploader with `-DryRun` and a built DLL that has a corresponding release entry.
+The remaining files are fixtures. This checks ZIP generation without installing or uploading anything.
 
 To inspect the fork's ZIP locally, stage it with `pack-npm.ps1` and run a dry run. The ZIP is written to
 `dist-github/`.

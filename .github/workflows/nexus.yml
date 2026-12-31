@@ -31,6 +31,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     environment: nexus-release
+    env:
+      PUBLISH: ${{ github.event_name == 'workflow_run' || inputs.publish }}
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -38,9 +40,11 @@ jobs:
           persist-credentials: false
 
       - name: Test packaging and sync decisions
-        run: python3 -m unittest discover -s .github/scripts -p 'test_nexus*.py'
+        id: tests
+        run: python3 -B -m unittest discover -s .github/scripts -p 'test_nexus*.py'
 
       - name: Verify the published release and prepare the plugin
+        id: package
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE_TAG: ${{ github.event.workflow_run.head_branch }}
@@ -48,7 +52,26 @@ jobs:
         run: python3 .github/scripts/nexus_package.py
 
       - name: Check or sync the existing Nexus main file
+        id: sync
         env:
           NEXUSMODS_API_KEY: ${{ secrets.NEXUSMODS_API_KEY }}
-          PUBLISH: ${{ github.event_name == 'workflow_run' || inputs.publish }}
         run: python3 .github/scripts/nexus_sync.py
+
+      - name: Summarize Nexus sync
+        if: always()
+        env:
+          RESULT: ${{ steps.sync.outputs.result }}
+        run: |
+          mode="Read-only check"
+          if [[ "$PUBLISH" == "true" ]]; then
+            mode="Publish if newer"
+          fi
+          {
+            echo "### Nexus Mods — $mode"
+            echo "- Offline tests: ${{ steps.tests.outcome }}"
+            echo "- Release verification and packaging: ${{ steps.package.outcome }}"
+            echo "- Nexus sync: ${{ steps.sync.outcome }}"
+            if [[ -n "$RESULT" ]]; then
+              echo "- Result: $RESULT"
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
