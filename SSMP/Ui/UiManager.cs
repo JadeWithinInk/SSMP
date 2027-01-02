@@ -12,6 +12,7 @@ using SSMP.Logging;
 using SSMP.Networking.Client;
 using SSMP.Networking.Transport.Common;
 using SSMP.Ui.Component;
+using SSMP.Ui.Chat;
 using SSMP.Ui.Util;
 using SSMP.Util;
 using Steamworks;
@@ -114,9 +115,12 @@ internal partial class UiManager {
 
     private static SystemNotices? _notices;
     private static LocalCommandInput? _commands;
+    private ChatBox? _chat;
+    internal void ShowChat(string sender, string text) => _chat?.Show(sender, text);
     internal static bool EnteringCommand => _commands?.IsOpen == true;
     internal static void Notify(string message) => _notices?.Show(message);
     internal event Action<string>? CommandEntered;
+    internal event Action<string>? ChatEntered;
 
     #endregion
 
@@ -739,7 +743,10 @@ internal partial class UiManager {
         _inGameGroup = new ComponentGroup(parent: parent);
 
         _notices = new SystemNotices(UiGameObject!.transform);
-        _commands = new LocalCommandInput(_modSettings, command => CommandEntered?.Invoke(command));
+        _chat = new ChatBox(UiGameObject.transform);
+        ChatHeldKeys.Register(() => _netClient.IsConnected);
+        _commands = new LocalCommandInput(_modSettings, command => CommandEntered?.Invoke(command),
+            text => ChatEntered?.Invoke(text));
 
         var pingGroup = new ComponentGroup(parent: _inGameGroup);
         _pingInterface = new PingInterface(pingGroup, _modSettings, _netClient);
@@ -1087,6 +1094,8 @@ internal partial class UiManager {
     /// Updates UI to show disconnected state and disables ping display.
     /// </summary>
     public void OnClientDisconnect() {
+        _commands?.Close();
+        _chat?.Clear();
         if (_saveMenuAwaitingChoice && UM != null) RestoreSaveMenuBackButton();
         _saveMenuAwaitingChoice = false;
         _saveSlotSelectedAction = null;
@@ -1892,7 +1901,10 @@ internal partial class UiManager {
     /// </summary>
     private void CheckKeyBinds() {
         _notices?.Tick();
-        if (_commands != null && _commands.Tick(_connectGroup.IsActive() || CoopMessageBox.IsOpen || RematchLocked ||
+        _chat?.Tick(EnteringCommand, _notices?.Height ?? 0f);
+        var waiting = _connectGroup.IsActive() && _connectInterface.ShowsWaitingRoom && _netClient.IsConnected;
+        if (_commands != null && _commands.Tick(_netClient.IsConnected, waiting,
+            (_connectGroup.IsActive() && !waiting) || CoopMessageBox.IsOpen || RematchLocked ||
             _rematch is { IsOpen: true } ||
             _quickSave is { IsOpen: true } || _coopSave?.SteelPending == true || _updateMenu is { IsOpen: true } ||
             _bugReportMenu is { IsOpen: true } || _battleReport is { IsOpen: true } || _handbook is { IsOpen: true } ||

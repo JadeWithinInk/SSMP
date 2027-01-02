@@ -1383,7 +1383,7 @@ internal partial class ConnectInterface {
         RefreshMatchmakingStatusFeedback();
     }
 
-    private bool ShowsWaitingRoom => _waitingRoomActive && _activeTab != Tab.Settings;
+    internal bool ShowsWaitingRoom => _waitingRoomActive && _activeTab != Tab.Settings;
 
     private void UpdateMenuChrome() {
         var waiting = ShowsWaitingRoom;

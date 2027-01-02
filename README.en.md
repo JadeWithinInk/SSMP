@@ -150,6 +150,10 @@ For the original mod's Thunderstore setup, Discord and contribution process, see
 
 ## Command and settings reference
 
+### Room chat
+
+While connected, press Enter to type, Enter again to send to everyone in the room, or Esc to cancel. You can chat in the waiting room, during play and in cutscenes. Gamepad controls stay active while you type. Messages fade from the lower left. Open chat and scroll to review the last 100 messages. History survives scene changes and quick loads and clears on disconnect. SSMP does not log message text. Lines starting with `/` stay local.
+
 ### Local commands
 
 Press `/` on the title screen or during play. Type the command name and any arguments, then press Enter to run it or Esc to cancel. Input stays on your device. Connection, rescue, quest and gift notifications appear briefly in the lower left.

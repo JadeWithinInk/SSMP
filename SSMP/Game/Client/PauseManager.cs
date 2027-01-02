@@ -146,7 +146,7 @@ internal sealed class PauseManager(NetClient netClient, UiManager uiManager) {
         }
 
         uiManager.SetRoomPauseVisible(IsRoomPaused);
-        if (connected && (playing || _roomPause.IsPaused) && Input.GetKeyDown(RoomPauseKey)) {
+        if (connected && !UiManager.EnteringCommand && (playing || _roomPause.IsPaused) && Input.GetKeyDown(RoomPauseKey)) {
             netClient.UpdateManager.RequestRoomPause(_roomPause.Revision);
         }
     }

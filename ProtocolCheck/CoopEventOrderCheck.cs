@@ -28,6 +28,7 @@ internal static partial class CoopEventOrderCheck {
             ForwardHitHitDeath(legacy, splitAtSource: false);
             ForwardHitHitDeath(legacy, splitAtSource: true);
             CheckLinkStatus(legacy);
+            CheckRoomChat(legacy);
             CheckBattleOrder(legacy);
         }
         CheckConnectionUpdates();
@@ -196,6 +197,52 @@ internal static partial class CoopEventOrderCheck {
         }
     }
 
+    private static void CheckRoomChat(bool legacy) {
+        var room = new HandoffRoom(legacy);
+        using var sender = room.Add("sender", "");
+        using var peer = room.Add("peer", "elsewhere");
+        var upload = new CapturingTransport(legacy) { ActiveDatagramLimit = legacy ? 0 : DirectLimit };
+        var client = new ClientUpdateManager { Transport = upload };
+        var longLine = new string('聊', ChatMessage.MaxLength);
+        client.SendChat("   ");
+        client.SendChat("  /help");
+        client.SendChat("/unknown");
+        client.SendChat("one\ntwo");
+        client.SendChat(longLine + "!");
+        client.SendChat("等一下！");
+        client.BeginQuickEpoch(2);
+        client.SendChat(longLine);
+        client.SendChat(longLine);
+        Flush(client);
+        client.SendChat("ready");
+        Flush(client);
+        var expected = new[] { "等一下！", longLine, longLine, "ready" };
+        var sent = upload.Frames.SelectMany(Read<ServerUpdatePacket, ServerUpdatePacketId>)
+            .SelectMany(frame => ((PacketDataCollection<ChatMessage>) frame.GetPacketData()[ServerUpdatePacketId.Chat])
+                .DataInstances.Cast<ChatMessage>()).Select(message => message.Text);
+        Require(sent.SequenceEqual(expected), "Invalid lines and local commands must not leave the sender.");
+        foreach (var wire in OvertakeAndDuplicate(upload.Frames)) room.Deliver(sender, wire);
+        foreach (var target in new[] { sender, peer }) {
+            var transport = (CapturingTransport) target.TransportClient;
+            target.UpdateManager.BeginQuickEpoch(3);
+            if (!legacy) {
+                transport.ActiveDatagramLimit = DirectLimit;
+                target.UpdateManager.QueuePlayerUpdate(Sender, new PlayerUpdate(), PlayerUpdateType.Position);
+            }
+            Flush(target.UpdateManager);
+            if (!legacy) Require(transport.ReliableWrites[0] == false && transport.ReliableWrites.Skip(1).All(x => x),
+                "Movement must be independent of reliable chat.");
+            var dispatcher = new PendingDispatcher();
+            var packets = new PacketManager(dispatcher);
+            var seen = new List<(string, string)>();
+            packets.RegisterClientUpdatePacketHandler<ChatMessage>(ClientUpdatePacketId.Chat,
+                message => seen.Add((message.Sender, message.Text)));
+            room.DispatchReplies(target, packets, dispatcher);
+            Require(seen.SequenceEqual(expected.Select(line => ("sender", line))),
+                $"Cross-scene chat and sender echo must be delivered once in order (UDP={legacy}, count={seen.Count}).");
+        }
+    }
+
     private static void CheckLinkStatus(bool legacy) {
         var wire = new CapturingTransport(legacy) { ActiveDatagramLimit = legacy ? 0 : DirectLimit };
         var server = new ServerUpdateManager { Transport = wire };
@@ -230,6 +277,9 @@ internal static partial class CoopEventOrderCheck {
     }
 
     private static void CheckConnectionUpdates() {
+        Require(Enum.GetName((ServerUpdatePacketId) 23) == "Chat" &&
+                Enum.GetName((ClientUpdatePacketId) 27) == "Chat",
+            "Room chat needs dedicated uplink and downlink slots without reusing old message IDs.");
         Require(Enum.GetValues<ServerUpdatePacketId>()[8] == ServerUpdatePacketId.Reserved11 &&
                 Enum.GetValues<ClientUpdatePacketId>()[14] == ClientUpdatePacketId.LinkStatus,
             "The existing bit positions of subsequent updates must not shift.");
@@ -241,7 +291,8 @@ internal static partial class CoopEventOrderCheck {
             ServerSettings = new production::SSMP.Game.Settings.ServerSettings { CoopActions = false, DisplayNames = false }
         });
         Require(!Accepted(settings, new ServerUpdatePacket()), "Clients must not be able to push room rules.");
-        Require(ModVersion.HandshakeVersion != $"{ModVersion.Short}-21mr" &&
+        Require(ModVersion.HandshakeVersion != $"{ModVersion.Short}-33mr" &&
+                ModVersion.HandshakeVersion != $"{ModVersion.Short}-21mr" &&
                 ModVersion.HandshakeVersion != $"{ModVersion.Short}-22mr", "Incompatible room protocols must not mix.");
         foreach (var reason in new[] { 0, 1, 2 }) {
             var downlink = new ClientUpdatePacket();

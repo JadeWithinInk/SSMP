@@ -526,6 +526,9 @@ internal class ClientManager {
         _uiManager.BothReadyEvent += OpenSaveAfterReady;
 
         _uiManager.CommandEntered += OnLocalCommand;
+        _uiManager.ChatEntered += text => {
+            if (_netClient.IsConnected) _netClient.UpdateManager.SendChat(text);
+        };
 
         _netClient.WaitingForBoss += () => {
             _bossLobbyMessage = CoopMessageBox.ShowWait(Lang.Pick(
@@ -700,6 +703,11 @@ internal class ClientManager {
             ClientUpdatePacketId.ServerSettingsUpdated,
             OnServerSettingsUpdated
         );
+        _packetManager.RegisterClientUpdatePacketHandler<ChatMessage>(ClientUpdatePacketId.Chat, message => {
+            if (_netClient.IsConnected && ChatMessage.IsValid(message.Text)) {
+                _uiManager.ShowChat(message.Sender, message.Text);
+            }
+        });
         _packetManager.RegisterClientUpdatePacketHandler<LinkStatus>(
             ClientUpdatePacketId.LinkStatus,
             OnLinkStatus
@@ -763,6 +771,7 @@ internal class ClientManager {
         _packetManager.DeregisterClientUpdatePacketHandler(ClientUpdatePacketId.PlayerUpdate);
         _packetManager.DeregisterClientUpdatePacketHandler(ClientUpdatePacketId.PlayerMapUpdate);
         _packetManager.DeregisterClientUpdatePacketHandler(ClientUpdatePacketId.ServerSettingsUpdated);
+        _packetManager.DeregisterClientUpdatePacketHandler(ClientUpdatePacketId.Chat);
         _packetManager.DeregisterClientUpdatePacketHandler(ClientUpdatePacketId.LinkStatus);
         _packetManager.DeregisterClientUpdatePacketHandler(ClientUpdatePacketId.PlayerSetting);
         _packetManager.DeregisterClientUpdatePacketHandler(ClientUpdatePacketId.SemiPersistentReset);

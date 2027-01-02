@@ -10,6 +10,7 @@ internal class ServerUpdatePacket : UpdatePacket<ServerUpdatePacketId> {
         (ServerUpdatePacketId.PlayerUpdate, ServerUpdatePacketId.CoopSaveUpdate, ServerUpdatePacketId.CoopHitUpdate);
 
     protected override bool IsConnectionData(ServerUpdatePacketId id) => id is
+        ServerUpdatePacketId.Chat or
         ServerUpdatePacketId.Slice or
         ServerUpdatePacketId.SliceAck or
         ServerUpdatePacketId.PlayerDisconnect or
@@ -19,6 +20,8 @@ internal class ServerUpdatePacket : UpdatePacket<ServerUpdatePacketId> {
     /// <inheritdoc />
     protected override IPacketData InstantiatePacketDataFromId(ServerUpdatePacketId packetId) {
         switch (packetId) {
+            case ServerUpdatePacketId.Chat:
+                return new PacketDataCollection<ChatMessage>();
             case ServerUpdatePacketId.Slice:
                 return new SliceData();
             case ServerUpdatePacketId.SliceAck:

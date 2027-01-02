@@ -203,6 +203,7 @@ internal abstract partial class ServerManager {
             ServerUpdatePacketId.CoopSaveUpdate,
             OnCoopSaveUpdate
         );
+        _packetManager.RegisterServerUpdatePacketHandler<ChatMessage>(ServerUpdatePacketId.Chat, OnChat);
         _packetManager.RegisterServerUpdatePacketHandler<RoomPauseRequest>(
             ServerUpdatePacketId.RoomPauseRequest,
             OnRoomPauseRequest
@@ -237,6 +238,7 @@ internal abstract partial class ServerManager {
         _packetManager.DeregisterServerUpdatePacketHandler(ServerUpdatePacketId.BattleSceneUpdate);
         _packetManager.DeregisterServerUpdatePacketHandler(ServerUpdatePacketId.BossRoomUpdate);
         _packetManager.DeregisterServerUpdatePacketHandler(ServerUpdatePacketId.CoopSaveUpdate);
+        _packetManager.DeregisterServerUpdatePacketHandler(ServerUpdatePacketId.Chat);
         _packetManager.DeregisterServerUpdatePacketHandler(ServerUpdatePacketId.RoomPauseRequest);
         _packetManager.DeregisterServerUpdatePacketHandler(ServerUpdatePacketId.CoopHitUpdate);
         _packetManager.DeregisterServerUpdatePacketHandler(ServerUpdatePacketId.CoopCheckUpdate);
@@ -1180,6 +1182,13 @@ internal abstract partial class ServerManager {
             var manager = _netServer.GetUpdateManagerForClient(target);
             manager?.AddCoopSaveUpdateData(update, target);
             SceneHandoffTrace.Health(manager == null ? "server-no-manager" : "server-queued", update, recipient: target);
+        }
+    }
+
+    private void OnChat(ushort id, ChatMessage message) {
+        if (!_playerData.TryGetValue(id, out var player) || !ChatMessage.IsValid(message.Text)) return;
+        foreach (var other in _playerData.Keys) {
+            _netServer.GetUpdateManagerForClient(other)?.AddChat(player.Username, message.Text);
         }
     }
 

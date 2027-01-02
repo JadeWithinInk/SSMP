@@ -47,6 +47,7 @@ internal abstract class UpdatePacket<TPacketId> : BasePacket<TPacketId> where TP
                     PacketDataCollection<ClientPlayerLeaveScene> { DataInstances.Count: > 0 } or
                     PacketDataCollection<ClientPlayerRoom> { DataInstances.Count: > 0 } or
                     PacketDataCollection<CoopSaveUpdate> { DataInstances.Count: > 0 } or
+                    PacketDataCollection<ChatMessage> { DataInstances.Count: > 0 } or
                     PacketDataCollection<BattleSceneUpdate> { DataInstances.Count: > 0 } or
                     PacketDataCollection<BossRoomUpdate> { DataInstances.Count: > 0 } or
                     PacketDataCollection<CoopHitUpdate> { DataInstances.Count: > 0 }) {
