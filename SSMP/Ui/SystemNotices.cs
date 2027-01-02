@@ -10,6 +10,7 @@ internal sealed class SystemNotices {
     private const int Limit = 10;
     private readonly TextMeshProUGUI _text;
     private readonly Queue<(string Message, float Until)> _lines = new();
+    internal float Height => _lines.Count == 0 ? 0f : Mathf.Min(_text.preferredHeight, 320f) + 8f;
 
     internal SystemNotices(Transform root) {
         _text = new GameObject("SSMP Notifications", typeof(RectTransform)).AddComponent<TextMeshProUGUI>();

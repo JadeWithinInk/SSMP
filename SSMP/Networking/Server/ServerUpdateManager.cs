@@ -458,6 +458,13 @@ internal class ServerUpdateManager : UpdateManager<ClientUpdatePacket, ClientUpd
         }
     }
 
+    internal void AddChat(string sender, string text) {
+        lock (Lock) {
+            GetOrCreateCollection<ChatMessage>(ClientUpdatePacketId.Chat).DataInstances.Add(
+                new ChatMessage { Sender = sender, Text = text });
+        }
+    }
+
     public void AddLinkStatus(ushort playerId, bool stalled, double seconds) {
         var elapsed = System.Math.Min(seconds, int.MaxValue);
         lock (Lock) {

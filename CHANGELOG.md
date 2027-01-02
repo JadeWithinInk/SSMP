@@ -4,6 +4,7 @@
 
 ## [Unreleased]
 
+- 恢复房间文字聊天。联机后按回车打开，再按回车发送，Esc 取消。滚轮可翻阅本次联机最近 100 条消息。按 `/` 仍可输入本地命令。
 - 修复多人接连掉线或掉线时有人进出同一场景，导致留场队友未能接任场景主机、怪物可能停止同步的问题。
 - 仓库已更名为 [Silksong-Multiplayer](https://github.com/JadeWithinInk/Silksong-Multiplayer)。更新检查和反馈入口已迁移。使用 0.7.15 或更早版本时，请手动下载新版完整包，解压并运行 `INSTALL.bat`，之后使用新包里的 `UPDATE.bat`。
 

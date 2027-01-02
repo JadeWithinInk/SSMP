@@ -460,6 +460,14 @@ internal class ClientUpdateManager : UpdateManager<ServerUpdatePacket, ServerUpd
         }
     }
 
+    internal void SendChat(string text) {
+        if (!ChatMessage.IsValid(text)) return;
+        lock (Lock) {
+            GetOrCreateCollection<ChatMessage>(ServerUpdatePacketId.Chat).DataInstances.Add(
+                new ChatMessage { Text = text });
+        }
+    }
+
     internal void RequestRoomPause(ulong observedRevision) {
         lock (Lock) {
             CurrentUpdatePacket.SetSendingPacketData(

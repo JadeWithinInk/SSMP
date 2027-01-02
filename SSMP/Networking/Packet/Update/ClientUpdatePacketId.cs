@@ -118,5 +118,6 @@ internal enum ClientUpdatePacketId {
     /// </summary>
     PlayerRoom = 25,
 
-    RoomPause = 26
+    RoomPause = 26,
+    Chat = 27
 }

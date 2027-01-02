@@ -405,6 +405,11 @@ internal sealed partial class QuickSaveInterface {
                 if (source is not DeviceBindingSource && (source is not KeyBindingSource { Control.IncludeCount: 1 } key ||
                     key.Control.GetInclude(0) == Key.Escape)) return false;
                 var keys = _settings.Keybinds;
+                if (keys.IsChatKey(source)) {
+                    _bindingFeedback = Pick("Binding already in use", "该按键已被占用");
+                    EndBinding();
+                    return false;
+                }
                 if (target != keys.CoopAction) return true;
                 var controls = InputHandler.Instance.inputActions;
                 if (controls.Down.HasBinding(source) || controls.Up.HasBinding(source) || controls.Cast.HasBinding(source) ||
@@ -414,7 +419,7 @@ internal sealed partial class QuickSaveInterface {
                     return false;
                 }
                 target.ListenOptions.AllowDuplicateBindingsPerSet = keys.CoopLeave.HasBinding(source) &&
-                    !keys.QuickSave.HasBinding(source) && !keys.QuickLoad.HasBinding(source) && !keys.OpenCommands.HasBinding(source);
+                    !keys.QuickSave.HasBinding(source) && !keys.QuickLoad.HasBinding(source);
                 return true;
             },
             OnBindingAdded = (_, _) => {

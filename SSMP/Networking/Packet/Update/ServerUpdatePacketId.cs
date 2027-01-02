@@ -103,5 +103,8 @@ public enum ServerUpdatePacketId {
     CoopCheckUpdate = 21,
 
     /// <summary>Request to switch the shared room pause state.</summary>
-    RoomPauseRequest = 22
+    RoomPauseRequest = 22,
+
+    /// <summary>Plain text for the current room.</summary>
+    Chat = 23
 }

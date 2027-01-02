@@ -20,6 +20,8 @@ internal class Keybinds : PlayerActionSet {
     private const InputControlType CoopButton = InputControlType.LeftStickButton;
 
     public PlayerAction OpenCommands { get; }
+    internal bool IsChatKey(BindingSource source) => OpenCommands.HasBinding(source) ||
+        source is KeyBindingSource keyboard && keyboard.Control.GetInclude(0) is Key.Return or Key.PadEnter or Key.Slash;
     public PlayerAction CoopLeave { get; }
     public PlayerAction CoopAction { get; }
     public PlayerAction QuickSave { get; }
